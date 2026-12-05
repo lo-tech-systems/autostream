@@ -165,8 +165,13 @@ _REPEATING_ZONES = frozenset((
 
 # Zones dispatched as their own fixed action kinds (volume up/down, mute
 # toggle). Every other zone is reported as ACTION_ZONE_TAP with the zone
-# (and row index, for LIST_ROW) for the caller to route.
-_FIXED_ACTION_ZONES = frozenset((TouchZone.UP, TouchZone.DOWN, TouchZone.MUTE))
+# (and row index, for LIST_ROW) for the caller to route (see _zone_action).
+_FIXED_ACTIONS = {
+    TouchZone.UP: ACTION_VOLUME_UP,
+    TouchZone.DOWN: ACTION_VOLUME_DOWN,
+    TouchZone.MUTE: ACTION_MUTE_TOGGLE,
+}
+_FIXED_ACTION_ZONES = frozenset(_FIXED_ACTIONS)
 
 # Derived from the zone enum rather than hand-listed: a zone added to the
 # enum is single-shot and zone-tap by default (the only sensible default —
@@ -175,6 +180,14 @@ _FIXED_ACTION_ZONES = frozenset((TouchZone.UP, TouchZone.DOWN, TouchZone.MUTE))
 # kind wired up anyway).
 _SINGLE_SHOT_ZONES = frozenset(TouchZone) - _REPEATING_ZONES
 _ZONE_TAP_ZONES = frozenset(TouchZone) - _FIXED_ACTION_ZONES
+
+def _zone_action(zone: TouchZone, index: "int | None") -> "TouchAction":
+    """What arming (or auto-repeating) *zone* does: its fixed action kind
+    from _FIXED_ACTIONS, or a zone tap carrying the zone and row index for
+    the caller to route."""
+    kind = _FIXED_ACTIONS.get(zone)
+    return TouchAction(kind) if kind is not None else TouchAction(ACTION_ZONE_TAP, zone, index)
+
 
 _PHASE_IDLE = "idle"
 _PHASE_REVEAL_PENDING = "reveal_pending"
@@ -517,18 +530,11 @@ class TouchStateMachine:
             actions.append(TouchAction(ACTION_SET_PRESSED_ZONE, None))
         if self._phase == _PHASE_ARMED and self._next_repeat_time is not None:
             if now >= self._next_repeat_time:
-                if self._armed_zone == TouchZone.UP:
-                    actions.append(TouchAction(ACTION_VOLUME_UP))
-                    self._reset_dismiss(now)
-                elif self._armed_zone == TouchZone.DOWN:
-                    actions.append(TouchAction(ACTION_VOLUME_DOWN))
-                    self._reset_dismiss(now)
-                elif self._armed_zone in _REPEATING_ZONES:
-                    # A repeating zone that is not the main/repeat screen's
-                    # own fixed-action UP/DOWN (currently OUTPUT_UP/
-                    # OUTPUT_DOWN) has no dedicated action kind — report it
-                    # as a zone tap on each repeat, same as its first arm.
-                    actions.append(TouchAction(ACTION_ZONE_TAP, self._armed_zone, self._armed_index))
+                if self._armed_zone in _REPEATING_ZONES:
+                    # Each repeat acts exactly as the first arm did: the
+                    # zone's fixed action, or a zone tap for a repeating
+                    # zone with no action kind of its own.
+                    actions.append(_zone_action(self._armed_zone, self._armed_index))
                     self._reset_dismiss(now)
                 self._next_repeat_time += REPEAT_INTERVAL_S
         if (
@@ -652,16 +658,7 @@ class TouchStateMachine:
         # later and every REPEAT_INTERVAL_S after that (see tick()), the same
         # shape as a keyboard's auto-repeat. Single-shot zones never repeat,
         # since re-actuating them at 150ms intervals would be meaningless.
-        actions = [TouchAction(ACTION_SET_PRESSED_ZONE, zone, index)]
-        if zone == TouchZone.MUTE:
-            actions.append(TouchAction(ACTION_MUTE_TOGGLE))
-        elif zone == TouchZone.UP:
-            actions.append(TouchAction(ACTION_VOLUME_UP))
-        elif zone == TouchZone.DOWN:
-            actions.append(TouchAction(ACTION_VOLUME_DOWN))
-        elif zone in _ZONE_TAP_ZONES:
-            actions.append(TouchAction(ACTION_ZONE_TAP, zone, index))
-        return actions
+        return [TouchAction(ACTION_SET_PRESSED_ZONE, zone, index), _zone_action(zone, index)]
 
     def _reset_dismiss(self, now: float) -> None:
         self._dismiss_deadline = now + DISMISS_S
