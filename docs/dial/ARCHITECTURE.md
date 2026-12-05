@@ -292,10 +292,12 @@ drift from the loopback one. PIN guessing shares the management server's
 per-address limiter. It follows the config, so it opens and closes without a
 restart and drops its sessions when the PIN changes.
 
-**Trust boundary.** The loopback listener trusts every local process. The two
-actions only it may take (`presence` and `dial_shutdown`) are argument-free, and
-the privileged command behind the second takes no arguments either, so nothing a
-caller sends reaches it. A session token for the kiosk was considered and not
+**Trust boundary.** The loopback listener trusts every local process. The
+actions only it may take (`presence`, `dial_shutdown`, `dial_restart`,
+`dial_update_check`, `dial_update`, `dial_wifi_setup` and
+`dial_wifi_setup_cancel`) are argument-free, and the privileged commands and
+the watcher requests behind them take no arguments either, so nothing a caller
+sends reaches them. A session token for the kiosk was considered and not
 adopted: the dial is a single-purpose appliance.
 
 **Locking and threads.** The HD code follows the locking rules below. The core's

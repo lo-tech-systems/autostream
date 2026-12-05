@@ -451,15 +451,18 @@ On the 2.8 inch panel the round settings button at the top left of the idle
 screen opens a menu. The 1.3, 1.44 and 1.8 inch panels have no menu: their
 settings button (or Wi-Fi icon) opens the [Info page](#info-page) directly.
 
-![Settings menu: a card of four rows, Info, Software update, Change or set PIN and Restart, each with a chevron, under a round close button](images/showcase/spi-dial/settings.png)
+![Settings menu: a card of rows, the first four being Info, Software update, Change or set PIN and Wi-Fi setup, each with a chevron, under a round close button](images/showcase/spi-dial/settings.png)
 
 *The settings menu. Each row opens a page of its own, and each page's round X
-comes back here.*
+comes back here. There are five rows and four fit on a page: the up and down
+buttons scroll to the last, Restart.*
 
 - **Info** opens the [Info page](#info-page).
 - **Software update** checks for and starts an update of the dial's own
   software (below).
 - **Change or set PIN** sets the dial's own PIN on a keypad (below).
+- **Wi-Fi setup** puts the dial into its Wi-Fi setup mode so you can pick a
+  different network (below).
 - **Restart** restarts the dial, after asking first (below).
 
 The round **X** closes the menu, and like the other lists it closes by itself
@@ -522,6 +525,25 @@ installer asks for one, the same way the appliance's installer does), that
 PIN is accepted in place of the current PIN for the first 30 minutes after
 the dial starts. Restart the dial, then enter the factory PIN at step 1 and
 set a new one. After 30 minutes only the dial's own PIN works.
+
+### Wi-Fi setup
+
+**Wi-Fi setup** is for moving the dial to another network, or choosing a
+different one at the same place. It asks first: **Switch to Wi-Fi setup mode**
+over **to change network?**, with a round X to go back and a wide **Continue**.
+
+![Wi-Fi setup confirmation: "Switch to Wi-Fi setup mode to change network?" with a round close and a wide Continue button](images/showcase/spi-dial/wifi-setup-confirm.png)
+
+Press **Continue** and the card reads **Starting Wi-Fi setup...**. The dial
+leaves its network and puts up its own hotspot, which takes up to about half a
+minute, and then the [Wi-Fi setup screen](#wi-fi-setup-screen) takes over.
+Until you choose a network the dial is off the network, so playback from it
+stops responding.
+
+If it did not start, the card says why and Continue comes back: **Network
+busy. Try again in a moment.** when the dial was already changing its network,
+or **Could not start Wi-Fi setup.** for anything else, including a request that
+had not produced the setup screen after a minute.
 
 ### Restart
 
@@ -633,6 +655,54 @@ tap it, the warning has gone and nothing restarts.
 *Shown from the moment you tap Restart until the reboot actually takes the
 screen down. The rich panel shows it on a card over three quiet dots; the
 others show the word alone.*
+
+## Wi-Fi setup screen
+
+Whenever the dial is in Wi-Fi setup mode, however it got there, it shows a
+screen of its own with the title **Wi-Fi setup** and the name of its hotspot:
+**Connect to autostream-dial_1A2B**, with the line **Use your phone to choose
+a network.** under it. Join that hotspot on your phone (it is open, with no
+password); a page opens where you pick the network and enter its password, and
+the dial joins it. The screen goes by itself once the dial is back on a
+network. Like the other status screens it appears over whatever the dial is
+doing, wakes the panel, and gives way to a running software update; the
+panel may still go to sleep and show it again when touched.
+
+What the screen offers depends on why the dial is in setup mode:
+
+- **You asked for it from the settings menu** (or from the appliance's web
+  page): one **Cancel** button. It rejoins the network the dial had before,
+  without restarting. The screen reads **Reconnecting to your Wi-Fi...** with
+  no button while it tries, for up to a minute and a half. If it cannot, it
+  says **Could not reconnect to the saved network.** and Cancel comes back;
+  the hotspot stays up meanwhile, so you can still choose a network from the
+  phone. If the dial was busy, it says **Network busy. Try again in a moment.**
+- **The dial could not reach its saved network** (for example after a power
+  cut while the router was off): the line **Looking for the saved network.
+  Restart if stuck.** and a **Restart** button. The dial keeps looking for its
+  network by itself and leaves setup mode when it finds it; Restart is for a
+  radio that seems stuck.
+- **The dial has no network saved yet** (a new dial): no button. Touch does
+  nothing; set up a network from your phone.
+
+While the screen is up, the No WiFi warning stays out of the bell, since the
+screen already says why the dial is off the network.
+
+![Wi-Fi setup screen: "Wi-Fi setup" over "Connect to autostream-dial_1A2B" and "Use your phone to choose a network.", with a wide Cancel button](images/showcase/spi-dial/wifi-setup.png)
+
+*Rich: the screen for a setup you asked for.*
+
+![The recovery variant: the same title and hotspot name, "Looking for the saved network. Restart if stuck." and a wide Restart button](images/showcase/spi-dial/wifi-setup-recovery.png)
+
+*The dial could not reach its saved network.*
+
+![The first-run variant: the title and hotspot name with no button](images/showcase/spi-dial/wifi-setup-first-run.png)
+
+*A dial with no network saved yet.*
+
+![The same screen on the compact panel](images/showcase/spi-dial/compact/wifi-setup.png)
+
+*Compact: the same screen.*
 
 ## SD card warning
 

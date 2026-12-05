@@ -281,6 +281,11 @@ skipped Wi-Fi configuration in the Imager, or later move the dial to a new locat
 3. Enter your WiFi credentials and tap **Save**.
 4. The dial reboots, joins the network, and announces `_autostream-dial._tcp` via mDNS.
 
+While the hotspot is up, the dial's own screen says **Wi-Fi setup** and names the
+hotspot to join. To put an already configured dial into setup mode, use
+**Wi-Fi setup** in its settings menu (or the pull-down on an HD dial); see
+[Using the screen](USING-THE-SCREEN.md#wi-fi-setup).
+
 After Wi-Fi setup, the dial is reachable at `http://dial-hallway.local` (or
 whatever hostname you chose) from any device on the same network.
 

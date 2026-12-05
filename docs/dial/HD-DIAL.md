@@ -233,6 +233,7 @@ Pull the handle at the top of the screen down (or tap it) to open a sheet:
   order.
 - **Software**: the installed version and update channel, what the last check
   for an update found, and a button to check or update (below).
+- **Wi-Fi setup**, with a **Change** button (below).
 - **Restart this dial**, with a **Restart** button (below).
 - A **power button** at the top right, which shuts the dial down.
 
@@ -261,12 +262,24 @@ started from the appliance's Dials page (see
 [System Maintenance](SYSTEM-MAINTENANCE.md#firmware-updates)). If an update is
 already running, or one was started a moment ago, a short message says so.
 
+**Wi-Fi setup** is for moving the dial to another network. **Change** asks
+**Wi-Fi setup**, **Switch to Wi-Fi setup mode to change network?**; choose
+**Continue** to go ahead or **Cancel** to leave things as they are. The card
+reads **Starting Wi-Fi setup...** while the dial asks its network manager, and
+then the pull-down closes and the dial's Wi-Fi setup screen takes over: the
+name of its hotspot to join from a phone, with a **Cancel** button that rejoins
+the previous network. That screen is described for the small screen under
+[Wi-Fi setup screen](USING-THE-SCREEN.md#wi-fi-setup-screen), and it appears
+here whenever the dial is in setup mode, however it got there. If the request
+is refused, a short message says **Network busy. Try again in a moment.** or
+**Could not start Wi-Fi setup.**
+
 **Restart** asks **Restart this dial?**; choose **Restart** to go ahead or
 **Cancel** to leave things as they are. The screen then goes dark while the
 dial starts again. A second restart straight after the first is refused.
 
-Like Shut down, Software update and Restart work only from the dial's own
-touchscreen, never from the development page.
+Like Shut down, Software update, Wi-Fi setup and Restart work only from the
+dial's own touchscreen, never from the development page.
 
 ### Warnings
 
@@ -425,7 +438,7 @@ header, and every POST must carry the header `X-Requested-With: autostream-hd`.
 | `GET /api/v1/state` | The page's state, built fresh for the request: `{boot, version, time, part_versions, parts}`. `parts` holds two parts. `dial` is what the dial itself knows: the appliance roster, which one is focused, warnings, panel and screen settings, the held artwork and the dial's own pending requests. `focused` is the focused appliance's own readings (session, repeat record, track, inputs, speakers and equaliser) exactly as the appliance reported them, with its id, boot, version, reachability and whether this dial may control it. It is `null` when nothing is focused. `time` is the dial's clock; deadlines in `dial` are readings on it. |
 | `GET /api/v1/events?since=<boot>-<version>` | A server-sent event stream. Each `change` event carries only the parts that changed since the last one, with the id `<boot>-<version>`. A page that is not at the current version of this boot is sent `resync: true` and fetches the state. At most four pages are served at once, and nothing is built while none is connected. |
 | `POST /api/v1/intents/<name>` | A change to the focused appliance, with the body `{"appliance_id": "...", "args": {...}}`. The dial sends it on to the appliance and answers with the appliance's own reply, `{ok, error, version, boot, result, retry_after_s}`, as a 200 even when the appliance refuses it. A bad body is a 400, a name outside the list below is answered `unknown_intent`, and an appliance that takes more than six seconds is a 504 `timeout`. The arguments are never logged, because they can hold a speaker's PIN. |
-| `POST /api/v1/actions/<name>` | Things the dial does itself: `focus`, `volume_set`, `volume_step` (one configured step; its `direction` is 1 for up or -1 for down), `mute_toggle`, `start_failure_dismiss`, `status_close` (closes an update result card), `dial_restart`, `dial_shutdown`, `dial_update_check` (starts a check; its outcome arrives in the state's `update_check`), `dial_update` (starts the dial's own update) and `presence`. `dial_restart`, `dial_shutdown`, `dial_update_check`, `dial_update` and `presence` are refused with `local_only` on the development listener. The answer is `{"ok": true}` or `{"ok": false, "error": "..."}` with a 4xx status; `dial_update` answers a 504 `no_answer` if the start takes more than seven seconds. |
+| `POST /api/v1/actions/<name>` | Things the dial does itself: `focus`, `volume_set`, `volume_step` (one configured step; its `direction` is 1 for up or -1 for down), `mute_toggle`, `start_failure_dismiss`, `status_close` (closes an update result card), `dial_restart`, `dial_shutdown`, `dial_update_check` (starts a check; its outcome arrives in the state's `update_check`), `dial_update` (starts the dial's own update), `dial_wifi_setup` (asks the Wi-Fi manager to put up the dial's setup hotspot; refused with `network_busy` or `wifi_setup_failed`), `dial_wifi_setup_cancel` (asks it to rejoin the previous network) and `presence`. `dial_restart`, `dial_shutdown`, `dial_update_check`, `dial_update`, `dial_wifi_setup`, `dial_wifi_setup_cancel` and `presence` are refused with `local_only` on the development listener. The answer is `{"ok": true}` or `{"ok": false, "error": "..."}` with a 4xx status; `dial_update` and `dial_wifi_setup` answer a 504 `no_answer` if the request takes more than seven seconds. |
 | `POST /api/v1/settings`, `POST /api/v1/panel/<wake\|sleep\|activity>`, `GET /api/v1/info` | The pull-down settings, the panel's sleep and wake, and the information sheet. |
 | `GET /api/v1/artwork/<key>`, `GET /api/v1/logo/backdrop` | The held artwork and its blurred backdrop, and the backdrop of the logo. |
 

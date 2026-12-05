@@ -32,19 +32,20 @@ from dial_display_image import load_logo  # noqa: E402
 from dial_display_profiles import get_profile, layout_context_for  # noqa: E402
 from dial_core_state import PIN_LENGTH, UPDATE_CHECK_AVAILABLE, UPDATE_CHECK_CHECKING, UpdateCheck  # noqa: E402
 from dial_display_settings import (  # noqa: E402
-    SETTINGS_ROWS, restart_card, update_card, update_confirm_card)
+    SETTINGS_ROWS, restart_card, update_card, update_confirm_card, wifi_setup_card)
 from dial_display_state import (  # noqa: E402
-    SETTINGS_RESTART, SETTINGS_UPDATE, SETTINGS_UPDATE_CONFIRM, SettingsCardState)
+    SETTINGS_RESTART, SETTINGS_UPDATE, SETTINGS_UPDATE_CONFIRM, SETTINGS_WIFI_SETUP, SettingsCardState)
+from dial_warning_page import status_card  # noqa: E402
 from dial_settings_text import SETTINGS_TITLE  # noqa: E402
 from dial_layout_metrics import CONTENT_COMPACT, metrics_for  # noqa: E402
 from dial_pin_text import PIN_SPEAKER_INSTRUCTION, PIN_WRONG_NEW_TEXT  # noqa: E402
 from dial_touch_layout import list_layout_for  # noqa: E402
 from autostream_sysutils import SD_LEVEL_FAILING, sd_card_text  # noqa: E402
 from dial_warning_bell import DIAL_SOURCE  # noqa: E402
-from dial_warnings import ACTION_CLOSE, ACTION_NEXT, ACTION_RESTART  # noqa: E402
+from dial_warnings import ACTION_CLOSE, ACTION_NEXT, ACTION_RESTART, ACTION_WIFI_SETUP_CANCEL  # noqa: E402
 from dial_warning_text import (  # noqa: E402
-    CLOSE_TEXT, NEXT_TEXT, NOWIFI_MESSAGE_TEXT, RESTART_TEXT, UPDATE_FAILED_TEXT, UPDATE_PHASE_TEXT,
-    UPDATED_TEXT, UPDATING_TEXT)
+    CANCEL_TEXT, CLOSE_TEXT, NEXT_TEXT, NOWIFI_MESSAGE_TEXT, RESTART_TEXT, UPDATE_FAILED_TEXT, UPDATE_PHASE_TEXT,
+    UPDATED_TEXT, UPDATING_TEXT, WARNING_DESCRIPTORS)
 from music import BY_KEY  # noqa: E402
 
 LOGO = REPO_ROOT / "images" / "autostream-logo-centred-dark.png"
@@ -156,10 +157,11 @@ def speaker_pin(panel, digits="", line="", failed=False):
 
 
 def settings_menu(panel):
-    """The settings menu (the round-button layouts only)."""
+    """The settings menu's first page (the round-button layouts only)."""
+    per_page = panel.metrics.rows_per_page
     state = views.ListState(
-        rows=tuple((row.label, False) for row in SETTINGS_ROWS), title=SETTINGS_TITLE, plain_background=True,
-        row_mark=views.ROW_MARK_CHEVRON)
+        rows=tuple((row.label, False) for row in SETTINGS_ROWS[:per_page]), title=SETTINGS_TITLE,
+        plain_background=True, row_mark=views.ROW_MARK_CHEVRON, has_next=len(SETTINGS_ROWS) > per_page)
     return panel.compositor.compose_list(panel.width, panel.height, state, **panel.kw())
 
 
@@ -213,7 +215,10 @@ def info_list(panel, page=0):
 
 # Each card button's action by its label, as the dial's own cards pair them
 # (the round-button layouts place the buttons by what they do).
-_ACTION_OF = {CLOSE_TEXT: ACTION_CLOSE, NEXT_TEXT: ACTION_NEXT, RESTART_TEXT: ACTION_RESTART}
+_ACTION_OF = {
+    CLOSE_TEXT: ACTION_CLOSE, NEXT_TEXT: ACTION_NEXT, RESTART_TEXT: ACTION_RESTART,
+    CANCEL_TEXT: ACTION_WIFI_SETUP_CANCEL,
+}
 
 
 def warning(panel, view):
@@ -250,6 +255,15 @@ def update_failed(panel):
         title=UPDATE_FAILED_TEXT, message="Restored 0.7.0", buttons=(CLOSE_TEXT,)))
 
 
+def wifi_setup(panel, status_id):
+    """The Wi-Fi setup screen for one of its three kinds, as the dial builds it from the status."""
+    desc = next(d for d in WARNING_DESCRIPTORS if d.id == status_id)
+    card = status_card(desc, ("autostream-dial_1A2B", ""))
+    return warning(panel, views.WarningView(
+        title=card.title, message=card.message, detail=card.detail, severity=card.severity,
+        buttons=tuple(label for label, _ in card.buttons), actions=tuple(action for _, action in card.buttons)))
+
+
 def appliance_warning(panel, paged=False):
     """An appliance's warning on the warnings card: Close alone, or Close | Next
     with the entry's place among the bell's entries."""
@@ -273,6 +287,9 @@ def screens(panel):
         ("update-failed", update_failed(panel)),
         ("restarting", panel.compositor.compose_restarting(panel.width, panel.height, **panel.kw())),
         ("no-wifi", nowifi(panel)),
+        ("wifi-setup", wifi_setup(panel, "wifi_setup")),
+        ("wifi-setup-recovery", wifi_setup(panel, "wifi_setup_recovery")),
+        ("wifi-setup-first-run", wifi_setup(panel, "wifi_setup_first_run")),
         ("sd-health", sdhealth(panel)),
         ("appliance-warning", appliance_warning(panel)),
         ("appliance-warning-paged", appliance_warning(panel, paged=True)),
@@ -314,6 +331,7 @@ def screens(panel):
             ("software-update-checking", settings_card(panel, update_card, SETTINGS_UPDATE, _UPDATE_CHECKING)),
             ("software-update-confirm", settings_card(
                 panel, update_confirm_card, SETTINGS_UPDATE_CONFIRM, _UPDATE_AVAILABLE)),
+            ("wifi-setup-confirm", settings_card(panel, wifi_setup_card, SETTINGS_WIFI_SETUP, _UPDATE_AVAILABLE)),
             ("restart-confirm", settings_card(panel, restart_card, SETTINGS_RESTART, _UPDATE_AVAILABLE)),
         ]
     out += [
