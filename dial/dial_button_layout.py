@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
-from dial_layout_metrics import CONTENT_COMPACT, ROUND_LIST_ROWS_PER_PAGE, LayoutMetrics
+from dial_layout_metrics import CONTENT_COMPACT, LayoutMetrics
 from dial_touch_zones import PIN_KEYS, Rect, _split
 
 # The reference band height every number below is drawn at (320x240).
@@ -155,9 +155,6 @@ def idle_buttons(width: int, height: int, metrics: LayoutMetrics) -> IdleButtons
 
 # ---- list screens (and the hint and speaker detail headers) -----------------
 
-LIST_ROWS_PER_PAGE = ROUND_LIST_ROWS_PER_PAGE
-
-
 class ListHeader(NamedTuple):
     close: Placed       # round close button, top left
     title: Rect         # the title's text box, between close and the up/down button
@@ -198,14 +195,15 @@ def list_header(width: int, metrics: LayoutMetrics) -> ListHeader:
 
 def list_rows(width: int, metrics: LayoutMetrics) -> tuple[Rect, Rect, tuple[Rect, ...]]:
     """The list card under the header and its rows: (card, row_h box, rows),
-    LIST_ROWS_PER_PAGE rows of 44 px inside a card inset 6 px from the
-    panel's sides."""
+    metrics.rows_per_page rows of 44 px (reference) inside a card inset 6 px
+    from the panel's sides."""
     header = list_header(width, metrics)
     x0, x1 = px(metrics, 6), width - px(metrics, 6)
     row_h = px(metrics, 44)
     top = header.card_top
-    rows = tuple((x0, top + i * row_h, x1, top + (i + 1) * row_h) for i in range(LIST_ROWS_PER_PAGE))
-    return (x0, top, x1, top + LIST_ROWS_PER_PAGE * row_h), row_h, rows
+    count = metrics.rows_per_page
+    rows = tuple((x0, top + i * row_h, x1, top + (i + 1) * row_h) for i in range(count))
+    return (x0, top, x1, top + count * row_h), row_h, rows
 
 
 # ---- speaker detail ---------------------------------------------------------

@@ -111,10 +111,32 @@ FONT_READOUT_PX_AT_LARGE_REFERENCE = (44, 480)
 # Header and footer bands on the rich and large tiers take a fifth of the
 # height (a quarter on base), still capped physically by BAND_MAX_MM.
 BAND_DIVISOR_RICH = 5
-# The rich and large tiers' lists (round buttons) show this many 44 px rows
-# (at the 48 px reference band) in a card under a header.
-ROUND_LIST_ROWS_PER_PAGE = 4
 ROUND_LIST_ROW_PX_AT_REFERENCE_BAND = 44 / 48
+
+
+@dataclass(frozen=True)
+class RoundProportions:
+    """How the round-button tiers divide a panel: the band's share of its
+    height, the list's rows, and the text's scale (a fraction, applied with
+    floor(x + 0.5) so halves round up)."""
+
+    key: str            # "small" | "medium" | "large"
+    band_divisor: int   # band_h = height // band_divisor, still capped by BAND_MAX_MM
+    rows_per_page: int  # rows of a list in a card under its header
+    text_num: int
+    text_den: int
+
+    def scaled(self, size: int) -> int:
+        """*size* scaled by the text fraction."""
+        return floor(size * self.text_num / self.text_den + 0.5)
+
+
+ROUND_PROPORTIONS = {
+    "small": RoundProportions("small", 4, 3, 5, 4),
+    "medium": RoundProportions("medium", BAND_DIVISOR_RICH, 4, 1, 1),
+    "large": RoundProportions("large", 6, 5, 5, 6),
+}
+ROUND_PROPORTIONS_DEFAULT = "medium"
 
 
 @dataclass(frozen=True)
@@ -151,10 +173,14 @@ class LayoutMetrics:
     # buttons in a familiar mobile style (dial_display_buttons, placed by
     # dial_button_layout) in place of dimmed bands with divided cells.
     round_buttons: bool = False
+    # Which RoundProportions the round tiers were computed with; "medium"
+    # on every other tier, where the proportions do not apply.
+    proportions: str = ROUND_PROPORTIONS_DEFAULT
 
 
 def metrics_for(
     width: int, height: int, mm_per_px: float | None = None, *, size_chosen: bool = False,
+    proportions: str | None = None,
 ) -> LayoutMetrics:
     """Compute every size-dependent quantity for a *width* x *height* panel.
 
@@ -182,6 +208,10 @@ def metrics_for(
     mm_per_px=None also means every pixel quantity is computed exactly as it
     always was (the base-tier formulas), so every existing caller that never
     passes a density is completely unaffected by any of this.
+
+    *proportions* (a ROUND_PROPORTIONS key; None means medium) sets the
+    round tiers' band share, list rows and text scale, and is ignored on
+    the compact and base tiers.
     """
     short = min(width, height)
     quarter = height // BAND_DIVISOR
@@ -205,6 +235,7 @@ def metrics_for(
     touch_min_px = ceil(TOUCH_MIN_MM / mm_per_px) if mm_per_px else None
     has_album_line = content_tier == CONTENT_LARGE
 
+    shares = ROUND_PROPORTIONS[proportions or ROUND_PROPORTIONS_DEFAULT]
     if content_tier in (CONTENT_BASE, CONTENT_COMPACT):
         band_h = quarter
         row_h = band_h
@@ -217,10 +248,10 @@ def metrics_for(
         # BAND_MAX_MM — past that point extra height buys nothing but empty
         # chrome. The header/footer bands take a fifth of the height here
         # (a quarter on base), still capped by BAND_MAX_MM.
-        band_h = min(height // BAND_DIVISOR_RICH, ceil(BAND_MAX_MM / mm_per_px))
+        band_h = min(height // shares.band_divisor, ceil(BAND_MAX_MM / mm_per_px))
         # The list is a card of rows under a header with round buttons (see
         # dial_button_layout.list_header) rather than above a bottom bar.
-        rows_per_page = ROUND_LIST_ROWS_PER_PAGE
+        rows_per_page = shares.rows_per_page
         row_h = round(band_h * ROUND_LIST_ROW_PX_AT_REFERENCE_BAND)
         supersample = SUPERSAMPLE_LARGE if content_tier == CONTENT_LARGE else SUPERSAMPLE_DEFAULT
 
@@ -234,8 +265,8 @@ def metrics_for(
         # proportions rather than a blown-up base one — the large tier's
         # own caps below then coincide with this reference at short side
         # 480.
-        font_body = round(short * FONT_BODY_PX_AT_LARGE_REFERENCE[0] / FONT_BODY_PX_AT_LARGE_REFERENCE[1])
-        font_readout = round(short * FONT_READOUT_PX_AT_LARGE_REFERENCE[0] / FONT_READOUT_PX_AT_LARGE_REFERENCE[1])
+        font_body = shares.scaled(round(short * FONT_BODY_PX_AT_LARGE_REFERENCE[0] / FONT_BODY_PX_AT_LARGE_REFERENCE[1]))
+        font_readout = shares.scaled(round(short * FONT_READOUT_PX_AT_LARGE_REFERENCE[0] / FONT_READOUT_PX_AT_LARGE_REFERENCE[1]))
     icon = font_readout
     pad = scale_px(PAD_PX_AT_REFERENCE[0], width, height, PAD_PX_AT_REFERENCE[1])
     halo_stroke = scale_px(HALO_STROKE_PX_AT_REFERENCE[0], width, height, HALO_STROKE_PX_AT_REFERENCE[1])
@@ -270,4 +301,5 @@ def metrics_for(
         icon_gap=scale_px(ICON_GAP_PX_AT_REFERENCE[0], width, height, ICON_GAP_PX_AT_REFERENCE[1]),
         halo_stroke=halo_stroke, halo_blur=halo_blur,
         round_buttons=content_tier in (CONTENT_RICH, CONTENT_LARGE),
+        proportions=shares.key if content_tier in (CONTENT_RICH, CONTENT_LARGE) else ROUND_PROPORTIONS_DEFAULT,
     )
