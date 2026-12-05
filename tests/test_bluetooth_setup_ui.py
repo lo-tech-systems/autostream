@@ -922,3 +922,22 @@ class TestAlwaysDiscoverableAndBufferText:
         assert "function btAlwaysDiscoverableChanged(checked)" in js
         assert "settingsTransact('/api/bluetooth/discoverable', {enabled: checked}" in js
         assert "discoverableToggle.checked = daemon.always_discoverable === true;" in js
+
+
+class TestBootConfigReadOnce:
+    def test_the_render_reads_the_boot_config_once(self, tmp_path, monkeypatch):
+        from autostream_bluetooth_facts import ONBOARD_RADIO_REFUSED_REASON
+        import webui.browser.setup.cards_bluetooth as cards
+        cfg = tmp_path / "config.txt"
+        cfg.write_text("dtoverlay=disable-bt\ndtoverlay=miniuart-bt\n", encoding="utf-8")
+        monkeypatch.setenv("AUTOSTREAM_BOOT_CONFIG_PATH", str(cfg))
+        state = MagicMock(get_bluetooth_status=MagicMock(return_value=None))
+        with patch.object(cards, "_bluetooth_installed", return_value=True), \
+             patch.object(cards, "_bluetooth_services_enabled", return_value=False), \
+             patch.object(cards, "_bluetooth_memory_note", return_value=""), \
+             patch("autostream_bluetooth_facts.open", side_effect=open,
+                   create=True) as m_open:
+            result = cards._setup_compute_bluetooth_state(state)
+        assert [c.args[0] for c in m_open.call_args_list].count(str(cfg)) == 1
+        assert result["bt_onboard_on"] is False
+        assert result["bt_onboard_refused"] == ONBOARD_RADIO_REFUSED_REASON

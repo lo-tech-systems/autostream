@@ -305,34 +305,69 @@ class TestBluetoothInstalled:
 # ---------------------------------------------------------------------------
 
 class TestBluetoothServicesEnabled:
-    def test_enabled_when_systemctl_returns_zero(self):
-        with patch("autostream_bluetooth_facts.subprocess.run",
-                   return_value=MagicMock(returncode=0)) as m_run:
-            assert bluetooth_services_enabled() is True
-        args = m_run.call_args[0][0]
-        assert args[:3] == ["systemctl", "is-enabled", "--quiet"]
-        assert "autostream_bluetooth" in args
+    @staticmethod
+    def _systemd(tmp_path, *, unit="autostream_bluetooth.service", link=True,
+                 unit_target=None):
+        """A systemd directory holding the unit file and, when ``link``, the
+        enablement link to it. ``unit_target`` makes the unit file itself a
+        link (for a masked unit)."""
+        unit_path = tmp_path / unit
+        if unit_target is None:
+            unit_path.write_text("[Unit]\n", encoding="utf-8")
+        else:
+            unit_path.symlink_to(unit_target)
+        wants = tmp_path / "multi-user.target.wants"
+        wants.mkdir()
+        if link:
+            (wants / unit).symlink_to(unit_path)
+        return str(tmp_path)
 
-    def test_disabled_when_systemctl_returns_nonzero(self):
-        with patch("autostream_bluetooth_facts.subprocess.run",
-                   return_value=MagicMock(returncode=1)):
-            assert bluetooth_services_enabled() is False
+    def test_enabled_when_the_wants_link_reaches_the_unit(self, tmp_path):
+        d = self._systemd(tmp_path)
+        assert bluetooth_services_enabled(systemd_dir=d) is True
 
-    def test_disabled_when_systemctl_absent(self):
-        with patch("autostream_bluetooth_facts.subprocess.run", side_effect=OSError("no such file")):
-            assert bluetooth_services_enabled() is False
+    def test_disabled_without_the_link(self, tmp_path):
+        d = self._systemd(tmp_path, link=False)
+        assert bluetooth_services_enabled(systemd_dir=d) is False
 
-    def test_disabled_on_timeout(self):
-        import subprocess as _sp
-        with patch("autostream_bluetooth_facts.subprocess.run",
-                   side_effect=_sp.TimeoutExpired(cmd="systemctl", timeout=3)):
-            assert bluetooth_services_enabled() is False
+    def test_disabled_when_the_link_dangles(self, tmp_path):
+        d = self._systemd(tmp_path)
+        (tmp_path / "autostream_bluetooth.service").unlink()
+        assert bluetooth_services_enabled(systemd_dir=d) is False
 
-    def test_custom_unit_name_used(self):
-        with patch("autostream_bluetooth_facts.subprocess.run",
-                   return_value=MagicMock(returncode=0)) as m_run:
-            bluetooth_services_enabled("custom_unit")
-        assert "custom_unit" in m_run.call_args[0][0]
+    def test_disabled_when_the_unit_is_masked(self, tmp_path):
+        d = self._systemd(tmp_path, unit_target="/dev/null")
+        assert bluetooth_services_enabled(systemd_dir=d) is False
+
+    def test_disabled_when_the_directory_is_absent(self, tmp_path):
+        assert bluetooth_services_enabled(systemd_dir=str(tmp_path / "absent")) is False
+
+    def test_env_var_override(self, tmp_path, monkeypatch):
+        d = self._systemd(tmp_path)
+        monkeypatch.setenv("AUTOSTREAM_SYSTEMD_DIR", d)
+        assert bluetooth_services_enabled() is True
+
+    def test_custom_unit_name_used(self, tmp_path):
+        d = self._systemd(tmp_path, unit="custom_unit.service")
+        assert bluetooth_services_enabled("custom_unit", systemd_dir=d) is True
+        assert bluetooth_services_enabled(systemd_dir=d) is False
+
+    def test_a_bad_name_is_false_not_an_error(self, tmp_path):
+        assert bluetooth_services_enabled("bad\0name", systemd_dir=str(tmp_path)) is False
+
+    def test_spawns_nothing(self, tmp_path):
+        d = self._systemd(tmp_path)
+        with patch("subprocess.Popen", side_effect=AssertionError("spawned")):
+            assert bluetooth_services_enabled(systemd_dir=d) is True
+
+    def test_wants_dir_matches_the_unit_file(self):
+        import autostream_bluetooth_facts
+        unit_text = (REPO_ROOT / "system/systemd/autostream_bluetooth.service").read_text(
+            encoding="utf-8")
+        wanted_by = [line.split("=", 1)[1].strip() for line in unit_text.splitlines()
+                     if line.startswith("WantedBy=")]
+        assert len(wanted_by) == 1
+        assert autostream_bluetooth_facts._WANTS_DIR == wanted_by[0] + ".wants"
 
 
 # ---------------------------------------------------------------------------
@@ -363,6 +398,37 @@ class TestBluetoothOnboardEnabled:
         cfg.write_text("dtoverlay=disable-bt\n", encoding="utf-8")
         monkeypatch.setenv("AUTOSTREAM_BOOT_CONFIG_PATH", str(cfg))
         assert bluetooth_onboard_enabled() is False
+
+
+class TestReadBootConfig:
+    def test_returns_the_text(self, tmp_path):
+        from autostream_bluetooth_facts import read_boot_config
+        cfg = tmp_path / "config.txt"
+        cfg.write_text("dtparam=audio=on\n", encoding="utf-8")
+        assert read_boot_config(str(cfg)) == "dtparam=audio=on\n"
+
+    def test_missing_file_is_none(self, tmp_path):
+        from autostream_bluetooth_facts import read_boot_config
+        assert read_boot_config(str(tmp_path / "absent.txt")) is None
+
+    def test_env_var_override(self, tmp_path, monkeypatch):
+        from autostream_bluetooth_facts import read_boot_config
+        cfg = tmp_path / "config.txt"
+        cfg.write_text("dtparam=audio=on\n", encoding="utf-8")
+        monkeypatch.setenv("AUTOSTREAM_BOOT_CONFIG_PATH", str(cfg))
+        assert read_boot_config() == "dtparam=audio=on\n"
+
+    def test_given_text_is_used_without_reading(self, tmp_path):
+        from autostream_bluetooth_facts import ONBOARD_RADIO_REFUSED_REASON, onboard_radio_refused
+        p = str(tmp_path / "absent.txt")
+        assert bluetooth_onboard_enabled(p, config_text="dtparam=audio=on\n") is True
+        assert (onboard_radio_refused(p, config_text="dtoverlay=miniuart-bt\n")
+                == ONBOARD_RADIO_REFUSED_REASON)
+
+    def test_none_text_reads_the_file(self, tmp_path):
+        cfg = tmp_path / "config.txt"
+        cfg.write_text("dtoverlay=disable-bt\n", encoding="utf-8")
+        assert bluetooth_onboard_enabled(str(cfg), config_text=None) is False
 
 
 # ---------------------------------------------------------------------------

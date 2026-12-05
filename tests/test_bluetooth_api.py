@@ -117,6 +117,30 @@ class TestBluetoothStatusJson:
         finally:
             store.close(save=False)
         assert _response(handler)[1]["onboard_refused"] == reason
+
+    def test_the_boot_config_is_read_once_per_request(self, tmp_path, monkeypatch):
+        from autostream_bluetooth_facts import ONBOARD_RADIO_REFUSED_REASON
+        from webui.system.bluetooth import send_bluetooth_status_json
+        cfg = tmp_path / "config.txt"
+        cfg.write_text("dtoverlay=disable-bt\ndtoverlay=miniuart-bt\n", encoding="utf-8")
+        monkeypatch.setenv("AUTOSTREAM_BOOT_CONFIG_PATH", str(cfg))
+        state, store = _make_state(tmp_path)
+        handler = _make_handler()
+        try:
+            with patch("webui.system.bluetooth.bluetooth_installed", return_value=True), \
+                 patch("webui.system.bluetooth.bluetooth_services_enabled", return_value=True), \
+                 patch("webui.system.bluetooth.BluetoothClient") as m_cls, \
+                 patch("autostream_bluetooth_facts.open", side_effect=open,
+                       create=True) as m_open:
+                m_cls.return_value.status.return_value = None
+                send_bluetooth_status_json(handler, state)
+        finally:
+            store.close(save=False)
+        assert [c.args[0] for c in m_open.call_args_list].count(str(cfg)) == 1
+        body = _response(handler)[1]
+        assert body["onboard_enabled"] is False
+        assert body["onboard_refused"] == ONBOARD_RADIO_REFUSED_REASON
+
     def test_installed_live_status_returned(self, tmp_path):
         from webui.system.bluetooth import send_bluetooth_status_json
         state, store = _make_state(tmp_path)

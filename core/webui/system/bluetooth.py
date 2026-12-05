@@ -27,6 +27,7 @@ from autostream_bluetooth_client import (
     bluetooth_paired_row_text,
     bluetooth_services_enabled,
     onboard_radio_refused,
+    read_boot_config,
 )
 from autostream_config import BLUETOOTH_INPUT_INDEX, audio_section_name
 from autostream_intents import Intent, submit
@@ -77,9 +78,10 @@ def send_bluetooth_status_json(handler, state) -> None:
     can never disagree between the initial render and this poll.
     """
     installed = bluetooth_installed()
+    boot_config = read_boot_config() if installed else None
     services_enabled = bluetooth_services_enabled() if installed else False
-    onboard_enabled = bluetooth_onboard_enabled() if installed else False
-    onboard_refused = onboard_radio_refused() if installed else None
+    onboard_enabled = bluetooth_onboard_enabled(config_text=boot_config) if installed else False
+    onboard_refused = onboard_radio_refused(config_text=boot_config) if installed else None
 
     daemon = None
     if installed:

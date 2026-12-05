@@ -85,14 +85,14 @@ def _bluetooth_services_enabled() -> bool:
         return False
 
 
-def _bluetooth_onboard_enabled() -> bool:
+def _bluetooth_onboard_enabled(config_text: Optional[str] = None) -> bool:
     """Whether the onboard Bluetooth radio (vs. a USB adapter) is in use."""
     try:
         from autostream_bluetooth_client import bluetooth_onboard_enabled as _real_check
     except ImportError:
         return False
     try:
-        return bool(_real_check())
+        return bool(_real_check(config_text=config_text))
     except Exception:
         return False
 
@@ -137,14 +137,26 @@ def _bluetooth_input_fragment_text(bt_status: Optional[dict]) -> str:
         return "Not Connected"
 
 
-def _bluetooth_onboard_refused() -> Optional[str]:
+def _bluetooth_onboard_refused(config_text: Optional[str] = None) -> Optional[str]:
     """Why the onboard radio may not be enabled on this board, or None."""
     try:
         from autostream_bluetooth_client import onboard_radio_refused as _real_check
     except ImportError:
         return None
     try:
-        return _real_check()
+        return _real_check(config_text=config_text)
+    except Exception:
+        return None
+
+
+def _bluetooth_boot_config() -> Optional[str]:
+    """The boot config's text for the two onboard checks, or None."""
+    try:
+        from autostream_bluetooth_client import read_boot_config as _real_read
+    except ImportError:
+        return None
+    try:
+        return _real_read()
     except Exception:
         return None
 
@@ -167,8 +179,9 @@ def _setup_compute_bluetooth_state(state: WebUIState) -> dict:
     bt_status = _bluetooth_status_from_state(state) if bt_enabled else None
     bt_paired = bool(bt_status and bt_status.get("paired"))
     bt_services_on = _bluetooth_services_enabled() if bt_enabled else False
-    bt_onboard_on = _bluetooth_onboard_enabled() if bt_enabled else False
-    bt_onboard_refused = _bluetooth_onboard_refused() if bt_enabled else None
+    bt_boot_config = _bluetooth_boot_config() if bt_enabled else None
+    bt_onboard_on = _bluetooth_onboard_enabled(bt_boot_config) if bt_enabled else False
+    bt_onboard_refused = _bluetooth_onboard_refused(bt_boot_config) if bt_enabled else None
     bt_buffer_ms = BLUETOOTH_BUFFER_MS_DEFAULT
     try:
         if isinstance(bt_status, dict) and isinstance(bt_status.get("buffer_ms"), int):

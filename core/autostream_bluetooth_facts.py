@@ -10,7 +10,7 @@ all.
 
 Split out of ``core/autostream_bluetooth_client.py``, which re-exports
 these names for existing importers. These three functions are plain
-filesystem/systemctl/text-scan reads, not socket I/O to the
+filesystem and text-scan reads, not socket I/O to the
 ``autostream_bluetooth`` peer daemon, so they belong next to the other
 unprivileged fact-checks rather than inside the socket-adapter module.
 """
@@ -19,13 +19,16 @@ from __future__ import annotations
 
 import logging
 import os
-import subprocess
 from typing import Optional
 
 logger = logging.getLogger(__name__)
 
 _DEFAULT_UNIT_PATH = "/etc/systemd/system/autostream_bluetooth.service"
 _DEFAULT_BOOT_CONFIG_PATH = "/boot/firmware/config.txt"
+_DEFAULT_SYSTEMD_DIR = "/etc/systemd/system"
+# The directory `systemctl enable` links the unit into: its [Install]
+# WantedBy= target, plus ".wants".
+_WANTS_DIR = "multi-user.target.wants"
 _DISABLE_BT_OVERLAY = "dtoverlay=disable-bt"
 # A power board that takes the PL011 UART moves the onboard radio to the
 # mini UART, where its audio breaks up badly enough to be unusable.
@@ -57,29 +60,43 @@ def bluetooth_installed(unit_path: Optional[str] = None) -> bool:
         return False
 
 
-def bluetooth_services_enabled(unit_name: str = "autostream_bluetooth") -> bool:
+def bluetooth_services_enabled(
+    unit_name: str = "autostream_bluetooth", systemd_dir: Optional[str] = None,
+) -> bool:
     """Return True when the Bluetooth-input systemd unit is enabled.
 
-    Runs a bounded, non-raising ``systemctl is-enabled --quiet`` check
-    (``check=False``): any failure -- systemctl absent, unit absent, timeout,
-    unexpected exit code -- resolves to False rather than raising, so
-    callers (page renders, status routes, gating helpers) never need
-    daemon-specific error handling here.
+    ``systemctl enable`` links the unit into its WantedBy target's
+    ``.wants`` directory, so this is a file check, not a systemd query or a
+    spawned tool: enabled when that link reaches a regular file. A missing
+    link, a dangling one or a unit masked to /dev/null resolve to False, and
+    nothing here raises, so callers (page renders, status routes, gating
+    helpers) need no error handling. The directory is overridable via
+    ``AUTOSTREAM_SYSTEMD_DIR`` (or ``systemd_dir``, for tests).
+    """
+    directory = (
+        systemd_dir
+        or os.environ.get("AUTOSTREAM_SYSTEMD_DIR", "").strip()
+        or _DEFAULT_SYSTEMD_DIR
+    )
+    unit = unit_name if unit_name.endswith(".service") else unit_name + ".service"
+    return os.path.isfile(os.path.join(directory, _WANTS_DIR, unit))
+
+
+def read_boot_config(config_path: Optional[str] = None) -> Optional[str]:
+    """The boot config's text, or None when it cannot be read. A caller that
+    runs both checks below reads the file once with this and passes the
+    text to each. Path is overridable as for ``bluetooth_onboard_enabled``.
     """
     try:
-        result = subprocess.run(
-            ["systemctl", "is-enabled", "--quiet", unit_name],
-            check=False,
-            timeout=3,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return False
-    return result.returncode == 0
+        with open(_boot_config_path(config_path), "r", encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except OSError:
+        return None
 
 
-def bluetooth_onboard_enabled(config_path: Optional[str] = None) -> bool:
+def bluetooth_onboard_enabled(
+    config_path: Optional[str] = None, *, config_text: Optional[str] = None,
+) -> bool:
     """Return True when the onboard Bluetooth radio is in use.
 
     The onboard radio is disabled by default on every appliance via a
@@ -89,16 +106,16 @@ def bluetooth_onboard_enabled(config_path: Optional[str] = None) -> bool:
     is a plain text scan -- a missing file (unexpected, but tolerated)
     resolves to False, matching the appliance-wide default. Path is
     overridable via ``AUTOSTREAM_BOOT_CONFIG_PATH`` (or ``config_path``, for
-    tests).
+    tests). ``config_text`` is the file's text when the caller has already
+    read it (``read_boot_config``); None reads the file.
     """
-    try:
-        with open(_boot_config_path(config_path), "r", encoding="utf-8", errors="replace") as f:
-            for line in f:
-                if line.strip() == _DISABLE_BT_OVERLAY:
-                    return False
-        return True
-    except OSError:
+    text = config_text if config_text is not None else read_boot_config(config_path)
+    if text is None:
         return False
+    for line in text.split("\n"):
+        if line.strip() == _DISABLE_BT_OVERLAY:
+            return False
+    return True
 
 
 def _boot_config_path(config_path: Optional[str]) -> str:
@@ -109,7 +126,9 @@ def _boot_config_path(config_path: Optional[str]) -> str:
     )
 
 
-def onboard_radio_refused(config_path: Optional[str] = None) -> Optional[str]:
+def onboard_radio_refused(
+    config_path: Optional[str] = None, *, config_text: Optional[str] = None,
+) -> Optional[str]:
     """Return the reason the onboard radio may not be enabled on this
     board, or None when it may.
 
@@ -118,14 +137,15 @@ def onboard_radio_refused(config_path: Optional[str] = None) -> Optional[str]:
     the PL011 UART, and the radio on the mini UART loses too much audio to
     be any use. Commented-out lines do not count. A missing or unreadable
     file refuses nothing. Path is overridable as for
+    ``bluetooth_onboard_enabled``. ``config_text`` is the file's text when
+    the caller has already read it; None reads the file, as for
     ``bluetooth_onboard_enabled``.
     """
-    try:
-        with open(_boot_config_path(config_path), "r", encoding="utf-8", errors="replace") as f:
-            for line in f:
-                text = line.strip()
-                if text == _MINIUART_BT_OVERLAY or text.startswith(_MINIUART_BT_OVERLAY + ","):
-                    return ONBOARD_RADIO_REFUSED_REASON
-    except OSError:
+    text = config_text if config_text is not None else read_boot_config(config_path)
+    if text is None:
         return None
+    for line in text.split("\n"):
+        entry = line.strip()
+        if entry == _MINIUART_BT_OVERLAY or entry.startswith(_MINIUART_BT_OVERLAY + ","):
+            return ONBOARD_RADIO_REFUSED_REASON
     return None

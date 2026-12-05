@@ -52,6 +52,7 @@ from autostream_bluetooth_facts import (  # noqa: F401 -- re-exported for existi
     bluetooth_onboard_enabled,
     bluetooth_services_enabled,
     onboard_radio_refused,
+    read_boot_config,
 )
 from autostream_bluetooth_presentation import (  # noqa: F401 -- re-exported for existing importers
     bluetooth_input_fragment_text,
