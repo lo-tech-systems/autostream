@@ -12,14 +12,19 @@
   round settings button top left. While there are warnings the bell takes
   the settings button's place and pulses slowly.
 - changed: on those dials the info, speaker and appliance lists are a card of
-  rows under a header with a round close button, paged by one up and down
-  button. Over the artwork the card is see-through, and the bass and treble
-  page sits on the same blurred artwork. In the replay list each row has the
-  orange play mark. A speaker's page has an on/off switch and a level bar.
+  rows under a header with a round close button, scrolled a row at a time by
+  one up and down button, the rows sliding into place. Over the artwork the
+  card is see-through, and the bass and treble page sits on the same blurred
+  artwork. In the replay list each row has the orange play mark. A speaker's
+  page has an on/off switch and a level bar.
 - changed: on those dials a warning card has a round close top left, a round
   next top right when another warning follows, and one wide button along the
   bottom only when there is something to do, such as Restart. The starting
   and restarting screens are a card too.
+- new: three dial screen settings, `list_scroll_rows`, `list_background_dim`
+  and `list_card_transparency`, set how many rows a tap scrolls a list and how
+  the artwork shows behind the lists on the 2.8 inch dial. They are set in the
+  dial's settings file for now.
 - The 1.3 and 1.4 inch dials keep their other screens as they were, and the
   1.8 inch dial is unchanged.
 - fixed: on the small-screen dial, the appliance list and the replay list

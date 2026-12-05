@@ -227,9 +227,11 @@ up and down button. The row that is playing shows a play glyph.*
 
 Tap a row to switch the dial's focus to that appliance. This works whether
 it's currently playing or idle. Tap the X to close the list without
-changing anything. The up and down button pages through the list if there
-are more appliances than fit on one screen: its left half goes up a page and
-its right half down. (On the 1.8 inch panel, the chevrons do the same.)
+changing anything. The up and down button scrolls the list if there are
+more appliances than fit on one screen: its left half moves it up a row and
+its right half down a row, and the rows slide smoothly into place. (On the
+1.8 inch panel, the chevrons move a whole page at a time.) You can change how
+many rows a tap moves; see [List settings](#list-settings).
 
 Appliances that have authorised this dial are listed first, then those that
 have not. Within each group, appliances that are playing come before idle ones,
@@ -394,7 +396,7 @@ the same fields in the same order.
 
 ![Info list showing field names and values side by side, starting with WiFi and Signal](images/showcase/spi-dial/info-list.png)
 
-*Rich: a card of rows, name and value together, paged by the up and down
+*Rich: a card of rows, name and value together, scrolled by the up and down
 button. Rows aren't tappable here, there's nothing more to drill into.*
 
 Compact shows names only, since there isn't room for both:
@@ -607,6 +609,25 @@ the dial is doing. Warnings never do; they wait in the [bell](#the-warning-bell)
 
 If the dial has no screen, none of this applies; follow the update from the
 appliance's Dials panel instead.
+
+## List settings
+
+On the 2.8 inch panel, three settings change how the lists move and look.
+There is no page for them in the appliance's web UI yet, so they are set in
+the dial's own settings file, `/var/lib/autostream/dial-settings.json`, in
+its `display` section:
+
+- `list_scroll_rows`: how many rows one tap of the up and down button moves a
+  list, from 1 to 4. The default is 1.
+- `list_background_dim`: how far the artwork behind a list, a speaker's page
+  and the bass and treble page is darkened, as a percentage from 0 to 90. The
+  default is 50.
+- `list_card_transparency`: how much of that artwork shows through a list's
+  card, as a percentage from 0 (a solid card) to 100. The default is 69.
+
+After editing the file, restart the dial service (`sudo systemctl restart
+autostream_dial`) for the change to take effect. Saving the screen settings
+from the appliance's Dials page keeps whatever you have set here.
 
 ## Gaps I couldn't confirm from the code
 
