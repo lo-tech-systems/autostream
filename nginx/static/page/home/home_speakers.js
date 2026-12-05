@@ -16,6 +16,7 @@ const mk = (tag, cls) => { const e = document.createElement(tag); if (cls) e.cla
 let ctx;                       // { prefs, pending, redraw }
 let seen = { boot: '', seq: 0, first: true };
 let emptySince = null;
+const held = new Set();         // speaker sliders being moved right now
 let drag = null;               // the master slider's drag: { base, snaps }
 let promptActive = false;
 const busy = new Set();        // speakers with a request in flight
@@ -176,8 +177,13 @@ function build(id) {
   const hdr = mk('div', 'slider-header');
   hdr.append(Object.assign(mk('span'), { textContent: 'Volume:' }), Object.assign(mk('span'), { id: 'vol_label_' + id }));
   const sl = Object.assign(document.createElement('input'), { type: 'range', id: 'vol_slider_' + id, min: 0, max: 100, step: 1 });
-  sl.addEventListener('input', () => label(id, sl.value));
-  sl.addEventListener('change', () => send(id, true, clamp(sl.value)));
+  // Held from the press, or the first change of its value, until the release;
+  // the release is deferred so that a change from the same gesture comes first.
+  const release = () => setTimeout(() => { if (held.delete(id)) ctx.redraw(); }, 0);
+  sl.addEventListener('pointerdown', () => held.add(id));
+  for (const ev of ['pointerup', 'pointercancel', 'blur']) sl.addEventListener(ev, release);
+  sl.addEventListener('input', () => { held.add(id); label(id, sl.value); });
+  sl.addEventListener('change', () => { held.delete(id); send(id, true, clamp(sl.value)); });
   wrap.append(hdr, sl);
   card.append(head, wrap);
   return card;
@@ -216,12 +222,12 @@ function paint(card, r) {
   $('output_slider_wrap_' + id).hidden = !on;
   const sl = $('vol_slider_' + id);
   sl.disabled = offline;
-  if (document.activeElement !== sl && !drag) { sl.value = String(vol); label(id, vol); }
+  if (!held.has(id) && !drag) { sl.value = String(vol); label(id, vol); }
 }
 
 function drawMaster(p) {
   const sl = $('master_vol_slider');
-  if (!sl || document.activeElement === sl || drag) return;
+  if (!sl || drag) return;
   const m = masterVolume(p);
   const card = $('master-volume-card');
   card.classList.toggle('master-volume-inactive', m === null);
@@ -294,6 +300,10 @@ export function initSpeakers(context) {
   if (master) {
     master.addEventListener('mousedown', snap);
     master.addEventListener('touchstart', snap, { passive: true });
+    // A press that moves nothing sends no change, so the drag ends with the press.
+    for (const ev of ['pointerup', 'pointercancel', 'blur']) {
+      master.addEventListener(ev, () => setTimeout(() => { if (drag) { drag = null; ctx.redraw(); } }, 0));
+    }
     master.addEventListener('input', () => { if (!drag) snap(); scale(); });
     master.addEventListener('change', async () => {
       if (!drag) snap();

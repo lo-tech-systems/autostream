@@ -274,6 +274,87 @@ class TestHomeControls:
         page.wait_for_timeout(500)
         assert intents() == [("volume.set", {"level": 60})]
 
+    @staticmethod
+    def _idle_master_page(page: "Page", home_url: str) -> None:
+        open_home(page, home_url, {"session": _IDLE["session"], "outputs": stub.outputs_part(stub.unit("tv", "Speaker A"))},
+                  show_master_volume=True)
+        wait_stream(page)
+        expect(page.locator("#master_vol_slider")).to_be_disabled()
+
+    @staticmethod
+    def _playing_master(level: int) -> dict:
+        return {"outputs": stub.outputs_part(stub.unit("tv", "Speaker A", selected=True, volume=level))}
+
+    def test_an_idle_master_slider_is_disabled_and_a_later_session_enables_it_at_its_level(
+            self, page: "Page", home_url: str, errors):
+        self._idle_master_page(page, home_url)
+        preset = page.locator("#master_vol_slider").input_value()
+        stub.push(self._playing_master(35))
+        expect(page.locator("#master_vol_slider")).to_be_enabled(timeout=1500)
+        expect(page.locator("#master_vol_slider")).to_have_value("35")
+        stub.push({"outputs": stub.outputs_part(stub.unit("tv", "Speaker A"))})
+        expect(page.locator("#master_vol_slider")).to_be_disabled(timeout=1500)
+        expect(page.locator("#master_vol_slider")).to_have_value(preset)
+
+    def test_a_press_on_the_master_slider_that_moves_nothing_does_not_freeze_it(
+            self, page: "Page", home_url: str, errors):
+        self._idle_master_page(page, home_url)
+        stub.push(self._playing_master(35))
+        expect(page.locator("#master_vol_slider")).to_have_value("35")
+        page.evaluate(
+            "() => { const s = document.getElementById('master_vol_slider');"
+            " for (const t of ['pointerdown', 'mousedown', 'pointerup']) s.dispatchEvent(new Event(t, {bubbles: true})); }")
+        page.wait_for_timeout(200)
+        stub.push({"outputs": stub.outputs_part(stub.unit("tv", "Speaker A"))})
+        expect(page.locator("#master_vol_slider")).to_be_disabled(timeout=1500)
+        stub.push(self._playing_master(50))
+        expect(page.locator("#master_vol_slider")).to_be_enabled(timeout=1500)
+        expect(page.locator("#master_vol_slider")).to_have_value("50")
+        assert intents() == []
+
+    def test_a_press_on_a_speaker_slider_that_moves_nothing_does_not_freeze_it(
+            self, page: "Page", home_url: str, errors):
+        open_home(page, home_url, {"outputs": stub.outputs_part(stub.unit("tv", "Speaker A", selected=True, volume=20))})
+        wait_stream(page)
+        page.evaluate(
+            "() => { const s = document.getElementById('vol_slider_tv');"
+            " for (const t of ['pointerdown', 'pointerup']) s.dispatchEvent(new Event(t, {bubbles: true})); }")
+        page.wait_for_timeout(200)
+        stub.push({"outputs": stub.outputs_part(stub.unit("tv", "Speaker A", selected=True, volume=45))})
+        expect(page.locator("#vol_slider_tv")).to_have_value("45", timeout=1500)
+
+    def test_a_master_slider_left_focused_follows_the_state(self, page: "Page", home_url: str, errors):
+        self._idle_master_page(page, home_url)
+        stub.push(self._playing_master(35))
+        expect(page.locator("#master_vol_slider")).to_have_value("35")
+        page.locator("#master_vol_slider").focus()
+        stub.push({"outputs": stub.outputs_part(stub.unit("tv", "Speaker A"))})
+        expect(page.locator("#master_vol_slider")).to_be_disabled(timeout=1500)
+
+    def test_a_page_shown_again_draws_what_changed_while_it_was_hidden(
+            self, page: "Page", home_url: str, errors):
+        self._idle_master_page(page, home_url)
+        _set_hidden(page, True)
+        wait_for(page, lambda: stub.open_streams() == 0, "the stream to close", 1.5)
+        stub.push(self._playing_master(35))
+        page.wait_for_timeout(300)
+        expect(page.locator("#master_vol_slider")).to_be_disabled()
+        _set_hidden(page, False)
+        expect(page.locator("#master_vol_slider")).to_be_enabled(timeout=2000)
+        expect(page.locator("#master_vol_slider")).to_have_value("35")
+
+    def test_a_page_shown_again_discards_what_the_stream_replay_does_not_carry(
+            self, page: "Page", home_url: str, errors):
+        self._idle_master_page(page, home_url)
+        stub.push(self._playing_master(35))
+        expect(page.locator("#master_vol_slider")).to_have_value("35")
+        _set_hidden(page, True)
+        wait_for(page, lambda: stub.open_streams() == 0, "the stream to close", 1.5)
+        # The state moves without a version change the replay would list.
+        stub.PARTS["outputs"] = stub.outputs_part(stub.unit("tv", "Speaker A"))
+        _set_hidden(page, False)
+        expect(page.locator("#master_vol_slider")).to_be_disabled(timeout=2000)
+
     def test_an_event_that_lands_before_the_reply_does_not_snap_the_cards_back(
             self, page: "Page", home_url: str, errors):
         self._master_page(page, home_url)

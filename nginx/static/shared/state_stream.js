@@ -7,7 +7,8 @@
 //   the copy was replaced whole); resync is true when it was replaced because
 //   the stream could not say what moved.
 //
-// - Opens only while the document is visible, and resumes with ?since=.
+// - Opens only while the document is visible, and resumes with ?since=. On
+//   becoming visible the whole state is read once and handed to onChange.
 // - A dropped stream that is not open again within graceMs is down; one the
 //   browser gave up on is down at once and is opened again after about
 //   retryMs, with jitter, so refused tabs do not retry together.
@@ -27,9 +28,10 @@ export class StateStream {
     this._grace = null; this._retry = null; this._fb = null;
     document.addEventListener('visibilitychange', () => {
       if (this._gone) return;
-      if (document.hidden) { this._stop(); } else if (!this._es && !this._retry) { this._open(); }
+      if (document.hidden) { this._stop(); } else { this._show(); }
     });
     window.addEventListener('pagehide', () => this._stop());
+    window.addEventListener('pageshow', (ev) => { if (ev.persisted && !this._gone && !document.hidden) this._show(); });
     if (window.EventSource) this._open(); else this._goDown();
   }
 
@@ -38,6 +40,13 @@ export class StateStream {
   isUp() { return this._up; }
 
   restart() { this._stop(); this._open(); }
+
+  // The page is in front again: read the whole state so that nothing drawn
+  // before it was hidden or frozen is kept, and follow the stream from there.
+  _show() {
+    if (!this._es && !this._retry) this._open();
+    this._resync();
+  }
 
   close() { this._gone = true; this._stop(); this._up = false; }
 

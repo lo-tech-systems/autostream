@@ -763,7 +763,8 @@ STATIC = stub.REPO_ROOT / "nginx" / "static"
 # file under nginx/static -> the most lines it may have. Growth past a ceiling
 # needs a reason, so it is a decision, not drift.
 CEILINGS = {
-    "shared/state_stream.js": 166,
+    # The whole-state read when a hidden or frozen page is shown again
+    "shared/state_stream.js": 180,
     "shared/state_view.js": 250,
     # The reasons a start fails, and the wrong-PIN, PIN-claim and busy-speaker
     # wording, and the speaker chips
