@@ -418,6 +418,71 @@ class TestDrain:
         assert max(abs(level - T) for _, level, _, _ in rows) < 3 * 44.1
         assert s.integrator == pytest.approx(-8, abs=10.0)
 
+    def _resumed(self):
+        """Tracking a -8 ppm source, then a stall and a resume."""
+        s = _tracking(seed=-8.0)
+        level, t = _plant(s, -8, 300)
+        s.hold()
+        s.start()
+        return s, t
+
+    def test_after_a_stall_a_small_residue_is_drained(self):
+        s, t = self._resumed()
+        rows = []
+        _plant(s, -8, 600, level=T + 30 * 44.1, t0=t, trace=rows)
+        assert s.drains == 1
+        assert s.integrator == pytest.approx(-8, abs=4.0)
+        assert abs(rows[-1][1] - T) <= 2 * 44.1
+
+    def test_after_a_stall_a_residue_under_the_resume_threshold_is_the_loops(self):
+        s, t = self._resumed()
+        _plant(s, -8, 600, level=T + 5 * 44.1, t0=t)
+        assert s.drains == 0
+
+    def test_the_resume_threshold_lasts_a_minute(self):
+        s, t = self._resumed()
+        level, t = _plant(s, -8, servo_mod.DRAIN_RESUME_S + 10, t0=t)
+        _plant(s, -8, 300, level=level + 30 * 44.1, t0=t)
+        assert s.drains == 0
+
+    def test_each_stall_opens_a_new_resume_window(self):
+        s, t = self._resumed()
+        level, t = _plant(s, -8, servo_mod.DRAIN_RESUME_S + 10, t0=t)
+        s.hold()
+        s.start()
+        _plant(s, -8, 300, level=level + 30 * 44.1, t0=t)
+        assert s.drains == 1
+
+    def test_a_reset_then_start_keeps_the_full_threshold(self):
+        s, t = self._resumed()
+        s.reset()
+        s.start(seed=-8.0)
+        _plant(s, -8, 300, level=T + 30 * 44.1, t0=t)
+        assert s.drains == 0
+
+    def test_a_wrong_estimate_at_resume_with_no_residue_starts_no_drain(self):
+        # 100 ppm out: under P alone that stands at about 15 ms after a
+        # minute, past the window's end
+        s = _tracking(seed=92.0)
+        _, t = _plant(s, -8, 5)
+        s.hold()
+        s.start()
+        _plant(s, -8, 600, t0=t)
+        assert s.drains == 0
+
+    def test_after_a_stall_a_deficit_drains_at_the_floor(self):
+        s, t = self._resumed()
+        rows = []
+        _plant(s, -8, 600, level=T - 30 * 44.1, t0=t, trace=rows)
+        assert s.drains == 1
+        assert s.integrator == pytest.approx(-8, abs=4.0)
+        assert min(u for _, _, u, _ in rows) == pytest.approx(-8 - servo_mod.DRAIN_MIN_PPM, abs=40)
+
+    def test_a_transport_start_keeps_the_full_threshold(self):
+        s = _tracking(seed=-8.0)
+        _plant(s, -8, 600, level=T + 30 * 44.1)
+        assert s.drains == 0
+
     def test_a_top_up_resizes_the_rate(self):
         # Late audio still arriving: the plan grows and its rate with it
         early, _ = _step_run(-8, 300, 15, ramp_s=40)
@@ -591,6 +656,38 @@ def test_simulated_servo_session(d_ppm, minutes, bound):
     # No audio lost: every delivered frame was written or is still queued.
     assert capture.lost == 0
     assert capture.delivered == rig.audio_written + feed.pending_frames + capture.avail
+
+
+def _gapped(source, gaps):
+    """*source* with every packet due inside a gap held to its end: an
+    outage the source catches up after."""
+    last = 0.0
+    for at, frames in source:
+        for g0, g1 in gaps:
+            if g0 <= at < g1:
+                at = g1
+        at = max(at, last)
+        last = at
+        yield at, frames
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("seed", [1, 3])
+def test_simulated_stalls_leave_the_clock_estimate_close(seed):
+    # Eight 1.5 s outages two minutes apart on a 30 ppm source: each resume
+    # leaves late audio standing, which is drained, not learned as clock.
+    end = 1500.0
+    gaps = [(400 + 120 * k, 401.5 + 120 * k) for k in range(8)]
+    servo = servo_mod.RateServo(44100, T)
+    rig = FeedRig(
+        feed_mod, source=_gapped(a2dp_source(start_s=0.5, end_s=end + 5, ppm=30, seed=seed), gaps),
+        jitter_s=0.008, seed=seed, servo=servo, rate_shift=FakeRateShift(),
+    )
+    while rig.clock.now < end:
+        rig.wake()
+    assert rig.feed.stalls >= 8
+    assert servo.drains >= 1
+    assert servo.integrator == pytest.approx(30, abs=20)
 
 
 @pytest.mark.slow

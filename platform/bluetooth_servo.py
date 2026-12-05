@@ -27,7 +27,9 @@ transport the output slews back to 0 rather than stepping.
 Drain: a step in the level (late audio that arrived after the feed's
 catch-up, say) is not a clock offset, and a PI loop draining one moves its
 integrator, which is also the clock estimate and the device's seed, a long
-way. So when the filtered error passes DRAIN_START_MS the step becomes a
+way. So when the filtered error passes DRAIN_START_MS (DRAIN_RESUME_START_MS
+for a minute after a stall, when the integrator is already the clock and
+anything left standing is late audio) the step becomes a
 plan: the setpoint moves by the error (``offset``, frames) and walks back to
 the target, with the rate that takes fed forward into the output. The loop
 then sees only what the plan does not explain; a step still arriving in the
@@ -103,6 +105,11 @@ SEED_SETTLE_PPM = 10.0
 # filtered error beyond it is a step in the level. 200 ppm is 0.35 cents and
 # moves the level about 0.2 ms a second at 44.1 kHz.
 DRAIN_START_MS = 40
+# Resuming after a stall the integrator is the estimate from before it, so
+# whatever stands above the target once the feed's catch-up is done is late
+# audio, not clock: for this long a plan starts at the lower threshold.
+DRAIN_RESUME_START_MS = 10
+DRAIN_RESUME_S = 60
 DRAIN_TARGET_S = 180
 DRAIN_MIN_PPM = 200.0
 DRAIN_MAX_PPM = 1000.0
@@ -169,6 +176,7 @@ class RateServo:
         self._kp = 2.0 * SERVO_DAMPING / (a * SERVO_TIME_CONSTANT_S)
         self._ki = 1.0 / (a * SERVO_TIME_CONSTANT_S ** 2)
         self._drain_start = DRAIN_START_MS * rate_hz / 1000.0
+        self._drain_resume_start = DRAIN_RESUME_START_MS * rate_hz / 1000.0
         # The plan is in frames at the old rate and target
         self._clear_drain()
 
@@ -255,7 +263,10 @@ class RateServo:
         is kept. The output carries on from where it is under the slew."""
         if self._state == SERVO_OFF:
             self._integrator = float(seed)
-        elif self._state != SERVO_HOLD:
+            self._resume_left = 0
+        elif self._state == SERVO_HOLD:
+            self._resume_left = int(DRAIN_RESUME_S / SERVO_TICK_S)
+        else:
             return
         self._state = SERVO_TRACKING
         self._filtered = 0.0
@@ -311,6 +322,8 @@ class RateServo:
         previous_error = self._level_error()
         self._filtered += self._alpha_f * (mean - self._target - self._offset - self._filtered)
         was_draining = self._draining()
+        if self._resume_left > 0:
+            self._resume_left -= 1
         self._plan_drain()
         self._ff += _clamp(self._ff_goal() - self._ff, DRAIN_SLEW_PPM_PER_S * SERVO_TICK_S)
         if not self._saturated:
@@ -355,15 +368,21 @@ class RateServo:
         rate = abs(self._offset) / (self._a * DRAIN_TARGET_S)
         self._drain_rate = max(DRAIN_MIN_PPM, min(ceiling, rate))
 
+    def _start_threshold(self) -> float:
+        """DRAIN_RESUME_START_MS in the DRAIN_RESUME_S after a resume from
+        a stall, else DRAIN_START_MS."""
+        return self._drain_resume_start if self._resume_left > 0 else self._drain_start
+
     def _plan_drain(self) -> None:
-        """Start a plan for a step beyond DRAIN_START_MS, or let a young one
-        take in the rest of the step as the filter shows it."""
+        """Start a plan for a step beyond the start threshold (see
+        ``_start_threshold``), or let a young one take in the rest of the
+        step as the filter shows it."""
         f = self._filtered
         if self._offset != 0.0:
             self._drain_ticks += 1
             if self._drain_ticks * SERVO_TICK_S > DRAIN_TOPUP_S:
                 return
-        elif self._drain_used or abs(f) <= self._drain_start:
+        elif self._drain_used or abs(f) <= self._start_threshold():
             return
         else:
             self._drain_used = True
@@ -479,6 +498,7 @@ class RateServo:
         self._settle_ref = 0.0
         self._good_seed: Optional[float] = None
         self._drains = 0
+        self._resume_left = 0
         self._clear_drain()
 
     def _report(self) -> None:
