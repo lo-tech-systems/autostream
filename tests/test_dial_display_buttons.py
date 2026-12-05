@@ -204,7 +204,12 @@ class TestTheLayout:
         cb = bl.card_buttons(320, 240, RICH, action=action)
         assert cb.card[3] <= 240 and (cb.action is None) == (not action)
         if action:
-            assert cb.card[3] < cb.action.rect[1] and cb.action.rect[3] <= 240
+            # The card fills the panel and its action sits inside it, below the text.
+            a = cb.action.rect
+            assert cb.card[0] < a[0] and a[2] < cb.card[2] and a[3] < cb.card[3]
+            assert cb.foot < a[1]
+        else:
+            assert cb.foot == cb.card[3]
 
     def test_the_speaker_page_volume_row_sits_inside_the_panel(self):
         ob = bl.output_buttons(320, 240, RICH)

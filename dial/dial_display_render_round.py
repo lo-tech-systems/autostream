@@ -383,10 +383,10 @@ def _body_card(img: Image.Image, metrics: LayoutMetrics, body: Body) -> None:
     draw = ImageDraw.Draw(img)
     if body.source:
         _draw_glyph(img, cb.bell, GLYPH_BELL, body.severity or "warning", None, supersample=metrics.supersample)
-        _text_centre(draw, (card[0], card[3] - bl.px(metrics, 28), card[2], card[3] - bl.px(metrics, 4)),
+        _text_centre(draw, (card[0], cb.foot - bl.px(metrics, 28), card[2], cb.foot - bl.px(metrics, 4)),
                      body.source, _load_font(round(metrics.font_body * _DETAIL_SCALE)), SECONDARY_TEXT_RGB)
     top = cb.close.rect[3] + bl.px(metrics, 4)
-    bottom = card[3] - bl.px(metrics, 30 if body.source else 8)
+    bottom = cb.foot - bl.px(metrics, 30 if body.source else 8)
     if body.percent is not None:
         bottom -= bl.px(metrics, 36)
     width = card[2] - card[0] - 2 * bl.px(metrics, _ROW_INSET)

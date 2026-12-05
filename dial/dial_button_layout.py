@@ -290,21 +290,24 @@ class CardButtons(NamedTuple):
     next: Placed
     bell: Rect           # the severity bell's box, centred at the top of the card
     action: "Placed | None"
+    foot: int            # where the card's text ends: above the action button, else the card's foot
 
 
 def card_buttons(width: int, height: int, metrics: LayoutMetrics, *, action: bool) -> CardButtons:
-    """A warning or status card filling the panel (or down to its one wide
-    action button): a 40 px round close at the card's top left and a
-    matching next button at its top right, the bell centred between them,
-    and, when *action*, a wide stretched button along the bottom."""
+    """A warning or status card filling the panel: a 40 px round close at
+    the card's top left and a matching next button at its top right, the
+    bell centred between them, and, when *action*, a wide stretched button
+    along the bottom inside the card."""
     inset = px(metrics, 6)
     d = button_d(metrics)
     act = None
     bottom = height - inset
+    foot = bottom
     if action:
-        a = (inset, height - px(metrics, 4) - d, width - inset, height - px(metrics, 4))
+        margin = px(metrics, 8)
+        a = (inset + margin, bottom - margin - d, width - inset - margin, bottom - margin)
         act = Placed(a, (0, a[1] - px(metrics, 4), width, height))
-        bottom = a[1] - px(metrics, 10)
+        foot = a[1] - px(metrics, 10)
     small = px(metrics, 40)
     c = inset + px(metrics, 4) + small / 2
     close = circle(c, c, small)
@@ -318,6 +321,7 @@ def card_buttons(width: int, height: int, metrics: LayoutMetrics, *, action: boo
         next=Placed(nxt, (width - width // 3, 0, width, reach_h)),
         bell=bell,
         action=act,
+        foot=foot,
     )
 
 
