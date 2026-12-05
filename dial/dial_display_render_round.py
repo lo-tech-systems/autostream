@@ -20,18 +20,25 @@ from PIL import Image, ImageDraw
 
 import dial_button_layout as bl
 from dial_display_draw import (
+    ANCHOR_CENTRE,
+    ANCHOR_LEFT,
+    ANCHOR_RIGHT,
     GLYPH_BELL,
     GLYPH_CHEVRON,
     GLYPH_SWITCH,
     SWITCH_ASPECT,
+    _cap_lines,
     _draw_glyph,
-    _draw_text_safe,
     _fit_value_lines,
     _load_font,
     _text_size,
     _truncate_to_width,
     _word_overflows,
     _wrap_words,
+    draw_text,
+    draw_text_in,
+    line_height,
+    rect_cy,
 )
 from dial_display_palette import (
     ACCENT_RGB,
@@ -141,34 +148,7 @@ def _draw_title(img: Image.Image, metrics: LayoutMetrics, title: str, *, wide: b
         if measured is not None and measured[0] <= box[2] - box[0]:
             font = candidate
             break
-    text = _truncate_to_width(draw, title, font, box[2] - box[0])
-    measured = _text_size(draw, text, font) if text else None
-    if measured is None:
-        return
-    w, h, (left, top, _, _) = measured
-    _draw_text_safe(draw, (box[0] - left, (box[1] + box[3]) // 2 - h // 2 - top), text, font, fill=GLYPH_RGB)
-
-
-def _text_left(draw, rect, text, font, color, x) -> "int | None":
-    """*text* vertically centred in *rect*, left edge at *x*; returns its
-    right edge, or None when nothing could be drawn."""
-    measured = _text_size(draw, text, font) if text and font is not None else None
-    if measured is None:
-        return None
-    w, h, (left, top, _, _) = measured
-    _draw_text_safe(draw, (x - left, (rect[1] + rect[3]) // 2 - h // 2 - top), text, font, fill=color)
-    return x + w
-
-
-def _text_right(draw, rect, text, font, color, x_right) -> "int | None":
-    """*text* vertically centred in *rect*, right edge at *x_right*; returns
-    its left edge, or None when nothing could be drawn."""
-    measured = _text_size(draw, text, font) if text and font is not None else None
-    if measured is None:
-        return None
-    w, h, (left, top, _, _) = measured
-    _draw_text_safe(draw, (x_right - w - left, (rect[1] + rect[3]) // 2 - h // 2 - top), text, font, fill=color)
-    return x_right - w
+    draw_text_in(draw, box, _truncate_to_width(draw, title, font, box[2] - box[0]), font, anchor=ANCHOR_LEFT)
 
 
 def _draw_play_mark(img: Image.Image, cx: float, cy: float, half: int) -> None:
@@ -228,21 +208,21 @@ def _draw_row(img, metrics: LayoutMetrics, rect, row: tuple, row_mark: str) -> N
         right = draw_mark(img, metrics, x1, cy)
         draw = ImageDraw.Draw(img)
     if secondary is PLAY_GLYPH:
-        _draw_play_mark(img, x1 - bl.px(metrics, 18), cy, bl.px(metrics, _PLAY_HALF))
+        right = _play_row_mark(img, metrics, x1, cy)
         draw = ImageDraw.Draw(img)
-        right = x1 - bl.px(metrics, 34)
     elif isinstance(secondary, str) and secondary:
-        left_edge = _text_right(draw, rect, secondary, small if unavailable else font, SECONDARY_TEXT_RGB, right)
-        if left_edge is not None:
-            right = left_edge - bl.px(metrics, 8)
+        span = draw_text(draw, secondary, small if unavailable else font, right, rect_cy(rect), SECONDARY_TEXT_RGB,
+                         ANCHOR_RIGHT)
+        if span is not None:
+            right = span[0] - bl.px(metrics, 8)
     if not label or font is None:
         return
     dot_room = bl.px(metrics, 4 + 2 * _DOT_R) if mark == DEFAULT_MARK else 0
     text = _truncate_to_width(draw, label, font, right - (x0 + inset) - dot_room)
-    end = _text_left(draw, rect, text, font, _DIM_ROW_RGB if unavailable else GLYPH_RGB, x0 + inset) if text else None
-    if end is not None and mark == DEFAULT_MARK:
+    span = draw_text(draw, text, font, x0 + inset, rect_cy(rect), _DIM_ROW_RGB if unavailable else GLYPH_RGB)
+    if span is not None and mark == DEFAULT_MARK:
         r = bl.px(metrics, _DOT_R)
-        cx = end + bl.px(metrics, 4) + r
+        cx = span[1] + bl.px(metrics, 4) + r
         draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=ACCENT_RGB)
 
 
@@ -282,17 +262,8 @@ def _body_message_card(img: Image.Image, metrics: LayoutMetrics, body: Body) -> 
     font = _load_font(metrics.font_body)
     if not body.line or font is None:
         return
-    draw = ImageDraw.Draw(img)
-    lines = _wrap_words(draw, body.line, font, card[2] - card[0] - 2 * bl.px(metrics, 18))
-    line_h = font.size + bl.px(metrics, 6) if hasattr(font, "size") else metrics.font_body + 6
-    y = (card[1] + card[3]) / 2 - len(lines) * line_h / 2
-    for line in lines:
-        measured = _text_size(draw, line, font)
-        if measured is not None:
-            w, h, (left, t, _, _) = measured
-            _draw_text_safe(draw, (round((card[0] + card[2]) / 2 - w / 2) - left, round(y + line_h / 2 - h / 2) - t),
-                            line, font, fill=GLYPH_RGB)
-        y += line_h
+    lines = _wrap_words(ImageDraw.Draw(img), body.line, font, card[2] - card[0] - 2 * bl.px(metrics, 18))
+    _draw_centred_lines(img, [(line, font, GLYPH_RGB) for line in lines], card, bl.px(metrics, 6))
 
 
 # The speaker page's level bar: the track's and its fill's thickness, and
@@ -325,16 +296,16 @@ def _body_speaker_card(img: Image.Image, metrics: LayoutMetrics, body: Body) -> 
     sw = (row[2] - inset - sw_w, cy - sw_h // 2, row[2] - inset, cy - sw_h // 2 + sw_h)
     if body.label and font is not None:
         text = _truncate_to_width(draw, body.label, font, sw[0] - (row[0] + inset) - inset)
-        _text_left(draw, row, text, font, GLYPH_RGB, row[0] + inset)
+        draw_text(draw, text, font, row[0] + inset, rect_cy(row))
     _draw_glyph(img, sw, GLYPH_SWITCH, body.armed, supersample=metrics.supersample)
     # The volume caption and bar, on their own layer so they fade together.
     layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
     ld = ImageDraw.Draw(layer)
     t0, t1, ty = ob.track
     if font is not None:
-        _text_left(ld, ob.caption, "Volume", font, GLYPH_RGB + (255,), ob.caption[0])
+        draw_text_in(ld, ob.caption, "Volume", font, GLYPH_RGB + (255,), ANCHOR_LEFT)
         if body.percent is not None:
-            _text_right(ld, ob.caption, str(body.percent), font, GLYPH_RGB + (255,), ob.caption[2])
+            draw_text_in(ld, ob.caption, str(body.percent), font, GLYPH_RGB + (255,), ANCHOR_RIGHT)
     ld.line([(t0, ty), (t1, ty)], fill=_TRACK_RGB + (255,), width=bl.px(metrics, _TRACK_W))
     if body.percent is not None:
         fx = t0 + (t1 - t0) * max(0, min(100, body.percent)) / 100
@@ -353,6 +324,8 @@ _TITLE_SCALE = 20 / 18
 _DETAIL_SCALE = 15 / 18
 _SEVERITY_RGB = {"warning": BELL_WARNING_RGB, "critical": BELL_CRITICAL_RGB}
 _LINE_GAP = 6
+# A line's height when the font carries no size (the bitmap fallback).
+_FALLBACK_LINE_PX = 12
 _PROGRESS_H = 6
 
 
@@ -361,24 +334,17 @@ def _wrapped(draw, text, font, width, colour, max_lines):
     *max_lines* lines, the last cut with an ellipsis when it overflows."""
     if not text or font is None:
         return []
-    lines = list(_wrap_words(draw, text, font, width))
-    if len(lines) > max_lines:
-        lines = lines[:max_lines]
-        lines[-1] = _truncate_to_width(draw, lines[-1] + "…", font, width)
+    lines = _cap_lines(draw, _wrap_words(draw, text, font, width), max_lines, font, width)
     return [(ln, font, colour) for ln in lines]
 
 
 def _draw_centred_lines(img, parts, box, gap) -> None:
     """Draw (line, font, colour) *parts* centred in *box*, top to bottom."""
     draw = ImageDraw.Draw(img)
-    heights = [(font.size if hasattr(font, "size") else 12) + gap for _, font, _ in parts]
+    heights = [line_height(font, _FALLBACK_LINE_PX) + gap for _, font, _ in parts]
     y = (box[1] + box[3]) / 2 - sum(heights) / 2
     for (line, font, colour), h in zip(parts, heights):
-        measured = _text_size(draw, line, font)
-        if measured is not None:
-            w, th, (left, top, _, _) = measured
-            _draw_text_safe(draw, (round((box[0] + box[2]) / 2 - w / 2) - left, round(y + h / 2 - th / 2) - top),
-                            line, font, fill=colour)
+        draw_text(draw, line, font, (box[0] + box[2]) / 2, y + h / 2, colour, ANCHOR_CENTRE)
         y += h
 
 
@@ -418,7 +384,7 @@ def _card_text_block(draw, metrics: LayoutMetrics, body: Body, room: int, width:
 
 def _block_height(parts, gap: int) -> int:
     """The height _draw_centred_lines gives *parts* spaced *gap* apart."""
-    return sum((font.size if hasattr(font, "size") else 12) + gap for _, font, _ in parts)
+    return sum(line_height(font, _FALLBACK_LINE_PX) + gap for _, font, _ in parts)
 
 
 def _card_text_box(metrics: LayoutMetrics, body: Body, cb) -> tuple:
@@ -461,7 +427,7 @@ def _body_card(img: Image.Image, metrics: LayoutMetrics, body: Body) -> None:
     draw = ImageDraw.Draw(img)
     if body.source:
         _draw_glyph(img, cb.bell, GLYPH_BELL, body.severity or "warning", None, supersample=metrics.supersample)
-        _text_centre(draw, (card[0], cb.foot - bl.px(metrics, 28), card[2], cb.foot - bl.px(metrics, 4)),
+        draw_text_in(draw, (card[0], cb.foot - bl.px(metrics, 28), card[2], cb.foot - bl.px(metrics, 4)),
                      body.source, _load_font(round(metrics.font_body * _DETAIL_SCALE)), SECONDARY_TEXT_RGB)
     box = _card_text_box(metrics, body, cb)
     room = _card_text_room(metrics, body, cb)
@@ -490,17 +456,8 @@ def _draw_progress(img, metrics: LayoutMetrics, card, y_top: int, percent: int) 
     fx = x0 + (x1 - x0) * max(0, min(100, percent)) / 100
     if fx > x0 + h:
         draw.rounded_rectangle([x0, y, fx, y + h], radius=h // 2, fill=GLYPH_RGB)
-    _text_centre(draw, (x0, y + h + bl.px(metrics, 4), x1, y + h + bl.px(metrics, 24)), f"{percent}%",
+    draw_text_in(draw, (x0, y + h + bl.px(metrics, 4), x1, y + h + bl.px(metrics, 24)), f"{percent}%",
                  _load_font(round(metrics.font_body * _DETAIL_SCALE)), SECONDARY_TEXT_RGB)
-
-
-def _text_centre(draw, rect, text, font, colour) -> None:
-    measured = _text_size(draw, text, font) if text and font is not None else None
-    if measured is None:
-        return
-    w, h, (left, top, _, _) = measured
-    _draw_text_safe(draw, ((rect[0] + rect[2]) // 2 - w // 2 - left, (rect[1] + rect[3]) // 2 - h // 2 - top),
-                    text, font, fill=colour)
 
 
 # The starting and restarting screens' three quiet dots: their radius, gap
@@ -521,7 +478,7 @@ def _body_status_card(img: Image.Image, metrics: LayoutMetrics, body: Body) -> N
     draw = ImageDraw.Draw(img)
     cx, cy = metrics.width // 2, metrics.height // 2
     font = _load_font(round(metrics.font_body * _TITLE_SCALE))
-    _text_centre(draw, (card[0], cy - bl.px(metrics, 30), card[2], cy + bl.px(metrics, 10)), body.line, font, GLYPH_RGB)
+    draw_text_in(draw, (card[0], cy - bl.px(metrics, 30), card[2], cy + bl.px(metrics, 10)), body.line, font)
     _draw_dots(draw, metrics, cx, cy + bl.px(metrics, 21), body.dot_lit)
 
 
@@ -556,10 +513,10 @@ _PIN_FIT_PX = (14, 13, 12, 11)
 def _centred_lines(draw, box, lines, font, colour, gap: int) -> None:
     """*lines* each centred in *box*'s width, the block centred on its
     height, *gap* apart beyond the font's size."""
-    line_h = (font.size if hasattr(font, "size") else _PIN_TEXT_PX) + gap
+    line_h = line_height(font, _PIN_TEXT_PX) + gap
     y = (box[1] + box[3]) // 2 - len(lines) * line_h // 2
     for line in lines:
-        _text_centre(draw, (box[0], y, box[2], y + line_h), line, font, colour)
+        draw_text_in(draw, (box[0], y, box[2], y + line_h), line, font, colour)
         y += line_h
 
 
@@ -572,11 +529,11 @@ def _centred_wrapped(img: Image.Image, box, text: str, font, colour, gap: int, r
         return
     draw = ImageDraw.Draw(img)
     lines = _wrap_words(draw, text, font, box[2] - box[0])
-    if room is not None and len(lines) * (getattr(font, "size", _PIN_TEXT_PX) + gap) > box[3] - box[1]:
+    if room is not None and len(lines) * (line_height(font, _PIN_TEXT_PX) + gap) > box[3] - box[1]:
         lines, font = _fit_value_lines(draw, text, tuple(bl.px(metrics, s) for s in _PIN_FIT_PX), room)
         if font is None:
             return
-        box, gap = room, round(getattr(font, "size", _PIN_TEXT_PX) * 0.2)
+        box, gap = room, round(line_height(font, _PIN_TEXT_PX) * 0.2)
     _centred_lines(draw, box, lines, font, colour, gap)
 
 
@@ -596,8 +553,8 @@ def _body_pin_card(img: Image.Image, metrics: LayoutMetrics, body: Body) -> None
     title_font = _load_font(bl.px(metrics, _PIN_TITLE_PX))
     if body.title and title_font is not None:
         box = keypad.title
-        _text_left(draw, box, _truncate_to_width(draw, body.title, title_font, box[2] - box[0]), title_font,
-                   GLYPH_RGB, box[0])
+        draw_text_in(draw, box, _truncate_to_width(draw, body.title, title_font, box[2] - box[0]), title_font,
+                     anchor=ANCHOR_LEFT)
     text_font = _load_font(bl.px(metrics, _PIN_TEXT_PX))
     gap = bl.px(metrics, _PIN_LINE_GAP)
     _centred_wrapped(img, keypad.instruction, body.label, text_font, SECONDARY_TEXT_RGB, gap)
@@ -613,7 +570,7 @@ def _body_pin_card(img: Image.Image, metrics: LayoutMetrics, body: Body) -> None
         draw.rounded_rectangle(box, radius=bl.px(metrics, _PIN_BOX_RADIUS), fill=_PIN_BOX_FILL, outline=edge,
                                width=width)
         if i < len(body.digits):
-            _text_centre(draw, box, body.digits[i], digit_font, GLYPH_RGB)
+            draw_text_in(draw, box, body.digits[i], digit_font)
     status = keypad.status
     room = (status[0], status[1] - bl.px(metrics, 6), status[2], card[3] - bl.px(metrics, 4))
     _centred_wrapped(img, status, body.line, text_font, BELL_CRITICAL_RGB if body.failed else SECONDARY_TEXT_RGB,

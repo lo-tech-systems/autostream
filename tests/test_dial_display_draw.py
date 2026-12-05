@@ -781,3 +781,43 @@ class TestUnfinish:
         img = Image.new("RGB", (4, 4))
         assert _unfinish(img, False, False) is img
 
+
+
+class TestDrawText:
+    @staticmethod
+    def _canvas():
+        img = Image.new("RGB", (200, 40), (0, 0, 0))
+        return img, ImageDraw.Draw(img)
+
+    def test_each_anchor_puts_its_edge_or_middle_at_x(self):
+        from dial_display_draw import ANCHOR_CENTRE, ANCHOR_LEFT, ANCHOR_RIGHT, _load_font, draw_text
+        font = _load_font(14)
+        _, draw = self._canvas()
+        w = _text_size(draw, "Volume", font)[0]
+        assert draw_text(draw, "Volume", font, 50, 20, anchor=ANCHOR_LEFT) == (50, 50 + w)
+        assert draw_text(draw, "Volume", font, 150, 20, anchor=ANCHOR_RIGHT) == (150 - w, 150)
+        left, right = draw_text(draw, "Volume", font, 100, 20, anchor=ANCHOR_CENTRE)
+        assert (left, right) == (100 - w // 2, 100 - w // 2 + w)
+
+    def test_it_draws_nothing_for_blank_text_or_no_font(self):
+        from dial_display_draw import _load_font, draw_text
+        img, draw = self._canvas()
+        assert draw_text(draw, "", _load_font(14), 10, 20) is None
+        assert draw_text(draw, "x", None, 10, 20) is None
+        assert not img.getbbox()
+
+    def test_line_height_is_the_font_size_or_the_fallback(self):
+        from dial_display_draw import _load_font, line_height
+        assert line_height(_load_font(14), 99) == 14
+        assert line_height(object(), 99) == 99
+
+
+class TestWrappedEllipsis:
+    def test_a_cut_message_ends_in_the_ascii_ellipsis_only(self):
+        from dial_display_draw import _load_font
+        from dial_display_render_round import _wrapped
+        draw = ImageDraw.Draw(Image.new("RGB", (10, 10)))
+        parts = _wrapped(draw, "one two three four five six seven eight nine ten", _load_font(14), 80, (1, 1, 1), 2)
+        assert len(parts) == 2
+        assert parts[-1][0].endswith("...")
+        assert "…" not in "".join(line for line, _, _ in parts)

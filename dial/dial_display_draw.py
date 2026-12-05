@@ -49,6 +49,13 @@ from dial_display_text import (
     _draw_label,
     _draw_label_right,
     _draw_label_centered,
+    ANCHOR_CENTRE,
+    ANCHOR_LEFT,
+    ANCHOR_RIGHT,
+    draw_text,
+    draw_text_in,
+    line_height,
+    rect_cy,
 )
 
 # Everything this module defines, plus the text primitives it re-exports from
@@ -68,6 +75,13 @@ __all__ = [
     "_draw_label",
     "_draw_label_right",
     "_draw_label_centered",
+    "ANCHOR_CENTRE",
+    "ANCHOR_LEFT",
+    "ANCHOR_RIGHT",
+    "draw_text",
+    "draw_text_in",
+    "line_height",
+    "rect_cy",
     "_LANCZOS",
     "_BOX",
     "_GLYPH_SUPERSAMPLE",

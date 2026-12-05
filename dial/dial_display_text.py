@@ -102,6 +102,57 @@ def _draw_text_safe(
         return False
 
 
+ANCHOR_LEFT = "left"
+ANCHOR_RIGHT = "right"
+ANCHOR_CENTRE = "centre"
+
+
+def rect_cy(rect: tuple[int, int, int, int]) -> int:
+    """The row of pixels through the middle of *rect*."""
+    return (rect[1] + rect[3]) // 2
+
+
+def line_height(font, fallback_px: int) -> int:
+    """The nominal height of a line in *font*: its size, or *fallback_px*
+    for a font object that carries none (the bitmap fallback)."""
+    return getattr(font, "size", fallback_px)
+
+
+def _centred_start(pos: float, extent: int) -> int:
+    """Where a span of *extent* pixels starts when centred on *pos*. An int
+    *pos* names a pixel, so an odd extent leans toward the start; a float is
+    a point between pixels and the start is rounded."""
+    return pos - extent // 2 if isinstance(pos, int) else round(pos - extent / 2)
+
+
+def draw_text(
+    draw: ImageDraw.ImageDraw, text: str, font, x: float, cy: float, colour=GLYPH_RGB, anchor: str = ANCHOR_LEFT,
+) -> "tuple[int, int] | None":
+    """Draw *text* vertically centred on *cy*, anchored at *x* by its left
+    edge, its right edge or its middle (ANCHOR_*), measuring the ink so the
+    glyphs' own bearing does not shift it. Returns the (left, right) span
+    drawn, or None when nothing was: a blank string, a missing font, or a
+    Pillow failure."""
+    measured = _text_size(draw, text, font) if text and font is not None else None
+    if measured is None:
+        return None
+    w, h, (left, top, _, _) = measured
+    x0 = round(x) if anchor == ANCHOR_LEFT else round(x - w) if anchor == ANCHOR_RIGHT else _centred_start(x, w)
+    if not _draw_text_safe(draw, (x0 - left, _centred_start(cy, h) - top), text, font, fill=colour):
+        return None
+    return x0, x0 + w
+
+
+def draw_text_in(
+    draw: ImageDraw.ImageDraw, rect: tuple[int, int, int, int], text: str, font, colour=GLYPH_RGB,
+    anchor: str = ANCHOR_CENTRE,
+) -> "tuple[int, int] | None":
+    """draw_text() on the row through *rect*'s middle, anchored at the
+    rect's left edge, right edge or middle."""
+    x = rect[0] if anchor == ANCHOR_LEFT else rect[2] if anchor == ANCHOR_RIGHT else (rect[0] + rect[2]) // 2
+    return draw_text(draw, text, font, x, rect_cy(rect), colour, anchor)
+
+
 def _truncate_to_width(draw: ImageDraw.ImageDraw, text: str, font, max_w: int) -> str:
     """Shorten *text* so it (plus an ASCII ellipsis when shortened) fits
     within *max_w* pixels in *font*. Returns the unmodified text when it
@@ -313,18 +364,11 @@ def _place_label(draw: ImageDraw.ImageDraw, rect: tuple[int, int, int, int], tex
     or None when nothing could be measured (a blank string, a missing font
     or a Pillow failure): the same degrade-gracefully discipline as
     _draw_text_with_halo()."""
-    if not text or font is None:
-        return None
-    measured = _text_size(draw, text, font)
+    measured = _text_size(draw, text, font) if text and font is not None else None
     if measured is None:
         return None
-    text_w, text_h, bbox = measured
-    left, top, _, _ = bbox
-    cy = (rect[1] + rect[3]) // 2
-    x = x_for(rect, text_w)
-    y = cy - text_h // 2
-    _draw_text_safe(draw, (x - left, y - top), text, font, fill=color)
-    return x
+    span = draw_text(draw, text, font, x_for(rect, measured[0]), rect_cy(rect), color)
+    return None if span is None else span[0]
 
 
 def _draw_label(

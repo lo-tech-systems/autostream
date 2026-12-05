@@ -25,6 +25,7 @@ from dial_display_draw import (
     GLYPH_WIFI,
     _LANCZOS,
     _MUTE_GLYPH_BOX_FRACTION,
+    ANCHOR_RIGHT,
     _centred_box,
     _draw_bell,
     _draw_glyph,
@@ -33,13 +34,12 @@ from dial_display_draw import (
     _draw_label_right,
     _draw_minus_glyph,
     _draw_plus_glyph,
-    _draw_text_safe,
     _draw_text_with_halo,
     _fit_value_lines,
     _load_font,
-    _text_size,
     _tone,
     _truncate_to_width,
+    draw_text,
 )
 from dial_display_palette import (
     ARMED_LABEL_RGB,
@@ -186,14 +186,9 @@ def _draw_volume_cluster(
 
     x_icon = rect[2] - pad - icon
     if volume is not None and font is not None:
-        text = str(volume)
-        measured = _text_size(draw, text, font)
-        if measured is not None:
-            text_w, text_h, bbox = measured
-            left, top, _, _ = bbox
-            x_text = rect[2] - pad - text_w
-            if _draw_text_safe(draw, (x_text - left, cy - text_h // 2 - top), text, font):
-                x_icon = x_text - gap - icon
+        span = draw_text(draw, str(volume), font, rect[2] - pad, cy, anchor=ANCHOR_RIGHT)
+        if span is not None:
+            x_icon = span[0] - gap - icon
 
     icon_box = (x_icon, cy - icon // 2, x_icon + icon, cy - icon // 2 + icon)
     _draw_glyph(frame, icon_box, GLYPH_SPEAKER, supersample=metrics.supersample)
