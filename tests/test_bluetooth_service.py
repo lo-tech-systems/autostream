@@ -1075,7 +1075,7 @@ class TestGetStatusWrapsPumpState:
         assert service._get_status()["pump_source_active"] is False
         service.pump.locked_out = True
         assert service._get_status()["loopback_locked_out"] is True
-        assert service._get_status()["version"] == svc.BLUETOOTH_SERVICE_VERSION == "0.7.0"
+        assert service._get_status()["version"] == svc.BLUETOOTH_SERVICE_VERSION == "0.7.1"
 
 
 class TestSigtermAndStop:

@@ -74,7 +74,7 @@ DEFAULT_SOCKET_PATH = "/run/autostream-bluetooth/bluetooth.sock"
 # started). Kept in sync with the daemon's own copy
 # (platform/bluetooth_service.py's BLUETOOTH_SERVICE_VERSION) -- both must
 # be bumped together.
-BLUETOOTH_SERVICE_VERSION = "0.7.0"
+BLUETOOTH_SERVICE_VERSION = "0.7.1"
 
 # The platform log level mapped to the daemon's four levels.
 BLUETOOTH_LOG_LEVELS = {

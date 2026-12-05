@@ -231,7 +231,7 @@ class TestDispatchStatus:
         srv = FakeServer()
         del srv._status["version"]
         r = dispatch(_req({"cmd": "status"}), srv)
-        assert r["version"] == "0.7.0"
+        assert r["version"] == "0.7.1"
 
     def test_status_adapter_blocked_passthrough(self):
         srv = FakeServer()
