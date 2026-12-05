@@ -317,7 +317,7 @@ def test_assert_on_loop_fails_off_loop_thread(fake_loop):
 # ── RecoveryLog: "first success after failure" recovery WARNING ───────────
 #
 # Shared by the bluetooth daemon's retry loops (BlueZ adapter attach in
-# bluetooth_service.py, loopback playback open in bluetooth_pump.py) so an
+# bluetooth_attach.py, loopback playback open in bluetooth_pump.py) so an
 # operator reading WARN-level logs sees a failing condition clear, not just
 # the failure stream that already logs at WARNING.
 

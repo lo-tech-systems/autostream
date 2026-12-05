@@ -304,3 +304,22 @@ class TestTransportSignals:
         holder["mac"] = OTHER
         m.handle(source_mod.EV_ADOPT, OTHER)
         assert pump.sets[-1] == (_dev(OTHER), 48000)
+
+    def test_adapter_loss_removes_every_recorded_transport(self):
+        m, pump, _ = _source()
+        m.on_transport(P_PAIRED, PAIRED, ACTIVE, 44100, "SBC")
+        assert m.state == source_mod.SOURCE_LIVE
+        m.on_adapter_lost()
+        assert m.state == source_mod.SOURCE_SILENT
+        assert m.active_transport() is None
+        assert pump.source is None
+
+    def test_after_adapter_loss_a_new_transport_going_idle_is_heard(self):
+        m, pump, _ = _source()
+        m.on_transport(P_PAIRED, PAIRED, ACTIVE, 44100, "SBC")
+        m.on_adapter_lost()
+        m.on_transport(P_PAIRED_2, PAIRED, ACTIVE, 44100, "SBC")
+        assert m.state == source_mod.SOURCE_LIVE
+        m.on_transport(P_PAIRED_2, PAIRED, IDLE)
+        assert m.state == source_mod.SOURCE_SILENT
+        assert pump.source is None

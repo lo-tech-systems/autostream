@@ -113,6 +113,10 @@ class TransportRegistry:
                 return entry
         return None
 
+    def paths(self) -> list:
+        """Every recorded object path."""
+        return list(self._paths)
+
     # ---- by device ----
 
     def track(self, event: str, mac: str, rate: Optional[int]) -> None:
@@ -208,6 +212,13 @@ class AudioSourceMachine:
         if not mac:
             return
         self.handle(_TRANSPORT_EVENTS[state], mac, rate)
+
+    def on_adapter_lost(self) -> None:
+        """The adapter went, and its transport objects with it. BlueZ
+        reports each removed when a dongle is pulled; nothing does when
+        bluetoothd leaves the bus, so remove what is still recorded."""
+        for path in self._transports.paths():
+            self.on_transport(path, None, bluez_mod.TRANSPORT_REMOVED)
 
     def handle(self, event: str, mac: Optional[str] = None, rate: Optional[int] = None) -> None:
         mac = mac.upper() if mac else None

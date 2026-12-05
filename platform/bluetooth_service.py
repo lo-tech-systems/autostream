@@ -17,10 +17,11 @@ the pieces, owns persistence and startup wiring, turns D-Bus signals into
 machine events and runs the actions the machines return. Each sibling has
 one job: ``bluetooth_window.py`` the pairing window machine,
 ``bluetooth_devices.py`` its device list, ``bluetooth_agent.py`` the pairing
-accept/refuse policy, ``bluetooth_adapter_mode.py`` the adapter's
-discoverable/pairable writes, ``bluetooth_commands.py`` the BlueZ work queue
-and the multi-step BlueZ ops, ``bluetooth_bluez.py`` the one place that
-talks to BlueZ, ``bluetooth_pump.py`` the loopback feeder,
+accept/refuse policy, ``bluetooth_attach.py`` when to attach an adapter,
+``bluetooth_adapter_mode.py`` the adapter's discoverable/pairable writes,
+``bluetooth_commands.py`` the BlueZ work queue and the multi-step BlueZ
+ops, ``bluetooth_bluez.py`` the one place that talks to BlueZ,
+``bluetooth_pump.py`` the loopback feeder,
 ``bluetooth_source.py`` which transport it copies from,
 ``bluetooth_socket.py`` the control socket, and ``bluetooth_protocol.py`` its
 wire contract. Every sibling module is
@@ -50,6 +51,7 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
 import bluetooth_bluez as bluez_mod
+import bluetooth_attach as attach_mod
 import bluetooth_adapter_mode as mode_mod
 import bluetooth_agent as agent_mod
 import bluetooth_commands as cmd_mod
@@ -65,11 +67,9 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_STATE_PATH = "/var/lib/autostream/bluetooth.json"
 
-# Timers (seconds). The pairing window's limits live in bluetooth_window.
+# Timers (seconds). The pairing window's limits live in bluetooth_window,
+# the adapter retry's in bluetooth_attach.
 TICK_INTERVAL_SECONDS = 1.0
-# Adapter-absent degradation: how often the tick loop
-# retries attaching to BlueZ when no adapter was found at startup.
-ADAPTER_RETRY_INTERVAL_SECONDS = 30
 
 
 LINK_DISCONNECTED = "disconnected"
@@ -580,6 +580,7 @@ class BluetoothStateMachine:
         self._assert_on_loop()
         self._window_event(window_mod.ADAPTER_LOST)
         self.on_link_state_changed(self._paired_mac or "", False)
+        self.source.on_adapter_lost()
 
     def _window_event(self, event: str, **args) -> Optional[str]:
         outcome = self.window.handle(event, self._clock(), **args)
@@ -877,20 +878,18 @@ class BluetoothService:
 
         self._bluez: Optional["bluez_mod.BluezClient"] = None
         self._ops: Optional[BluetoothOps] = None
-        self._dbus = None  # bound once dbus is importable (start()); reused by retries
+        self._dbus = None  # bound once dbus is importable (start()); used for the agent
         self.state_machine: Optional[BluetoothStateMachine] = None
         self.pump: Optional[pump_mod.LoopbackPump] = None
         self.control_server: Optional[socket_mod.BluetoothControlServer] = None
 
-        # Adapter-absent degradation.
-        self._bluez_ready = False
-        self._subscribed = False
-        self._last_adapter_retry: Optional[float] = None
-        self._agent = None
-        # True when the most recent attach attempt found an adapter it could
-        # not power on/prepare (distinct from no adapter being found at all).
-        self._adapter_blocked = False
-        self._adapter_recovery_log = loop_mod.RecoveryLog("BlueZ adapter attach")
+        # Adapter attach: the machine decides when to try; _begin_attach tries.
+        self._attach = attach_mod.AttachMachine(
+            start_attempt=self._begin_attach,
+            on_attached=self._on_attached,
+            on_detached=self._on_detached,
+        )
+        self._agent = None  # the pairing agent's D-Bus object, made once
 
         self._tick_source_id: Optional[int] = None
         self._glib_loop = None
@@ -988,7 +987,7 @@ class BluetoothService:
         # coordinator watches this to bounce the monitor's inputs and force
         # renegotiation when the lockout persists.
         status["loopback_locked_out"] = self.pump.playback_locked_out() if self.pump is not None else False
-        status["adapter_blocked"] = self._adapter_blocked
+        status["adapter_blocked"] = self._attach.blocked()
         status["version"] = proto_mod.BLUETOOTH_SERVICE_VERSION
         # Additive: the feed, servo and counter fields of the pump's last
         # published snapshot (see LoopbackPump.status).
@@ -1016,13 +1015,6 @@ class BluetoothService:
         if name:
             self.state_machine.on_device_name(mac, str(name))
 
-    def _on_adapter_lost(self) -> None:
-        """The attached adapter went away: close any window, report the
-        adapter missing, and let the tick retry the attach."""
-        self.state_machine.on_adapter_lost()
-        self._bluez_ready = False
-        self._last_adapter_retry = None
-
     def _on_tick(self) -> bool:
         """``GLib.timeout_add_seconds`` callback: drives the pairing
         window's limits. Runs on the loop
@@ -1033,116 +1025,67 @@ class BluetoothService:
             self.state_machine.tick()
         except Exception:
             logger.exception("bluetooth service: error in tick loop")
-        if not self._bluez_ready:
-            self._maybe_retry_adapter()
-        return True
-
-    def _maybe_retry_adapter(self) -> None:
-        """Adapter-absent degradation: retried from
-        the tick callback every ADAPTER_RETRY_INTERVAL_SECONDS until an adapter
-        appears — a missing/late-starting adapter must not crash-loop the
-        unit; the control socket and zero-fill pump are already up."""
-        now = time.monotonic()
-        if (self._last_adapter_retry is not None
-                and now - self._last_adapter_retry < ADAPTER_RETRY_INTERVAL_SECONDS):
-            return
-        self._last_adapter_retry = now
         try:
-            self._try_connect_bluez()
+            self._attach.tick()
         except Exception:
             logger.exception("bluetooth service: error retrying BlueZ adapter connect")
+        return True
 
-    def _register_agent(self) -> None:
-        """Create the agent once and register it with BlueZ. On a later
-        attach (a dongle back) only the registration is repeated; BlueZ
-        answers AlreadyExists when it still holds it."""
-        dbus = self._dbus
-        if self._agent is None:
-            sm = self.state_machine
-            policy = agent_mod.PairingPolicy(
-                window_open=sm.window_open,
-                adopting=sm.adopting,
-                paired_mac=sm.trusted_mac,
-                provisional_macs=sm.provisional_macs,
-                mark_provisional=sm.mark_provisional,
-            )
-            agent_class = agent_mod.build_agent_class(dbus)
-            self._agent = agent_class(dbus.SystemBus(), agent_mod.AGENT_PATH, policy)
-        agent_manager = dbus.Interface(
-            dbus.SystemBus().get_object(bluez_mod.BLUEZ_SERVICE, bluez_mod.AGENT_MANAGER_PATH),
-            bluez_mod.AGENT_MANAGER_IFACE,
-        )
-        try:
-            agent_manager.RegisterAgent(agent_mod.AGENT_PATH, agent_mod.AGENT_CAPABILITY,
-                                         timeout=self._call_timeout)
-        except Exception as e:
-            if "AlreadyExists" not in str(e):
-                raise
-        agent_manager.RequestDefaultAgent(agent_mod.AGENT_PATH, timeout=self._call_timeout)
-
-    def _try_connect_bluez(self) -> bool:
-        """Attempt to attach to BlueZ and, on success, complete the agent
-        registration + signal wiring that requires a live adapter. Idempotent
-        once already attached; safe to call repeatedly (startup, retries,
-        and after the adapter was lost).
-        """
-        if self._bluez_ready:
-            return True
-
-        bluez = self._bluez or bluez_mod.BluezClient(call_timeout=self._call_timeout)
-        try:
-            bluez.connect()
-            bluez.power_on()
-        except bluez_mod.BluezUnavailable as e:
-            self._adapter_recovery_log.fail(time.monotonic())
-            logger.warning(
-                "bluetooth service: BlueZ adapter not available yet (%s); will retry every %ds",
-                e, ADAPTER_RETRY_INTERVAL_SECONDS,
-            )
-            self._adapter_blocked = False
-            return False
-        except Exception as e:
-            # An adapter was found (connect() succeeded) but a later step in
-            # this sequence raised — most commonly a plain D-Bus exception
-            # from Powered=True (an rfkill soft-block or similar adapter
-            # fault). This must degrade exactly like the adapter-absent case
-            # above rather than propagate: the 30s retry this method is
-            # already called from owns recovery, and the caller (including
-            # the very first attach attempt made from start()) must never be
-            # allowed to crash the process over an adapter that exists but
-            # cannot currently be used.
-            self._adapter_recovery_log.fail(time.monotonic())
-            logger.warning(
-                "bluetooth service: BlueZ adapter present but could not be powered/prepared "
-                "(rfkill block?): %s; will retry every %ds",
-                e, ADAPTER_RETRY_INTERVAL_SECONDS,
-            )
-            self._adapter_blocked = True
-            return False
-
-        self._adapter_blocked = False
-        self._bluez = bluez
-        self._ops.set_bluez(bluez)
-
-        self._register_agent()
-
-        if not self._subscribed:
+    def _begin_attach(
+        self,
+        on_result: Callable[[str, Optional[Exception]], None],
+        is_stale: Callable[[], bool],
+    ) -> None:
+        """One attach attempt, for the attach machine. The first time, open
+        the system bus and wire BlueZ's signals (calls to the bus daemon
+        only; the receivers serve every later attach, and hear an adapter
+        removed while it is being attached). Then run the attach op, every
+        step of which is asynchronous: the loop never waits for bluetoothd."""
+        if self._bluez is None:
+            bluez = bluez_mod.BluezClient(call_timeout=self._call_timeout)
+            bluez.open_bus()
             bluez.subscribe(
                 on_device_found=self.state_machine.on_device_found,
                 on_props_changed=self._on_props_changed,
                 on_transport=self._on_transport,
                 on_device_removed=self.state_machine.on_device_removed,
-                on_adapter_lost=self._on_adapter_lost,
+                on_adapter_lost=self._attach.lost,
+                on_adapter_added=self._attach.adapter_added,
             )
-            self._subscribed = True
+            self._bluez = bluez
+        self._ensure_agent()
+        cmd_mod.AttachAdapterOp(
+            self._bluez, agent_mod.AGENT_PATH, agent_mod.AGENT_CAPABILITY, on_result, is_stale,
+        ).start()
 
+    def _ensure_agent(self) -> None:
+        """The pairing agent's D-Bus object, made once; every attach
+        registers it with BlueZ again."""
+        if self._agent is not None:
+            return
+        sm = self.state_machine
+        policy = agent_mod.PairingPolicy(
+            window_open=sm.window_open,
+            adopting=sm.adopting,
+            paired_mac=sm.trusted_mac,
+            provisional_macs=sm.provisional_macs,
+            mark_provisional=sm.mark_provisional,
+        )
+        agent_class = agent_mod.build_agent_class(self._dbus)
+        self._agent = agent_class(self._dbus.SystemBus(), agent_mod.AGENT_PATH, policy)
+
+    def _on_attached(self) -> None:
+        """The attach op succeeded: its adapter goes into use, the ops drive
+        it, the state machine hears of it (the window closes and the
+        adapter rests) and the startup snapshot is asked for."""
+        self._bluez.use_found_adapter()
+        self._ops.set_bluez(self._bluez)
         self.state_machine.on_attach()
         self._sync_startup_state()
 
-        self._bluez_ready = True
-        self._adapter_recovery_log.ok(time.monotonic())
-        logger.info("bluetooth service: BlueZ adapter attached")
-        return True
+    def _on_detached(self) -> None:
+        """The adapter in use went: close any window, drop the link."""
+        self.state_machine.on_adapter_lost()
 
     def start(self) -> None:
         import dbus
@@ -1187,7 +1130,7 @@ class BluetoothService:
         )
         self.control_server.start()
 
-        self._try_connect_bluez()
+        self._attach.begin()
 
         self._tick_source_id = GLib.timeout_add_seconds(int(TICK_INTERVAL_SECONDS), self._on_tick)
 
@@ -1200,8 +1143,7 @@ class BluetoothService:
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, self._on_sigterm)
 
         self._glib_loop = GLib.MainLoop()
-        logger.info("autostream_bluetooth %s started (adapter_present=%s)",
-                    proto_mod.BLUETOOTH_SERVICE_VERSION, self._bluez_ready)
+        logger.info("autostream_bluetooth %s started", proto_mod.BLUETOOTH_SERVICE_VERSION)
         self._glib_loop.run()
 
     def _disconnect_on_shutdown(self) -> None:

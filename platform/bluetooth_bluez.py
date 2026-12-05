@@ -8,11 +8,14 @@ daemon, mirroring wifi_nm.py's "one module invokes the external stack"
 convention: every method that reaches BlueZ is
 bounded by an explicit D-Bus call timeout, so there is no unbounded D-Bus
 code path.
-Calls made while the daemon serves are the asynchronous form, answered by
-reply and error handlers on the loop; the synchronous calls left are those
-of attaching an adapter and of shutdown.
+Calls made while the daemon serves, attaching an adapter included, are the
+asynchronous form, answered by reply and error handlers on the loop; the
+synchronous calls left are those of shutdown, and opening the bus once,
+which reaches only the bus daemon. Proxies are addressed to the bus name
+that owns BlueZ now, learnt from a watch on ``org.bluez``, so building one
+never asks the bus daemon for the owner nor starts bluetoothd and waits.
 
-``python3-dbus`` is imported lazily (inside ``BluezClient.connect()``, not at
+``python3-dbus`` is imported lazily (inside ``BluezClient.open_bus()``, not at
 module import time) because dev machines and the WSL test runner do not have
 it installed. The pure helpers at module level (MAC validation, scan-result
 filtering/parsing, device-path <-> MAC translation) have no dbus dependency
@@ -37,10 +40,16 @@ PROPERTIES_IFACE = "org.freedesktop.DBus.Properties"
 AGENT_MANAGER_PATH = "/org/bluez"
 AGENT_MANAGER_IFACE = "org.bluez.AgentManager1"
 
+# The bus daemon, which answers for the names on the bus.
+DBUS_SERVICE = "org.freedesktop.DBus"
+DBUS_PATH = "/org/freedesktop/DBus"
+DBUS_IFACE = "org.freedesktop.DBus"
+
 # Every D-Bus call is bounded (family convention, cf. wifi_nm.NMClient).
 DEFAULT_CALL_TIMEOUT = 10.0      # adapter/property/discovery calls
 DEFAULT_PAIR_TIMEOUT = 30.0      # Device1.Pair() — the cap on a tapped device's pairing
 DEFAULT_CONNECT_TIMEOUT = 15.0   # Device1.Connect() / Disconnect()
+DEFAULT_START_TIMEOUT = 25.0     # StartServiceByName: libdbus's default, which bounded it before
 
 
 def is_valid_mac(mac: str) -> bool:
@@ -363,14 +372,20 @@ def _is_does_not_exist(error: Exception) -> bool:
     return "DoesNotExist" in str(error).replace(" ", "")
 
 
+def _has_no_owner(error: Exception) -> bool:
+    """True when *error* is the bus daemon's NameHasNoOwner: nobody owns
+    the name."""
+    return "NameHasNoOwner" in str(error)
+
+
 class BluezClient:
     """All BlueZ D-Bus interaction for the autostream_bluetooth daemon.
 
     Every method is bounded by an explicit timeout. dbus is imported lazily
-    on first use (``connect()``) so this module stays importable — and its
+    on first use (``open_bus()``) so this module stays importable — and its
     pure helpers testable — on systems without the D-Bus stack.
 
-    ``connect()`` must be called after ``dbus.mainloop.glib.DBusGMainLoop``
+    ``open_bus()`` must be called after ``dbus.mainloop.glib.DBusGMainLoop``
     has been installed as the default main loop (bluetooth_service.py does
     this before constructing the client) so signal callbacks are delivered
     on the GLib loop the service runs.
@@ -387,25 +402,57 @@ class BluezClient:
         self._bus = None
         self._adapter_path: Optional[str] = None
         self._adapter_kind: Optional[str] = None
+        # Who owns org.bluez now ("" for nobody, or not known yet), and the
+        # adapter an attach found but has not put in use.
+        self._owner = ""
+        self._found_path: Optional[str] = None
+        self._found_kind: Optional[str] = None
 
         self._on_device_found: Optional[Callable[[dict], None]] = None
         self._on_props_changed: Optional[Callable[[str, dict], None]] = None
         self._on_transport: Optional[Callable[..., None]] = None
         self._on_device_removed: Optional[Callable[[str], None]] = None
         self._on_adapter_lost: Optional[Callable[[], None]] = None
+        self._on_adapter_added: Optional[Callable[[], None]] = None
 
     # ---- setup ----
 
-    def connect(self) -> None:
+    def open_bus(self) -> None:
+        """Connect to the system bus and watch who owns BlueZ's name. Once,
+        at the first attach; synchronous, but it reaches only the bus
+        daemon, never bluetoothd."""
         dbus = _import_dbus()
         self._dbus = dbus
         self._bus = dbus.SystemBus()
-        self._adapter_path = self._find_adapter_path()
-        if self._adapter_path is None:
-            raise BluezUnavailable("No BlueZ adapter found")
-        logger.info(
-            "Using BlueZ adapter at %s (kind=%s)", self._adapter_path, self._adapter_kind
-        )
+        self._bus.watch_name_owner(BLUEZ_SERVICE, self._owner_is)
+
+    def _owner_is(self, owner) -> None:
+        """News of who owns BlueZ's name, from the watch or an answer to
+        ``bluez_owner_async``; the bus daemon sends both in order. When the
+        owner BlueZ had changes, that bluetoothd has gone, and its adapter
+        with it."""
+        owner = str(owner or "")
+        gone = bool(self._owner) and owner != self._owner
+        self._owner = owner
+        if gone:
+            logger.warning("BlueZ left the system bus")
+            self._lose_adapter()
+
+    def _lose_adapter(self) -> None:
+        self._adapter_path = None
+        self._adapter_kind = None
+        self._found_path = None
+        self._found_kind = None
+        if self._on_adapter_lost:
+            self._on_adapter_lost()
+
+    def _object(self, path: str):
+        """A proxy for BlueZ's object at *path*, addressed to the bus name
+        that owns BlueZ now: building it asks the bus daemon nothing.
+        Raises ``BluezUnavailable`` when BlueZ is not on the bus."""
+        if not self._owner:
+            raise BluezUnavailable("BlueZ is not running")
+        return self._bus.get_object(self._owner, path)
 
     @property
     def adapter_present(self) -> bool:
@@ -418,33 +465,121 @@ class BluezClient:
         return self._adapter_kind
 
     def _object_manager(self):
-        return self._dbus.Interface(
-            self._bus.get_object(BLUEZ_SERVICE, "/"), OBJECT_MANAGER_IFACE
-        )
+        return self._dbus.Interface(self._object("/"), OBJECT_MANAGER_IFACE)
 
-    def _find_adapter_path(self) -> Optional[str]:
-        objects = self._object_manager().GetManagedObjects(
-            dbus_interface=OBJECT_MANAGER_IFACE, timeout=self._call_timeout
-        )
-        adapter_paths = [str(path) for path, ifaces in objects.items() if ADAPTER_IFACE in ifaces]
-        chosen = choose_adapter_path(adapter_paths, self._sysfs_reader)
-        self._adapter_kind = adapter_kind_for_path(chosen, self._sysfs_reader) if chosen else None
-        return chosen
+    def _agent_manager(self):
+        return self._dbus.Interface(self._object(AGENT_MANAGER_PATH), AGENT_MANAGER_IFACE)
 
     def _device_path(self, mac: str) -> str:
         return f"{self._adapter_path}/{mac_to_object_suffix(mac)}"
 
     def _props_iface(self, path: str):
-        return self._dbus.Interface(
-            self._bus.get_object(BLUEZ_SERVICE, path), PROPERTIES_IFACE
+        return self._dbus.Interface(self._object(path), PROPERTIES_IFACE)
+
+    # ---- attaching an adapter (bluetooth_commands.AttachAdapterOp) ----
+
+    def bluez_owner_async(
+        self, on_owner: Callable[[str], None], on_error: Callable[[Exception], None],
+    ) -> None:
+        """Ask the bus daemon who owns BlueZ's name: ``on_owner(name)``,
+        "" when nobody does. The answer is recorded as the owner."""
+        def _reply(owner) -> None:
+            self._owner_is(owner)
+            on_owner(self._owner)
+
+        def _error(e: Exception) -> None:
+            if _has_no_owner(e):
+                self._owner_is("")
+                on_owner("")
+            else:
+                on_error(e)
+
+        self._bus.call_async(
+            DBUS_SERVICE, DBUS_PATH, DBUS_IFACE, "GetNameOwner", "s", (BLUEZ_SERVICE,),
+            _reply, _error, timeout=self._call_timeout,
         )
+
+    def start_bluez_async(
+        self, on_started: Callable[[], None], on_error: Callable[[Exception], None],
+    ) -> None:
+        """Ask the bus daemon to start bluetoothd (D-Bus activation), as
+        building a proxy by name used to, without waiting for it."""
+        self._bus.call_async(
+            DBUS_SERVICE, DBUS_PATH, DBUS_IFACE, "StartServiceByName", "su", (BLUEZ_SERVICE, 0),
+            lambda _reply: on_started(), on_error, timeout=DEFAULT_START_TIMEOUT,
+        )
+
+    def find_adapter_async(
+        self, on_found: Callable[[], None], on_error: Callable[[Exception], None],
+    ) -> None:
+        """Async GetManagedObjects, then the adapter to use (a USB one over
+        the onboard radio), kept as found until ``use_found_adapter`` puts
+        it in use. No adapter is ``BluezUnavailable`` through *on_error*."""
+        self._found_path = None
+        self._found_kind = None
+        self._object_manager().GetManagedObjects(
+            dbus_interface=OBJECT_MANAGER_IFACE,
+            reply_handler=_converting(self._choose_adapter, lambda _none: on_found(), on_error),
+            error_handler=on_error,
+            timeout=self._call_timeout,
+        )
+
+    def _choose_adapter(self, objects: dict) -> None:
+        paths = [str(path) for path, ifaces in objects.items() if ADAPTER_IFACE in ifaces]
+        chosen = choose_adapter_path(paths, self._sysfs_reader)
+        if chosen is None:
+            raise BluezUnavailable("No BlueZ adapter found")
+        self._found_path = chosen
+        self._found_kind = adapter_kind_for_path(chosen, self._sysfs_reader)
+        logger.info("Using BlueZ adapter at %s (kind=%s)", chosen, self._found_kind)
+
+    def power_on_async(
+        self, on_success: Callable[[], None], on_error: Callable[[Exception], None],
+    ) -> None:
+        """Async Powered=True on the adapter found. Raises at once when
+        none was found."""
+        if self._found_path is None:
+            raise BluezUnavailable("No BlueZ adapter found")
+        self._props_iface(self._found_path).Set(
+            ADAPTER_IFACE, "Powered", True,
+            reply_handler=lambda: on_success(), error_handler=on_error,
+            timeout=self._call_timeout,
+        )
+
+    def register_agent_async(
+        self, path: str, capability: str, on_success: Callable[[], None],
+        on_error: Callable[[Exception], None],
+    ) -> None:
+        """Async AgentManager1.RegisterAgent; AlreadyExists (BlueZ still
+        holds it from an earlier attach) is success."""
+        def _on_error(e: Exception) -> None:
+            if "AlreadyExists" in str(e):
+                on_success()
+            else:
+                on_error(e)
+
+        self._agent_manager().RegisterAgent(
+            path, capability,
+            reply_handler=lambda: on_success(), error_handler=_on_error,
+            timeout=self._call_timeout,
+        )
+
+    def request_default_agent_async(
+        self, path: str, on_success: Callable[[], None], on_error: Callable[[Exception], None],
+    ) -> None:
+        self._agent_manager().RequestDefaultAgent(
+            path, reply_handler=lambda: on_success(), error_handler=on_error,
+            timeout=self._call_timeout,
+        )
+
+    def use_found_adapter(self) -> None:
+        """Put the adapter found by ``find_adapter_async`` in use:
+        ``adapter_present`` is True from here until it goes."""
+        self._adapter_path, self._adapter_kind = self._found_path, self._found_kind
+        self._found_path = None
+        self._found_kind = None
 
     # ---- adapter control ----
-
-    def power_on(self) -> None:
-        self._props_iface(self._adapter_path).Set(
-            ADAPTER_IFACE, "Powered", True, timeout=self._call_timeout
-        )
 
     def _boxed_adapter_value(self, name: str, value):
         """*value* boxed as the D-Bus type BlueZ expects for Adapter1.*name*."""
@@ -482,9 +617,7 @@ class BluezClient:
         )
 
     def _adapter_iface(self):
-        return self._dbus.Interface(
-            self._bus.get_object(BLUEZ_SERVICE, self._adapter_path), ADAPTER_IFACE
-        )
+        return self._dbus.Interface(self._object(self._adapter_path), ADAPTER_IFACE)
 
     def stop_discovery(self) -> None:
         try:
@@ -525,9 +658,7 @@ class BluezClient:
     # ---- device ops ----
 
     def _device_iface(self, mac: str):
-        return self._dbus.Interface(
-            self._bus.get_object(BLUEZ_SERVICE, self._device_path(mac)), DEVICE_IFACE
-        )
+        return self._dbus.Interface(self._object(self._device_path(mac)), DEVICE_IFACE)
 
     def disconnect_device(self, mac: str, timeout: float = DEFAULT_CONNECT_TIMEOUT) -> None:
         self._device_iface(mac).Disconnect(timeout=timeout)
@@ -741,6 +872,7 @@ class BluezClient:
         on_transport: Callable[..., None],
         on_device_removed: Callable[[str], None],
         on_adapter_lost: Callable[[], None],
+        on_adapter_added: Callable[[], None],
     ) -> None:
         """Register InterfacesAdded/InterfacesRemoved/PropertiesChanged
         handlers feeding the state machine. Call once: the receivers live on
@@ -759,14 +891,17 @@ class BluezClient:
         ``codec`` are the negotiated values when known (see
         ``transport_codec_and_rate()``), else ``None``.
         ``on_device_removed(mac)`` fires when BlueZ drops a Device1 object,
-        and ``on_adapter_lost()`` when the attached adapter disappears (a
-        dongle pulled), after which ``adapter_present`` is False.
+        and ``on_adapter_lost()`` when the adapter in use or the one being
+        attached disappears (a dongle pulled, or bluetoothd left the bus),
+        after which ``adapter_present`` is False; ``on_adapter_added()`` when
+        BlueZ announces an adapter (an object gains ``Adapter1``).
         """
         self._on_device_found = on_device_found
         self._on_props_changed = on_props_changed
         self._on_transport = on_transport
         self._on_device_removed = on_device_removed
         self._on_adapter_lost = on_adapter_lost
+        self._on_adapter_added = on_adapter_added
 
         self._bus.add_signal_receiver(
             self._handle_interfaces_added,
@@ -790,6 +925,8 @@ class BluezClient:
 
     def _handle_interfaces_added(self, path, interfaces) -> None:
         path = str(path)
+        if ADAPTER_IFACE in interfaces and self._on_adapter_added:
+            self._on_adapter_added()
         if DEVICE_IFACE in interfaces and self._on_device_found:
             props = _plain(interfaces[DEVICE_IFACE])
             device = parse_device_props(path, props)
@@ -807,12 +944,9 @@ class BluezClient:
             mac = mac_from_path(path)
             if mac:
                 self._on_device_removed(mac)
-        if ADAPTER_IFACE in interfaces and path == self._adapter_path:
+        if ADAPTER_IFACE in interfaces and path in (self._adapter_path, self._found_path):
             logger.warning("BlueZ adapter %s removed", path)
-            self._adapter_path = None
-            self._adapter_kind = None
-            if self._on_adapter_lost:
-                self._on_adapter_lost()
+            self._lose_adapter()
 
     def _handle_props_changed(self, interface, changed, invalidated, path=None) -> None:
         path = str(path)

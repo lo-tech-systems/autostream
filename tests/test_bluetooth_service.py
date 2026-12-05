@@ -29,6 +29,7 @@ for _p in (REPO_ROOT / "platform",):
         sys.path.insert(0, _s)
 
 import bluetooth_bluez as bluez_mod  # noqa: E402
+import bluetooth_attach as attach_mod  # noqa: E402
 import bluetooth_loop as loop_mod  # noqa: E402
 import bluetooth_devices as dev_mod  # noqa: E402
 import bluetooth_pump as pump_mod  # noqa: E402
@@ -504,6 +505,14 @@ class TestAttachAndAdapterLoss:
         assert machine.window_poll()["last_close"]["reason"] == win.REASON_ADAPTER_LOST
         assert not any(c[0] == "start_remove_devices" for c in ops.calls)
         assert machine.get_status()["adapter_present"] is False
+
+    def test_adapter_loss_empties_the_transport_record(self, tmp_path):
+        machine, _, _ = _make_machine(tmp_path, paired=MAC_A)
+        machine.on_link_state_changed(MAC_A, True)
+        path = "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01/sep1/fd0"
+        machine.on_transport(path, MAC_A, bluez_mod.TRANSPORT_ACTIVE, 44100, "SBC")
+        machine.on_adapter_lost()
+        assert machine.active_transport() is None
 
 
 class TestForget:
@@ -1518,7 +1527,7 @@ class TestSigtermAndStop:
 
 
 # ---------------------------------------------------------------------------
-# Adapter-absent degradation and re-attach
+# Adapter attach, through the service
 # ---------------------------------------------------------------------------
 
 class _DummyAgent:
@@ -1526,37 +1535,140 @@ class _DummyAgent:
         self.policy = policy
 
 
-class _FakeAgentManager:
-    def __init__(self) -> None:
-        self.registrations = 0
-        self.already = False
-
-    def RegisterAgent(self, *args, **kwargs) -> None:
-        self.registrations += 1
-        if self.already:
-            raise RuntimeError("org.bluez.Error.AlreadyExists")
-
-    def RequestDefaultAgent(self, *args, **kwargs) -> None:
-        pass
-
-
 class _FakeDbusModule:
-    def __init__(self) -> None:
-        self.agent_manager = _FakeAgentManager()
-
     def SystemBus(self):
-        return _FakeBus()
-
-    def Interface(self, obj, iface):
-        return self.agent_manager
-
-
-class _FakeBus:
-    def get_object(self, service, path):
         return object()
 
 
-def _bare_service(tmp_path):
+def _deliver(on_ok, on_error, result) -> None:
+    if isinstance(result, Exception):
+        on_error(result)
+    else:
+        on_ok(*result)
+
+
+class _AttachClient:
+    """A BluezClient for the attach path. Each attach step is answered at
+    once as scripted, or, with ``held`` set, kept until ``release()``. The
+    calls the attach itself starts (adapter writes, bond sweep, snapshot,
+    discovery) answer at once."""
+
+    def __init__(self, call_timeout=10.0) -> None:
+        self.adapter_present = False
+        self.adapter_kind = None
+        self.owner = ":1.5"
+        self.no_adapter = 0       # attempts left that find no adapter
+        self.power_faults = 0     # attempts left whose power-on is refused
+        self.held = False
+        self.steps: list = []
+        self.waiting: list = []
+        self.subscriptions = 0
+        self.registrations = 0
+        self.agent = None
+        self.on_lost = None
+        self.on_added = None
+        self.writes: list = []
+
+    def open_bus(self) -> None:
+        pass
+
+    def subscribe(self, **kwargs) -> None:
+        assert set(kwargs) == {"on_device_found", "on_props_changed", "on_transport",
+                               "on_device_removed", "on_adapter_lost", "on_adapter_added"}
+        self.subscriptions += 1
+        self.on_lost = kwargs["on_adapter_lost"]
+        self.on_added = kwargs["on_adapter_added"]
+
+    def _step(self, name, on_ok, on_error, result=()) -> None:
+        self.steps.append(name)
+        if self.held:
+            self.waiting.append((on_ok, on_error, result))
+        else:
+            _deliver(on_ok, on_error, result)
+
+    def release(self) -> None:
+        """Answer the oldest held step as scripted."""
+        _deliver(*self.waiting.pop(0))
+
+    def bluez_owner_async(self, on_owner, on_error) -> None:
+        self._step("owner", on_owner, on_error, (self.owner,))
+
+    def start_bluez_async(self, on_started, on_error) -> None:
+        self.owner = ":1.9"
+        self._step("start", on_started, on_error)
+
+    def find_adapter_async(self, on_found, on_error) -> None:
+        result = ()
+        if self.no_adapter:
+            self.no_adapter -= 1
+            result = bluez_mod.BluezUnavailable("No BlueZ adapter found")
+        self._step("find", on_found, on_error, result)
+
+    def power_on_async(self, on_success, on_error) -> None:
+        result = ()
+        if self.power_faults:
+            self.power_faults -= 1
+            result = RuntimeError("rfkill: Operation not permitted")
+        self._step("power", on_success, on_error, result)
+
+    def register_agent_async(self, path, capability, on_success, on_error) -> None:
+        self.registrations += 1
+        self.agent = (path, capability)
+        self._step("register", on_success, on_error)
+
+    def request_default_agent_async(self, path, on_success, on_error) -> None:
+        self._step("default", on_success, on_error)
+
+    def use_found_adapter(self) -> None:
+        self.adapter_present = True
+        self.adapter_kind = "usb"
+
+    def lose(self) -> None:
+        """The adapter goes: a dongle pulled, or bluetoothd left the bus."""
+        self.adapter_present = False
+        self.adapter_kind = None
+        self.on_lost()
+
+    def announce(self) -> None:
+        """BlueZ announces an adapter (InterfacesAdded with Adapter1)."""
+        self.on_added()
+
+    def set_adapter_property_async(self, name, value, on_success, on_error) -> None:
+        self.writes.append((name, value))
+        on_success()
+
+    def stale_device_paths_async(self, keep_macs, bonded, on_result, on_error) -> None:
+        on_result([])
+
+    def find_existing_state_async(self, on_result, on_error) -> None:
+        on_result({"devices": {}, "transports": []})
+
+    def start_discovery_async(self, on_success, on_error) -> None:
+        on_success()
+
+    def stop_discovery_async(self, on_success, on_error) -> None:
+        on_success()
+
+
+ATTACH_STEPS = ["owner", "find", "power", "register", "default"]
+ATTACH_WRITES = [("Alias", "test-appliance"), ("Discoverable", False),
+                 ("Pairable", False), ("Connectable", True)]
+
+
+def _bare_service(tmp_path, monkeypatch, **script):
+    """A service with a real state machine and ops, whose BluezClient is
+    an ``_AttachClient`` given *script*; nothing attached yet."""
+    created: list = []
+
+    def client_class(call_timeout=10.0):
+        client = _AttachClient(call_timeout)
+        for name, value in script.items():
+            setattr(client, name, value)
+        created.append(client)
+        return client
+
+    monkeypatch.setattr(svc.bluez_mod, "BluezClient", client_class)
+    monkeypatch.setattr(svc.agent_mod, "build_agent_class", lambda dbus: _DummyAgent)
     service = svc.BluetoothService(state_path=str(tmp_path / "bt.json"))
     service._dbus = _FakeDbusModule()
     service._ops = svc.BluetoothOps()
@@ -1565,155 +1677,190 @@ def _bare_service(tmp_path):
     )
     service.state_machine.attach_pump(FakePump())
     service.pump = service.state_machine.source._pump
-    return service
+    return service, created
 
 
-def _client_class(attempts, *, fail_connect_first=False, fail_power_first=False):
-    class Client:
-        def __init__(self, call_timeout=10.0) -> None:
-            self.adapter_present = False
-            self.adapter_kind = None
-            self.subscriptions = 0
-            self.writes = []
-
-        def connect(self) -> None:
-            attempts["connect"] = attempts.get("connect", 0) + 1
-            if fail_connect_first and attempts["connect"] == 1:
-                raise svc.bluez_mod.BluezUnavailable("no adapter found")
-            self.adapter_present = True
-            self.adapter_kind = "usb"
-
-        def power_on(self) -> None:
-            attempts["power"] = attempts.get("power", 0) + 1
-            if fail_power_first and attempts["power"] == 1:
-                raise RuntimeError("rfkill: Operation not permitted")
-
-        def set_adapter_property_async(self, name, value, on_success, on_error) -> None:
-            self.writes.append((name, value))
-            on_success()
-
-        def stale_device_paths_async(self, keep_macs, bonded, on_result, on_error) -> None:
-            on_result([])
-
-        def subscribe(self, **kwargs) -> None:
-            assert set(kwargs) == {"on_device_found", "on_props_changed", "on_transport",
-                                   "on_device_removed", "on_adapter_lost"}
-            self.subscriptions += 1
-
-        def find_existing_state_async(self, on_result, on_error) -> None:
-            on_result({"devices": {}, "transports": []})
-
-    return Client
+def _adapter(service):
+    """(adapter_present, adapter_blocked) as the status reports them."""
+    status = service._get_status()
+    return status["adapter_present"], status["adapter_blocked"]
 
 
-class TestAdapterAbsentDegradation:
-    def test_try_connect_bluez_fails_then_recovers(self, tmp_path, monkeypatch, caplog):
-        attempts: dict = {}
-        monkeypatch.setattr(svc.bluez_mod, "BluezClient", _client_class(attempts, fail_connect_first=True))
-        monkeypatch.setattr(svc.agent_mod, "build_agent_class", lambda dbus: _DummyAgent)
-        service = _bare_service(tmp_path)
-
+class TestAdapterAttach:
+    def test_no_adapter_at_start_then_the_first_tick_attaches(self, tmp_path, monkeypatch, caplog):
+        service, created = _bare_service(tmp_path, monkeypatch, no_adapter=1)
         with caplog.at_level("WARNING", logger="root"):
-            assert service._try_connect_bluez() is False
-        assert service.state_machine.get_status()["adapter_present"] is False
-        assert not any("recovered after" in r.getMessage() for r in caplog.records)
-
+            service._attach.begin()
+        client = created[0]
+        assert client.steps == ["owner", "find"]
+        assert _adapter(service) == (False, False)
+        assert any("BlueZ adapter not available yet" in r.getMessage() for r in caplog.records)
         caplog.clear()
-        with caplog.at_level("WARNING", logger="root"):
-            assert service._try_connect_bluez() is True
-        assert service.state_machine.get_status()["adapter_present"] is True
-        assert service._bluez.subscriptions == 1
-        assert service._bluez.writes[:4] == [
-            ("Alias", "test-appliance"), ("Discoverable", False),
-            ("Pairable", False), ("Connectable", True),
-        ]
-        recovered = [r for r in caplog.records if "recovered after" in r.getMessage()]
-        assert len(recovered) == 1
-
-        before = attempts["connect"]
-        assert service._try_connect_bluez() is True
-        assert attempts["connect"] == before
+        with caplog.at_level("INFO", logger="root"):
+            service._on_tick()
+        assert client.steps == ["owner", "find"] + ATTACH_STEPS
+        assert service._attach.state == attach_mod.ATTACH_ATTACHED
+        assert _adapter(service) == (True, False)
+        assert len(created) == 1 and client.subscriptions == 1
+        assert client.writes[:4] == ATTACH_WRITES
+        assert len([r for r in caplog.records if "recovered after" in r.getMessage()]) == 1
+        assert "bluetooth service: BlueZ adapter attached" in [r.getMessage() for r in caplog.records]
+        service._on_tick()
+        assert client.steps == ["owner", "find"] + ATTACH_STEPS
 
     def test_the_agent_is_registered_as_display_yes_no_with_live_getters(self, tmp_path, monkeypatch):
-        attempts: dict = {}
-        monkeypatch.setattr(svc.bluez_mod, "BluezClient", _client_class(attempts))
-        monkeypatch.setattr(svc.agent_mod, "build_agent_class", lambda dbus: _DummyAgent)
-        service = _bare_service(tmp_path)
-        assert service._try_connect_bluez() is True
+        service, created = _bare_service(tmp_path, monkeypatch)
+        service._attach.begin()
+        assert created[0].agent == (svc.agent_mod.AGENT_PATH, "DisplayYesNo")
         policy = service._agent.policy
         assert policy.decide(svc.agent_mod.KIND_AUTHORIZE, MAC_B) is False
-        service._ops.set_bluez(type("C", (), {
-            "adapter_present": True,
-            "set_adapter_property_async": lambda self, name, value, ok, err: ok(),
-            "stale_device_paths_async": lambda self, keep, bonded, ok, err: ok([]),
-            "start_discovery_async": lambda self, ok, err: ok()})())
-        service.state_machine.window_start()
+        assert service.state_machine.window_start() is None
         assert policy.decide(svc.agent_mod.KIND_AUTHORIZE, MAC_B) is True
         assert service.state_machine.devices.state(MAC_B) == dev_mod.PROVISIONAL
 
-    def test_adapter_loss_then_reattach_reuses_the_client_and_agent(self, tmp_path, monkeypatch):
-        attempts: dict = {}
-        monkeypatch.setattr(svc.bluez_mod, "BluezClient", _client_class(attempts))
-        monkeypatch.setattr(svc.agent_mod, "build_agent_class", lambda dbus: _DummyAgent)
-        service = _bare_service(tmp_path)
-        assert service._try_connect_bluez() is True
-        client, agent = service._bluez, service._agent
+    def test_a_lost_adapter_closes_the_window_and_the_next_tick_attaches_again(
+            self, tmp_path, monkeypatch):
+        service, created = _bare_service(tmp_path, monkeypatch)
+        service._attach.begin()
+        client, agent = created[0], service._agent
+        sm = service.state_machine
+        assert sm.window_start() is None
+        client.lose()
+        assert service._attach.state == attach_mod.ATTACH_ABSENT
+        assert _adapter(service) == (False, False)
+        assert sm.window.state == win.IDLE
+        assert sm.window_poll()["last_close"]["reason"] == win.REASON_ADAPTER_LOST
+        service._on_tick()
+        assert service._attach.state == attach_mod.ATTACH_ATTACHED
+        assert _adapter(service) == (True, False)
+        assert len(created) == 1 and service._agent is agent
+        assert client.subscriptions == 1 and client.registrations == 2
 
-        service._on_adapter_lost()
-        assert service._bluez_ready is False
-        assert service._last_adapter_retry is None
-
-        service._dbus.agent_manager.already = True
-        assert service._try_connect_bluez() is True
-        assert service._bluez is client and service._agent is agent
-        assert client.subscriptions == 1
-        assert service._dbus.agent_manager.registrations == 2
-
-    def test_maybe_retry_adapter_bounded_by_interval(self, tmp_path, monkeypatch):
-        attempts = {"n": 0}
-
-        class NeverConnectsClient:
-            def __init__(self, call_timeout=10.0) -> None:
-                self.adapter_present = False
-
-            def connect(self) -> None:
-                attempts["n"] += 1
-                raise svc.bluez_mod.BluezUnavailable("no adapter found")
-
-        monkeypatch.setattr(svc.bluez_mod, "BluezClient", NeverConnectsClient)
-        service = _bare_service(tmp_path)
-        service._maybe_retry_adapter()
-        service._maybe_retry_adapter()
-        assert attempts["n"] == 1
-        service._last_adapter_retry -= svc.ADAPTER_RETRY_INTERVAL_SECONDS
-        service._maybe_retry_adapter()
-        assert attempts["n"] == 2
-
-    def test_power_on_failure_degrades_with_adapter_blocked(self, tmp_path, monkeypatch, caplog):
-        attempts: dict = {}
-        monkeypatch.setattr(svc.bluez_mod, "BluezClient", _client_class(attempts, fail_power_first=True))
-        monkeypatch.setattr(svc.agent_mod, "build_agent_class", lambda dbus: _DummyAgent)
-        service = _bare_service(tmp_path)
-
-        assert service._try_connect_bluez() is False
-        assert service._get_status()["adapter_blocked"] is True
+    def test_a_refused_power_on_is_blocked_until_a_retry_attaches(
+            self, tmp_path, monkeypatch, caplog):
+        service, _ = _bare_service(tmp_path, monkeypatch, power_faults=1)
         with caplog.at_level("WARNING", logger="root"):
-            assert service._try_connect_bluez() is True
-        assert service._get_status()["adapter_blocked"] is False
+            service._attach.begin()
+        assert _adapter(service) == (False, True)
+        assert any("could not be powered/prepared (rfkill block?): "
+                   "rfkill: Operation not permitted" in r.getMessage() for r in caplog.records)
+        caplog.clear()
+        with caplog.at_level("WARNING", logger="root"):
+            service._on_tick()
+        assert _adapter(service) == (True, False)
         assert len([r for r in caplog.records if "recovered after" in r.getMessage()]) == 1
 
-    def test_no_adapter_at_all_is_not_adapter_blocked(self, tmp_path, monkeypatch):
-        class NoAdapterClient:
-            def __init__(self, call_timeout=10.0) -> None:
-                pass
+    def test_no_adapter_at_all_is_not_blocked(self, tmp_path, monkeypatch):
+        service, _ = _bare_service(tmp_path, monkeypatch, no_adapter=1)
+        service._attach.begin()
+        assert service._attach.state == attach_mod.ATTACH_ABSENT
+        assert _adapter(service) == (False, False)
 
-            def connect(self) -> None:
-                raise svc.bluez_mod.BluezUnavailable("no adapter found")
+    def test_commands_are_answered_while_the_adapter_attaches(self, tmp_path, monkeypatch):
+        service, created = _bare_service(tmp_path, monkeypatch, held=True)
+        service._attach.begin()
+        client = created[0]
+        assert service._attach.state == attach_mod.ATTACH_ATTACHING
+        assert _adapter(service) == (False, False)
+        assert service.state_machine.window_start() == proto_mod.ERR_NO_ADAPTER
+        service._on_tick()
+        assert client.steps == ["owner"]
+        while client.waiting:
+            client.release()
+        assert client.steps == ATTACH_STEPS
+        assert _adapter(service) == (True, False)
 
-        monkeypatch.setattr(svc.bluez_mod, "BluezClient", NoAdapterClient)
-        service = _bare_service(tmp_path)
-        assert service._try_connect_bluez() is False
-        assert service._get_status()["adapter_blocked"] is False
+    def test_bluez_not_running_is_started_and_the_attach_carries_on(self, tmp_path, monkeypatch):
+        service, created = _bare_service(tmp_path, monkeypatch, held=True, owner="")
+        service._attach.begin()
+        client = created[0]
+        client.release()
+        assert client.steps == ["owner", "start"]
+        assert _adapter(service) == (False, False)
+        while client.waiting:
+            client.release()
+        assert client.steps == ["owner", "start"] + ATTACH_STEPS
+        assert _adapter(service) == (True, False)
+
+    def test_an_adapter_removed_mid_attach_abandons_the_attempt(self, tmp_path, monkeypatch):
+        service, created = _bare_service(tmp_path, monkeypatch, held=True)
+        service._attach.begin()
+        client = created[0]
+        client.release()
+        client.release()
+        assert client.steps == ["owner", "find", "power"]
+        client.lose()
+        assert service._attach.state == attach_mod.ATTACH_ABSENT
+        client.release()
+        assert client.steps == ["owner", "find", "power"]
+        assert _adapter(service) == (False, False)
+        client.held = False
+        service._on_tick()
+        assert service._attach.state == attach_mod.ATTACH_ATTACHED
+
+    def test_an_attempt_that_cannot_open_the_bus_is_blocked(self, tmp_path, monkeypatch):
+        service, _ = _bare_service(tmp_path, monkeypatch)
+
+        def no_bus(self) -> None:
+            raise RuntimeError("org.freedesktop.DBus.Error.FileNotFound")
+
+        monkeypatch.setattr(_AttachClient, "open_bus", no_bus)
+        service._attach.begin()
+        assert service._bluez is None
+        assert _adapter(service) == (False, True)
+
+    @pytest.mark.parametrize("script", [{"no_adapter": 1}, {"power_faults": 1}])
+    def test_an_announced_adapter_attaches_without_waiting_for_the_tick(
+            self, tmp_path, monkeypatch, script):
+        service, created = _bare_service(tmp_path, monkeypatch, **script)
+        service._attach.begin()
+        assert service._attach.state in (attach_mod.ATTACH_ABSENT, attach_mod.ATTACH_BLOCKED)
+        created[0].announce()
+        assert service._attach.state == attach_mod.ATTACH_ATTACHED
+        assert _adapter(service) == (True, False)
+
+    def test_after_bluetoothd_returns_its_announced_adapter_attaches(self, tmp_path, monkeypatch):
+        service, created = _bare_service(tmp_path, monkeypatch)
+        service._attach.begin()
+        client = created[0]
+        client.lose()
+        client.no_adapter = 1
+        service._on_tick()
+        assert service._attach.state == attach_mod.ATTACH_ABSENT
+        client.announce()
+        assert service._attach.state == attach_mod.ATTACH_ATTACHED
+        assert client.steps == ATTACH_STEPS + ["owner", "find"] + ATTACH_STEPS
+        assert client.registrations == 2
+
+    def test_an_attach_that_ends_after_stop_starts_no_bluez_work(self, tmp_path, monkeypatch):
+        service, created = _bare_service(tmp_path, monkeypatch, held=True)
+        service._attach.begin()
+        service.stop()
+        client = created[0]
+        while client.waiting:
+            client.release()
+        assert client.steps == ATTACH_STEPS
+        assert client.writes == []
+
+    def test_adapter_present_follows_the_attach_state(self, tmp_path, monkeypatch):
+        service, created = _bare_service(tmp_path, monkeypatch, held=True, power_faults=1)
+        seen = [(service._attach.state, _adapter(service)[0])]
+        service._attach.begin()
+        client = created[0]
+        while client.waiting:
+            seen.append((service._attach.state, _adapter(service)[0]))
+            client.release()
+        seen.append((service._attach.state, _adapter(service)[0]))
+        service._on_tick()
+        while client.waiting:
+            client.release()
+        seen.append((service._attach.state, _adapter(service)[0]))
+        client.lose()
+        seen.append((service._attach.state, _adapter(service)[0]))
+        assert {present == (state == attach_mod.ATTACH_ATTACHED) for state, present in seen} == {True}
+        assert {state for state, _ in seen} == {
+            attach_mod.ATTACH_ABSENT, attach_mod.ATTACH_ATTACHING,
+            attach_mod.ATTACH_BLOCKED, attach_mod.ATTACH_ATTACHED}
 
 
 # ---------------------------------------------------------------------------
@@ -1745,3 +1892,11 @@ def test_the_service_reaches_the_source_machine_only_through_the_state_machine()
     text = (REPO_ROOT / "platform" / "bluetooth_service.py").read_text(encoding="utf-8")
     for gone in ("state_machine.source", "_transports", "_active_transport"):
         assert gone not in text
+
+
+def test_the_service_has_no_attach_flags_left():
+    text = (REPO_ROOT / "platform" / "bluetooth_service.py").read_text(encoding="utf-8")
+    for gone in ("_bluez_ready", "_subscribed", "_last_adapter_retry", "_adapter_blocked",
+                 "_try_connect_bluez", "_maybe_retry_adapter", "_register_agent",
+                 "adapter_present=%s"):
+        assert gone not in text, gone

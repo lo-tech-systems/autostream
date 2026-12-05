@@ -96,42 +96,197 @@ class TestChooseAdapterPath:
         assert chosen == "/org/bluez/hci0"
 
 
-class TestBluezClientAdapterKindWiring:
-    """BluezClient._find_adapter_path() picks via choose_adapter_path() and
-    records the winner's kind on self._adapter_kind / .adapter_kind, without
-    needing a real dbus connection (GetManagedObjects is stubbed)."""
+class _Bus:
+    """A system bus that records what the client asks of it."""
 
-    def _client_with_objects(self, objects: dict, sysfs_reader=None):
-        client = bluez_mod.BluezClient(sysfs_reader=sysfs_reader)
+    def __init__(self) -> None:
+        self.calls: list = []
+        self.objects: list = []
+        self.watches: list = []
 
-        class _FakeObjectManager:
-            def GetManagedObjects(self, dbus_interface=None, timeout=None):
-                return objects
+    def call_async(self, bus_name, path, interface, method, signature, args,
+                   reply_handler, error_handler, timeout=None):
+        self.calls.append({"to": (bus_name, path, interface, method, signature, tuple(args)),
+                           "reply": reply_handler, "error": error_handler, "timeout": timeout})
 
-        client._object_manager = lambda: _FakeObjectManager()
-        return client
+    def get_object(self, bus_name, path):
+        self.objects.append((bus_name, path))
+        return (bus_name, path)
 
-    def test_find_adapter_path_prefers_usb_and_records_kind(self):
-        objects = {
-            "/org/bluez/hci0": {bluez_mod.ADAPTER_IFACE: {}},
-            "/org/bluez/hci1": {bluez_mod.ADAPTER_IFACE: {}},
-        }
-        reader = _reader({
-            "hci0": "/sys/devices/platform/soc/fe201000.serial/bluetooth/hci0",
-            "hci1": "/sys/devices/pci0000:00/.../usb3/3-1/bluetooth/hci1",
-        })
-        client = self._client_with_objects(objects, sysfs_reader=reader)
-        assert client._find_adapter_path() == "/org/bluez/hci1"
-        assert client.adapter_kind == "usb"
+    def watch_name_owner(self, bus_name, callback):
+        self.watches.append((bus_name, callback))
 
-    def test_find_adapter_path_none_leaves_kind_none(self):
-        client = self._client_with_objects({}, sysfs_reader=_reader({}))
-        assert client._find_adapter_path() is None
-        assert client.adapter_kind is None
 
-    def test_adapter_kind_none_before_connect(self):
+BUS_DAEMON = ("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus")
+
+
+def _bus_client():
+    client = bluez_mod.BluezClient()
+    client._bus = _Bus()
+    return client
+
+
+class TestBluezNameOnTheBus:
+    def test_open_bus_watches_bluez_name(self, monkeypatch):
+        bus = _Bus()
+        monkeypatch.setattr(bluez_mod, "_import_dbus",
+                            lambda: type("D", (), {"SystemBus": staticmethod(lambda: bus)}))
         client = bluez_mod.BluezClient()
-        assert client.adapter_kind is None
+        client.open_bus()
+        assert client._bus is bus
+        assert [name for name, _callback in bus.watches] == ["org.bluez"]
+
+    def test_the_owner_is_asked_of_the_bus_daemon_and_recorded(self):
+        client = _bus_client()
+        seen: list = []
+        client.bluez_owner_async(seen.append, seen.append)
+        call = client._bus.calls[0]
+        assert call["to"] == BUS_DAEMON + ("GetNameOwner", "s", ("org.bluez",))
+        assert call["timeout"] == bluez_mod.DEFAULT_CALL_TIMEOUT
+        call["reply"](":1.5")
+        assert seen == [":1.5"] and client._owner == ":1.5"
+
+    def test_nobody_owning_bluez_is_an_answer_not_an_error(self):
+        client = _bus_client()
+        seen: list = []
+        client.bluez_owner_async(seen.append, lambda e: seen.append(("error", e)))
+        client._bus.calls[0]["error"](RuntimeError(
+            "org.freedesktop.DBus.Error.NameHasNoOwner: Could not get owner of name 'org.bluez'"))
+        assert seen == [""]
+
+    def test_other_owner_query_errors_are_errors(self):
+        client = _bus_client()
+        errors: list = []
+        client.bluez_owner_async(lambda owner: None, errors.append)
+        error = RuntimeError("org.freedesktop.DBus.Error.NoReply")
+        client._bus.calls[0]["error"](error)
+        assert errors == [error]
+
+    def test_starting_bluez_asks_the_bus_daemon_without_waiting(self):
+        client = _bus_client()
+        seen: list = []
+        client.start_bluez_async(lambda: seen.append("started"), seen.append)
+        call = client._bus.calls[0]
+        assert call["to"] == BUS_DAEMON + ("StartServiceByName", "su", ("org.bluez", 0))
+        assert call["timeout"] == bluez_mod.DEFAULT_START_TIMEOUT == 25.0
+        call["reply"](1)
+        assert seen == ["started"]
+
+    def test_proxies_go_to_the_owner_never_to_the_name(self):
+        client = _bus_client()
+        with pytest.raises(bluez_mod.BluezUnavailable):
+            client._object("/")
+        assert client._bus.objects == []
+        client._owner_is(":1.5")
+        client._object("/org/bluez/hci0")
+        assert client._bus.objects == [(":1.5", "/org/bluez/hci0")]
+
+
+class TestFindingTheAdapter:
+    OBJECTS = {
+        "/org/bluez/hci0": {bluez_mod.ADAPTER_IFACE: {}},
+        "/org/bluez/hci1": {bluez_mod.ADAPTER_IFACE: {}},
+    }
+    READER = staticmethod(_reader({
+        "hci0": "/sys/devices/platform/soc/fe201000.serial/bluetooth/hci0",
+        "hci1": "/sys/devices/pci0000:00/.../usb3/3-1/bluetooth/hci1",
+    }))
+
+    def _client(self):
+        client = bluez_mod.BluezClient(sysfs_reader=self.READER)
+        manager = _FakeAsyncObjectManager()
+        client._object_manager = lambda: manager
+        return client, manager
+
+    def test_adapter_kind_none_before_an_adapter_is_in_use(self):
+        assert bluez_mod.BluezClient().adapter_kind is None
+
+    def test_a_usb_adapter_is_found_but_in_use_only_when_used(self, caplog):
+        client, manager = self._client()
+        found, errors = [], []
+        client.find_adapter_async(lambda: found.append(True), errors.append)
+        with caplog.at_level("INFO"):
+            manager.calls["GetManagedObjects"]["reply_handler"](self.OBJECTS)
+        assert found == [True] and errors == []
+        assert client.adapter_present is False and client.adapter_kind is None
+        assert "Using BlueZ adapter at /org/bluez/hci1 (kind=usb)" in [
+            r.getMessage() for r in caplog.records]
+        client.use_found_adapter()
+        assert client.adapter_present is True and client.adapter_kind == "usb"
+        assert client._adapter_path == "/org/bluez/hci1" and client._found_path is None
+
+    def test_no_adapter_is_unavailable(self):
+        client, manager = self._client()
+        found, errors = [], []
+        client.find_adapter_async(lambda: found.append(True), errors.append)
+        manager.calls["GetManagedObjects"]["reply_handler"]({})
+        assert found == []
+        assert isinstance(errors[0], bluez_mod.BluezUnavailable)
+        assert str(errors[0]) == "No BlueZ adapter found"
+
+    def test_power_on_sets_powered_on_the_found_adapter(self):
+        client = bluez_mod.BluezClient()
+        client._found_path = "/org/bluez/hci1"
+        props, paths = _FakeAsyncPropsIface(), []
+        client._props_iface = lambda path: (paths.append(path), props)[1]
+        client.power_on_async(lambda: None, lambda e: None)
+        assert paths == ["/org/bluez/hci1"]
+        call = props.calls["Set"]
+        assert (call["iface"], call["prop"], call["value"]) == (bluez_mod.ADAPTER_IFACE, "Powered", True)
+        assert call["timeout"] == bluez_mod.DEFAULT_CALL_TIMEOUT
+
+    def test_power_on_with_nothing_found_raises_at_once(self):
+        with pytest.raises(bluez_mod.BluezUnavailable):
+            bluez_mod.BluezClient().power_on_async(lambda: None, lambda e: None)
+
+
+class _FakeAgentManager:
+    def __init__(self) -> None:
+        self.calls: list = []
+
+    def RegisterAgent(self, path, capability, reply_handler=None, error_handler=None, timeout=None):
+        self.calls.append(("RegisterAgent", (path, capability), reply_handler, error_handler, timeout))
+
+    def RequestDefaultAgent(self, path, reply_handler=None, error_handler=None, timeout=None):
+        self.calls.append(("RequestDefaultAgent", (path,), reply_handler, error_handler, timeout))
+
+
+class TestAgentRegistration:
+    def _client(self):
+        client = bluez_mod.BluezClient()
+        manager = _FakeAgentManager()
+        client._agent_manager = lambda: manager
+        return client, manager
+
+    def test_register_passes_path_and_capability(self):
+        client, manager = self._client()
+        done: list = []
+        client.register_agent_async("/agent", "DisplayYesNo", lambda: done.append(True), done.append)
+        name, args, reply, _error, timeout = manager.calls[0]
+        assert (name, args, timeout) == ("RegisterAgent", ("/agent", "DisplayYesNo"),
+                                         bluez_mod.DEFAULT_CALL_TIMEOUT)
+        reply()
+        assert done == [True]
+
+    def test_already_registered_is_success_and_other_errors_are_errors(self):
+        client, manager = self._client()
+        done: list = []
+        client.register_agent_async("/agent", "DisplayYesNo", lambda: done.append(True), done.append)
+        manager.calls[0][3](RuntimeError("org.bluez.Error.AlreadyExists: Already Exists"))
+        error = RuntimeError("org.bluez.Error.InvalidArguments")
+        client.register_agent_async("/agent", "DisplayYesNo", lambda: done.append(True), done.append)
+        manager.calls[1][3](error)
+        assert done == [True, error]
+
+    def test_request_default_passes_the_path(self):
+        client, manager = self._client()
+        done: list = []
+        client.request_default_agent_async("/agent", lambda: done.append(True), done.append)
+        name, args, reply, _error, timeout = manager.calls[0]
+        assert (name, args, timeout) == ("RequestDefaultAgent", ("/agent",),
+                                         bluez_mod.DEFAULT_CALL_TIMEOUT)
+        reply()
+        assert done == [True]
 
 
 MAC_A = "AA:BB:CC:DD:EE:01"
@@ -727,9 +882,13 @@ class TestSessionCallsAreAsynchronous:
                      "remove_bonded_devices", "find_existing_state"):
             assert not hasattr(bluez_mod.BluezClient, name), name
 
-    def test_the_shutdown_and_attach_calls_are_kept(self):
+    def test_the_shutdown_calls_are_kept(self):
         for name in ("stop_discovery", "set_adapter_property", "disconnect_device"):
             assert hasattr(bluez_mod.BluezClient, name), name
+
+    def test_the_synchronous_attach_calls_are_gone(self):
+        for name in ("connect", "power_on", "_find_adapter_path"):
+            assert not hasattr(bluez_mod.BluezClient, name), name
 
 
 class TestDeviceAlias:
@@ -760,6 +919,7 @@ class TestMacInPath:
 class _SignalRecorder:
     def __init__(self):
         self.found, self.props, self.transports, self.removed, self.lost = [], [], [], [], []
+        self.added = []
 
     def subscribe_into(self, client):
         client._bus = type("Bus", (), {"add_signal_receiver": lambda *a, **k: None})()
@@ -769,6 +929,7 @@ class _SignalRecorder:
             on_transport=lambda *a: self.transports.append(a),
             on_device_removed=self.removed.append,
             on_adapter_lost=lambda: self.lost.append(True),
+            on_adapter_added=lambda: self.added.append(True),
         )
 
 
@@ -834,6 +995,48 @@ class TestSignalRouting:
         client._handle_interfaces_removed("/org/bluez/hci0", [bluez_mod.ADAPTER_IFACE])
         assert client.adapter_kind is None
 
+    def test_bluez_leaving_the_bus_loses_the_adapter_once(self, caplog):
+        client, rec = self._client()
+        client._adapter_kind = "usb"
+        client._owner_is(":1.5")
+        with caplog.at_level("WARNING"):
+            client._owner_is("")
+        assert client.adapter_present is False and client.adapter_kind is None
+        assert rec.lost == [True]
+        assert "BlueZ left the system bus" in [r.getMessage() for r in caplog.records]
+        client._owner_is("")
+        assert rec.lost == [True]
+
+    def test_the_first_news_of_nobody_loses_nothing(self):
+        client, rec = self._client()
+        client._owner_is("")
+        assert client.adapter_present is True and rec.lost == []
+
+    def test_a_new_owner_in_place_of_the_old_loses_the_adapter(self):
+        client, rec = self._client()
+        client._owner_is(":1.5")
+        client._owner_is(":1.9")
+        assert client.adapter_present is False and rec.lost == [True]
+        assert client._owner == ":1.9"
+
+    def test_removing_the_adapter_being_attached_is_a_loss(self):
+        client = bluez_mod.BluezClient()
+        rec = _SignalRecorder()
+        rec.subscribe_into(client)
+        client._found_path, client._found_kind = "/org/bluez/hci0", "usb"
+        client._handle_interfaces_removed("/org/bluez/hci1", [bluez_mod.ADAPTER_IFACE])
+        assert rec.lost == []
+        client._handle_interfaces_removed("/org/bluez/hci0", [bluez_mod.ADAPTER_IFACE])
+        assert rec.lost == [True] and client._found_path is None
+
+    def test_an_announced_adapter_is_reported(self):
+        client, rec = self._client()
+        client._handle_interfaces_added("/org/bluez/hci1", {bluez_mod.ADAPTER_IFACE: {}})
+        assert rec.added == [True]
+        client._handle_interfaces_added("/org/bluez/hci0/dev_AA_BB_CC_DD_EE_02",
+                                        {bluez_mod.DEVICE_IFACE: {"Address": MAC_B}})
+        assert rec.added == [True]
+
     def test_device_property_changes_are_forwarded(self):
         client, rec = self._client()
         client._handle_props_changed(bluez_mod.DEVICE_IFACE, {"Paired": True}, [],
@@ -853,6 +1056,7 @@ class TestSignalMatches:
             on_transport=lambda *a: None,
             on_device_removed=lambda mac: None,
             on_adapter_lost=lambda: None,
+            on_adapter_added=lambda: None,
         )
         assert len(calls) == 3
         assert all(kw["bus_name"] == "org.bluez" for kw in calls)
