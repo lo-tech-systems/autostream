@@ -97,6 +97,9 @@ class LoopContext:
     # "unavailable" | "ready" | "unknown" (autostream_wifi_network.wifi_radio_state).
     # None switches the fast reconnect after an unavailable device off.
     wifi_radio_state: Optional[Callable] = None
+    # sample_link_stats(ifname, now) -> line or None (wifi_linkstats); None
+    # switches the debug link-statistics line off.
+    sample_link_stats: Optional[Callable] = None
 
 
 @dataclass(frozen=True)
@@ -524,6 +527,28 @@ def step_publish_state(ctx: LoopContext, hctx: "HealthContext") -> "Verdict":
     # per-tick addresses so the status builder does not re-enumerate.
     ctx.publish_network_status(facts.adapters, facts.wired_connected, facts.wired_ok,
                                facts.addresses, facts.health_memo)
+    return ctx.Verdict.CONTINUE
+
+
+def step_link_stats(ctx: LoopContext, hctx: "HealthContext") -> "Verdict":
+    """At debug level, log one line of Wi-Fi link statistics for the active client.
+
+    Only while the watcher's logger is at debug and a Wi-Fi client is connected;
+    the sampler rate-limits itself.  It never owns the pass, and a failure is
+    logged at debug and otherwise ignored.
+    """
+    if ctx.sample_link_stats is None or not ctx.logger.isEnabledFor(logging.DEBUG):
+        return ctx.Verdict.CONTINUE
+    active = hctx.facts.active_client
+    if active is None or not hctx.wifi_connected:
+        return ctx.Verdict.CONTINUE
+    try:
+        line = ctx.sample_link_stats(active.ifname, hctx.now)
+    except Exception:  # a diagnostic must never break the loop
+        ctx.logger.debug("Wi-Fi link statistics unavailable", exc_info=True)
+        return ctx.Verdict.CONTINUE
+    if line:
+        ctx.logger.debug("%s", line)
     return ctx.Verdict.CONTINUE
 
 

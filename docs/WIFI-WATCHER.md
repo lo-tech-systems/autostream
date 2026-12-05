@@ -24,6 +24,7 @@ startup:
 | `platform/wifi_state.py` | Data-only state module: `NetworkMonitorState`, `state_lock`, and the per-concern state fragments (apply/control/log-level, mDNS, status snapshot, adoption). |
 | `platform/wifi_policy.py` | Pure decision core: `Mode`, `HotspotPurpose`, `PURPOSE_TABLE`, `next_mode`, recovery ladder, BSSID roam selection. |
 | `platform/wifi_loop.py` | Ordered monitor-loop phases and `step_*` handlers. |
+| `platform/wifi_linkstats.py` | The debug-level link-statistics line: `iw` station figures and the gateway round-trip time. |
 | `platform/wifi_activation.py` | Single-slot activation worker, activation jobs/results, loop-thread success/failure tails. |
 | `platform/wifi_adoption.py` | USB failure fallback, runtime USB adoption, recovery-hotspot rejoin, reconnect-saved episodes, BSSID survey/roam orchestration. |
 | `platform/wifi_recovery.py` | Dead-PHY detection, reset/quarantine/no-IP ledgers, guarded reboot persistence, per-adapter recovery facts. |
@@ -376,3 +377,20 @@ The runtime level also gates werkzeug (the watcher's HTTP server): HTTP
 access logging for `/network_status` and other polling requests is only
 emitted at `debug`; at `warning`/`info` those lines are suppressed. Werkzeug's
 own warnings and errors always surface regardless of the runtime level.
+
+**Link statistics at `debug`:** while the level is `debug` and a Wi-Fi client
+is connected, every monitor pass (at most every 10 s) logs one line about the
+link, for example:
+
+```
+Wi-Fi link wlan0: signal -61 [-61] dBm, signal avg -63 dBm, tx bitrate 72.2 MBit/s MCS 7 short GI, rx bitrate 65.0 MBit/s, tx retries +15, tx failed +0, beacon loss +0, sent 1450 kbit/s, gateway 192.168.1.1 3.4 ms
+```
+
+The figures come from `iw dev <ifname> station dump`, and the round-trip time
+from one `ping` to the IPv4 default gateway; each command is bounded at 3 s.
+Counters are differences since the previous line (`reset` if the driver
+restarted them), `sent` is the throughput actually transmitted, and a field the
+driver does not report is left out. The line shows whether a link that is up is
+also good enough to carry several speakers: a weak signal, a low bit rate,
+climbing retries or a gateway that answers late all point at the radio rather
+than the speakers. Nothing runs at `info` or `warning`.

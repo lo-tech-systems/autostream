@@ -1791,7 +1791,8 @@ install_code_tree() {
     done
     # wifi_watcher's split sibling modules (imported beside it).
     for name in wifi_state wifi_status wifi_recovery wifi_policy wifi_mdns wifi_nm \
-                wifi_hotspot wifi_config wifi_activation wifi_adoption wifi_loop wifi_web; do
+                wifi_hotspot wifi_config wifi_activation wifi_adoption wifi_loop wifi_linkstats \
+                wifi_web; do
         install -m 0644 ${own[@]+"${own[@]}"} "$DEPLOY/platform/${name}.py" "${dest}/${name}.py"
     done
     cp -a --no-preserve=ownership "$DEPLOY/dial/." "${dest}/"

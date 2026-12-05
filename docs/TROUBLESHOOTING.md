@@ -676,6 +676,11 @@ Content-Type: application/json
   token, an invalid level, or an invalid TTL. There are no unauthenticated control
   routes, arbitrary logger names, raw numeric levels, or shell/systemd mutation.
 * The startup default level remains controlled by `AUTOSTREAM_WIFI_LOG_LEVEL`.
+* At `debug`, the watcher also logs a `Wi-Fi link wlan0: ...` line every pass
+  with the signal, bit rates, retry and failure counts, the throughput sent and
+  the gateway's round-trip time. Use it when speakers drop out or refuse to
+  rejoin: rising retries, a falling bit rate or slow gateway replies point at
+  the Wi-Fi link (see [WIFI-WATCHER.md](WIFI-WATCHER.md#api-surfaces-and-logging)).
 
 ---
 

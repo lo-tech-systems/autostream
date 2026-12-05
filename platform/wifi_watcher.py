@@ -128,9 +128,12 @@ import wifi_web
 # The ordered step_* monitor-loop handlers and their phase context types.
 import wifi_loop
 
+# The debug-level Wi-Fi link-statistics line (station figures, gateway RTT).
+import wifi_linkstats
+
 
 _DIAL_MODE = os.environ.get('APP_DIAL_MODE', '') == '1'
-WIFI_WATCHER_VERSION = "1.1.1"
+WIFI_WATCHER_VERSION = "1.2.0"
 
 # Presentation (APP_TITLE/APP_BANNER_IMAGE/BANNER_HTML/STYLE_CSS,
 # render_setup_page, render_wait_page) lives in wifi_web.py.
@@ -523,6 +526,13 @@ _DBUS_SEND: Optional[str] = shutil.which("dbus-send")
 # probe treats unknown as "stations associated" (never yank the AP on missing
 # information).
 _IW: Optional[str] = shutil.which("iw")
+
+# The debug-level link-statistics line for the active Wi-Fi client (station
+# figures and gateway round-trip time).  Runs only at debug level.
+LINK_STATS = wifi_linkstats.LinkStatsSampler(
+    run=run_cmd, iw=_IW, ping=shutil.which("ping"),
+    gateway_for=lambda ifname: wifi_net.default_gateway_ipv4(ifname),
+)
 
 
 def hotspot_station_count(ifname: str) -> Optional[int]:
@@ -1758,6 +1768,7 @@ def network_monitor_loop(run_once: bool = False):
         partial(wifi_loop.step_noip_holdback_reset, LOOP_CTX),
         partial(wifi_loop.step_dead_phy_recovery, LOOP_CTX),
         partial(wifi_loop.step_publish_state, LOOP_CTX),
+        partial(wifi_loop.step_link_stats, LOOP_CTX),
         partial(wifi_loop.step_bssid_survey, LOOP_CTX),
         partial(wifi_loop.step_ethernet_wins, LOOP_CTX),
         partial(wifi_loop.step_hotspot_policy, LOOP_CTX),
@@ -2193,6 +2204,7 @@ def build_contexts() -> None:
         RecoveryKind=wifi_policy.RecoveryKind,
         PURPOSE_TABLE=wifi_policy.PURPOSE_TABLE,
         wifi_radio_state=lambda: wifi_net.wifi_radio_state(),
+        sample_link_stats=LINK_STATS.sample,
     )
 
 

@@ -90,6 +90,10 @@ Zero 2 W.
 
 ### System
 
+- new: at the debug log level the Wi-Fi watcher logs the Wi-Fi link's signal,
+  bit rates, retries, throughput sent and gateway round-trip time every pass,
+  so a link that is up but too poor for several speakers shows in the logs.
+  The watcher is now version 1.2.0.
 - changed: owntone-mini 1.6.2. Its settings now live in
   `/var/lib/owntone-mini/`; the installer moves an existing settings file
   there and leaves the old path as a link to it, and a factory reset or an
