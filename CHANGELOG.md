@@ -55,6 +55,18 @@
 - fixed: when a wrong PIN for an Apple TV was reported just before the reply to
   it, the dialog for the new PIN did not say that the last one was not
   accepted.
+- changed: a speaker that drops out while it plays is tried again by the
+  appliance's player itself, 2 and 3 seconds later, and speakers that drop out
+  together are retried together on a growing gap. Only when the player gives up
+  does autostream step in: an Auto-Start speaker is switched on again after 10,
+  then 20, then every 40 seconds, the count starting afresh after 10 seconds of
+  playing, so a poor link is not hammered; any other speaker is switched off
+  with a Could not start notice.
+- new: if the player stops answering for 20 seconds during a session while its
+  process is still running, autostream restarts it (at most once every 10
+  minutes), as it already does when the audio pipe to it is stuck.
+- changed: the player's refusals are read by name from its replies, so the
+  reason shown is the player's own.
 
 ## Version 0.8.0-beta.2 - 2026-11-22
 

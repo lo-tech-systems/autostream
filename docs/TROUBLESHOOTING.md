@@ -953,6 +953,20 @@ Keep in mind:
 
 ---
 
+### A speaker keeps dropping out
+
+A speaker whose Wi-Fi link stops carrying its audio is given up by the appliance's player once the audio it holds for that speaker reaches about two start buffers (4.5 to 6 seconds at the default). Its session ends with the reason `lost` and the player tries it again on its own: twice, 2 and 3 seconds after the loss. When several speakers fail within 2 seconds of each other (a Wi-Fi outage on the appliance's side, for example) they are treated as one event and retried together on a growing gap of 2, 5, 10 and 30 seconds, up to six times. While that goes on the speaker's card on the Home page reads **(Connecting)** and nothing is torn down.
+
+After that the player gives up and the appliance takes over: an Auto-Start speaker is switched on again after 10 seconds, then 20, then every 40 seconds until it plays (the count starts afresh once it has played for 10 seconds), and any other speaker is switched off with a **Could not start** notice.
+
+What to check: the speaker's Wi-Fi (move it or the access point; a HomePod pair should sit near each other), the appliance's own Wi-Fi, and whether only one speaker is affected (its link) or all of them at once (the appliance's). A longer start buffer (Setup, Playback, More Owntone Settings) gives a weak link more room before it counts as lost, at the cost of a later start.
+
+In the player's log (`journalctl -u owntone` or `/var/log/owntone.log`) the loss reads `AirPlay buffered send backlog to '<speaker>' is ... bytes, over its cap of ...; receiver not draining, failing session`, each retry `Retrying the ... device '<speaker>' in ... ms (1/2)` (with `cohort level` when several speakers failed together), and the give-up `Retries spent for '<speaker>', waiting for the supervisor`. autostream's own line is `Output '<speaker>' lost its link and the player gave up on it; trying again in 10 s`.
+
+If the player itself stops answering for 20 seconds during a session while its process is still running, autostream restarts it, at most once every 10 minutes; the autostream log says `OwnTone API watchdog: the player has not answered for ... s while its process is alive; requesting a supervised restart.` A player that has crashed is restarted by the system on its own.
+
+---
+
 ### "CPU limit reached" when enabling an output
 
 If the appliance's CPU cannot encode another stream at the current audio quality, enabling an

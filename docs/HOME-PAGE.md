@@ -73,9 +73,12 @@ While autostream is starting a speaker that should be playing, its name is follo
 once the stop is done. An Auto-Start speaker that is not currently on the network stays in the list
 with **(offline)** after its name, its volume slider is disabled, and its toggle is disabled
 until a listening session is running. If an Auto-Start speaker fails to start, autostream keeps
-retrying it while the music plays. A speaker that drops out while it is playing is tried
-again 10 and 30 seconds later; if it is still not back it is switched off and the page says
-it could not be started.
+retrying it while the music plays. A speaker that drops out while it is playing is tried again
+by the appliance's player itself, 2 and 3 seconds later; several speakers dropping out together
+are retried together on a growing gap. While that goes on its name reads **(Connecting)**. If
+the player gives up, an Auto-Start speaker is switched on again after 10 seconds, then 20, then
+every 40 seconds while the music plays, and the count starts afresh once it has played for 10
+seconds; any other speaker is switched off and the page says it could not be started.
 
 Turning an output on sends its current volume to the appliance immediately; toggling it off
 does the same. If the output requires a device PIN (a fresh Apple TV pairing, for example), a
