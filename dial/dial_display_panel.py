@@ -22,7 +22,6 @@ import time
 from PIL import Image, ImageChops
 
 from dial_display_image import resample_filter
-from dial_display_backend import DEFAULT_PANEL_HEIGHT, DEFAULT_PANEL_WIDTH
 from dial_display_windows import bounding_box, dirty_windows, frame_words, plan_windows
 
 
@@ -154,7 +153,7 @@ class _PanelMixin:
             self._record_error_locked(error_id)
 
     def _active_panel_dims(self) -> tuple[int, int]:
-        """The open backend's panel dimensions, or the default profile's when no backend is open.
+        """The open backend's panel dimensions, or the configured profile's when no backend is open.
         May be called with or without self._lock.
 
         The HTTP thread can swap or close the backend concurrently (update_config), so the reference
@@ -164,14 +163,12 @@ class _PanelMixin:
         backend = self._backend
         if self._backend_open and backend is not None:
             return backend.width, backend.height
-        return DEFAULT_PANEL_WIDTH, DEFAULT_PANEL_HEIGHT
+        return self._layout.physical_size
 
     def _logical_dims(self) -> tuple[int, int]:
-        """The compose-space size every frame is built and hit-tested in: the chosen layout size
-        when one is set, else the open backend's dimensions (the default profile's when none is
-        open). Plain attribute reads, with or without self._lock."""
-        if self._layout.size_chosen:
-            return self._layout.logical_size
+        """The compose-space size every frame is built and hit-tested in: the open backend's
+        dimensions (the configured profile's when none is open). Plain attribute reads, with or
+        without self._lock."""
         return self._active_panel_dims()
 
     def _push_frame_locked(self, compose) -> None:

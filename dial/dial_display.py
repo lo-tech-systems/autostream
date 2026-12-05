@@ -78,7 +78,7 @@ from dial_display_controls import ControlsReveal
 from dial_display_list_scroll import ListScroll
 from dial_display_repeat_line import RepeatLine
 from dial_display_backend import DisplayBackend, NoOpBackend, backend_factory_for
-from dial_display_profiles import layout_context_for
+from dial_display_profiles import panel_layout_for
 from dial_display_state import (
     ApplianceScreenState,
     InfoState,
@@ -355,9 +355,9 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
         # touches self._lock — the touch thread never takes self._lock.
         self._lock = threading.Lock()
         self._config = config
-        # Logical (compose) size, physical size and density per logical pixel:
-        # one LayoutContext per config object (dial_display_profiles.layout_context_for()).
-        self._layout = layout_context_for(config)
+        # Logical (compose) size, physical size, density and layout: one
+        # LayoutContext per config object (dial_display_profiles.panel_layout_for()).
+        self._layout = panel_layout_for(config)
         # Physical pixel pitch per logical pixel, always self._layout.mm_per_px;
         # kept as its own attribute because tests and _layout_metrics() read it.
         self._mm_per_px = self._layout.mm_per_px
@@ -641,17 +641,16 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
         with self._lock:
             old_config = self._config
             self._config = config
-            self._layout = layout_context_for(config)
+            old_layout = self._layout.layout
+            self._layout = panel_layout_for(config)
             self._mm_per_px = self._layout.mm_per_px
             screen_type_changed = old_config.screen_type != config.screen_type
             # A screen_type change already drops every cache via the swap
-            # branch below; screen_size_inches alone changes only density,
-            # not the logical size, and the existing redisplay_changed path
-            # re-pushes the still-valid cached frame for it. So this is
-            # narrowed to layout_size alone — the one field that can change
-            # what size every cached frame and list/zone layout was built
-            # at without also being caught by one of those two paths.
-            layout_changed = old_config.layout_size != config.layout_size
+            # branch below, so this is the layout changing under the same
+            # screen_type: the one change that leaves every cached frame and
+            # list/zone layout built for the other layout without being
+            # caught by that path.
+            layout_changed = old_layout != self._layout.layout
             if screen_type_changed:
                 # Rebuild unconditionally, NOT only when fitted: a screen_type
                 # change accepted while the display is off must still be in
@@ -681,15 +680,22 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
                     # for the next poll. Never runs alongside a screen_type
                     # change (see the swap branch above).
                     if layout_changed and self._backend_open and old_config.fitted:
-                        # The logical size or density changed under the open
-                        # backend: every cached frame was composed at the old
-                        # size, and every list page and zone was laid out in
-                        # it. Drop the caches, pop to main, show the logo at
-                        # the new size at once, and let the next poll refetch
-                        # artwork at that size.
+                        # The layout changed under the open backend: every
+                        # cached frame was composed for the old layout, and
+                        # every list page and zone was laid out in it. Drop
+                        # the caches and the frame the panel holds, abandon
+                        # the controls window and any list scroll, close the
+                        # secondary screens (a keypad closes as cancelled),
+                        # show the logo in the new layout at once, and let the
+                        # next poll refetch artwork for it.
                         self._source_artwork_key = ""
                         self._current_rendered_image = None
                         self._current_base_image = None
+                        self._last_frame = None
+                        self._controls.abandon()
+                        self._list_scroll.stop()
+                        if self._screen == "pin":
+                            self._cancel_keypad_locked()
                         self._close_secondary_locked()
                         self._render_logo_locked()
                         self._core.request_fold()
@@ -700,7 +706,6 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
                                 old_config.rotate != config.rotate
                                 or old_config.bgr != config.bgr
                                 or old_config.always_show_controls != config.always_show_controls
-                                or old_config.screen_size_inches != config.screen_size_inches
                             )
                         )
                         if redisplay_changed and self._backend_open:

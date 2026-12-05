@@ -842,9 +842,7 @@ class _TouchEntriesMixin:
 
     def _layout_metrics_at(self, width: int, height: int) -> LayoutMetrics:
         """LayoutMetrics for a *width* x *height* logical size at the panel's density."""
-        return metrics_for(
-            width, height, mm_per_px=self._mm_per_px, size_chosen=self._layout.size_chosen,
-        )
+        return metrics_for(width, height, self._layout.layout, self._mm_per_px)
 
     # ---- any thread, plain reads ----
 

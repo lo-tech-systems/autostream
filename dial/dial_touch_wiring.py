@@ -237,7 +237,7 @@ def build_touch_source(cfg, display, core, confirm_presence=None, step_percent=N
     decisions.
     """
     from dial_display_views import OverlayState
-    from dial_display_profiles import get_profile, layout_context_for
+    from dial_display_profiles import get_profile, panel_layout_for
     from dial_touch import TouchStateMachine
     from dial_touch_source import TouchEventSource
     from dial_layout_metrics import metrics_for
@@ -247,7 +247,7 @@ def build_touch_source(cfg, display, core, confirm_presence=None, step_percent=N
 
     controller = get_controller(cfg.display.touch_type)
     profile = get_profile(cfg.display.screen_type)
-    layout = layout_context_for(cfg.display)
+    layout = panel_layout_for(cfg.display)
     driver = open_driver(controller.driver_tag)
     # ft6206 (capacitive) leaves z_threshold unset — it reports already-
     # "touching" samples with no meaningful analog pressure, so the
@@ -276,8 +276,7 @@ def build_touch_source(cfg, display, core, confirm_presence=None, step_percent=N
         physical_size=layout.physical_size,
     )
     touch_metrics = metrics_for(
-        layout.logical_width, layout.logical_height,
-        mm_per_px=layout.mm_per_px, size_chosen=layout.size_chosen,
+        layout.logical_width, layout.logical_height, layout.layout, layout.mm_per_px,
     )
     state_machine = TouchStateMachine(
         layout.logical_width, layout.logical_height, metrics=touch_metrics,

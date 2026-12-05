@@ -1678,109 +1678,32 @@ class TestDialCardHtmlStructure:
         assert "Mute all playing devices" in src
         assert 'class="dial-mute-all"' in src
 
-    # ── Screen settings (Screen Size number input) ─────────────────────────────
+    # ── Screen settings (Layout select) ─────────────────────────────────────
 
-    def test_screen_size_input_present_in_card(self):
+    def test_screen_size_and_layout_note_rows_are_gone(self):
         self._setup_stubs()
         from webui.browser.setup.cards_dials import _dial_card_html
         result = _dial_card_html(uuid="u1", name="My Dial", authorized=True, online=True)
-        assert 'class="dial-screen-size"' in result
-        assert 'type="number"' in result
-        assert 'step="0.1"' in result
-        assert 'min="0.5"' in result
-        assert 'max="20"' in result
-
-    def test_screen_size_row_after_type_row_before_touch_row(self):
-        """The size row must live directly after the screen-type row (and
-        before the touch row), per the setup card's field order."""
-        self._setup_stubs()
-        from webui.browser.setup.cards_dials import _dial_card_html
-        result = _dial_card_html(uuid="u1", name="My Dial", authorized=True, online=True)
-        type_idx = result.find("dial-screen-type-row")
-        size_idx = result.find("dial-screen-size-row")
-        touch_idx = result.find("dial-screen-touch-row")
-        assert type_idx >= 0 and size_idx >= 0 and touch_idx >= 0
-        assert type_idx < size_idx < touch_idx
-
-    def test_screen_size_row_hidden_by_default(self):
-        self._setup_stubs()
-        from webui.browser.setup.cards_dials import _dial_card_html
-        result = _dial_card_html(uuid="u1", name="My Dial", authorized=True, online=True)
-        size_row_idx = result.find("dial-screen-size-row")
-        assert size_row_idx >= 0
-        size_row_tag = result[size_row_idx - 10:size_row_idx + 100]
-        assert "display:none" in size_row_tag
-
-    def test_screen_size_row_carries_shared_dim_class(self):
-        src = _setup_page_src()
-        assert "dial-screen-size-row dial-screen-ctl-row" in src
-
-    def test_dial_load_screen_settings_sets_size_caps_and_default_inches(self):
-        src = _setup_page_src()
-        fn_idx = src.find("async function dialLoadScreenSettings(card)")
-        next_fn = src.find("async function dialSaveScreenSettings", fn_idx)
-        body = src[fn_idx:next_fn]
-        assert "j.screen.screen_size_inches !== undefined" in body
-        assert "card.dataset.sizeCaps = '1'" in body
-        assert "delete card.dataset.sizeCaps" in body
-        assert "o.dataset.defaultInches = opt.default_inches" in body
-
-    def test_screen_size_save_body_gated_by_size_caps(self):
-        """The save body must include screen_size_inches only when the
-        sizeCaps gate flag is set -- an old dial 400s on an unknown field."""
-        src = _setup_page_src()
-        fn_idx = src.find("async function dialSaveScreenSettings(card, changedEl)")
-        assert fn_idx >= 0
-        next_fn = src.find("async function dialUpdateFirmware", fn_idx)
-        body = src[fn_idx:next_fn]
-        assert "card.dataset.sizeCaps === '1'" in body
-        assert "screen.screen_size_inches = " in body
-
-    def test_screen_size_save_sends_null_when_equal_to_default(self):
-        src = _setup_page_src()
-        fn_idx = src.find("async function dialSaveScreenSettings(card, changedEl)")
-        next_fn = src.find("async function dialUpdateFirmware", fn_idx)
-        body = src[fn_idx:next_fn]
-        assert "parsedSize === defaultInches" in body
-        assert "? null : parsedSize" in body
-
-    def test_dial_sync_screen_controls_enabled_gates_size_input(self):
-        src = _setup_page_src()
-        fn_idx = src.find("function dialSyncScreenControlsEnabled(card)")
-        assert fn_idx >= 0
-        next_fn = src.find("\n        function ", fn_idx + 1)
-        body = src[fn_idx:next_fn]
-        assert "if (sizeEl) sizeEl.disabled = off;" in body
-
-    def test_init_dials_card_moves_size_to_new_type_default_on_type_change(self):
-        """A screen-type change must move the size input to the new type's
-        default when the user never overrode it."""
-        src = _setup_page_src()
-        fn_idx = src.find("function _initDialsCard()")
-        assert fn_idx >= 0
-        next_fn = src.find("\n      </script>", fn_idx)
-        body = src[fn_idx:next_fn]
-        assert "ev.target.classList.contains('dial-screen-type')" in body
-        assert "ev.target.dataset.prevDefault" in body
-        assert "newTypeOpt.dataset.defaultInches" in body
-
-    # ── Screen settings (Layout Size select) ────────────────────────────────
+        for gone in ("dial-screen-size", "dial-screen-layout-note", "dial-screen-touch-warning",
+                     "Screen Size", "Layout Size"):
+            assert gone not in result
 
     def test_screen_layout_select_present_in_card(self):
         self._setup_stubs()
         from webui.browser.setup.cards_dials import _dial_card_html
         result = _dial_card_html(uuid="u1", name="My Dial", authorized=True, online=True)
         assert 'class="dial-screen-layout"' in result
+        assert "<span>Layout:</span>" in result
 
-    def test_screen_layout_row_after_size_row_before_touch_row(self):
+    def test_screen_layout_row_after_type_row_before_touch_row(self):
         self._setup_stubs()
         from webui.browser.setup.cards_dials import _dial_card_html
         result = _dial_card_html(uuid="u1", name="My Dial", authorized=True, online=True)
-        size_idx = result.find("dial-screen-size-row")
+        type_idx = result.find("dial-screen-type-row")
         layout_idx = result.find("dial-screen-layout-row")
         touch_idx = result.find("dial-screen-touch-row")
-        assert size_idx >= 0 and layout_idx >= 0 and touch_idx >= 0
-        assert size_idx < layout_idx < touch_idx
+        assert type_idx >= 0 and layout_idx >= 0 and touch_idx >= 0
+        assert type_idx < layout_idx < touch_idx
 
     def test_screen_layout_row_hidden_by_default(self):
         self._setup_stubs()
@@ -1791,23 +1714,37 @@ class TestDialCardHtmlStructure:
         row_tag = result[row_idx - 10:row_idx + 100]
         assert "display:none" in row_tag
 
+    def test_screen_layout_row_carries_shared_dim_class(self):
+        src = _setup_page_src()
+        assert "dial-screen-layout-row dial-screen-ctl-row" in src
+
     def test_dial_load_screen_settings_sets_layout_caps(self):
         src = _setup_page_src()
         fn_idx = src.find("async function dialLoadScreenSettings(card)")
         next_fn = src.find("async function dialSaveScreenSettings", fn_idx)
         body = src[fn_idx:next_fn]
-        assert "Array.isArray(j.layout_sizes)" in body
+        assert "j.screen.screen_layout !== undefined" in body
         assert "card.dataset.layoutCaps = '1'" in body
         assert "delete card.dataset.layoutCaps" in body
 
-    def test_dial_fill_layout_sizes_native_option_first(self):
+    def test_screen_type_options_carry_their_layouts(self):
         src = _setup_page_src()
-        fn_idx = src.find("function dialFillLayoutSizes(card, list, selected)")
-        assert fn_idx >= 0
+        fn_idx = src.find("async function dialLoadScreenSettings(card)")
         next_fn = src.find("async function dialSaveScreenSettings", fn_idx)
         body = src[fn_idx:next_fn]
-        assert "native.value = ''" in body
-        assert "native.textContent = 'Native'" in body
+        assert "o.dataset.layouts = JSON.stringify(" in body
+        assert "o.dataset.defaultLayout = opt.default_layout" in body
+
+    def test_dial_fill_layouts_reads_the_selected_types_menu(self):
+        src = _setup_page_src()
+        fn_idx = src.find("function dialFillLayouts(card, selected)")
+        assert fn_idx >= 0
+        next_fn = src.find("function dialApplyLayoutVisibility", fn_idx)
+        body = src[fn_idx:next_fn]
+        assert "typeOpt.dataset.layouts" in body
+        assert "typeOpt.dataset.defaultLayout" in body
+        # A single choice is no choice: the row hides.
+        assert "list.length > 1 ? 'flex' : 'none'" in body
 
     def test_screen_layout_save_body_gated_by_layout_caps(self):
         src = _setup_page_src()
@@ -1816,14 +1753,15 @@ class TestDialCardHtmlStructure:
         next_fn = src.find("async function dialUpdateFirmware", fn_idx)
         body = src[fn_idx:next_fn]
         assert "card.dataset.layoutCaps === '1'" in body
-        assert "screen.layout_size = " in body
+        assert "screen.screen_layout = " in body
 
-    def test_screen_layout_native_posts_null(self):
+    def test_screen_layout_posts_null_on_a_type_change(self):
         src = _setup_page_src()
         fn_idx = src.find("async function dialSaveScreenSettings(card, changedEl)")
         next_fn = src.find("async function dialUpdateFirmware", fn_idx)
         body = src[fn_idx:next_fn]
-        assert "layoutEl.value !== '') ? layoutEl.value : null" in body
+        assert "changedEl === typeEl || !layoutEl || layoutEl.value === ''" in body
+        assert "? null : layoutEl.value" in body
 
     def test_dial_sync_screen_controls_enabled_gates_layout_select(self):
         src = _setup_page_src()
@@ -1833,118 +1771,33 @@ class TestDialCardHtmlStructure:
         body = src[fn_idx:next_fn]
         assert "if (layoutEl) layoutEl.disabled = off;" in body
 
-    def test_init_dials_card_resets_layout_to_native_on_type_change(self):
-        """A screen-type change must reset the layout select to Native
-        before saving -- the new type may not offer the previously
-        selected size, and posting one it does not offer would 400 the
-        whole save."""
+    def test_init_dials_card_refills_layouts_on_type_change(self):
+        """A screen-type change refills the layout select from the new
+        type's own menu before saving; the save then sends null."""
         src = _setup_page_src()
         fn_idx = src.find("function _initDialsCard()")
         assert fn_idx >= 0
         next_fn = src.find("\n      </script>", fn_idx)
         body = src[fn_idx:next_fn]
-        assert "layoutEl.value = ''" in body
+        assert "ev.target.classList.contains('dial-screen-type') && card.dataset.layoutCaps === '1'" in body
+        assert "dialFillLayouts(card, null)" in body
 
-    # ── Screen settings (layout report notes) ───────────────────────────────
-
-    def test_layout_note_and_touch_warning_present_after_layout_row_before_touch_row(self):
-        self._setup_stubs()
-        from webui.browser.setup.cards_dials import _dial_card_html
-        result = _dial_card_html(uuid="u1", name="My Dial", authorized=True, online=True)
-        layout_idx = result.find("dial-screen-layout-row")
-        note_idx = result.find("dial-screen-layout-note")
-        warn_idx = result.find("dial-screen-touch-warning")
-        touch_idx = result.find("dial-screen-touch-row")
-        assert layout_idx >= 0 and note_idx >= 0 and warn_idx >= 0 and touch_idx >= 0
-        assert layout_idx < note_idx < warn_idx < touch_idx
-
-    def test_layout_note_and_touch_warning_hidden_by_default(self):
-        self._setup_stubs()
-        from webui.browser.setup.cards_dials import _dial_card_html
-        result = _dial_card_html(uuid="u1", name="My Dial", authorized=True, online=True)
-        for cls in ("dial-screen-layout-note", "dial-screen-touch-warning"):
-            idx = result.find(cls)
-            assert idx >= 0
-            tag = result[idx - 10:idx + 120]
-            assert "display:none" in tag
-
-    def test_layout_note_and_touch_warning_carry_ctl_row_class(self):
-        self._setup_stubs()
-        from webui.browser.setup.cards_dials import _dial_card_html
-        result = _dial_card_html(uuid="u1", name="My Dial", authorized=True, online=True)
-        for cls in ("dial-screen-layout-note", "dial-screen-touch-warning"):
-            idx = result.find(cls)
-            tag = result[idx - 10:idx + 120]
-            assert "dial-screen-ctl-row" in tag
-
-    def test_dial_render_layout_notes_defined(self):
+    def test_always_show_controls_row_hidden_while_the_layout_is_tiny(self):
         src = _setup_page_src()
-        assert "function dialRenderLayoutNotes(card, layout)" in src
-
-    def test_dial_load_screen_settings_calls_render_layout_notes_before_screen_loaded(self):
-        src = _setup_page_src()
-        fn_idx = src.find("async function dialLoadScreenSettings(card)")
-        next_fn = src.find("function dialFillLayoutSizes", fn_idx)
-        body = src[fn_idx:next_fn]
-        render_idx = body.find("dialRenderLayoutNotes(card, j.layout)")
-        loaded_idx = body.find("card.dataset.screenLoaded = '1'")
-        assert render_idx >= 0 and loaded_idx >= 0
-        assert render_idx < loaded_idx
-
-    def test_dial_save_screen_settings_success_path_calls_render_layout_notes(self):
-        src = _setup_page_src()
-        fn_idx = src.find("async function dialSaveScreenSettings(card, changedEl)")
-        next_fn = src.find("async function dialUpdateFirmware", fn_idx)
-        body = src[fn_idx:next_fn]
-        assert "dialRenderLayoutNotes(card, result.body ? result.body.layout : null)" in body
-
-    def test_tier_label_map_has_the_three_tiers(self):
-        src = _setup_page_src()
-        idx = src.find("_DIAL_TIER_LABEL")
-        assert idx >= 0
-        next_semi = src.find(";", idx)
-        decl = src[idx:next_semi]
-        assert "base: 'compact'" in decl
-        assert "rich: 'standard'" in decl
-        assert "large: 'large'" in decl
-
-    def test_layout_note_text_sentences_present_verbatim(self):
-        src = _setup_page_src()
-        fn_idx = src.find("function dialLayoutNoteText(layout)")
+        fn_idx = src.find("function dialApplyLayoutVisibility(card)")
         assert fn_idx >= 0
-        next_fn = src.find("function dialTouchWarningText", fn_idx)
+        next_fn = src.find("async function dialSaveScreenSettings", fn_idx)
         body = src[fn_idx:next_fn]
-        assert "'Renders at '" in body
-        assert "scaled to the " in body
-        assert "Preview only: fine detail is lost and touch targets are smaller than a fingertip." in body
-        assert "Preview only: shown enlarged." in body
+        assert "layoutEl.value === 'tiny'" in body
+        assert ".dial-screen-controls-row" in body
+        assert "!tiny" in body
 
-    def test_touch_warning_text_variants_present_verbatim(self):
+    def test_removed_size_and_note_helpers_are_gone(self):
         src = _setup_page_src()
-        fn_idx = src.find("function dialTouchWarningText(layout)")
-        assert fn_idx >= 0
-        next_fn = src.find("function dialRenderLayoutNotes", fn_idx)
-        body = src[fn_idx:next_fn]
-        assert "Controls on this screen are shorter than the recommended 6 mm." in body
-        assert "The chosen layout size overrides the automatic fallback to the compact layout." in body
-        assert "The compact layout is used automatically." in body
-
-    def test_render_layout_notes_hides_both_when_layout_missing(self):
-        src = _setup_page_src()
-        fn_idx = src.find("function dialRenderLayoutNotes(card, layout)")
-        assert fn_idx >= 0
-        next_fn = src.find("\n        function ", fn_idx + 1)
-        body = src[fn_idx:next_fn]
-        assert "if (!layout || typeof layout !== 'object')" in body
-        assert body.count("style.display = 'none'") >= 2
-
-    def test_render_layout_notes_uses_text_content_not_inner_html(self):
-        src = _setup_page_src()
-        fn_idx = src.find("function dialRenderLayoutNotes(card, layout)")
-        next_fn = src.find("\n        function ", fn_idx + 1)
-        body = src[fn_idx:next_fn]
-        assert "textContent" in body
-        assert "innerHTML" not in body
+        for gone in ("dialFillLayoutSizes", "dialRenderLayoutNotes", "dialLayoutNoteText",
+                     "dialTouchWarningText", "_DIAL_TIER_LABEL", "sizeCaps", "defaultInches",
+                     "screen_size_inches", "layout_size"):
+            assert gone not in src
 
     # ── General config (Mute all playing devices toggle) ───────────────────────
 

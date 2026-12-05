@@ -446,14 +446,14 @@ class TestAsleepTouchWiring:
 
 
 class TestBuildTouchSourceLayoutWiring:
-    def _built_with_layout(self, screen_type, screen_size_inches, layout_size):
+    def _built_with_layout(self, screen_type, screen_layout):
         import dial_touch_wiring
         from dial_config import DialDisplayConfig
 
         cfg = MagicMock()
         cfg.display = DialDisplayConfig(
             fitted=True, touch_type="xpt2046", screen_type=screen_type,
-            screen_size_inches=screen_size_inches, layout_size=layout_size,
+            screen_layout=screen_layout,
         )
         cfg.step_percent = 3
         display = MagicMock()
@@ -478,28 +478,34 @@ class TestBuildTouchSourceLayoutWiring:
             dial_touch_wiring.build_touch_source(cfg, display, core=MagicMock())
         return captured
 
-    def test_large_layout_size_builds_at_logical_with_physical_scaling(self):
-        captured = self._built_with_layout("ili9341_320x240", 2.8, "large")
-        assert captured["filter_args"][:2] == (640, 480)
-        assert captured["filter_kwargs"]["physical_size"] == (320, 240)
-        assert captured["machine_args"][:2] == (640, 480)
-        assert captured["machine_kwargs"]["metrics"].content_tier == "large"
-
-    def test_none_layout_size_matches_todays_construction(self):
-        from dial_display_profiles import effective_diagonal_inches, get_profile, mm_per_px_for_size
+    def test_a_chosen_layout_builds_the_state_machine_with_its_metrics(self):
+        from dial_display_profiles import get_profile, mm_per_px_for_profile
         from dial_layout_metrics import metrics_for
 
-        captured = self._built_with_layout("ili9341_320x240", 2.8, None)
+        captured = self._built_with_layout("ili9341_320x240", "small")
+        assert captured["filter_args"][:2] == (320, 240)
+        assert captured["filter_kwargs"]["physical_size"] == (320, 240)
+        assert captured["machine_args"][:2] == (320, 240)
+        assert captured["machine_kwargs"]["metrics"] == metrics_for(320, 240, "small", mm_per_px_for_profile(get_profile("ili9341_320x240")))
+
+    def test_the_default_layout_matches_the_profiles_default(self):
+        from dial_display_profiles import get_profile, mm_per_px_for_profile
+        from dial_layout_metrics import metrics_for
+
+        captured = self._built_with_layout("ili9341_320x240", None)
         profile = get_profile("ili9341_320x240")
         assert captured["filter_args"][:2] == (profile.width, profile.height)
-        # None path: physical_size equals the logical size, the short-circuit
-        # (no-op scaling) case in TouchFilter._to_panel_xy().
+        # Logical and physical sizes are the same: the short-circuit (no-op
+        # scaling) case in TouchFilter._to_panel_xy().
         assert captured["filter_kwargs"]["physical_size"] == (profile.width, profile.height)
         expected_metrics = metrics_for(
-            profile.width, profile.height,
-            mm_per_px=mm_per_px_for_size(effective_diagonal_inches(profile, 2.8), profile.width, profile.height),
+            profile.width, profile.height, "medium", mm_per_px_for_profile(profile),
         )
         assert captured["machine_kwargs"]["metrics"] == expected_metrics
+
+    def test_a_tiny_only_panel_builds_the_compact_metrics(self):
+        captured = self._built_with_layout("st7789_240x240", None)
+        assert captured["machine_kwargs"]["metrics"].content_tier == "compact"
 
 
 class TestTapLog:

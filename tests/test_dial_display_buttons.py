@@ -30,13 +30,13 @@ from dial_display_draw import (  # noqa: E402
 from dial_display_views import (  # noqa: E402
     ROW_MARK_CHEVRON, ROW_MARK_PLAY, SHAPE_CAPSULE, SHAPE_CIRCLE, Button, ButtonFace,
 )
-from dial_layout_metrics import metrics_for  # noqa: E402
+from dial_test_support import legacy_metrics_for
 from dial_touch_layout import layout_for  # noqa: E402
 
-RICH = metrics_for(320, 240, 0.1778)
-LARGE = metrics_for(640, 480, 0.127)
-COMPACT_128 = metrics_for(128, 128, 0.2021)
-COMPACT_240 = metrics_for(240, 240, 0.0973)
+RICH = legacy_metrics_for(320, 240, 0.1778)
+LARGE = legacy_metrics_for(640, 480, 0.127)
+COMPACT_128 = legacy_metrics_for(128, 128, 0.2021)
+COMPACT_240 = legacy_metrics_for(240, 240, 0.0973)
 
 
 def _render(button: Button, base_rgb=(0, 0, 0), size=(120, 80), metrics=RICH) -> np.ndarray:
@@ -224,7 +224,7 @@ class TestTheLayout:
     def test_the_repeat_capsule_keeps_its_width_when_the_panel_is_set_larger(self):
         # Set to 5 inches the band is capped below 48 px while the label's
         # text keeps its size, so the capsule must not narrow with the band.
-        metrics = metrics_for(320, 240, mm_per_px=5.0 * 25.4 / 400, size_chosen=True)
+        metrics = legacy_metrics_for(320, 240, mm_per_px=5.0 * 25.4 / 400, size_chosen=True)
         assert metrics.band_h < 48 and metrics.font_body == 18
         x0, y0, x1, y1 = bl.repeat_capsule(320, 240, metrics).rect
         assert x1 - x0 == 196 and y1 <= 240

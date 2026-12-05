@@ -174,7 +174,7 @@ class TouchEventSource:
 
         *layout*, when given, is a dial_display_profiles.LayoutContext: the
         filter is re-scaled to its logical size and the state machine
-        re-geometried to it (with metrics for that size) before the
+        re-geometried to it (with metrics for its layout) before the
         synthetic release below, so a press straddling the change is
         dropped exactly as a rotate drops it.
 
@@ -197,8 +197,7 @@ class TouchEventSource:
             self._state_machine.set_geometry(
                 layout.logical_width, layout.logical_height,
                 metrics_for(
-                    layout.logical_width, layout.logical_height,
-                    mm_per_px=layout.mm_per_px, size_chosen=layout.size_chosen,
+                    layout.logical_width, layout.logical_height, layout.layout, layout.mm_per_px,
                 ),
             )
         self.config_changed()

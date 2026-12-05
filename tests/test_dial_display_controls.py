@@ -44,7 +44,7 @@ from dial_display_test_support import (
     _poll_focused_with_repeat,
     _poll_with_artwork,
 )
-from dial_test_support import metrics_at  # noqa: E402
+from dial_test_support import TEST_PROFILE_KEY, metrics_at  # noqa: E402
 
 
 class TestPersistentOverlayShown:
@@ -140,25 +140,6 @@ class TestHideControls:
         display.hide_controls()
         display.set_overlay(dd.OverlayState(visible=False))
         assert display._controls.hidden(time.monotonic()) is True
-
-    def test_frames_composed_during_the_window_have_no_overlay(self):
-        t = _target()
-        display, fb, gt = make_display(targets=[t], always_show_controls=True)
-        display.enable()
-        _poll_with_artwork(display, fb)
-        held_frame = fb.displayed[-1]
-
-        display.hide_controls()
-        with display._lock:
-            display._repaint_current_locked()
-        hidden_frame = fb.displayed[-1]
-
-        bare = display._compositor.compose(
-            hidden_frame, hidden_frame.width, hidden_frame.height,
-            rotate=False, bgr=False, is_artwork=False, overlay=None, metrics=metrics_at(hidden_frame.width, hidden_frame.height, None),
-        )
-        assert list(hidden_frame.getdata()) == list(bare.getdata())
-        assert list(hidden_frame.getdata()) != list(held_frame.getdata())
 
     def test_tick_controls_hidden_signals_once_at_expiry(self):
         display, fb, gt = make_display(targets=[])
@@ -380,19 +361,6 @@ class TestArtworkReveal:
             _repaint(display)
             assert _pixels(fb.displayed[-1]) == _pixels(bare)
 
-    @pytest.mark.parametrize("always_show", [True, False])
-    def test_base_tier_hides_instantly_in_both_modes(self, always_show):
-        display, fb, gt = make_display(targets=[_target()], always_show_controls=always_show)
-        display.enable()
-        _poll_with_artwork(display, fb)
-        display.set_overlay(OverlayState(visible=True))
-        _repaint(display)
-        with patch("dial_display.time.monotonic", return_value=1000.0):
-            display.hide_controls()
-            _repaint(display)
-        assert _pixels(fb.displayed[-1]) == _pixels(_bare_frame(display, fb))
-        assert display._controls.started_at == 0.0
-
     def test_compact_tier_never_hides_or_slides(self):
         display, fb, gt = _make_compact_display(targets=[_target()], always_show_controls=True)
         display.enable()
@@ -568,10 +536,8 @@ class TestArtworkReveal:
             assert display._controls.started_at == 0.0
             assert display._controls.last is True
 
-    @pytest.mark.parametrize("maker", ["base", "compact"])
-    def test_base_and_compact_tiers_snap_back(self, maker):
-        make = make_display if maker == "base" else _make_compact_display
-        display, fb, gt = make(targets=[_target()], always_show_controls=True)
+    def test_compact_tier_snaps_back(self):
+        display, fb, gt = _make_compact_display(targets=[_target()], always_show_controls=True)
         display.enable()
         _poll_with_artwork(display, fb)
         held_frame = fb.displayed[-1]
@@ -588,8 +554,6 @@ class TestArtworkReveal:
             display.set_overlay(OverlayState(visible=True))
             _repaint(display)
             assert display._controls.started_at == 0.0
-            if maker == "base":
-                assert _pixels(fb.displayed[-1]) == _pixels(held_frame)
 
     def test_frame_gap_is_short_and_the_deadline_uses_it(self):
         assert ddc.REVEAL_FRAME_GAP_S == 0.001
@@ -1174,16 +1138,6 @@ class TestReplayReveal:
             assert display._controls.started_at == 0.0
             assert _pixels(fb.displayed[-1]) == _pixels(plain)
 
-    def test_base_tier_hides_instantly(self):
-        display, fb, base = self._opened(maker=make_display)
-        clock = _FakeClock(1000.0)
-        with patch_monotonic(clock):
-            _repaint(display)
-            display.hide_controls()
-            _repaint(display)
-            assert display._controls.started_at == 0.0
-            assert _pixels(fb.displayed[-1]) == _pixels(self._bare(display, fb, base))
-
     def test_compact_repeat_unaffected(self):
         display, fb, base = self._opened(maker=_make_compact_display)
         clock = _FakeClock(1000.0)
@@ -1270,7 +1224,7 @@ class TestHeldOverlay:
         assert display.get_status()["showing"] == "artwork"
         fb.displayed.clear()
 
-        status = display.update_config(DialDisplayConfig(fitted=True, always_show_controls=True))
+        status = display.update_config(DialDisplayConfig(fitted=True, always_show_controls=True, screen_type=TEST_PROFILE_KEY))
 
         assert status["always_show_controls"] is True
         assert len(fb.displayed) == 1
@@ -1299,7 +1253,6 @@ def _make_rich_display(targets=None, **overrides):
     fb = FakeBackend()
     fb.width, fb.height = 320, 240
     overrides.setdefault("screen_type", "ili9341_320x240")
-    overrides.setdefault("screen_size_inches", 2.8)
     overrides.setdefault("backend", fb)
     return make_display(targets=targets or [], **overrides)
 

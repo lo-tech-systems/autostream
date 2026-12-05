@@ -756,8 +756,7 @@ class TestScreenSettingsGet:
             "screen_type": DEFAULT_PROFILE_KEY, "bgr": False,
             "touch_type": DEFAULT_TOUCH_KEY,
             "always_show_controls": False,
-            "screen_size_inches": None,
-            "layout_size": None,
+            "screen_layout": "tiny",
             "volume_scope": "current",
             "mute_scope": "current",
             "poll_interval_s": 6,
@@ -776,7 +775,7 @@ class TestScreenSettingsGet:
         assert "artwork_url" not in json.dumps(result["data"])
         supported = result["data"]["supported"]
         assert supported, "supported profile list must not be empty"
-        assert all(set(p.keys()) == {"key", "text", "default_inches"} for p in supported)
+        assert all(set(p.keys()) == {"key", "text", "layouts", "default_layout"} for p in supported)
         supported_touch = result["data"]["supported_touch"]
         assert supported_touch, "supported_touch controller list must not be empty"
         assert all(set(c.keys()) == {"key", "text"} for c in supported_touch)
@@ -800,8 +799,7 @@ class TestScreenSettingsGet:
             "screen_type": DEFAULT_PROFILE_KEY, "bgr": False,
             "touch_type": DEFAULT_TOUCH_KEY,
             "always_show_controls": False,
-            "screen_size_inches": None,
-            "layout_size": None,
+            "screen_layout": "tiny",
             "volume_scope": "current",
             "mute_scope": "current",
             "poll_interval_s": 6,
@@ -829,8 +827,7 @@ class TestScreenSettingsGet:
             "screen_type": DEFAULT_PROFILE_KEY, "bgr": False,
             "touch_type": DEFAULT_TOUCH_KEY,
             "always_show_controls": False,
-            "screen_size_inches": None,
-            "layout_size": None,
+            "screen_layout": "tiny",
             "volume_scope": "current",
             "mute_scope": "current",
             "poll_interval_s": 6,
@@ -859,8 +856,7 @@ class TestScreenSettingsGet:
             "screen_type": "st7789_240x240", "bgr": True,
             "touch_type": DEFAULT_TOUCH_KEY,
             "always_show_controls": False,
-            "screen_size_inches": None,
-            "layout_size": None,
+            "screen_layout": "tiny",
             "volume_scope": "current",
             "mute_scope": "current",
             "poll_interval_s": 6,
@@ -889,8 +885,7 @@ class TestScreenSettingsGet:
             "screen_type": DEFAULT_PROFILE_KEY, "bgr": False,
             "touch_type": "xpt2046",
             "always_show_controls": False,
-            "screen_size_inches": None,
-            "layout_size": None,
+            "screen_layout": "tiny",
             "volume_scope": "current",
             "mute_scope": "current",
             "poll_interval_s": 6,
@@ -975,8 +970,7 @@ class TestScreenSettingsGet:
             "screen_type": DEFAULT_PROFILE_KEY, "bgr": False,
             "touch_type": DEFAULT_TOUCH_KEY,
             "always_show_controls": True,
-            "screen_size_inches": None,
-            "layout_size": None,
+            "screen_layout": "tiny",
             "volume_scope": "current",
             "mute_scope": "current",
             "poll_interval_s": 6,
@@ -989,8 +983,8 @@ class TestScreenSettingsGet:
             "surface": "spi",
         }
 
-    def test_get_layout_sizes_matches_the_active_profiles_options(self):
-        from dial_display_profiles import get_profile, layout_size_options
+    def test_get_supported_entries_carry_their_layout_menus(self):
+        from dial_display_profiles import list_profiles
 
         cfg = DialConfig(uuid="x", display=DialDisplayConfig(fitted=False))
         result = {}
@@ -1000,24 +994,13 @@ class TestScreenSettingsGet:
         h.client_address = ("127.0.0.1", 1234)
         h._send_json     = lambda s, d: result.update(status=s, data=d)
         h.do_GET()
-        assert result["data"]["layout_sizes"] == layout_size_options(get_profile(DEFAULT_PROFILE_KEY))
-
-    def test_get_layout_sizes_follows_the_configured_screen_type(self):
-        from dial_display_profiles import get_profile, layout_size_options
-
-        cfg = DialConfig(uuid="x", display=DialDisplayConfig(
-            fitted=False, screen_type="st7789_240x240",
-        ))
-        result = {}
-        handler_cls, _ = _make_handler_cls(cfg)
-        h = object.__new__(handler_cls)
-        h.path           = "/screen/settings"
-        h.client_address = ("127.0.0.1", 1234)
-        h._send_json     = lambda s, d: result.update(status=s, data=d)
-        h.do_GET()
-        # A square panel offers no named size at all.
-        assert result["data"]["layout_sizes"] == layout_size_options(get_profile("st7789_240x240"))
-        assert result["data"]["layout_sizes"] == []
+        assert result["data"]["supported"] == list_profiles()
+        by_key = {e["key"]: e for e in result["data"]["supported"]}
+        assert [o["key"] for o in by_key["ili9341_320x240"]["layouts"]] == ["tiny", "small", "medium", "large"]
+        assert by_key["ili9341_320x240"]["default_layout"] == "medium"
+        assert by_key["hd_kiosk"]["layouts"] == [] and by_key["hd_kiosk"]["default_layout"] is None
+        for gone in ("layout_sizes", "layout"):
+            assert gone not in result["data"]
 
     def test_get_reflects_volume_and_mute_scope(self):
         cfg = DialConfig(uuid="x", display=DialDisplayConfig(
@@ -1077,8 +1060,7 @@ class TestScreenSettingsPost:
             "screen_type": DEFAULT_PROFILE_KEY, "bgr": False,
             "touch_type": DEFAULT_TOUCH_KEY,
             "always_show_controls": False,
-            "screen_size_inches": None,
-            "layout_size": None,
+            "screen_layout": "tiny",
             "volume_scope": "current",
             "mute_scope": "current",
             "poll_interval_s": 6,
@@ -1102,8 +1084,7 @@ class TestScreenSettingsPost:
             "screen_type": DEFAULT_PROFILE_KEY, "bgr": False,
             "touch_type": DEFAULT_TOUCH_KEY,
             "always_show_controls": False,
-            "screen_size_inches": None,
-            "layout_size": None,
+            "screen_layout": "tiny",
             "volume_scope": "current",
             "mute_scope": "current",
             "poll_interval_s": 6,
@@ -1128,8 +1109,7 @@ class TestScreenSettingsPost:
             "screen_type": "st7789_240x240", "bgr": True,
             "touch_type": DEFAULT_TOUCH_KEY,
             "always_show_controls": False,
-            "screen_size_inches": None,
-            "layout_size": None,
+            "screen_layout": "tiny",
             "volume_scope": "current",
             "mute_scope": "current",
             "poll_interval_s": 6,
@@ -1155,8 +1135,7 @@ class TestScreenSettingsPost:
             "screen_type": DEFAULT_PROFILE_KEY, "bgr": False,
             "touch_type": "ft6206",
             "always_show_controls": False,
-            "screen_size_inches": None,
-            "layout_size": None,
+            "screen_layout": "tiny",
             "volume_scope": "current",
             "mute_scope": "current",
             "poll_interval_s": 6,
@@ -1181,8 +1160,7 @@ class TestScreenSettingsPost:
             "screen_type": DEFAULT_PROFILE_KEY, "bgr": False,
             "touch_type": DEFAULT_TOUCH_KEY,
             "always_show_controls": True,
-            "screen_size_inches": None,
-            "layout_size": None,
+            "screen_layout": "tiny",
             "volume_scope": "current",
             "mute_scope": "current",
             "poll_interval_s": 6,
@@ -1422,14 +1400,15 @@ class TestSendBytesHeaders:
 
 
 # ---------------------------------------------------------------------------
-# Layout-size setting — same save/echo path as the other screen fields;
+# Screen layout setting: same save/echo path as the other screen fields;
 # applies live via the display manager AND remaps the touch stack, so it
-# never sets restart_required.
+# never sets restart_required. The choices live in supported[], and the
+# screen object reports the layout in force.
 # ---------------------------------------------------------------------------
 
-class TestLayoutSizeSetting:
-    def test_post_offered_size_persists_appears_and_remaps_touch(self):
-        cfg = DialConfig(uuid="x", display=DialDisplayConfig(fitted=True))
+class TestScreenLayoutSetting:
+    def test_post_offered_layout_persists_appears_and_remaps_touch(self):
+        cfg = DialConfig(uuid="x", display=DialDisplayConfig(fitted=True, screen_type="ili9341_320x240"))
         server = FakeDialServer(cfg)
         orig_update_config = server._screen.display_status.update_config
         mock_update_config = MagicMock(side_effect=orig_update_config)
@@ -1439,305 +1418,112 @@ class TestLayoutSizeSetting:
 
         r = _call_handler(
             "/screen/settings",
-            body={"screen": {"fitted": True, "layout_size": "large"}},
+            body={"screen": {"fitted": True, "screen_type": "ili9341_320x240", "screen_layout": "large"}},
             setup_server=server,
         )
 
         assert r["status"] == 200
         assert r["data"]["ok"] is True
-        assert r["data"]["screen"]["layout_size"] == "large"
-        assert isinstance(r["data"]["layout_sizes"], list) and r["data"]["layout_sizes"]
+        assert r["data"]["screen"]["screen_layout"] == "large"
         assert r["data"]["restart_required"] is False
-        assert r["save_calls"][0].display.layout_size == "large"
+        assert r["save_calls"][0].display.screen_layout == "large"
 
         mock_update_config.assert_called_once()
         applied_display = mock_update_config.call_args[0][0]
-        assert applied_display.layout_size == "large"
+        assert applied_display.screen_layout == "large"
 
         touch.display_config_changed.assert_called_once()
         args, kwargs = touch.display_config_changed.call_args
         assert args == (False,)
-        assert kwargs["layout"].logical_size == (640, 480)
+        assert kwargs["layout"].layout == "large"
+        assert kwargs["layout"].logical_size == (320, 240)
 
-    def test_post_size_not_offered_for_screen_type_is_rejected(self):
+    def test_post_layout_not_offered_for_screen_type_is_rejected(self):
         r = _call_handler(
             "/screen/settings",
-            body={"screen": {"fitted": True, "screen_type": "st7789_240x240", "layout_size": "medium"}},
+            body={"screen": {"fitted": True, "screen_type": "st7789_240x240", "screen_layout": "medium"}},
         )
         assert r["status"] == 400
         assert r["data"]["error"] == "invalid_screen_settings"
 
-    def test_post_without_layout_size_key_persists_none(self):
-        """An older card's whole-object POST (no knowledge of this field at
-        all) keeps working — the field defaults to None."""
-        r = _call_handler("/screen/settings", body={"screen": {"fitted": True}})
-        assert r["status"] == 200
-        assert r["data"]["screen"]["layout_size"] is None
-        assert r["save_calls"][0].display.layout_size is None
-
-    def test_get_and_post_layout_sizes_shape(self):
-        from dial_display_profiles import LAYOUT_SIZES
-
-        r = _call_handler("/screen/settings", body={"screen": {"fitted": True}})
-        for entry in r["data"]["layout_sizes"]:
-            assert set(entry.keys()) == {"key", "text"}
-            assert entry["key"] in LAYOUT_SIZES
-
-
-# ---------------------------------------------------------------------------
-# Layout report — what the persisted screen settings resolve to. Computed
-# from the configured (not active) display, the same layout_context_for()/
-# metrics_for() pair the display manager itself composes and hit-tests
-# with, so the pinned rows below are a characterisation of that shared
-# arithmetic, not a second derivation of it.
-# ---------------------------------------------------------------------------
-
-class TestLayoutReportHelper:
-    """Pins _layout_report_for() for every confirmed profile/size combination."""
-
-    @pytest.mark.parametrize(
-        "screen_type, screen_size_inches, layout_size, expected",
-        [
-            ("st7735s_160x128", None, None, {
-                "logical_width": 160, "logical_height": 128,
-                "physical_width": 160, "physical_height": 128,
-                "resampled": False, "size_chosen": False,
-                "content_tier": "base", "touch_short": False,
-            }),
-            ("st7735s_160x128", None, "medium", {
-                "logical_width": 320, "logical_height": 240,
-                "physical_width": 160, "physical_height": 128,
-                "resampled": True, "size_chosen": True,
-                "content_tier": "rich", "touch_short": False,
-            }),
-            ("st7735s_160x128", None, "large", {
-                "logical_width": 640, "logical_height": 480,
-                "physical_width": 160, "physical_height": 128,
-                "resampled": True, "size_chosen": True,
-                "content_tier": "large", "touch_short": False,
-            }),
-            # The 1.44in default diagonal at this pixel size is physically
-            # small enough (25.9mm short side) to resolve compact.
-            ("st7735s_128x128", None, None, {
-                "logical_width": 128, "logical_height": 128,
-                "physical_width": 128, "physical_height": 128,
-                "resampled": False, "size_chosen": False,
-                "content_tier": "compact", "touch_short": False,
-            }),
-            # The 1.3in default diagonal at this pixel size is physically
-            # small enough (23.4mm short side) to resolve compact, ahead of
-            # the older touch_short veto this glass would otherwise have
-            # hit (touch_short is still reported, informationally).
-            ("st7789_240x240", None, None, {
-                "logical_width": 240, "logical_height": 240,
-                "physical_width": 240, "physical_height": 240,
-                "resampled": False, "size_chosen": False,
-                "content_tier": "compact", "touch_short": True,
-            }),
-            ("st7789_320x240", None, None, {
-                "logical_width": 320, "logical_height": 240,
-                "physical_width": 320, "physical_height": 240,
-                "resampled": False, "size_chosen": False,
-                "content_tier": "rich", "touch_short": False,
-            }),
-            ("ili9341_320x240", None, None, {
-                "logical_width": 320, "logical_height": 240,
-                "physical_width": 320, "physical_height": 240,
-                "resampled": False, "size_chosen": False,
-                "content_tier": "rich", "touch_short": False,
-            }),
-            ("st7789_320x240", None, "medium", {
-                "logical_width": 320, "logical_height": 240,
-                "physical_width": 320, "physical_height": 240,
-                "resampled": False, "size_chosen": True,
-                "content_tier": "rich", "touch_short": False,
-            }),
-            ("st7789_320x240", 2.8, "small", {
-                "logical_width": 160, "logical_height": 128,
-                "physical_width": 320, "physical_height": 240,
-                "resampled": True, "size_chosen": True,
-                "content_tier": "base", "touch_short": False,
-            }),
-            ("st7789_320x240", 2.8, "large", {
-                "logical_width": 640, "logical_height": 480,
-                "physical_width": 320, "physical_height": 240,
-                "resampled": True, "size_chosen": True,
-                "content_tier": "large", "touch_short": False,
-            }),
-            # touch_short is True at 240x240's default size, which is also
-            # compact...
-            ("st7789_240x240", 1.3, None, {
-                "logical_width": 240, "logical_height": 240,
-                "physical_width": 240, "physical_height": 240,
-                "resampled": False, "size_chosen": False,
-                "content_tier": "compact", "touch_short": True,
-            }),
-            # ...and moves with the glass: the same 320x240 panel, set to a
-            # smaller physical size than its 2.8in default, is now small
-            # enough (22.9mm short side) to resolve compact outright.
-            ("st7789_320x240", 1.5, None, {
-                "logical_width": 320, "logical_height": 240,
-                "physical_width": 320, "physical_height": 240,
-                "resampled": False, "size_chosen": False,
-                "content_tier": "compact", "touch_short": True,
-            }),
-            # An unknown screen_type falls back to the default profile.
-            ("no-such-profile", None, None, {
-                "logical_width": 160, "logical_height": 128,
-                "physical_width": 160, "physical_height": 128,
-                "resampled": False, "size_chosen": False,
-                "content_tier": "base", "touch_short": False,
-            }),
-        ],
-    )
-    def test_pinned_rows(self, screen_type, screen_size_inches, layout_size, expected):
-        cfg = DialDisplayConfig(
-            screen_type=screen_type,
-            screen_size_inches=screen_size_inches,
-            layout_size=layout_size,
-        )
-        assert dss._layout_report_for(cfg) == expected
-
-    def test_every_value_is_int_bool_or_str_never_none(self):
-        for screen_type in ("st7735s_160x128", "st7789_240x240", "no-such-profile"):
-            report = dss._layout_report_for(DialDisplayConfig(screen_type=screen_type))
-            for key, value in report.items():
-                assert value is not None, f"{key} is None for {screen_type}"
-                assert isinstance(value, (int, bool, str)), (
-                    f"{key}={value!r} for {screen_type} is {type(value)}, not int/bool/str"
-                )
-
-
-class TestLayoutReportWiring:
-    def test_get_layout_matches_helper_for_default_config(self):
-        cfg = DialConfig(uuid="x", display=DialDisplayConfig(fitted=False))
-        r = _call_handler("/screen/settings", method="GET", cfg=cfg)
-        assert r["data"]["layout"] == dss._layout_report_for(cfg.display)
-
-    def test_get_layout_matches_helper_for_large_configured_display(self):
+    def test_post_type_change_carrying_the_old_types_layout_is_rejected(self):
         cfg = DialConfig(uuid="x", display=DialDisplayConfig(
-            fitted=False, screen_type="st7789_320x240", layout_size="large",
-        ))
-        r = _call_handler("/screen/settings", method="GET", cfg=cfg)
-        assert r["data"]["layout"] == dss._layout_report_for(cfg.display)
-
-    def test_get_layout_present_alongside_unchanged_runtime_keys(self):
-        cfg = DialConfig(uuid="x", display=DialDisplayConfig(fitted=False))
-        r = _call_handler("/screen/settings", method="GET", cfg=cfg)
-        assert set(r["data"]["runtime"].keys()) == _RUNTIME_KEYS
-        assert "layout" not in r["data"]["runtime"]
-
-    def test_post_success_layout_reflects_new_config(self):
-        cfg = DialConfig(uuid="x", display=DialDisplayConfig(
-            fitted=True, screen_type="st7789_320x240",
+            fitted=True, screen_type="ili9341_320x240", screen_layout="large",
         ))
         r = _call_handler(
             "/screen/settings",
-            body={"screen": {"fitted": True, "screen_type": "st7789_320x240", "layout_size": "large"}},
+            body={"screen": {"fitted": True, "screen_type": "st7789_240x240", "screen_layout": "large"}},
+            cfg=cfg,
+        )
+        assert r["status"] == 400
+
+    def test_post_type_change_with_null_takes_the_new_types_default(self):
+        cfg = DialConfig(uuid="x", display=DialDisplayConfig(
+            fitted=True, screen_type="st7789_240x240",
+        ))
+        r = _call_handler(
+            "/screen/settings",
+            body={"screen": {"fitted": True, "screen_type": "ili9341_320x240", "screen_layout": None}},
             cfg=cfg,
         )
         assert r["status"] == 200
-        assert r["data"]["ok"] is True
-        assert r["data"]["layout"] == {
-            "logical_width": 640, "logical_height": 480,
-            "physical_width": 320, "physical_height": 240,
-            "resampled": True, "size_chosen": True,
-            "content_tier": "large", "touch_short": False,
-        }
+        assert r["save_calls"][0].display.screen_layout is None
+        assert r["data"]["screen"]["screen_layout"] == "medium"
 
-    def test_post_body_without_layout_size_reports_size_chosen_false(self):
+    def test_post_without_the_key_persists_none_and_reports_the_default(self):
+        """An older card's whole-object POST (no knowledge of this field at
+        all) keeps working: the field defaults to None, and the report names
+        the layout in force."""
         r = _call_handler("/screen/settings", body={"screen": {"fitted": True}})
-        assert r["data"]["layout"]["size_chosen"] is False
+        assert r["status"] == 200
+        assert r["save_calls"][0].display.screen_layout is None
+        assert r["data"]["screen"]["screen_layout"] == "tiny"
 
-    def test_post_apply_failed_layout_reflects_persisted_config(self):
-        """On a failed screen_type apply, the response echoes the persisted
-        (previous) screen — layout must match, not the rejected request."""
-        cfg = DialConfig(uuid="x", display=DialDisplayConfig(
-            fitted=False, screen_type="st7735s_160x128",
-        ))
-        server = FakeDialServer(cfg, display_status=_FailingDisplayStatusProvider())
+    def test_the_kiosk_reports_null_and_takes_only_null(self):
         r = _call_handler(
+            "/screen/settings",
+            body={"screen": {"fitted": True, "screen_type": "hd_kiosk", "screen_layout": None}},
+        )
+        assert r["status"] == 200
+        assert r["data"]["screen"]["screen_layout"] is None
+        bad = _call_handler(
+            "/screen/settings",
+            body={"screen": {"fitted": True, "screen_type": "hd_kiosk", "screen_layout": "tiny"}},
+        )
+        assert bad["status"] == 400
+
+    @pytest.mark.parametrize("old_key", ["screen_size_inches", "layout_size"])
+    def test_the_removed_keys_are_refused(self, old_key):
+        r = _call_handler("/screen/settings", body={"screen": {"fitted": True, old_key: None}})
+        assert r["status"] == 400
+        assert r["data"]["error"] == "invalid_screen_settings"
+        assert r["save_calls"] == []
+
+    def test_get_reports_the_default_layout_in_force_never_null_on_a_type_with_layouts(self):
+        cfg = DialConfig(uuid="x", display=DialDisplayConfig(fitted=False, screen_type="st7789_320x240"))
+        r = _call_handler("/screen/settings", method="GET", cfg=cfg)
+        assert r["data"]["screen"]["screen_layout"] == "medium"
+
+    def test_get_reports_a_configured_layout(self):
+        cfg = DialConfig(uuid="x", display=DialDisplayConfig(
+            fitted=False, screen_type="st7789_320x240", screen_layout="small",
+        ))
+        r = _call_handler("/screen/settings", method="GET", cfg=cfg)
+        assert r["data"]["screen"]["screen_layout"] == "small"
+
+    def test_post_success_and_apply_failed_replies_carry_no_layout_report(self):
+        r = _call_handler("/screen/settings", body={"screen": {"fitted": True}})
+        assert "layout" not in r["data"] and "layout_sizes" not in r["data"]
+        cfg = DialConfig(uuid="x", display=DialDisplayConfig(fitted=False, screen_type="st7735s_160x128"))
+        server = FakeDialServer(cfg, display_status=_FailingDisplayStatusProvider())
+        failed = _call_handler(
             "/screen/settings",
             body={"screen": {"fitted": True, "screen_type": "st7789_240x240"}},
             setup_server=server,
         )
-        assert r["data"]["error"] == "screen_apply_failed"
-        assert r["data"]["layout"] == dss._layout_report_for(cfg.display)
-        # The rejected request's screen_type report differs — proves this
-        # isn't accidentally matching both.
-        assert r["data"]["layout"] != dss._layout_report_for(
-            DialDisplayConfig(fitted=True, screen_type="st7789_240x240")
-        )
-
-
-# ---------------------------------------------------------------------------
-# Screen-size setting (physical diagonal, inches) — same save/echo path as
-# the other screen fields; applies live (no restart), so it never sets
-# restart_required.
-# ---------------------------------------------------------------------------
-
-class TestScreenSizeInchesSetting:
-    def test_get_default_inches_present_per_supported_entry(self):
-        result = {}
-        handler_cls, _ = _make_handler_cls()
-        h = object.__new__(handler_cls)
-        h.path           = "/screen/settings"
-        h.client_address = ("127.0.0.1", 1234)
-        h._send_json     = lambda s, d: result.update(status=s, data=d)
-        h.do_GET()
-        supported = result["data"]["supported"]
-        for entry in supported:
-            assert isinstance(entry["default_inches"], (int, float))
-            assert entry["default_inches"] > 0
-
-    def test_get_reflects_override_when_set(self):
-        cfg = DialConfig(uuid="x", display=DialDisplayConfig(fitted=True, screen_size_inches=3.5))
-        result = {}
-        handler_cls, _ = _make_handler_cls(cfg)
-        h = object.__new__(handler_cls)
-        h.path           = "/screen/settings"
-        h.client_address = ("127.0.0.1", 1234)
-        h._send_json     = lambda s, d: result.update(status=s, data=d)
-        h.do_GET()
-        assert result["data"]["screen"]["screen_size_inches"] == 3.5
-
-    def test_post_persists_and_echoes_size(self):
-        r = _call_handler(
-            "/screen/settings",
-            body={"screen": {"fitted": True, "screen_size_inches": 2.8}},
-        )
-        assert r["status"] == 200
-        assert r["data"]["screen"]["screen_size_inches"] == 2.8
-        assert r["save_calls"][0].display.screen_size_inches == 2.8
-
-    def test_post_null_persists_and_echoes_none(self):
-        cfg = DialConfig(uuid="x", display=DialDisplayConfig(fitted=True, screen_size_inches=2.8))
-        r = _call_handler(
-            "/screen/settings",
-            body={"screen": {"fitted": True, "screen_size_inches": None}},
-            cfg=cfg,
-        )
-        assert r["status"] == 200
-        assert r["data"]["screen"]["screen_size_inches"] is None
-        assert r["save_calls"][0].display.screen_size_inches is None
-
-    def test_size_only_change_returns_restart_required_false(self):
-        r = _call_handler(
-            "/screen/settings",
-            body={"screen": {"fitted": True, "screen_size_inches": 3.5}},
-        )
-        assert r["status"] == 200
-        assert r["data"]["restart_required"] is False
-        assert "restarting" not in r["data"]
-
-    def test_post_out_of_range_size_returns_invalid_screen_settings(self):
-        r = _call_handler(
-            "/screen/settings",
-            body={"screen": {"fitted": True, "screen_size_inches": 25}},
-        )
-        assert r["status"] == 400
-        assert r["data"]["error"] == "invalid_screen_settings"
-        assert r["save_calls"] == []
+        assert failed["data"]["error"] == "screen_apply_failed"
+        assert "layout" not in failed["data"] and "layout_sizes" not in failed["data"]
+        assert failed["data"]["screen"]["screen_layout"] == "tiny"
 
 
 class TestPollIntervalSetting:
@@ -2798,8 +2584,8 @@ class TestScreenReport:
 
     def test_key_set_is_the_documented_one(self):
         assert set(_bare_server().screen_report()) == {
-            "fitted", "rotate", "screen_type", "bgr", "touch_type", "always_show_controls",
-            "screen_size_inches", "layout_size", "volume_scope", "mute_scope",
+            "fitted", "rotate", "screen_type", "screen_layout", "bgr", "touch_type", "always_show_controls",
+            "volume_scope", "mute_scope",
             "poll_interval_s", "sleep_after_s", "brightness", "panel_power_off", "surface",
             "list_scroll_rows", "list_background_dim", "list_card_transparency",
         }

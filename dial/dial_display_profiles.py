@@ -36,6 +36,12 @@ from dataclasses import dataclass
 
 MM_PER_INCH = 25.4
 
+# The layouts a panel with the pixels and glass for round buttons offers.
+ROUND_CAPABLE_LAYOUTS = ("tiny", "small", "medium", "large")
+
+# How each layout is named to a person, by key.
+LAYOUT_TEXT = {"tiny": "Tiny", "small": "Small", "medium": "Medium", "large": "Large"}
+
 
 @dataclass(frozen=True)
 class DisplayProfile:
@@ -90,12 +96,20 @@ class DisplayProfile:
     touch_invert_y: bool = False
     baudrate: int = 16_000_000
     # Diagonal of the glass this profile is most commonly sold as, in
-    # inches. The default for the screen-size setting; a user can override
-    # it because the same controller and resolution ship in several sizes.
-    # The dataclass default of 1.8 exists only so a profile added without a
-    # size still resolves to something rather than failing — every entry in
-    # the table below sets it explicitly.
+    # inches. Not published: it gives the pixel pitch the touch floor and
+    # the round band's physical cap are worked out from. The dataclass
+    # default of 1.8 exists only so a profile added without a size still
+    # resolves to something rather than failing — every entry in the table
+    # below sets it explicitly.
     default_diagonal_inches: float = 1.8
+    # The layouts a user can pick for this panel, in menu order, and the one
+    # in force until they pick another. A round layout is listed only where
+    # the panel has the pixels and glass for it (the round layouts' fit
+    # check covers each one); "tiny" is the 2x2 layout that fits any panel. A
+    # kiosk offers none, since its page draws itself: its default_layout
+    # only keeps the arithmetic that reads it well defined.
+    layouts: tuple[str, ...] = ("tiny",)
+    default_layout: str = "tiny"
     # Where the dial's screen lives: "spi" is a panel the dial drives itself
     # (every profile with a real driver_tag); "kiosk" is a browser on an HD
     # display that the dial only serves a page to, so the dial builds no SPI
@@ -173,6 +187,8 @@ DISPLAY_PROFILES: dict[str, DisplayProfile] = {
         rotation_mechanism="sw_per_frame",
         baudrate=32_000_000,
         default_diagonal_inches=2.8,
+        layouts=ROUND_CAPABLE_LAYOUTS,
+        default_layout="medium",
     ),
     # The panel is natively portrait: the pinned library hardcodes
     # MADCTL=0x48 (MX|BGR, no row/column exchange) in its init table and
@@ -205,6 +221,8 @@ DISPLAY_PROFILES: dict[str, DisplayProfile] = {
         touch_invert_y=True,
         baudrate=32_000_000,
         default_diagonal_inches=2.8,
+        layouts=ROUND_CAPABLE_LAYOUTS,
+        default_layout="medium",
     ),
     # Headless HD surface: a kiosk browser shows the page the dial serves.
     # Nothing here reaches an SPI backend; driver_tag "none" has no driver
@@ -217,6 +235,8 @@ DISPLAY_PROFILES: dict[str, DisplayProfile] = {
         height=480,
         surface="kiosk",
         default_diagonal_inches=5.0,
+        layouts=(),
+        default_layout="medium",
     ),
 }
 
@@ -245,13 +265,22 @@ def get_profile_or_default(key: str) -> DisplayProfile:
         return get_profile(DEFAULT_PROFILE_KEY)
 
 
+def layout_options(profile: DisplayProfile) -> list[dict]:
+    """The layouts *profile* offers, as the API publishes them:
+    [{"key", "text"}, ...] in menu order."""
+    return [{"key": key, "text": LAYOUT_TEXT[key]} for key in profile.layouts]
+
+
 def list_profiles() -> list[dict]:
-    """Return the published catalogue as [{"key", "text", "default_inches"},
-    ...] for the API. default_inches is the built-in screen-size default for
-    that profile — a new explicit field, not a parse of key/text, so the
-    protocol's opacity rule for key/text is unchanged."""
+    """Return the published catalogue as [{"key", "text", "layouts",
+    "default_layout"}, ...] for the API. layouts is the profile's layout
+    menu (empty where the screen draws itself) and default_layout the key in
+    force until one is chosen, null when the menu is empty."""
     return [
-        {"key": p.key, "text": p.label, "default_inches": p.default_diagonal_inches}
+        {
+            "key": p.key, "text": p.label, "layouts": layout_options(p),
+            "default_layout": p.default_layout if p.layouts else None,
+        }
         for p in DISPLAY_PROFILES.values()
     ]
 
@@ -264,75 +293,29 @@ def mm_per_px_for_size(diagonal_inches: float, width: int, height: int) -> float
     return diagonal_mm / math.hypot(width, height)
 
 
-def effective_diagonal_inches(profile: DisplayProfile, override: float | None) -> float:
-    """The diagonal size in effect for *profile*: *override* when a user has
-    set one, else the profile's own built-in default."""
-    return override if override is not None else profile.default_diagonal_inches
+def mm_per_px_for_profile(profile: DisplayProfile) -> float:
+    """The pixel pitch of *profile* at its own native size."""
+    return mm_per_px_for_size(profile.default_diagonal_inches, profile.width, profile.height)
 
 
-# ---------------------------------------------------------------------------
-# Layout size: an optional logical render size, distinct from a profile's own
-# physical pixel grid. When set, every screen is composed at this size and
-# resampled to the panel afterwards (see dial_display.py), and touch readings
-# are mapped the other way (see dial_touch_filter.py) — so the whole stack
-# agrees on one geometry per configuration. None means "compose at the
-# panel's own size", today's only behaviour and still the default.
-# ---------------------------------------------------------------------------
-
-LAYOUT_SIZES: dict[str, tuple[int, int]] = {
-    "small": (160, 128),
-    "medium": (320, 240),
-    "large": (640, 480),
-}
-
-# A named layout size is offered on a panel only when stretching it to the
-# panel distorts by at most this much (the ratio of the two per-axis scale
-# factors, minus one). 0.08 admits 5:4 against 4:3 (0.067) and refuses a 4:3
-# or 5:4 size on a square panel (0.25 and up).
-LAYOUT_ASPECT_TOLERANCE = 0.08
-
-
-def layout_sizes_for(profile: DisplayProfile) -> list[str]:
-    """The LAYOUT_SIZES keys *profile* can render at, in table order."""
-    offered = []
-    for key, (lw, lh) in LAYOUT_SIZES.items():
-        sx, sy = profile.width / lw, profile.height / lh
-        if max(sx, sy) / min(sx, sy) - 1.0 <= LAYOUT_ASPECT_TOLERANCE:
-            offered.append(key)
-    return offered
-
-
-def layout_size_options(profile: DisplayProfile) -> list[dict]:
-    """layout_sizes_for() as the API publishes it: [{"key", "text"}, ...],
-    text e.g. "Medium (320x240)". Native is not listed: the client
-    represents it as the absence of a value (JSON null)."""
-    return [
-        {"key": key, "text": f"{key.capitalize()} ({LAYOUT_SIZES[key][0]}x{LAYOUT_SIZES[key][1]})"}
-        for key in layout_sizes_for(profile)
-    ]
-
-
-def logical_size_for(profile: DisplayProfile, layout_size: str | None) -> tuple[int, int]:
-    """The compose-space size for *profile* under *layout_size*: the named
-    size, or the panel's own when None."""
-    if layout_size is None:
-        return profile.width, profile.height
-    return LAYOUT_SIZES[layout_size]
+def effective_layout(profile: DisplayProfile, layout: str | None) -> str:
+    """The layout in force on *profile* when *layout* is configured: that
+    one if the profile offers it, else the profile's default."""
+    return layout if layout in profile.layouts else profile.default_layout
 
 
 @dataclass(frozen=True)
 class LayoutContext:
     """Everything the display, the touch stack and the HTTP handler need to
-    agree on for one screen configuration: the logical size frames are
-    composed and hit-tested in, the physical size they are resampled to, the
-    density per LOGICAL pixel, and whether the size was chosen deliberately
-    (which lifts metrics_for()'s touch_short veto)."""
+    agree on for one screen configuration: the size frames are composed and
+    hit-tested in, the size of the panel they are pushed to, the density per
+    pixel, and the layout drawn."""
     logical_width: int
     logical_height: int
     physical_width: int
     physical_height: int
     mm_per_px: float
-    size_chosen: bool
+    layout: str
 
     @property
     def logical_size(self) -> tuple[int, int]:
@@ -347,25 +330,19 @@ class LayoutContext:
         return self.logical_size != self.physical_size
 
 
-def layout_context_for(display_cfg) -> LayoutContext:
-    """The LayoutContext for a DialDisplayConfig-shaped object (reads
-    screen_type, screen_size_inches, layout_size by attribute; imports
-    nothing from dial_config). An unknown screen_type falls back to the
-    default profile, as every other resolver here does."""
-    try:
-        profile = get_profile(display_cfg.screen_type)
-    except UnknownDisplayProfileError:
-        profile = get_profile(DEFAULT_PROFILE_KEY)
-    layout_size = getattr(display_cfg, "layout_size", None)
-    if layout_size not in LAYOUT_SIZES:
-        layout_size = None
-    lw, lh = logical_size_for(profile, layout_size)
-    inches = effective_diagonal_inches(profile, getattr(display_cfg, "screen_size_inches", None))
+def panel_layout_for(display_cfg) -> LayoutContext:
+    """The one resolver of a screen's layout: the LayoutContext for a
+    DialDisplayConfig-shaped object (reads screen_type and screen_layout by
+    attribute; imports nothing from dial_config). An unknown screen_type
+    falls back to the default profile, as every other resolver here does,
+    and a layout the profile does not offer to the profile's default, so
+    the layout returned is always one metrics_for() can draw."""
+    profile = get_profile_or_default(display_cfg.screen_type)
     return LayoutContext(
-        logical_width=lw, logical_height=lh,
+        logical_width=profile.width, logical_height=profile.height,
         physical_width=profile.width, physical_height=profile.height,
-        mm_per_px=mm_per_px_for_size(inches, lw, lh),
-        size_chosen=layout_size is not None,
+        mm_per_px=mm_per_px_for_profile(profile),
+        layout=effective_layout(profile, getattr(display_cfg, "screen_layout", None)),
     )
 
 

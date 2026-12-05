@@ -70,10 +70,10 @@ from dial_display_compositor import (  # noqa: E402
 )
 from dial_display_band_frames import _zone_rect  # noqa: E402
 from dial_display_palette import OVERLAY_DIM_FACTOR  # noqa: E402
-from dial_layout_metrics import (  # noqa: E402
+from dial_layout_metrics import (
     CONTENT_BASE,
-    metrics_for,
 )
+from dial_test_support import legacy_metrics_for
 from dial_touch_layout import (  # noqa: E402
     GEOMETRY_LIST,
     GEOMETRY_MAIN,
@@ -108,7 +108,7 @@ _METRICS_EQUIVALENCE_CASES = [
         list(zip(PROFILE_SIZES, _CONFIRMED_MM_PER_PX))
         + [(size, mm) for size in PROFILE_SIZES for mm in _OUT_OF_TIER_MM_PER_PX]
     )
-    if metrics_for(size[0], size[1], mm).content_tier == CONTENT_BASE
+    if legacy_metrics_for(size[0], size[1], mm).content_tier == CONTENT_BASE
 ]
 
 
@@ -213,7 +213,7 @@ class TestArtworkPath:
                 rotate=False, bgr=False, is_artwork=True, metrics=metrics_at(160, 128, None),
             )
         # blur_radius is metrics.blur_radius for a metrics-less call —
-        # metrics_for(160, 128).blur_radius, the same number
+        # legacy_metrics_for(160, 128).blur_radius, the same number
         # _blur_radius_for(160, 128) has always returned.
         assert calls == [(raw, 160, 128, 10)]
         assert result is sentinel
@@ -353,12 +353,12 @@ class TestStatelessness:
         compositor.compose_warning(
             240, 240,
             WarningView(title="Two", buttons=("Close", "Restart"), pressed=1),
-            rotate=True, bgr=True, metrics=metrics_for(240, 240, 0.0973),
+            rotate=True, bgr=True, metrics=legacy_metrics_for(240, 240, 0.0973),
         )
         compositor.compose_warning(
             320, 240,
             WarningView(title="Three", message="detail", buttons=("A", "B", "C")),
-            rotate=False, bgr=False, metrics=metrics_for(320, 240, 0.1778),
+            rotate=False, bgr=False, metrics=legacy_metrics_for(320, 240, 0.1778),
         )
         after = dict(vars(compositor))
         assert before == after == {}
@@ -516,8 +516,8 @@ class TestComposeFramePipeline:
 # ---------------------------------------------------------------------------
 # Physical-size metrics: passing a LayoutMetrics (any density, including one
 # that resolves to compact or large) must never change a single output byte
-# in this stage — tier is reported, never consumed. A metrics_for(w, h) and one
-# built from an unrelated density must render identically.
+# of the classic layout. A legacy_metrics_for(w, h) and one built from an
+# unrelated density must render identically.
 # ---------------------------------------------------------------------------
 
 class TestMetricsByteEquivalence:
@@ -533,7 +533,7 @@ class TestMetricsByteEquivalence:
         )
         with_metrics = compositor.compose(
             base, width, height, rotate=False, bgr=False, is_artwork=False, overlay=overlay,
-            metrics=metrics_for(width, height, mm),
+            metrics=legacy_metrics_for(width, height, mm),
         )
         assert list(plain.getdata()) == list(with_metrics.getdata())
 
@@ -543,7 +543,7 @@ class TestMetricsByteEquivalence:
         state = ListState(rows=(("CD Player", True), ("Kitchen", False)), has_prev=True, has_next=True)
         plain = compositor.compose_list(width, height, state, rotate=False, bgr=False, metrics=metrics_at(width, height, None))
         with_metrics = compositor.compose_list(
-            width, height, state, rotate=False, bgr=False, metrics=metrics_for(width, height, mm),
+            width, height, state, rotate=False, bgr=False, metrics=legacy_metrics_for(width, height, mm),
         )
         assert list(plain.getdata()) == list(with_metrics.getdata())
 
@@ -556,7 +556,7 @@ class TestMetricsByteEquivalence:
         )
         plain = compositor.compose_repeat(width, height, state, rotate=False, bgr=False, metrics=metrics_at(width, height, None))
         with_metrics = compositor.compose_repeat(
-            width, height, state, rotate=False, bgr=False, metrics=metrics_for(width, height, mm),
+            width, height, state, rotate=False, bgr=False, metrics=legacy_metrics_for(width, height, mm),
         )
         assert list(plain.getdata()) == list(with_metrics.getdata())
 
@@ -571,7 +571,7 @@ class TestMetricsByteEquivalence:
         plain = compositor.compose_repeat(width, height, state, rotate=False, bgr=False, base=base, metrics=metrics_at(width, height, None))
         with_metrics = compositor.compose_repeat(
             width, height, state, rotate=False, bgr=False, base=base,
-            metrics=metrics_for(width, height, mm),
+            metrics=legacy_metrics_for(width, height, mm),
         )
         assert list(plain.getdata()) == list(with_metrics.getdata())
 
@@ -595,7 +595,7 @@ class TestMetricsByteEquivalence:
         # other pixel stays exactly as before regardless of density.
         width, height = size
         base = _marked_image(size=(width, height))
-        metrics = metrics_for(width, height, mm)
+        metrics = legacy_metrics_for(width, height, mm)
         plain = compositor.compose_idle(base, width, height, rotate=False, bgr=False, metrics=metrics_at(width, height, None))
         with_metrics = compositor.compose_idle(
             base, width, height, rotate=False, bgr=False, metrics=metrics,
@@ -619,12 +619,12 @@ class TestMetricsByteEquivalence:
         with_album = compositor.compose(
             base, width, height, rotate=False, bgr=False, is_artwork=False,
             overlay=OverlayState(visible=True, artist="Artist", title="Title", album="Album"),
-            metrics=metrics_for(width, height, mm),
+            metrics=legacy_metrics_for(width, height, mm),
         )
         without_album = compositor.compose(
             base, width, height, rotate=False, bgr=False, is_artwork=False,
             overlay=OverlayState(visible=True, artist="Artist", title="Title", album=""),
-            metrics=metrics_for(width, height, mm),
+            metrics=legacy_metrics_for(width, height, mm),
         )
         assert list(with_album.getdata()) == list(without_album.getdata())
 
@@ -876,9 +876,9 @@ class TestRenderCacheEquivalence:
 # bypassed discipline holds for the round buttons and their glyph tiles (a
 # different supersample factor on the large tier).
 _CONTENT_TIER_CACHE_CASES = [
-    ((160, 128), metrics_for(160, 128)),
-    ((128, 128), metrics_for(128, 128)),
-    ((240, 240), metrics_for(240, 240, 0.0973)),
+    ((160, 128), legacy_metrics_for(160, 128)),
+    ((128, 128), legacy_metrics_for(128, 128)),
+    ((240, 240), legacy_metrics_for(240, 240, 0.0973)),
     ((320, 240), _RICH_METRICS),
     ((640, 480), _LARGE_METRICS),
 ]
@@ -923,7 +923,7 @@ class TestPressedRectsFollowRenderedMetrics:
 
     def test_main_screen_down_press_washes_the_capped_rect(self, compositor):
         width, height = 320, 240
-        metrics = metrics_for(width, height, 0.2778)
+        metrics = legacy_metrics_for(width, height, 0.2778)
         base_layout = layout_for(width, height, metrics=metrics_at(width, height, None))
         capped_layout = layout_for(width, height, metrics=metrics)
         assert capped_layout.down != base_layout.down  # the cap actually moved it
@@ -941,7 +941,7 @@ class TestPressedRectsFollowRenderedMetrics:
 
     def test_repeat_screen_start_press_washes_the_capped_rect(self, compositor):
         width, height = 320, 240
-        metrics = metrics_for(width, height, 0.2778)
+        metrics = legacy_metrics_for(width, height, 0.2778)
         capped_layout = repeat_layout_for(width, height, metrics=metrics)
         base_img = Image.new("RGB", (width, height), (100, 120, 140))
 
@@ -974,7 +974,7 @@ class TestRepeatScreenToggleRow:
         from dial_display_compositor import _repeat_frame
         from dial_display_views import BG_BASE, BODY_NONE, FOOTER_TOGGLE
         for armed in (False, True):
-            frame = _repeat_frame(_repeat_state(layout="enable", armed=armed), 160, 128, metrics_for(160, 128))
+            frame = _repeat_frame(_repeat_state(layout="enable", armed=armed), 160, 128, legacy_metrics_for(160, 128))
             assert frame.background == BG_BASE and frame.dim_top and frame.dim_bottom
             assert frame.body.kind == BODY_NONE
             assert (frame.footer.kind, frame.footer.left_text, frame.footer.armed) == (

@@ -482,7 +482,7 @@ class _SnapshotFoldMixin:
             if not (self._backend_open and self._backend is not None):
                 return
             if transformed.size != self._logical_dims():
-                # A screen_type or layout_size change raced with this
+                # A screen_type or layout change raced with this
                 # fetch/transform, which ran outside the lock against the
                 # size active at the time — composed for a (now superseded)
                 # size. Drop the stale-sized frame; the next poll recomposes

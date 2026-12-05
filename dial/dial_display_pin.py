@@ -398,6 +398,14 @@ class _PinKeypadMixin:
                 purpose.dismiss(self, reading)
         self._request_back("pin")
 
+    def _cancel_keypad_locked(self) -> None:
+        """Turn the open keypad away as a tap on its close button does, for
+        a caller that is itself about to close it. Caller holds self._lock."""
+        state = self._pin
+        reading = self._pin_reading(time.monotonic()) if state is not None else None
+        if reading is not None:
+            _PIN_PURPOSES[state.purpose].dismiss(self, reading)
+
     def _ask_for_keypad(self, purpose: str, over: tuple[str, ...]) -> None:
         """Ask for the keypad for *purpose* over the screens in *over*.
         Lock-free, like the hints' requests."""

@@ -81,7 +81,7 @@ from dial_display_palette import (  # noqa: E402
     LOGO_BACKGROUND_RGB,
     OVERLAY_DIM_FACTOR,
 )
-from dial_layout_metrics import (  # noqa: E402
+from dial_layout_metrics import (
     CONTENT_BASE,
     CONTENT_COMPACT,
     CONTENT_LARGE,
@@ -89,9 +89,9 @@ from dial_layout_metrics import (  # noqa: E402
     FONT_BODY_PX_AT_REFERENCE,
     FONT_READOUT_MAX_PX,
     FONT_READOUT_PX_AT_REFERENCE,
-    metrics_for,
     scale_px,
 )
+from dial_test_support import legacy_metrics_for
 from dial_touch_layout import (  # noqa: E402
     TouchZone,
     band_bell_rect,
@@ -122,17 +122,12 @@ from dial_test_support import metrics_at  # noqa: E402
 
 
 def _default_profile_metrics():
-    """Metrics for the SPI dial's default profile (st7735s_160x128), built
-    from its logical size and density the way the showcase panel does."""
-    from dial_display_profiles import layout_context_for
+    """Base-tier metrics for the 160x128 profile at its own size and density,
+    the classic layout the base-tier pins here are about."""
+    from dial_display_profiles import get_profile, mm_per_px_for_profile
 
-    class _Cfg:
-        screen_type = "st7735s_160x128"
-        screen_size_inches = None
-        layout_size = None
-
-    ctx = layout_context_for(_Cfg())
-    return metrics_for(*ctx.logical_size, mm_per_px=ctx.mm_per_px, size_chosen=False)
+    profile = get_profile("st7735s_160x128")
+    return legacy_metrics_for(profile.width, profile.height, mm_per_px_for_profile(profile))
 
 
 _BASE_METRICS = _default_profile_metrics()
@@ -688,7 +683,7 @@ class TestComposeList:
         layout = list_layout_for(160, 128, metrics=metrics_at(160, 128, None))
         x0, y0, x1, y1 = layout.rows[0]
         width, height = x1 - x0, y1 - y0
-        pad = metrics_for(160, 128).pad
+        pad = legacy_metrics_for(160, 128).pad
         blank = compositor.compose_list(
             160, 128, ListState(rows=(("", False),)), rotate=False, bgr=False, metrics=metrics_at(160, 128, None)).crop(layout.rows[0])
         marked = compositor.compose_list(
@@ -844,7 +839,7 @@ class TestComposeList:
     def _brightest(img):
         return max(max(px) for px in img.getdata())
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128, metrics_for(160, 128)])
+    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128, legacy_metrics_for(160, 128)])
     def test_selector_row_secondary_text_dimmed(self, compositor, metrics):
         w, h = metrics.width, metrics.height
         if metrics.content_tier == CONTENT_COMPACT:
@@ -871,8 +866,8 @@ class TestComposeList:
 # ---------------------------------------------------------------------------
 
 _MARKER_GOLDEN_CASES = [
-    (160, 128, metrics_for(160, 128)),
-    (128, 128, metrics_for(128, 128)),
+    (160, 128, legacy_metrics_for(160, 128)),
+    (128, 128, legacy_metrics_for(128, 128)),
     # A 240x240 base-tier case with density left unknown (None): PLAY_GLYPH
     # is an appliance-selector-only marker, never reachable on the compact
     # tier (appliance selection is unreachable there), so this must stay
@@ -880,7 +875,7 @@ _MARKER_GOLDEN_CASES = [
     # the old touch_short veto at this pixel size (e.g. 0.0973) now
     # resolves compact instead (COMPACT_MAX_SHORT_SIDE_MM is deliberately
     # looser than that veto's own implied screen size).
-    (240, 240, metrics_for(240, 240)),
+    (240, 240, legacy_metrics_for(240, 240)),
 ]
 
 
@@ -1049,7 +1044,7 @@ class TestRowWash:
             assert list(unwashed.crop(layout.rows[i]).getdata()) == list(washed.crop(layout.rows[i]).getdata())
 
     def test_current_and_playing_marker_matches_playing_only_marker(self, compositor):
-        marker_rect, _row_rect, _row_h, _pad = _marker_rect_for(160, 128, metrics_for(160, 128))
+        marker_rect, _row_rect, _row_h, _pad = _marker_rect_for(160, 128, legacy_metrics_for(160, 128))
         playing_only = compositor.compose_list(
             160, 128, ListState(rows=(("Kitchen", False, PLAY_GLYPH),)), rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
@@ -1070,7 +1065,7 @@ def _switch_rect(row, width=160, height=128):
     _draw_toggle_row() itself computes."""
     from dial_display_draw import SWITCH_ASPECT
     from dial_display_render import _SWITCH_BAND_FRACTION
-    metrics = metrics_for(width, height)
+    metrics = legacy_metrics_for(width, height)
     band = repeat_layout_for(width, height, metrics=metrics).bottom_band
     sh = max(4, round((band[3] - band[1]) * _SWITCH_BAND_FRACTION))
     sw = round(sh * SWITCH_ASPECT)
@@ -1443,7 +1438,7 @@ class TestComposeIdle:
 
     @pytest.mark.parametrize("severity", sorted(_BELL_RGB))
     def test_the_bell_takes_its_severity_colour(self, compositor, severity):
-        metrics = metrics_for(160, 128)
+        metrics = legacy_metrics_for(160, 128)
         frame = compositor.compose_idle(
             self._logo((160, 128)), 160, 128, rotate=False, bgr=False, metrics=metrics,
             bell=BellBadge(severity, 1),
@@ -1457,7 +1452,7 @@ class TestComposeIdle:
 
     def test_the_bell_carries_its_number_in_white(self, compositor):
         # The rich tier's bell, in its round button top left.
-        metrics = metrics_for(320, 240, 0.1778)
+        metrics = legacy_metrics_for(320, 240, 0.1778)
         info = idle_layout_for(320, 240, metrics=metrics).corner
         base = self._logo((320, 240))
         one = compositor.compose_idle(base, 320, 240, rotate=False, bgr=False, metrics=metrics, bell=BellBadge("warning", 1))
@@ -1563,7 +1558,7 @@ class TestComposeIdleWifi:
         assert _glyph_tile.cache_info().misses == 1
 
     def test_the_bell_fills_most_of_its_zone_and_stays_inside_it(self, compositor):
-        metrics = metrics_for(160, 128)
+        metrics = legacy_metrics_for(160, 128)
         base = self._logo((160, 128))
         frame = compositor.compose_idle(
             base, 160, 128, rotate=False, bgr=False, metrics=metrics, bell=BellBadge("warning", 1))
@@ -1607,7 +1602,7 @@ class TestComposeCard:
         w, h = size
         view = WarningView(title="Wi-Fi setup", message="autostream-dial_DDDD", buttons=("Cancel",))
         frame = self._frame(compositor, size, view, mm)
-        metrics = metrics_for(w, h, mm)
+        metrics = legacy_metrics_for(w, h, mm)
         divider_y = warning_layout_for(w, h, buttons=1, metrics=metrics).divider_y
         for y in range(divider_y - 2):
             assert frame.getpixel((0, y)) == LIST_BG_RGB and frame.getpixel((w - 1, y)) == LIST_BG_RGB
@@ -1623,7 +1618,7 @@ class TestComposeCard:
 
     def test_crosshair_horizontal_full_width_vertical_bottom_row_only(self, compositor):
         frame = self._frame(compositor, (160, 128), self._view())
-        l = warning_layout_for(160, 128, buttons=2, metrics=metrics_for(160, 128))
+        l = warning_layout_for(160, 128, buttons=2, metrics=legacy_metrics_for(160, 128))
         (divider_x,) = l.divider_xs
         for x in (l.card[0] + 1, divider_x, l.card[2] - 2):
             assert frame.getpixel((x, l.divider_y)) == (255, 255, 255)
@@ -1636,7 +1631,7 @@ class TestComposeCard:
     def test_pressed_cell_washes_only_itself(self, compositor):
         plain = self._frame(compositor, (160, 128), self._view())
         pressed = self._frame(compositor, (160, 128), self._view(pressed=0))
-        l = warning_layout_for(160, 128, buttons=2, metrics=metrics_for(160, 128))
+        l = warning_layout_for(160, 128, buttons=2, metrics=legacy_metrics_for(160, 128))
         first, second = l.cells
         assert pressed.getpixel((first[0] + 3, first[1] + 3))[0] > LIST_BG_RGB[0]
         assert plain.getpixel((first[0] + 3, first[1] + 3)) == LIST_BG_RGB
@@ -1652,7 +1647,7 @@ class TestComposeCard:
     def test_compact_is_full_screen_two_by_two(self, compositor):
         frame = self._frame(compositor, (240, 240), self._view(), 0.0973)
         assert frame.getpixel((2, 2)) == LIST_BG_RGB
-        l = warning_layout_for(240, 240, buttons=2, metrics=metrics_for(240, 240, 0.0973))
+        l = warning_layout_for(240, 240, buttons=2, metrics=legacy_metrics_for(240, 240, 0.0973))
         assert (l.cells, l.divider_xs, l.divider_y) == (((0, 164, 114, 240), (126, 164, 240, 240)), (120,), 158)
         assert frame.getpixel((5, 158)) == (255, 255, 255)              # horizontal, full width
         assert frame.getpixel((120, 200)) == (255, 255, 255)            # vertical, bottom row
@@ -1667,7 +1662,7 @@ class TestComposeCard:
     def test_one_cell_spans_the_whole_row_with_no_vertical_line(self, compositor):
         view = WarningView(title="microSD card", message="15% life left, replace soon", buttons=("Close",))
         frame = self._frame(compositor, (320, 240), view, 0.1778)
-        l = warning_layout_for(320, 240, buttons=1, metrics=metrics_for(320, 240, 0.1778))
+        l = warning_layout_for(320, 240, buttons=1, metrics=legacy_metrics_for(320, 240, 0.1778))
         assert l.divider_xs == ()
         for x in range(l.cells[0][0] + 4, l.cells[0][2] - 4, 7):
             assert frame.getpixel((x, l.cells[0][3] - 6)) == LIST_BG_RGB
@@ -1698,7 +1693,7 @@ class TestComposeWarning:
         _reset_font_cache()
 
     def test_three_buttons_draw_two_vertical_dividers(self, compositor):
-        metrics = metrics_for(160, 128)
+        metrics = legacy_metrics_for(160, 128)
         frame = compositor.compose_warning(
             160, 128,
             WarningView(title="Three", buttons=("A", "B", "C")),
@@ -1749,10 +1744,10 @@ class TestBellInTheBand:
         base = Image.new("RGB", size, (90, 120, 140))
         return compositor.compose(
             base, *size, rotate=False, bgr=False, is_artwork=False, overlay=overlay,
-            metrics=metrics_for(*size, mm))
+            metrics=legacy_metrics_for(*size, mm))
 
     def test_the_bell_is_drawn_in_its_rect_and_the_name_is_drawn_shorter(self, compositor):
-        metrics = metrics_for(160, 128)
+        metrics = legacy_metrics_for(160, 128)
         layout = layout_for(160, 128, metrics=metrics)
         bell = band_bell_rect(layout.name, metrics.band_h)
         plain = self._frame(compositor, self._overlay(), size=(160, 128), mm=None)
@@ -1767,7 +1762,7 @@ class TestBellInTheBand:
 
     @pytest.mark.parametrize("volume", [5, 40, 100])
     def test_on_the_round_tiers_the_bell_sits_just_left_of_the_speaker_inside_its_zone(self, compositor, volume):
-        metrics = metrics_for(320, 240, 0.1778)
+        metrics = legacy_metrics_for(320, 240, 0.1778)
         layout = layout_for(320, 240, metrics=metrics)
         slot = band_bell_slot(layout.volume_cluster, metrics)
         plain = self._frame(compositor, OverlayState(visible=True, name="Turntable", volume=volume))
@@ -1794,7 +1789,7 @@ class TestBellInTheBand:
         ):
             plain = compose(*size, state, rotate=False, bgr=False, metrics=metrics)
             belled = compose(*size, dataclasses.replace(state, bell=_BELL), rotate=False, bgr=False, metrics=metrics)
-            m = metrics or metrics_for(*size)
+            m = metrics or legacy_metrics_for(*size)
             band = layout_for(*size, metrics=m)
             bell = (band_bell_slot(band.volume_cluster, m) if m.round_buttons
                     else band_bell_rect(band.name, m.band_h))
@@ -1802,7 +1797,7 @@ class TestBellInTheBand:
 
     def test_the_bell_slides_with_the_top_band_during_a_reveal(self, compositor):
         base = Image.new("RGB", (320, 240), (90, 120, 140))
-        metrics = metrics_for(320, 240, 0.1778)
+        metrics = legacy_metrics_for(320, 240, 0.1778)
         a = compositor.compose(base, 320, 240, rotate=False, bgr=False, is_artwork=False,
                                overlay=self._overlay(bell=_BELL), metrics=metrics, reveal_progress=0.5)
         b = compositor.compose(base, 320, 240, rotate=False, bgr=False, is_artwork=False,
@@ -1812,7 +1807,7 @@ class TestBellInTheBand:
 
 class TestBellInTheCompactDotsQuadrant:
     def test_the_bell_is_drawn_right_of_the_dots_and_nothing_else_changes(self, compositor):
-        metrics = metrics_for(240, 240, 0.0973)
+        metrics = legacy_metrics_for(240, 240, 0.0973)
         base = Image.new("RGB", (240, 240), (90, 120, 140))
         c = compact_layout_for(240, 240, metrics=metrics)
         zone = dots_bell_rect(c.tl)
@@ -1831,7 +1826,7 @@ class TestBellInTheCompactDotsQuadrant:
 class TestBellOnRestingArtwork:
     def _compose(self, compositor, overlay, size=(160, 128), mm=None, **kw):
         base = Image.new("RGB", size, (90, 120, 140))
-        metrics = metrics_for(*size, mm) if mm else metrics_for(*size)
+        metrics = legacy_metrics_for(*size, mm) if mm else legacy_metrics_for(*size)
         return base, compositor.compose(
             base, *size, rotate=False, bgr=False, is_artwork=False, overlay=overlay, metrics=metrics, **kw), metrics
 
@@ -1999,7 +1994,7 @@ class TestOverlayDots:
 # two-miss count at 160x128).
 # ---------------------------------------------------------------------------
 
-_LARGE_PREVIEW_METRICS = metrics_for(640, 480, 0.0889, size_chosen=True)
+_LARGE_PREVIEW_METRICS = legacy_metrics_for(640, 480, 0.0889, size_chosen=True)
 
 
 class TestLargeAlbumLine:
@@ -2113,10 +2108,10 @@ class TestLargeFontCaps:
         # uncapped value already equals the cap — there is nothing left for
         # the cap to do there.
         width, height, mm = 960, 960, 0.06
-        metrics = metrics_for(width, height, mm)
+        metrics = legacy_metrics_for(width, height, mm)
         assert metrics.content_tier == CONTENT_LARGE
         with patch("dial_layout_metrics.FONT_BODY_MAX_PX", 999):
-            uncapped_metrics = metrics_for(width, height, mm)
+            uncapped_metrics = legacy_metrics_for(width, height, mm)
         assert uncapped_metrics.font_body == 72  # round(960*36/480), uncapped
         assert metrics.font_body == 36
 
@@ -2221,7 +2216,7 @@ class TestFooterVolumeMute:
             assert _has_near_white_pixel(result.crop(rect))
 
     def test_footer_kind_is_volume_mute_on_the_main_screen(self):
-        frame = _now_playing_frame(OverlayState(visible=True), 160, 128, metrics_for(160, 128))
+        frame = _now_playing_frame(OverlayState(visible=True), 160, 128, legacy_metrics_for(160, 128))
         assert frame.footer.kind == FOOTER_VOLUME_MUTE
 
     @pytest.mark.parametrize("size,metrics", [((160, 128), metrics_at(160, 128, None))])
@@ -2513,7 +2508,7 @@ class TestComposeOutput:
 
     def test_dot_filled_iff_selected(self, compositor):
         layout = repeat_layout_for(160, 128, metrics=metrics_at(160, 128, None))
-        pad = metrics_for(160, 128).pad
+        pad = legacy_metrics_for(160, 128).pad
         row = layout.row
         dot_box = row[3] - row[1]
         dot_rect = (row[2] - pad - dot_box, row[1], row[2] - pad, row[3])
@@ -2612,7 +2607,7 @@ class TestComposeOutput:
         outside that box, must be untouched chrome."""
         from dial_display_draw import _centred_box
         from dial_display_palette import OVERLAY_DIM_FACTOR, LIST_BG_RGB
-        metrics = metrics_for(160, 128)
+        metrics = legacy_metrics_for(160, 128)
         layout = layout_for(160, 128, metrics=metrics)
         box = _centred_box(layout.dots, metrics.icon)
         corner = (layout.dots[0], layout.dots[1])
@@ -3016,7 +3011,7 @@ class TestComposeTimerLine:
         assert fit is not None and fit[4] > 40
 
     def test_ignored_on_the_compact_tier(self, compositor):
-        metrics = metrics_for(160, 128, 25.9 / 128)
+        metrics = legacy_metrics_for(160, 128, 25.9 / 128)
         assert metrics.content_tier == CONTENT_COMPACT
         _, plain = self._compose(compositor, metrics)
         _, timed = self._compose(compositor, metrics, timer_text="0:07 / 3:12")
@@ -3110,7 +3105,7 @@ class TestWarningGenericBody:
         (240, 240, 0.0973), (160, 128, None), (128, 128, None),
     ])
     def test_progress_bar_is_drawn_to_the_percent_and_absent_without_one(self, compositor, width, height, mm_per_px):
-        metrics = metrics_for(width, height, mm_per_px) if mm_per_px is not None else metrics_for(width, height)
+        metrics = legacy_metrics_for(width, height, mm_per_px) if mm_per_px is not None else legacy_metrics_for(width, height)
         layout = warning_layout_for(width, height, buttons=0, metrics=metrics)
         mx0, my0, mx1, my1 = layout.message
         zone = (my1 - my0) // 4
@@ -3151,7 +3146,7 @@ class TestWarningGenericBody:
         view = dict(title="Updating...", message="Downloading")
         with_bar = self._compose(compositor, 160, 128, WarningView(percent=40, **view))
         without = self._compose(compositor, 160, 128, WarningView(**view))
-        layout = warning_layout_for(160, 128, buttons=0, metrics=metrics_for(160, 128))
+        layout = warning_layout_for(160, 128, buttons=0, metrics=legacy_metrics_for(160, 128))
         _, my0, _, my1 = layout.message
         split = my0 + (my1 - my0) * 3 // 5
 
@@ -3167,7 +3162,7 @@ class TestWarningGenericBody:
         (320, 240, 0.1778), (160, 128, None), (128, 128, None),
     ])
     def test_no_buttons_draws_no_crosshair(self, compositor, width, height, mm_per_px):
-        metrics = metrics_for(width, height, mm_per_px) if mm_per_px is not None else metrics_for(width, height)
+        metrics = legacy_metrics_for(width, height, mm_per_px) if mm_per_px is not None else legacy_metrics_for(width, height)
         layout = warning_layout_for(width, height, buttons=0, metrics=metrics)
         frame = self._compose(
             compositor, width, height,
@@ -3230,7 +3225,7 @@ def _fit_plan(tier, source, title, message, severity="warning", detail=""):
     from PIL import ImageDraw
     from dial_display_render_cards import _plan_warning_band, _plan_warning_text
     width, height, mm = _APPLIANCE_TIERS[tier]
-    metrics = metrics_for(width, height, mm)
+    metrics = legacy_metrics_for(width, height, mm)
     layout = warning_layout_for(width, height, buttons=1, metrics=metrics)
     rect = layout.message
     body = Body(
@@ -3272,7 +3267,7 @@ class TestApplianceWarningText:
         from PIL import ImageDraw
         from dial_display_render_cards import _plan_warning_text
         width, height, mm = _APPLIANCE_TIERS[tier]
-        metrics = metrics_for(width, height, mm)
+        metrics = legacy_metrics_for(width, height, mm)
         rect = warning_layout_for(width, height, buttons=1, metrics=metrics).message
         body = Body(BODY_WARNING, title="Wi-Fi setup", line=name, buttons=("Cancel",),
                     detail="Connect your phone to this network to choose one.")
@@ -3376,7 +3371,7 @@ class TestApplianceWarningText:
                              ids=["worst", "unbroken", "typical"])
     def test_nothing_is_drawn_outside_the_message_row(self, compositor, tier, texts):
         width, height, mm = _APPLIANCE_TIERS[tier]
-        metrics = metrics_for(width, height, mm)
+        metrics = legacy_metrics_for(width, height, mm)
         rect = warning_layout_for(width, height, buttons=1, metrics=metrics).message
         view = WarningView(
             title=texts[1], message=texts[2], buttons=("Close",), source=texts[0], severity="critical",
@@ -3393,7 +3388,7 @@ class TestApplianceWarningText:
     @pytest.mark.parametrize("tier", sorted(_APPLIANCE_TIERS))
     def test_the_source_band_is_the_top_bar_height_off_compact_and_text_sized_on_compact(self, tier):
         width, height, mm = _APPLIANCE_TIERS[tier]
-        metrics = metrics_for(width, height, mm)
+        metrics = legacy_metrics_for(width, height, mm)
         _, _, _, _, band = _fit_plan(tier, "Lounge", "Power supply", "")
         if tier.startswith("compact"):
             assert band[2] == round(metrics.font_body * 1.2)
@@ -3420,7 +3415,7 @@ class TestApplianceWarningText:
     def test_the_source_band_is_blue_with_white_text_and_a_bell_over_a_severity_rule(
             self, compositor, tier, severity, rule_rgb):
         width, height, mm = _APPLIANCE_TIERS[tier]
-        metrics = metrics_for(width, height, mm)
+        metrics = legacy_metrics_for(width, height, mm)
         frame, rect = self._band_frame(compositor, width, height, metrics, "Lounge", severity)
         _, _, _, _, band = _fit_plan(tier, "Lounge", "Power supply", "", severity)
         _, _, band_h, rule_h = band
@@ -3443,7 +3438,7 @@ class TestApplianceWarningText:
     def test_the_band_bell_is_in_the_right_slot_and_as_tall_as_the_text_on_compact(
             self, compositor, alpha, metrics_args):
         width, height, _ = metrics_args
-        metrics = metrics_for(*metrics_args)
+        metrics = legacy_metrics_for(*metrics_args)
         frame, rect = self._band_frame(compositor, width, height, metrics, "Lounge", "warning")
         body = Body(BODY_WARNING, title="Power supply", buttons=("Close",), source="Lounge", severity="warning")
         layout = warning_layout_for(width, height, buttons=1, metrics=metrics)
@@ -3468,7 +3463,7 @@ class TestApplianceWarningText:
     @pytest.mark.parametrize("tier", _BAND_CARD_TIERS)
     def test_a_long_source_is_ellipsized_between_the_slots_and_never_over_the_bell(self, compositor, tier):
         width, height, mm = _APPLIANCE_TIERS[tier]
-        metrics = metrics_for(width, height, mm)
+        metrics = legacy_metrics_for(width, height, mm)
         frame, rect = self._band_frame(compositor, width, height, metrics, _UNBROKEN[1], "critical")
         _, _, _, _, band = _fit_plan(tier, _UNBROKEN[1], "Power supply", "", "critical")
         text, _, band_h, _ = band
@@ -3481,7 +3476,7 @@ class TestApplianceWarningText:
     @pytest.mark.parametrize("tier", sorted(_APPLIANCE_TIERS))
     def test_the_source_changes_the_frame_and_no_source_leaves_it_as_before(self, compositor, tier):
         width, height, mm = _APPLIANCE_TIERS[tier]
-        metrics = metrics_for(width, height, mm)
+        metrics = legacy_metrics_for(width, height, mm)
         view = WarningView(title="Power supply", buttons=("Close",))
         plain = compositor.compose_warning(width, height, view, rotate=False, bgr=False, metrics=metrics)
         sourced = compositor.compose_warning(

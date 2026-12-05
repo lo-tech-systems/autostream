@@ -30,7 +30,7 @@ _ROWS = tuple((name, False, str(20 + i)) for i, name in enumerate(
 
 
 def _list(proportions, base, *, scroll_pos=None):
-    metrics = metrics_for(320, 240, _MM, proportions=proportions)
+    metrics = metrics_for(320, 240, proportions, _MM)
     scroll = None if scroll_pos is None else views.ListScrollView(rows=_ROWS, pos=scroll_pos)
     state = views.ListState(rows=_ROWS[:metrics.rows_per_page], title="Speakers", has_next=True, scroll=scroll)
     return DialDisplayCompositor().compose_list(
@@ -38,7 +38,7 @@ def _list(proportions, base, *, scroll_pos=None):
 
 
 def _speaker(proportions, base):
-    metrics = metrics_for(320, 240, _MM, proportions=proportions)
+    metrics = metrics_for(320, 240, proportions, _MM)
     view = views.OutputViewState(name="Turntable", output_name="Lounge", selected=True, level=45)
     return DialDisplayCompositor().compose_output(
         320, 240, view, rotate=False, bgr=False, metrics=metrics, base=base).tobytes()
@@ -78,13 +78,13 @@ class TestNoStaleMemoAcrossSizes:
 
     def test_the_same_size_still_reuses_its_work(self, art):
         from dial_display_round_frames import list_ground
-        metrics = metrics_for(320, 240, _MM, proportions="small")
+        metrics = metrics_for(320, 240, "small", _MM)
         assert list_ground(art, 320, 240, metrics) is list_ground(art, 320, 240, metrics)
 
     def test_two_sizes_do_not_share_a_ground(self, art):
         from dial_display_round_frames import list_ground
-        small = metrics_for(320, 240, _MM, proportions="small")
-        medium = metrics_for(320, 240, _MM)
+        small = metrics_for(320, 240, "small", _MM)
+        medium = metrics_for(320, 240, "medium", _MM)
         assert list_ground(art, 320, 240, small) is not list_ground(art, 320, 240, medium)
 
 

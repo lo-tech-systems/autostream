@@ -482,7 +482,7 @@ class TestDialFinalCleanup:
         import dial_main as dm
 
         cfg = _make_cfg()
-        cfg.display = MagicMock(fitted=False, screen_size_inches=None)
+        cfg.display = MagicMock(fitted=False, screen_layout=None)
         mock_http = MagicMock()
         mock_control = MagicMock()
 
@@ -1311,7 +1311,7 @@ class TestTouchConstruction:
 
 # ---------------------------------------------------------------------------
 # build_touch_source() building the filter/state machine at the configured
-# layout size — layout_context_for(cfg.display) is the single source both
+# layout — panel_layout_for(cfg.display) is the single source both
 # are built from.
 # ---------------------------------------------------------------------------
 

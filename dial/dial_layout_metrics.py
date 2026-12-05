@@ -3,12 +3,10 @@ one LayoutMetrics bundle every size-dependent number is read from.
 
 scale_px is the single rule that turns a pixel quantity defined at the
 160x128 reference panel into the same proportion on any other. metrics_for
-turns a panel size (and, when known, its physical density) into a
-LayoutMetrics: the content tier (compact by physical size, then
-base/rich/large by the logical short side, with the density-unknown and
-touch-short vetoes) and every number that follows from it. Passing
-metrics=None anywhere a LayoutMetrics is accepted is the same as
-metrics_for(width, height). Arithmetic only: no hardware, no Pillow.
+turns a panel size, its density and the chosen layout into a LayoutMetrics:
+the content tier (tiny is the compact tier; small, medium and large are the
+round tier at that layout's proportions) and every number that follows from
+it. Arithmetic only: no hardware, no Pillow.
 
 Copyright (c) 2025-2026 Lo-tech Systems Limited. All rights reserved.
 """
@@ -22,9 +20,7 @@ BAND_DIVISOR = 4
 
 # ---------------------------------------------------------------------------
 # Physical-size metrics: one scale rule, and one LayoutMetrics bundle every
-# size-dependent number in the dial is read from. Physical size (mm_per_px)
-# is optional — every caller that omits it gets exactly today's geometry,
-# unaware of density (see metrics_for()'s tier fallback below).
+# size-dependent number in the dial is read from.
 # ---------------------------------------------------------------------------
 
 REFERENCE_SHORT_SIDE = 128  # the 160x128 reference panel's short side
@@ -37,40 +33,28 @@ def scale_px(reference_px: int, width: int, height: int, floor: int) -> int:
     return max(floor, round(min(width, height) * reference_px / REFERENCE_SHORT_SIDE))
 
 
-# Content tiers, decided by metrics_for() from the panel's logical pixel
-# size (its short side) rather than its physical size: a panel's pixel
-# count is what decides whether there is room to lay out more than a dot-
-# matrix's worth of chrome, independent of how physically large those
-# pixels are. Physical size (mm_per_px) still gates two things: an unknown
-# density never guesses a richer layout (falls back to base), and a panel
-# whose quarter-height band would be too short to hold a floor-sized touch
-# target vetoes a richer tier back to base unless the size was chosen
-# deliberately rather than picked automatically (see metrics_for()).
-#
-# CONTENT_COMPACT sits below CONTENT_BASE: a physically tiny panel (a small
-# round or square watch-style glass) has no room for bands, a name or a
-# volume readout at all, however many logical pixels it reports, so it is
-# decided purely from physical size, ahead of the pixel-tier checks below
-# (see metrics_for()) rather than being reachable through them.
+# Content tiers, decided by metrics_for() from the chosen layout. The tiny
+# layout is the compact tier: a 2x2 of controls with no bands, a name or a
+# volume readout, for panels without the pixels or glass for anything more.
+# The small, medium and large layouts are the round tier, drawn with round
+# buttons, and need a short side of at least RICH_MIN_SHORT_SIDE_PX; a panel
+# of LARGE_MIN_SHORT_SIDE_PX or more takes the large tier's richer content.
+# CONTENT_BASE is the classic band layout, reachable only through
+# metrics_for_tier(), which no layout reaches.
 CONTENT_COMPACT = "compact"
 CONTENT_BASE = "base"
 CONTENT_RICH = "rich"
 CONTENT_LARGE = "large"
 
-RICH_MIN_SHORT_SIDE_PX = 200   # logical short side at/above which the rich tier applies
-LARGE_MIN_SHORT_SIDE_PX = 400  # logical short side at/above which the large tier applies
+# The layout key metrics_for() accepts besides the ROUND_PROPORTIONS keys.
+LAYOUT_TINY = "tiny"
+
+RICH_MIN_SHORT_SIDE_PX = 200   # short side at/above which a round layout can be drawn
+LARGE_MIN_SHORT_SIDE_PX = 400  # short side at/above which the large tier applies
 
 TOUCH_MIN_MM = 8.0                # fingertip floor, resistive and capacitive alike
-TOUCH_SHORT_BELOW_BAND_MM = 6.0   # a quarter-height band shorter than this cannot hold a floor-sized control
+TOUCH_SHORT_BELOW_BAND_MM = 6.0   # a quarter-height band shorter than this is shorter than a comfortable control
 BAND_MAX_MM = 12.0                # on rich/large panels, chrome stops growing past this physical band height
-
-# Physical short side at or below which the band+body+footer layouts stop
-# being usable and the compact (2x2) layouts apply instead. 27mm admits a
-# 1.3in 240x240 panel (23.4mm) and a 1.44in 128x128 panel (25.9mm), and
-# excludes a 1.8in 160x128 panel (28.6mm) and a 2.8in 320x240 panel
-# (42.7mm). Purely physical: unlike the pixel-tier thresholds above, no
-# logical pixel count feeds this decision at all (see metrics_for()).
-COMPACT_MAX_SHORT_SIDE_MM = 27.0
 
 # Glyph supersample factor fed to _draw_glyph() in dial_display_draw —
 # carried here because it is a property of the content tier, decided
@@ -142,18 +126,16 @@ ROUND_PROPORTIONS_DEFAULT = "medium"
 @dataclass(frozen=True)
 class LayoutMetrics:
     """Every size-dependent number the overlay/list/repeat/idle layouts and
-    the compositor need, computed once per compose from a panel size and
-    (optionally) its physical density. Passing metrics=None anywhere one of
-    these is accepted is exactly equivalent to metrics_for(width, height) —
-    today's base-tier, density-unaware geometry."""
+    the compositor need, computed once per compose from a panel size, its
+    physical density and the chosen layout."""
 
     width: int
     height: int
-    mm_per_px: float | None      # None: physical size unknown (tests, bare callers)
-    content_tier: str            # CONTENT_BASE | CONTENT_RICH | CONTENT_LARGE
-    band_mm: float | None        # (height // 4) * mm_per_px, one of the tier inputs
+    mm_per_px: float | None      # None only from metrics_for_tier(), for the classic layout
+    content_tier: str            # CONTENT_COMPACT | CONTENT_BASE | CONTENT_RICH | CONTENT_LARGE
+    band_mm: float | None        # (height // 4) * mm_per_px
     touch_min_px: int | None     # ceil(TOUCH_MIN_MM / mm_per_px)
-    touch_short: bool            # band_mm known and below TOUCH_SHORT_BELOW_BAND_MM
+    touch_short: bool            # band_mm known and below TOUCH_SHORT_BELOW_BAND_MM (informational)
     has_album_line: bool         # the now-playing body carries an album line above the title (large tier)
     supersample: int             # glyph tile supersample factor (see _draw_glyph in the compositor)
     margin: int                  # dead-zone margin
@@ -178,59 +160,48 @@ class LayoutMetrics:
     proportions: str = ROUND_PROPORTIONS_DEFAULT
 
 
-def metrics_for(
-    width: int, height: int, mm_per_px: float | None = None, *, size_chosen: bool = False,
-    proportions: str | None = None,
+def metrics_for(width: int, height: int, layout: str, mm_per_px: float) -> LayoutMetrics:
+    """Compute every size-dependent quantity for a *width* x *height* panel
+    of pixel pitch *mm_per_px* showing *layout*.
+
+    "tiny" is the compact tier, computed the same on any panel. "small",
+    "medium" and "large" are the round tier at that layout's proportions,
+    CONTENT_LARGE when the short side is at least LARGE_MIN_SHORT_SIDE_PX
+    and CONTENT_RICH below that. A round layout on a panel whose short side
+    is under RICH_MIN_SHORT_SIDE_PX raises ValueError, as does an unknown
+    layout; configuration validation never lets either through.
+    """
+    short = min(width, height)
+    if layout == LAYOUT_TINY:
+        tier = CONTENT_COMPACT
+        proportions = None
+    elif layout in ROUND_PROPORTIONS:
+        if short < RICH_MIN_SHORT_SIDE_PX:
+            raise ValueError(f"layout {layout!r} needs a short side of {RICH_MIN_SHORT_SIDE_PX} px or more, not {short}")
+        tier = CONTENT_LARGE if short >= LARGE_MIN_SHORT_SIDE_PX else CONTENT_RICH
+        proportions = layout
+    else:
+        raise ValueError(f"unknown layout {layout!r}")
+    return metrics_for_tier(width, height, tier, mm_per_px, proportions)
+
+
+def metrics_for_tier(
+    width: int, height: int, tier: str, mm_per_px: float | None, proportions: str | None = None,
 ) -> LayoutMetrics:
-    """Compute every size-dependent quantity for a *width* x *height* panel.
-
-    The content tier follows the panel's logical pixel size (its short
-    side): CONTENT_BASE below RICH_MIN_SHORT_SIDE_PX, CONTENT_RICH from
-    there up to LARGE_MIN_SHORT_SIDE_PX, CONTENT_LARGE above that. Physical
-    size (mm_per_px) can only ever pull a panel back down to base, never
-    push it up: mm_per_px=None ("physical size unknown") always resolves to
-    base, and a panel whose quarter-height band is physically too short to
-    hold a floor-sized touch target (touch_short) is vetoed back to base
-    too — unless *size_chosen* is True, meaning the logical size was picked
-    deliberately (a settings override) rather than resolved automatically,
-    in which case the veto does not apply but touch_short is still reported
-    so the caller can warn about it.
-
-    Ahead of all of that, CONTENT_COMPACT is decided purely from physical
-    size: a panel whose short side is at or below COMPACT_MAX_SHORT_SIDE_MM
-    of actual glass has no room for the band+body+footer layouts at any
-    logical pixel count, so it never enters the pixel-tier ladder above at
-    all. mm_per_px=None can never resolve compact (there is no physical size
-    to test), and *size_chosen* has no effect on it either way — compact is
-    a physical tier down, not a pixel tier the veto below ever tiers back
-    up to.
-
-    mm_per_px=None also means every pixel quantity is computed exactly as it
-    always was (the base-tier formulas), so every existing caller that never
-    passes a density is completely unaffected by any of this.
+    """The metrics of a named content tier on a *width* x *height* panel.
+    metrics_for() is the way to ask for a layout; this is the arithmetic
+    beneath it, and the only way to build the classic CONTENT_BASE tier
+    (which tolerates an unknown density, *mm_per_px* None).
 
     *proportions* (a ROUND_PROPORTIONS key; None means medium) sets the
     round tiers' band share, list rows and text scale, and is ignored on
-    the compact and base tiers.
+    the other tiers.
     """
+    content_tier = tier
     short = min(width, height)
     quarter = height // BAND_DIVISOR
     band_mm = quarter * mm_per_px if mm_per_px is not None else None
     touch_short = band_mm is not None and band_mm < TOUCH_SHORT_BELOW_BAND_MM
-    short_mm = short * mm_per_px if mm_per_px is not None else None
-
-    if short_mm is not None and short_mm <= COMPACT_MAX_SHORT_SIDE_MM:
-        content_tier = CONTENT_COMPACT
-    elif short >= LARGE_MIN_SHORT_SIDE_PX:
-        content_tier = CONTENT_LARGE
-    elif short >= RICH_MIN_SHORT_SIDE_PX:
-        content_tier = CONTENT_RICH
-    else:
-        content_tier = CONTENT_BASE
-    if content_tier not in (CONTENT_BASE, CONTENT_COMPACT) and mm_per_px is None:
-        content_tier = CONTENT_BASE           # density unknown: never guess a richer layout
-    if content_tier not in (CONTENT_BASE, CONTENT_COMPACT) and touch_short and not size_chosen:
-        content_tier = CONTENT_BASE           # the veto: automatic tiering only
 
     touch_min_px = ceil(TOUCH_MIN_MM / mm_per_px) if mm_per_px else None
     has_album_line = content_tier == CONTENT_LARGE

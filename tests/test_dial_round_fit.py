@@ -27,7 +27,7 @@ import dial_display_views as views  # noqa: E402
 from dial_core_state import PIN_LENGTH, UPDATE_CHECK_AVAILABLE, UpdateCheck  # noqa: E402
 from dial_display_compositor import DialDisplayCompositor  # noqa: E402
 from dial_display_draw import _load_font, _text_size  # noqa: E402
-from dial_display_profiles import mm_per_px_for_size  # noqa: E402
+from dial_display_profiles import DISPLAY_PROFILES, mm_per_px_for_profile, mm_per_px_for_size  # noqa: E402
 from dial_display_render_round import _block_height, _card_text_block, _card_text_box, _card_text_room  # noqa: E402
 from dial_display_settings import restart_card, update_card, update_confirm_card, wifi_setup_card  # noqa: E402
 from dial_display_state import (  # noqa: E402
@@ -40,17 +40,11 @@ from dial_warning_page import card_roles, status_card  # noqa: E402
 from dial_warning_text import WARNING_DESCRIPTORS  # noqa: E402
 from dial_warnings import ACTION_CLOSE, ACTION_RESTART  # noqa: E402
 
-# 240x240 is round only behind an inches override (its own density is
-# compact), here 2.1 in; Small is not offered there.
-_SQUARE = ("240x240", 240, 240, mm_per_px_for_size(2.1, 240, 240))
-
 _CASES = [(panel, key) for panel in ROUND_PANELS for key in ROUND_PROPORTIONS]
-_CASES += [(_SQUARE, key) for key in ("medium", "large")]
 _IDS = [f"{panel[0]}-{key}" for panel, key in _CASES]
 
 # Where the PIN keypad is not drawn (its card and grid do not fit).
-_KEYPAD_HIDDEN = {("320x240", "small"), ("480x320", "small"),
-                  ("240x240", "medium"), ("240x240", "large")}
+_KEYPAD_HIDDEN = {("320x240", "small"), ("480x320", "small")}
 
 # Pairs of zones whose drawn rects overlap on purpose: the top band's bell
 # slot over the name and the volume readout (the bell is listed first, so it
@@ -79,7 +73,7 @@ _WIDEST_READING = "88:88 / 88:88"
 def case(request):
     panel, key = request.param
     name, width, height, mm = panel
-    metrics = metrics_for(width, height, mm, proportions=key)
+    metrics = metrics_for(width, height, key, mm)
     return name, key, width, height, metrics
 
 
@@ -216,9 +210,8 @@ class TestDisplayBoxes:
         name, _key, _w, _h, metrics = case
         box = snap["list_header"].title
         assert box[2] - box[0] >= 4 * _title_size(metrics)
-        if name != "240x240":    # its lists are not offered: round only behind an inches override
-            # At the body size, to which a title steps down before it is cut short.
-            assert box[2] - box[0] >= max(_text_w(t, metrics.font_body) for t in _FIXED_LIST_TITLES)
+        # At the body size, to which a title steps down before it is cut short.
+        assert box[2] - box[0] >= max(_text_w(t, metrics.font_body) for t in _FIXED_LIST_TITLES)
 
     def test_the_captions_hold_five_em(self, case, snap):
         metrics = case[4]
@@ -273,6 +266,28 @@ def views_switch_aspect() -> float:
     return SWITCH_ASPECT
 
 
+# ---- the offered table -------------------------------------------------------
+
+class TestOfferedLayoutsAreChecked:
+    """A round layout may be offered by a screen type only where it is one of
+    the cases this check runs: the same panel size and density, and the same
+    layout."""
+
+    def test_every_offered_round_layout_is_a_checked_case(self):
+        checked = {(w, h, round(mm, 4), key) for (_n, w, h, mm), key in _CASES}
+        for profile in DISPLAY_PROFILES.values():
+            for layout in profile.layouts:
+                if layout == "tiny":
+                    continue
+                mm = round(mm_per_px_for_profile(profile), 4)
+                assert (profile.width, profile.height, mm, layout) in checked, (profile.key, layout)
+
+    def test_every_offered_round_layout_can_be_built(self):
+        for profile in DISPLAY_PROFILES.values():
+            for layout in profile.layouts:
+                metrics_for(profile.width, profile.height, layout, mm_per_px_for_profile(profile))
+
+
 # ---- the keypad's gate -------------------------------------------------------
 
 class TestKeypadGate:
@@ -281,8 +296,8 @@ class TestKeypadGate:
         assert bl.keypad_fits(metrics) == _keypad_shown(name, key)
 
     def test_never_on_a_tier_without_round_buttons(self):
-        assert not bl.keypad_fits(metrics_for(160, 128))
-        assert not bl.keypad_fits(metrics_for(240, 240, 0.0973))
+        assert not bl.keypad_fits(metrics_for(160, 128, "tiny", 0.2231))
+        assert not bl.keypad_fits(metrics_for(240, 240, "tiny", 0.0973))
 
 
 # ---- the cards' text ---------------------------------------------------------

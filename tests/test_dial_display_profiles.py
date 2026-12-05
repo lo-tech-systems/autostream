@@ -155,22 +155,13 @@ class TestPhysicalSizeDefaults:
         large = ddp.mm_per_px_for_size(2.0, profile.width, profile.height)
         assert large == pytest.approx(small * 2, rel=1e-9)
 
-    def test_effective_diagonal_inches_without_override_uses_profile_default(self):
-        profile = ddp.get_profile(ddp.DEFAULT_PROFILE_KEY)
-        assert ddp.effective_diagonal_inches(profile, None) == profile.default_diagonal_inches
-
-    def test_effective_diagonal_inches_with_override_uses_override(self):
-        profile = ddp.get_profile(ddp.DEFAULT_PROFILE_KEY)
-        assert ddp.effective_diagonal_inches(profile, 3.5) == 3.5
-
-    def test_list_profiles_entries_carry_default_inches(self):
-        by_key = {entry["key"]: entry for entry in ddp.list_profiles()}
-        for key, inches in _EXPECTED_DEFAULT_INCHES.items():
-            assert by_key[key]["default_inches"] == inches
+    def test_mm_per_px_for_profile_uses_the_native_size(self):
+        for key, expected in _EXPECTED_MM_PER_PX.items():
+            assert ddp.mm_per_px_for_profile(ddp.DISPLAY_PROFILES[key]) == pytest.approx(expected, abs=1e-4)
 
     def test_list_profiles_entry_shape(self):
         for entry in ddp.list_profiles():
-            assert set(entry.keys()) == {"key", "text", "default_inches"}
+            assert set(entry.keys()) == {"key", "text", "layouts", "default_layout"}
 
 
 # ---------------------------------------------------------------------------
@@ -218,147 +209,143 @@ from dial_layout_metrics import metrics_for  # noqa: E402
 
 
 class _FakeDisplayCfg:
-    """A DialDisplayConfig-shaped stand-in — layout_context_for() reads its
+    """A DialDisplayConfig-shaped stand-in: panel_layout_for() reads its
     argument by attribute only, so a plain namespace exercises it without
     importing dial_config (which itself imports this module)."""
 
-    def __init__(self, screen_type, screen_size_inches=None, layout_size=None):
+    def __init__(self, screen_type, screen_layout=None):
         self.screen_type = screen_type
-        self.screen_size_inches = screen_size_inches
-        self.layout_size = layout_size
+        self.screen_layout = screen_layout
 
 
-class TestLayoutSizesFor:
-    def test_5x4_panel_offers_every_size(self):
-        profile = ddp.get_profile("st7735s_160x128")
-        assert ddp.layout_sizes_for(profile) == ["small", "medium", "large"]
+# The layouts each screen type offers (menu order) and its default.
+_OFFERED = {
+    "st7735s_160x128": (("tiny",), "tiny"),
+    "st7735s_128x128": (("tiny",), "tiny"),
+    "st7789_240x240": (("tiny",), "tiny"),
+    "st7789_320x240": (("tiny", "small", "medium", "large"), "medium"),
+    "ili9341_320x240": (("tiny", "small", "medium", "large"), "medium"),
+    "hd_kiosk": ((), None),
+}
 
-    def test_square_panels_offer_nothing(self):
-        for key in ("st7735s_128x128", "st7789_240x240"):
-            assert ddp.layout_sizes_for(ddp.get_profile(key)) == []
 
-    def test_4x3_panels_offer_every_size(self):
-        for key in ("st7789_320x240", "ili9341_320x240"):
-            assert ddp.layout_sizes_for(ddp.get_profile(key)) == ["small", "medium", "large"]
+class TestOfferedLayouts:
+    @pytest.mark.parametrize("key", sorted(_OFFERED))
+    def test_the_offered_table(self, key):
+        layouts, default = _OFFERED[key]
+        profile = ddp.get_profile(key)
+        assert profile.layouts == layouts
+        if layouts:
+            assert profile.default_layout == default
+            assert profile.default_layout in profile.layouts
 
-    def test_layout_size_options_texts(self):
-        profile = ddp.get_profile("ili9341_320x240")
-        options = ddp.layout_size_options(profile)
+    def test_options_carry_the_menu_text_in_order(self):
+        options = ddp.layout_options(ddp.get_profile("ili9341_320x240"))
         assert options == [
-            {"key": "small", "text": "Small (160x128)"},
-            {"key": "medium", "text": "Medium (320x240)"},
-            {"key": "large", "text": "Large (640x480)"},
+            {"key": "tiny", "text": "Tiny"}, {"key": "small", "text": "Small"},
+            {"key": "medium", "text": "Medium"}, {"key": "large", "text": "Large"},
         ]
 
-    def test_layout_size_options_empty_for_square_panel(self):
-        profile = ddp.get_profile("st7789_240x240")
-        assert ddp.layout_size_options(profile) == []
+    def test_a_kiosk_offers_nothing(self):
+        assert ddp.layout_options(ddp.get_profile("hd_kiosk")) == []
+
+    def test_list_profiles_publishes_the_menu_and_default(self):
+        by_key = {entry["key"]: entry for entry in ddp.list_profiles()}
+        for key, (layouts, default) in _OFFERED.items():
+            assert [o["key"] for o in by_key[key]["layouts"]] == list(layouts)
+            assert by_key[key]["default_layout"] == default
+
+    def test_no_diagonal_is_published(self):
+        assert all("default_inches" not in entry for entry in ddp.list_profiles())
 
 
-class TestLogicalSizeFor:
-    def test_none_is_the_profiles_own_size(self):
-        profile = ddp.get_profile("ili9341_320x240")
-        assert ddp.logical_size_for(profile, None) == (320, 240)
+class TestEffectiveLayout:
+    def test_an_offered_layout_is_kept(self):
+        assert ddp.effective_layout(ddp.get_profile("ili9341_320x240"), "large") == "large"
 
-    def test_named_size_is_the_table_entry(self):
-        profile = ddp.get_profile("ili9341_320x240")
-        assert ddp.logical_size_for(profile, "large") == (640, 480)
+    @pytest.mark.parametrize("asked", [None, "huge", "large"])
+    def test_anything_else_is_the_profiles_default(self, asked):
+        # "large" is not offered on a square panel.
+        assert ddp.effective_layout(ddp.get_profile("st7789_240x240"), asked) == "tiny"
+        assert ddp.effective_layout(ddp.get_profile("ili9341_320x240"), None) == "medium"
 
 
-class TestLayoutContextFor:
-    def test_none_layout_is_the_profiles_own_size(self):
-        cfg = _FakeDisplayCfg("ili9341_320x240", screen_size_inches=2.8, layout_size=None)
-        ctx = ddp.layout_context_for(cfg)
+class TestPanelLayoutFor:
+    def test_default_layout_at_the_native_size(self):
+        ctx = ddp.panel_layout_for(_FakeDisplayCfg("ili9341_320x240"))
         assert ctx.logical_size == (320, 240)
         assert ctx.physical_size == (320, 240)
         assert ctx.mm_per_px == pytest.approx(0.1778, abs=1e-4)
-        assert ctx.size_chosen is False
+        assert ctx.layout == "medium"
         assert ctx.resamples is False
 
-    def test_small_on_320x240_panel(self):
-        cfg = _FakeDisplayCfg("ili9341_320x240", screen_size_inches=2.8, layout_size="small")
-        ctx = ddp.layout_context_for(cfg)
-        assert ctx.logical_size == (160, 128)
-        assert ctx.physical_size == (320, 240)
-        assert ctx.mm_per_px == pytest.approx(0.3471, abs=1e-4)
-        assert ctx.size_chosen is True
-        assert ctx.resamples is True
-
-    def test_large_on_320x240_panel(self):
-        cfg = _FakeDisplayCfg("ili9341_320x240", screen_size_inches=2.8, layout_size="large")
-        ctx = ddp.layout_context_for(cfg)
-        assert ctx.logical_size == (640, 480)
-        assert ctx.physical_size == (320, 240)
-        assert ctx.mm_per_px == pytest.approx(0.0889, abs=1e-4)
-        assert ctx.size_chosen is True
-
-    def test_medium_on_160x128_panel(self):
-        cfg = _FakeDisplayCfg("st7735s_160x128", screen_size_inches=1.8, layout_size="medium")
-        ctx = ddp.layout_context_for(cfg)
+    def test_a_chosen_layout_is_carried(self):
+        ctx = ddp.panel_layout_for(_FakeDisplayCfg("ili9341_320x240", "small"))
+        assert ctx.layout == "small"
         assert ctx.logical_size == (320, 240)
-        assert ctx.physical_size == (160, 128)
-        assert ctx.mm_per_px == pytest.approx(0.1143, abs=1e-4)
-        assert ctx.size_chosen is True
+
+    def test_density_is_the_profiles_own(self):
+        ctx = ddp.panel_layout_for(_FakeDisplayCfg("st7735s_160x128"))
+        assert ctx.mm_per_px == pytest.approx(0.2231, abs=1e-4)
+        assert ctx.layout == "tiny"
 
     def test_unknown_screen_type_falls_back_to_default_profile(self):
-        cfg = _FakeDisplayCfg("does-not-exist")
-        ctx = ddp.layout_context_for(cfg)
+        ctx = ddp.panel_layout_for(_FakeDisplayCfg("does-not-exist"))
         default = ddp.get_profile(ddp.DEFAULT_PROFILE_KEY)
         assert ctx.logical_size == (default.width, default.height)
         assert ctx.physical_size == (default.width, default.height)
+        assert ctx.layout == default.default_layout
 
-    def test_stale_layout_size_resolves_as_none(self):
-        cfg = _FakeDisplayCfg("ili9341_320x240", screen_size_inches=2.8, layout_size="huge")
-        ctx = ddp.layout_context_for(cfg)
-        assert ctx.logical_size == (320, 240)
-        assert ctx.size_chosen is False
+    def test_a_layout_the_type_does_not_offer_resolves_to_its_default(self):
+        ctx = ddp.panel_layout_for(_FakeDisplayCfg("st7789_240x240", "large"))
+        assert ctx.layout == "tiny"
 
-    def test_missing_layout_size_attribute_behaves_as_none(self):
-        """layout_context_for() reads layout_size with getattr(default=None)
-        so a bare object without the attribute at all (an old caller's
-        config-shaped stand-in) still resolves to the native size."""
+    def test_a_kiosk_still_resolves_a_drawable_layout(self):
+        ctx = ddp.panel_layout_for(_FakeDisplayCfg("hd_kiosk"))
+        assert metrics_for(*ctx.logical_size, ctx.layout, ctx.mm_per_px).content_tier == "large"
 
+    def test_missing_layout_attribute_behaves_as_none(self):
         class _NoLayoutAttr:
             screen_type = "ili9341_320x240"
-            screen_size_inches = 2.8
 
-        ctx = ddp.layout_context_for(_NoLayoutAttr())
-        assert ctx.logical_size == (320, 240)
-        assert ctx.size_chosen is False
+        assert ddp.panel_layout_for(_NoLayoutAttr()).layout == "medium"
+
+    @pytest.mark.parametrize("key", [k for k in _OFFERED if _OFFERED[k][0]])
+    def test_every_offered_layout_can_be_drawn(self, key):
+        """metrics_for() raises for a layout a panel cannot draw, and
+        validation is what keeps that unreachable: every offered layout must
+        therefore resolve."""
+        profile = ddp.get_profile(key)
+        for layout in profile.layouts:
+            ctx = ddp.panel_layout_for(_FakeDisplayCfg(key, layout))
+            metrics_for(*ctx.logical_size, ctx.layout, ctx.mm_per_px)
 
 
-# Metrics at the offered layout contexts, per the confirmed table: tier,
-# band_h, rows_per_page, row_h, touch_min_px, touch_short.
+# Metrics at every layout the 2.8 inch and 1.8 inch panels offer: tier,
+# band_h, rows_per_page, row_h and touch_min_px.
 _LAYOUT_METRICS_TABLE = [
-    # (screen_type, inches, layout_size, tier, band_h, rows, row_h, touch_min_px, touch_short)
-    ("ili9341_320x240", 2.8, None, "rich", 48, 4, 44, 45, False),
-    ("ili9341_320x240", 2.8, "small", "base", 32, 3, 32, 24, False),
-    ("ili9341_320x240", 2.8, "large", "large", 96, 4, 88, 90, False),
-    ("st7735s_160x128", 1.8, None, "base", 32, 3, 32, 36, False),
-    ("st7735s_160x128", 1.8, "medium", "rich", 48, 4, 44, 70, False),
-    ("st7735s_160x128", 1.8, "large", "large", 96, 4, 88, 140, False),
+    # (screen_type, layout, tier, band_h, rows, row_h, touch_min_px)
+    ("ili9341_320x240", "tiny", "compact", 60, 2, 60, 45),
+    ("ili9341_320x240", "small", "rich", 60, 3, 55, 45),
+    ("ili9341_320x240", "medium", "rich", 48, 4, 44, 45),
+    ("ili9341_320x240", "large", "rich", 40, 5, 37, 45),
+    ("st7789_320x240", "medium", "rich", 48, 4, 44, 45),
+    ("st7735s_160x128", "tiny", "compact", 32, 2, 32, 36),
+    ("st7735s_128x128", "tiny", "compact", 32, 2, 32, 40),
+    ("st7789_240x240", "tiny", "compact", 60, 2, 60, 83),
 ]
 
 
-class TestMetricsAtOfferedLayoutContexts:
-    @pytest.mark.parametrize(
-        "screen_type,inches,layout_size,tier,band_h,rows,row_h,touch_min_px,touch_short",
-        _LAYOUT_METRICS_TABLE,
-    )
-    def test_pinned_metrics(
-        self, screen_type, inches, layout_size, tier, band_h, rows, row_h, touch_min_px, touch_short,
-    ):
-        cfg = _FakeDisplayCfg(screen_type, screen_size_inches=inches, layout_size=layout_size)
-        ctx = ddp.layout_context_for(cfg)
-        metrics = metrics_for(
-            *ctx.logical_size, mm_per_px=ctx.mm_per_px, size_chosen=ctx.size_chosen,
-        )
+class TestMetricsAtOfferedLayouts:
+    @pytest.mark.parametrize("screen_type,layout,tier,band_h,rows,row_h,touch_min_px", _LAYOUT_METRICS_TABLE)
+    def test_pinned_metrics(self, screen_type, layout, tier, band_h, rows, row_h, touch_min_px):
+        ctx = ddp.panel_layout_for(_FakeDisplayCfg(screen_type, layout))
+        metrics = metrics_for(*ctx.logical_size, ctx.layout, ctx.mm_per_px)
         assert metrics.content_tier == tier
         assert metrics.band_h == band_h
         assert metrics.rows_per_page == rows
         assert metrics.row_h == row_h
         assert metrics.touch_min_px == touch_min_px
-        assert metrics.touch_short == touch_short
 
 
 class TestSurface:

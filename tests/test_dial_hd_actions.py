@@ -745,9 +745,29 @@ class TestSettings:
         before = management.display_config
         post(server.port, "/api/v1/settings", {"brightness": 33})
         after = management.display_config
-        for field in ("fitted", "rotate", "screen_type", "bgr", "touch_type", "layout_size",
-                      "volume_scope", "mute_scope", "poll_interval_s", "screen_size_inches"):
+        for field in ("fitted", "rotate", "screen_type", "bgr", "touch_type", "screen_layout",
+                      "volume_scope", "mute_scope", "poll_interval_s"):
             assert getattr(after, field) == getattr(before, field), field
+
+    def test_a_save_on_a_dial_with_layouts_posts_the_layout_in_force_back(self, server, management, saved):
+        assert management.screen_report()["screen_layout"] == "tiny"
+        response, _ = post(server.port, "/api/v1/settings", {"brightness": 33})
+        assert response.status == 200
+        assert saved[-1].display.screen_layout == "tiny"
+
+    def test_a_kiosk_save_still_validates_with_its_null_layout(self, make_server, saved):
+        from dial_config import DialDisplayConfig
+        kiosk = management_server(display=DialDisplayConfig(fitted=True, screen_type="hd_kiosk"))
+        try:
+            server = make_server(http_server=kiosk)
+            _response, data = request(server.port, "GET", "/api/v1/settings")
+            assert json.loads(data)["screen"]["screen_layout"] is None
+            response, _ = post(server.port, "/api/v1/settings", {"brightness": 60})
+            assert response.status == 200
+            assert kiosk.display_config.brightness == 60
+            assert kiosk.display_config.screen_layout is None
+        finally:
+            close_management_server(kiosk)
 
     def test_the_reply_screen_is_the_saved_report(self, server, management, saved):
         _response, data = post(server.port, "/api/v1/settings", {"brightness": 50})
@@ -768,7 +788,7 @@ class TestSettings:
             close_management_server(protected)
 
     @pytest.mark.parametrize("key", [
-        "fitted", "rotate", "screen_type", "bgr", "touch_type", "screen_size_inches",
+        "fitted", "rotate", "screen_type", "bgr", "touch_type", "screen_layout", "screen_size_inches",
         "layout_size", "volume_scope", "mute_scope", "poll_interval_s", "surface", "screen",
         "current_pin", "pin", "name", "hd_dev_access", "new_pin", "always_show_controls",
     ])

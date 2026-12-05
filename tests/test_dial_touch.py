@@ -55,7 +55,7 @@ from dial_touch_surfaces import (  # noqa: E402
     SURFACE_UPDATE,
 )
 from dial_touch_filter import FIRST_REPEAT_S, REPEAT_INTERVAL_S, TouchEvent, TouchEventType, TouchFilter  # noqa: E402
-from dial_layout_metrics import metrics_for  # noqa: E402
+from dial_test_support import legacy_metrics_for
 from dial_touch_layout import (  # noqa: E402
     GEOMETRY_INFO,
     GEOMETRY_INFO_VALUE,
@@ -994,12 +994,12 @@ class TestDisplayConfigChanged:
 
 class TestSetGeometry:
     def test_stale_geometry_press_misses_and_new_geometry_press_hits(self):
-        metrics_640 = metrics_for(640, 480, mm_per_px=0.0889, size_chosen=True)
+        metrics_640 = legacy_metrics_for(640, 480, mm_per_px=0.0889, size_chosen=True)
         up_640 = layout_for(640, 480, metrics_640).footer_up
         up_xy_640 = ((up_640[0] + up_640[2]) // 2, (up_640[1] + up_640[3]) // 2)
 
         sm = TouchStateMachine(640, 480, metrics=metrics_640)
-        sm.set_geometry(160, 128, metrics_for(160, 128))
+        sm.set_geometry(160, 128, legacy_metrics_for(160, 128))
         sm._overlay_visible = True
 
         # The old (640x480) UP centre no longer means anything against the
@@ -1008,7 +1008,7 @@ class TestSetGeometry:
         sm.on_filter_event(press_event(up_xy_640), now=0.0)
         assert sm.pressed_zone is None
 
-        base_metrics = metrics_for(160, 128)
+        base_metrics = legacy_metrics_for(160, 128)
         up_160 = layout_for(160, 128, base_metrics).footer_up
         up_xy_160 = ((up_160[0] + up_160[2]) // 2, (up_160[1] + up_160[3]) // 2)
         sm.on_filter_event(press_event(up_xy_160), now=0.1)
@@ -1026,7 +1026,7 @@ class TestPhysicalToLogicalRoundTrip:
     def test_physical_tap_maps_to_the_same_logical_hit(self):
         from dial_touch_filter import TouchFilter as _RealTouchFilter
 
-        metrics = metrics_for(640, 480, mm_per_px=0.0889, size_chosen=True)
+        metrics = legacy_metrics_for(640, 480, mm_per_px=0.0889, size_chosen=True)
         # The DOWN control as the geometry draws it on this tier.
         from dial_touch_layout import zone_rects_for
         down = next(e.rect for e in zone_rects_for(GEOMETRY_MAIN, 640, 480, metrics) if e.zone == TouchZone.DOWN)
@@ -1098,7 +1098,7 @@ class TestDisplayConfigChangedWithLayout:
         )
         ctx = LayoutContext(
             logical_width=640, logical_height=480, physical_width=320, physical_height=240,
-            mm_per_px=0.0889, size_chosen=True,
+            mm_per_px=0.0889, layout="large",
         )
         source.display_config_changed(False, layout=ctx)
         assert touch_filter.calls == ["axis", "size"]
@@ -1129,7 +1129,7 @@ class TestDisplayConfigChangedWithLayout:
         )
         ctx = LayoutContext(
             logical_width=320, logical_height=240, physical_width=160, physical_height=128,
-            mm_per_px=0.1143, size_chosen=True,
+            mm_per_px=0.1143, layout="medium",
         )
         source.display_config_changed(False, layout=ctx)  # must not raise
         assert touch_filter.calls == [(False, False, False)]
@@ -1895,7 +1895,7 @@ class TestRepeatCloseRevealWiring:
 # with SURFACE_REPEAT.
 # ---------------------------------------------------------------------------
 
-_COMPACT_METRICS = metrics_for(240, 240, 0.0973)
+_COMPACT_METRICS = legacy_metrics_for(240, 240, 0.0973)
 _COMPACT_LAYOUT = compact_layout_for(240, 240, metrics=_COMPACT_METRICS)
 
 
@@ -2437,7 +2437,7 @@ class TestAsleepTouchOnlyWakes:
 # The bell zones and the one exception to reveal-only first touch.
 # ---------------------------------------------------------------------------
 
-BAND_BELL_XY = _rect_center(band_bell_rect(zones_for(WIDTH, HEIGHT)[TouchZone.NAME], metrics_for(WIDTH, HEIGHT).band_h))
+BAND_BELL_XY = _rect_center(band_bell_rect(zones_for(WIDTH, HEIGHT)[TouchZone.NAME], legacy_metrics_for(WIDTH, HEIGHT).band_h))
 CORNER_XY = _rect_center(idle_layout_for(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None)).info)
 
 
@@ -2464,7 +2464,7 @@ class TestBandBell:
 class TestDotsBell:
     def test_the_compact_dots_quadrant_bell_is_live_only_with_a_bell(self):
         from dial_touch_layout import compact_layout_for, dots_bell_rect
-        m = metrics_for(240, 240, 0.0973)
+        m = legacy_metrics_for(240, 240, 0.0973)
         xy = _rect_center(dots_bell_rect(compact_layout_for(240, 240, metrics=m).tl))
         live = TouchStateMachine(240, 240, metrics=m)
         live.set_surface(SURFACE_HELD, False, now=0.0, dots_active=True, bell_active=True)

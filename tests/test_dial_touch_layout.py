@@ -20,11 +20,10 @@ _DIAL = str(REPO_ROOT / "dial")
 if _DIAL not in sys.path:
     sys.path.insert(0, _DIAL)
 
-from dial_test_support import metrics_at  # noqa: E402
-from dial_layout_metrics import (  # noqa: E402
+from dial_test_support import legacy_metrics_for, metrics_at  # noqa: E402
+from dial_layout_metrics import (
     BAND_DIVISOR_RICH,
     BAND_MAX_MM,
-    COMPACT_MAX_SHORT_SIDE_MM,
     CONTENT_BASE,
     CONTENT_COMPACT,
     CONTENT_LARGE,
@@ -37,7 +36,6 @@ from dial_layout_metrics import (  # noqa: E402
     SUPERSAMPLE_DEFAULT,
     SUPERSAMPLE_LARGE,
     TOUCH_MIN_MM,
-    TOUCH_SHORT_BELOW_BAND_MM,
     metrics_for,
     scale_px,
 )
@@ -176,9 +174,9 @@ class TestZoneAt:
         assert zone_at(1000, 1000, 160, 128) is None
 
     def test_dead_zone_margin_is_positive_and_scales(self):
-        assert metrics_for(160, 128).margin == 3
-        assert metrics_for(128, 128).margin == 3
-        assert metrics_for(240, 240).margin > 3
+        assert legacy_metrics_for(160, 128).margin == 3
+        assert legacy_metrics_for(128, 128).margin == 3
+        assert legacy_metrics_for(240, 240).margin > 3
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_tap_in_name_area_hits_name_and_middle_hits_artwork(self, width, height):
@@ -260,7 +258,7 @@ class TestBandLayout:
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_name_and_mute_are_separated_by_two_margins(self, width, height):
         layout = layout_for(width, height, metrics=metrics_at(width, height, None))
-        margin = metrics_for(width, height).margin
+        margin = legacy_metrics_for(width, height).margin
         gap = layout.volume_cluster[0] - layout.name[2]
         assert gap == 2 * margin
 
@@ -334,7 +332,7 @@ class TestListLayout:
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_bar_splits_into_three_with_dead_gaps(self, width, height):
         layout = list_layout_for(width, height, metrics=metrics_at(width, height, None))
-        margin = metrics_for(width, height).margin
+        margin = legacy_metrics_for(width, height).margin
         # The first gap (back -> down) never absorbs the remainder, so it is
         # always exactly 2*margin; the last gap (down -> up) may be wider by
         # the leftover pixel(s) — see _split's REMAINDER POLICY.
@@ -396,14 +394,14 @@ class TestDotsZone:
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_dots_sits_left_of_name_with_a_two_margin_gap(self, width, height):
         layout = layout_for(width, height, metrics=metrics_at(width, height, None))
-        margin = metrics_for(width, height).margin
+        margin = legacy_metrics_for(width, height).margin
         gap = layout.name[0] - layout.dots[2]
         assert gap == 2 * margin
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_dots_starts_at_the_left_margin(self, width, height):
         layout = layout_for(width, height, metrics=metrics_at(width, height, None))
-        margin = metrics_for(width, height).margin
+        margin = legacy_metrics_for(width, height).margin
         assert layout.dots[0] == margin
 
     def test_dots_centre_hits_dots_zone(self):
@@ -435,7 +433,7 @@ class TestRepeatSurface:
         repeat = repeat_layout_for(width, height, metrics=metrics_at(width, height, None))
         x0, y0, x1, y1 = repeat.row
         band_h = height // 4
-        margin = metrics_for(width, height).margin
+        margin = legacy_metrics_for(width, height).margin
         assert (y1 - y0) == 2 * band_h
         assert x0 == margin
         assert x1 == width - margin
@@ -480,7 +478,7 @@ class TestRepeatSurface:
     def test_repeat_middle_is_artwork_in_both_layouts(self, geometry):
         """The artwork shows between the bands whether or not a replay
         runs, so a tap in the middle is an artwork tap in either."""
-        metrics = metrics_for(320, 240, 0.1778)
+        metrics = legacy_metrics_for(320, 240, 0.1778)
         layout = repeat_layout_for(320, 240, metrics=metrics)
         row_y = (layout.row[1] + layout.row[3]) // 2
         hit = hit_test(geometry, 160, row_y, 320, 240, metrics=metrics)
@@ -547,7 +545,7 @@ class TestIdleInfoZone:
     shipped panel/density combination."""
 
     def test_pinned_at_320x240_rich(self):
-        metrics = metrics_for(320, 240, 0.1778)
+        metrics = legacy_metrics_for(320, 240, 0.1778)
         assert metrics.touch_min_px == 45
         idle = idle_layout_for(320, 240, metrics=metrics)
         assert idle.info == (269, 6, 314, 51)
@@ -555,7 +553,7 @@ class TestIdleInfoZone:
         assert idle.replay == (0, 48, 320, 240)
 
     def test_pinned_at_240x240_compact(self):
-        metrics = metrics_for(240, 240, 0.0973)
+        metrics = legacy_metrics_for(240, 240, 0.0973)
         assert metrics.touch_min_px == 83
         idle = idle_layout_for(240, 240, metrics=metrics)
         assert idle.info == (151, 6, 234, 89)
@@ -563,7 +561,7 @@ class TestIdleInfoZone:
         assert idle.replay == (0, 0, 240, 240)
 
     def test_pinned_at_128x128_compact(self):
-        metrics = metrics_for(128, 128, 0.2021)
+        metrics = legacy_metrics_for(128, 128, 0.2021)
         assert metrics.touch_min_px == 40
         idle = idle_layout_for(128, 128, metrics=metrics)
         assert idle.info == (85, 3, 125, 43)
@@ -571,7 +569,7 @@ class TestIdleInfoZone:
         assert idle.replay == (0, 0, 128, 128)
 
     def test_pinned_at_160x128_base(self):
-        metrics = metrics_for(160, 128, 0.2231)
+        metrics = legacy_metrics_for(160, 128, 0.2231)
         assert metrics.touch_min_px == 36
         idle = idle_layout_for(160, 128, metrics=metrics)
         assert idle.info == (121, 3, 157, 39)
@@ -582,7 +580,7 @@ class TestIdleInfoZone:
     def test_density_unknown_uses_band_high_square(self, width, height):
         # unknown density (tests, a bare caller): side is band_h, not
         # touch_min_px (which is None with no density).
-        metrics = metrics_for(width, height)
+        metrics = legacy_metrics_for(width, height)
         assert metrics.touch_min_px is None
         idle = idle_layout_for(width, height, metrics=metrics)
         m, side = metrics.margin, metrics.band_h
@@ -591,7 +589,7 @@ class TestIdleInfoZone:
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_square_is_at_least_8mm_when_density_known(self, width, height):
         mm_per_px = 0.1778 if min(width, height) >= 200 else 0.2021
-        metrics = metrics_for(width, height, mm_per_px)
+        metrics = legacy_metrics_for(width, height, mm_per_px)
         idle = idle_layout_for(width, height, metrics=metrics)
         x0, y0, x1, y1 = idle.info
         assert (x1 - x0) * mm_per_px >= TOUCH_MIN_MM - 1e-9
@@ -770,7 +768,7 @@ class TestOutputLayout:
         assert output.bottom_band == main.bottom_band
 
     def test_pinned_geometry_at_320x240_rich(self):
-        metrics = metrics_for(320, 240, 0.1778)
+        metrics = legacy_metrics_for(320, 240, 0.1778)
         output = output_layout_for(320, 240, metrics=metrics)
         assert output.back == (6, 0, 54, 48)
         assert output.name == (66, 0, 186, 48)
@@ -823,14 +821,14 @@ class TestInfoGeometry:
         assert info_entries == tuple(e for e in list_entries if e.zone != TouchZone.LIST_ROW)
         assert all(e.zone != TouchZone.LIST_ROW for e in info_entries)
 
-    @pytest.mark.parametrize("metrics", [metrics_for(240, 240, 0.0973), metrics_for(128, 128, 0.2021)])
+    @pytest.mark.parametrize("metrics", [legacy_metrics_for(240, 240, 0.0973), legacy_metrics_for(128, 128, 0.2021)])
     def test_equals_list_unchanged_on_compact(self, metrics):
         list_entries = zone_rects_for(GEOMETRY_LIST, metrics.width, metrics.height, metrics=metrics)
         info_entries = zone_rects_for(GEOMETRY_INFO, metrics.width, metrics.height, metrics=metrics)
         assert info_entries == list_entries
         assert any(e.zone == TouchZone.LIST_ROW for e in info_entries)
 
-    @pytest.mark.parametrize("metrics", [metrics_at(160, 128, None), metrics_for(320, 240, 0.1778)])
+    @pytest.mark.parametrize("metrics", [metrics_at(160, 128, None), legacy_metrics_for(320, 240, 0.1778)])
     def test_no_pixel_ever_resolves_to_a_row_off_compact(self, metrics):
         width, height = metrics.width, metrics.height
         for y in range(height):
@@ -838,7 +836,7 @@ class TestInfoGeometry:
                 hit = hit_test(GEOMETRY_INFO, x, y, width, height, metrics=metrics)
                 assert hit is None or hit.zone != TouchZone.LIST_ROW
 
-    @pytest.mark.parametrize("metrics", [metrics_for(240, 240, 0.0973), metrics_for(128, 128, 0.2021)])
+    @pytest.mark.parametrize("metrics", [legacy_metrics_for(240, 240, 0.0973), legacy_metrics_for(128, 128, 0.2021)])
     def test_rows_resolve_at_the_pinned_picker_rects_on_compact(self, metrics):
         p = compact_picker_layout_for(metrics.width, metrics.height, metrics=metrics)
         for rect, index in ((p.row0, 0), (p.row1, 1)):
@@ -866,7 +864,7 @@ class TestInfoGeometry:
             a = zone_rects_for(GEOMETRY_INFO, width, height, metrics=metrics_at(width, height, None))
             b = zone_rects_for(GEOMETRY_INFO, width, height, metrics=metrics_at(width, height, None))
             assert a == b
-        for metrics in (metrics_for(240, 240, 0.0973), metrics_for(128, 128, 0.2021)):
+        for metrics in (legacy_metrics_for(240, 240, 0.0973), legacy_metrics_for(128, 128, 0.2021)):
             a = zone_rects_for(GEOMETRY_INFO, metrics.width, metrics.height, metrics=metrics)
             b = zone_rects_for(GEOMETRY_INFO, metrics.width, metrics.height, metrics=metrics)
             assert a == b
@@ -913,8 +911,8 @@ class TestIdleLayoutReplayField:
 
 class TestIdleWifiZone:
     def test_mirrors_the_info_square(self):
-        for metrics in (metrics_for(320, 240, 0.1778), metrics_for(240, 240, 0.0973),
-                        metrics_for(128, 128, 0.2021), metrics_for(160, 128, 0.2231), metrics_for(160, 128)):
+        for metrics in (legacy_metrics_for(320, 240, 0.1778), legacy_metrics_for(240, 240, 0.0973),
+                        legacy_metrics_for(128, 128, 0.2021), legacy_metrics_for(160, 128, 0.2231), legacy_metrics_for(160, 128)):
             idle = idle_layout_for(metrics.width, metrics.height, metrics=metrics)
             m = metrics.margin
             side = idle.info[2] - idle.info[0]
@@ -922,10 +920,10 @@ class TestIdleWifiZone:
             assert idle.wifi[3] == idle.info[3] and idle.wifi[1] == idle.info[1]
 
     def test_pinned(self):
-        assert idle_layout_for(320, 240, metrics=metrics_for(320, 240, 0.1778)).wifi == (6, 6, 51, 51)
-        assert idle_layout_for(240, 240, metrics=metrics_for(240, 240, 0.0973)).wifi == (6, 6, 89, 89)
-        assert idle_layout_for(128, 128, metrics=metrics_for(128, 128, 0.2021)).wifi == (3, 3, 43, 43)
-        assert idle_layout_for(160, 128, metrics=metrics_for(160, 128, 0.2231)).wifi == (3, 3, 39, 39)
+        assert idle_layout_for(320, 240, metrics=legacy_metrics_for(320, 240, 0.1778)).wifi == (6, 6, 51, 51)
+        assert idle_layout_for(240, 240, metrics=legacy_metrics_for(240, 240, 0.0973)).wifi == (6, 6, 89, 89)
+        assert idle_layout_for(128, 128, metrics=legacy_metrics_for(128, 128, 0.2021)).wifi == (3, 3, 43, 43)
+        assert idle_layout_for(160, 128, metrics=legacy_metrics_for(160, 128, 0.2231)).wifi == (3, 3, 39, 39)
         assert idle_layout_for(160, 128, metrics=metrics_at(160, 128, None)).wifi == (3, 3, 35, 35)
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
@@ -939,7 +937,7 @@ class TestWarningLayout:
     message row, the whole panel on every tier."""
 
     def test_rich_two_cells_pinned(self):
-        w = warning_layout_for(320, 240, buttons=2, metrics=metrics_for(320, 240, 0.1778))
+        w = warning_layout_for(320, 240, buttons=2, metrics=legacy_metrics_for(320, 240, 0.1778))
         assert w.card == (0, 0, 320, 240)
         assert w.message == (0, 0, 320, 186)
         assert w.cells == ((0, 198, 154, 240), (166, 198, 320, 240))
@@ -968,7 +966,7 @@ class TestWarningLayout:
         "width,height,mm", [(320, 240, 0.1778), (160, 128, None), (480, 320, 0.1778), (800, 480, 0.1778)])
     @pytest.mark.parametrize("buttons", [1, 2, 3])
     def test_off_compact_band_and_buttons_match_the_playing_screen(self, width, height, mm, buttons):
-        metrics = metrics_for(width, height, mm)
+        metrics = legacy_metrics_for(width, height, mm)
         assert metrics.content_tier != "compact"
         main = layout_for(width, height, metrics=metrics)
         w = warning_layout_for(width, height, buttons=buttons, metrics=metrics)
@@ -979,7 +977,7 @@ class TestWarningLayout:
         assert w.divider_y == height - metrics.band_h
 
     def test_the_large_tier_is_among_those_checked(self):
-        assert metrics_for(800, 480, 0.1778).content_tier == "large"
+        assert legacy_metrics_for(800, 480, 0.1778).content_tier == "large"
 
     def test_compact_keeps_its_two_thirds_split_and_a_text_sized_band(self):
         for metrics in (_COMPACT_240x240, _COMPACT_128x128):
@@ -1020,7 +1018,7 @@ class TestWarningLayout:
     @pytest.mark.parametrize("buttons", [1, 2, 3])
     def test_cells_inside_card_with_dead_gaps(self, width, height, buttons):
         w = warning_layout_for(width, height, buttons=buttons, metrics=metrics_at(width, height, None))
-        m = metrics_for(width, height).margin
+        m = legacy_metrics_for(width, height).margin
         for r in (w.message, *w.cells):
             assert w.card[0] <= r[0] < r[2] <= w.card[2] and w.card[1] <= r[1] < r[3] <= w.card[3]
         assert w.cells[0][1] - w.message[3] >= 2 * m
@@ -1041,7 +1039,7 @@ class TestWarningLayout:
         assert warning_layout_for(160, 128, buttons=-1, metrics=metrics_at(160, 128, None)) == warning_layout_for(160, 128, buttons=0, metrics=metrics_at(160, 128, None))
 
     def test_three_buttons_are_ascending_non_overlapping_with_margin_gaps(self):
-        metrics = metrics_for(320, 240, 0.1778)
+        metrics = legacy_metrics_for(320, 240, 0.1778)
         w = warning_layout_for(320, 240, buttons=3, metrics=metrics)
         assert len(w.cells) == 3
         assert len(w.divider_xs) == 2
@@ -1089,13 +1087,13 @@ class TestCardTables:
 
 
 # ---------------------------------------------------------------------------
-# Physical-size metrics: metrics_for()/LayoutMetrics/scale_px. Regular-tier
+# Physical-size metrics: legacy_metrics_for()/LayoutMetrics/scale_px. Regular-tier
 # equivalence is the permanent regression guard for this feature — every
 # shipped profile must render byte-identically regardless of physical size,
 # since nothing consumes `tier` yet.
 # ---------------------------------------------------------------------------
 
-# (reference_px, floor) pairs metrics_for() derives its scale fields from —
+# (reference_px, floor) pairs legacy_metrics_for() derives its scale fields from —
 # see the module's *_PX_AT_REFERENCE tuples.
 _METRICS_SCALE_FIELDS = [
     ("margin", 3, 1),
@@ -1112,20 +1110,20 @@ _METRICS_SCALE_FIELDS = [
 
 
 class TestMetricsForReferenceEquivalence:
-    """metrics_for(w, h) with no mm_per_px must reproduce today's numbers
+    """legacy_metrics_for(w, h) with no mm_per_px must reproduce today's numbers
     exactly — the one-line inline reference expressions here are stable
     enough to keep as a permanent pin (unlike a rendered-bytes reference)."""
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_scale_fields_match_inline_reference_formula(self, width, height):
-        m = metrics_for(width, height)
+        m = legacy_metrics_for(width, height)
         for field, ref, floor in _METRICS_SCALE_FIELDS:
             expected = max(floor, round(min(width, height) * ref / 128))
             assert getattr(m, field) == expected, field
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_band_row_and_paging_fields(self, width, height):
-        m = metrics_for(width, height)
+        m = legacy_metrics_for(width, height)
         assert m.band_h == height // 4
         assert m.row_h == m.band_h
         assert m.rows_per_page == 3
@@ -1144,21 +1142,12 @@ _CONFIRMED_MM_PER_PX = [0.2231, 0.2021, 0.0973, 0.1778]
 _BASE_RESOLVING_CASES = list(zip(PROFILE_SIZES, _CONFIRMED_MM_PER_PX))[:1]
 _COMPACT_RESOLVING_CASES = list(zip(PROFILE_SIZES, _CONFIRMED_MM_PER_PX))[1:3]
 
-# A density fine enough that a panel is physically tiny by any measure —
-# below the compact gate at every shipped pixel size, so this now resolves
-# CONTENT_COMPACT everywhere rather than exercising the older rich/large
-# touch_short veto: the compact gate (COMPACT_MAX_SHORT_SIDE_MM=27mm) is
-# deliberately looser than the veto's own implied screen size
-# (BAND_DIVISOR * TOUCH_SHORT_BELOW_BAND_MM = 24mm), so any panel dense
-# enough to trip touch_short is always dense enough to be compact too — see
-# TestTierReporting's compact-vs-veto tests.
-_TOUCH_SHORT_VETO_MM_PER_PX = 0.05
 
 
 class TestDensityHasNoEffectOnGeometry:
     """Passing a real mm_per_px must never change a single pixel of layout
     or hit-test geometry for a panel that resolves to the base content
-    tier — only metrics_for()'s own reported fields (band_mm, content_tier,
+    tier — only legacy_metrics_for()'s own reported fields (band_mm, content_tier,
     touch_min_px, ...) are density-dependent there. A panel whose pixel size
     and density resolve to a richer tier is a deliberate, pinned geometry
     change instead — see TestRailListLayout."""
@@ -1167,21 +1156,21 @@ class TestDensityHasNoEffectOnGeometry:
     def test_layout_for_unaffected(self, size, mm):
         width, height = size
         assert layout_for(width, height, metrics=metrics_at(width, height, None)) == layout_for(
-            width, height, metrics=metrics_for(width, height, mm)
+            width, height, metrics=legacy_metrics_for(width, height, mm)
         )
 
     @pytest.mark.parametrize("size,mm", _BASE_RESOLVING_CASES)
     def test_list_layout_for_unaffected(self, size, mm):
         width, height = size
         assert list_layout_for(width, height, metrics=metrics_at(width, height, None)) == list_layout_for(
-            width, height, metrics=metrics_for(width, height, mm)
+            width, height, metrics=legacy_metrics_for(width, height, mm)
         )
 
     @pytest.mark.parametrize("size,mm", _BASE_RESOLVING_CASES)
     def test_repeat_layout_for_unaffected(self, size, mm):
         width, height = size
         assert repeat_layout_for(width, height, metrics=metrics_at(width, height, None)) == repeat_layout_for(
-            width, height, metrics=metrics_for(width, height, mm)
+            width, height, metrics=legacy_metrics_for(width, height, mm)
         )
 
     @pytest.mark.parametrize("size,mm", _BASE_RESOLVING_CASES)
@@ -1193,7 +1182,7 @@ class TestDensityHasNoEffectOnGeometry:
         # feature, not a regression this invariant should guard.
         width, height = size
         base = idle_layout_for(width, height, metrics=metrics_at(width, height, None))
-        dense = idle_layout_for(width, height, metrics=metrics_for(width, height, mm))
+        dense = idle_layout_for(width, height, metrics=legacy_metrics_for(width, height, mm))
         assert base.replay == dense.replay
 
     @pytest.mark.parametrize("size,mm", _BASE_RESOLVING_CASES)
@@ -1203,7 +1192,7 @@ class TestDensityHasNoEffectOnGeometry:
         # density-dependent for the same reason.
         width, height = size
         base = idle_layout_for(width, height, metrics=metrics_at(width, height, None))
-        dense = idle_layout_for(width, height, metrics=metrics_for(width, height, mm))
+        dense = idle_layout_for(width, height, metrics=legacy_metrics_for(width, height, mm))
         assert base.info != dense.info
         assert base.wifi != dense.wifi
 
@@ -1213,7 +1202,7 @@ class TestDensityHasNoEffectOnGeometry:
         # square is the one deliberate density-dependent exception (see
         # test_idle_layout_for_info_square_is_density_dependent above).
         width, height = size
-        metrics = metrics_for(width, height, mm)
+        metrics = legacy_metrics_for(width, height, mm)
         for geometry in GEOMETRIES:
             if geometry in (GEOMETRY_IDLE, GEOMETRY_ARTWORK_BELL):
                 continue
@@ -1233,21 +1222,21 @@ class TestDensityHasNoEffectOnGeometry:
     def test_layout_for_unaffected_even_when_compact_resolving(self, size, mm):
         width, height = size
         assert layout_for(width, height, metrics=metrics_at(width, height, None)) == layout_for(
-            width, height, metrics=metrics_for(width, height, mm)
+            width, height, metrics=legacy_metrics_for(width, height, mm)
         )
 
     @pytest.mark.parametrize("size,mm", _COMPACT_RESOLVING_CASES)
     def test_repeat_layout_for_unaffected_even_when_compact_resolving(self, size, mm):
         width, height = size
         assert repeat_layout_for(width, height, metrics=metrics_at(width, height, None)) == repeat_layout_for(
-            width, height, metrics=metrics_for(width, height, mm)
+            width, height, metrics=legacy_metrics_for(width, height, mm)
         )
 
     @pytest.mark.parametrize("size,mm", _COMPACT_RESOLVING_CASES)
     def test_list_layout_for_rows_per_page_drops_to_two_when_compact_resolving(self, size, mm):
         width, height = size
         base_layout = list_layout_for(width, height, metrics=metrics_at(width, height, None))
-        compact_layout = list_layout_for(width, height, metrics=metrics_for(width, height, mm))
+        compact_layout = list_layout_for(width, height, metrics=legacy_metrics_for(width, height, mm))
         assert base_layout.rows_per_page == 3
         assert compact_layout.rows_per_page == 2
         assert len(compact_layout.rows) == 2
@@ -1255,26 +1244,14 @@ class TestDensityHasNoEffectOnGeometry:
     @pytest.mark.parametrize("size,mm", _COMPACT_RESOLVING_CASES)
     def test_output_geometry_unaffected_even_when_compact_resolving(self, size, mm):
         width, height = size
-        metrics = metrics_for(width, height, mm)
+        metrics = legacy_metrics_for(width, height, mm)
         assert zone_rects_for(GEOMETRY_OUTPUT, width, height, metrics=metrics_at(width, height, None)) == zone_rects_for(
             GEOMETRY_OUTPUT, width, height, metrics=metrics
         )
 
-    def test_touch_short_veto_and_compact_gate_agree(self):
-        # Any density fine enough to trip the older rich/large touch_short
-        # veto is also fine enough to trip the compact gate — the compact
-        # threshold (27mm) is deliberately looser than the veto's own
-        # implied screen size (BAND_DIVISOR * TOUCH_SHORT_BELOW_BAND_MM =
-        # 24mm) — so this now resolves CONTENT_COMPACT at every shipped
-        # pixel size rather than exercising the older veto path.
-        for width, height in PROFILE_SIZES:
-            metrics = metrics_for(width, height, _TOUCH_SHORT_VETO_MM_PER_PX)
-            assert metrics.touch_short is True
-            assert metrics.content_tier == CONTENT_COMPACT
-
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_mm_per_px_none_matches_the_bare_call(self, width, height):
-        metrics = metrics_for(width, height)
+        metrics = legacy_metrics_for(width, height)
         assert metrics.content_tier == CONTENT_BASE
         assert list_layout_for(width, height, metrics=metrics) == list_layout_for(width, height, metrics=metrics_at(width, height, None))
 
@@ -1286,7 +1263,7 @@ class TestScalePxConsolidation:
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_scale_px_matches_dead_zone_margin(self, width, height):
-        assert scale_px(3, width, height, 1) == metrics_for(width, height).margin
+        assert scale_px(3, width, height, 1) == legacy_metrics_for(width, height).margin
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_scale_px_matches_image_blur_radius(self, width, height):
@@ -1324,11 +1301,62 @@ _CONFIRMED_PANEL_TABLE = [
 ]
 
 
+class TestMetricsForLayouts:
+    """metrics_for(width, height, layout, mm_per_px): a layout picks the
+    tier, never the panel's size or density."""
+
+    @pytest.mark.parametrize("size,mm", list(zip(PROFILE_SIZES, _CONFIRMED_MM_PER_PX)))
+    def test_tiny_is_the_compact_tier_on_every_panel(self, size, mm):
+        m = metrics_for(*size, "tiny", mm)
+        assert m.content_tier == CONTENT_COMPACT
+        assert m.rows_per_page == 2
+        assert m.round_buttons is False
+        assert m.band_h == size[1] // 4
+
+    def test_tiny_is_exactly_the_compact_arithmetic_whatever_the_density(self):
+        # Density is only the touch floor: the band, rows and fonts are the
+        # base formulas of the compact tier at every size.
+        for mm in (0.05, 0.1778, 0.4):
+            m = metrics_for(320, 240, "tiny", mm)
+            assert (m.band_h, m.row_h, m.font_body, m.font_readout) == (60, 60, 24, 28)
+
+    @pytest.mark.parametrize("layout", ["small", "medium", "large"])
+    def test_a_round_layout_is_the_round_tier_at_its_proportions(self, layout):
+        m = metrics_for(320, 240, layout, 0.1778)
+        assert m.content_tier == CONTENT_RICH
+        assert m.round_buttons is True
+        assert m.proportions == layout
+
+    def test_medium_is_unchanged_from_the_confirmed_panel_table(self):
+        m = metrics_for(320, 240, "medium", 0.1778)
+        assert (m.band_h, m.rows_per_page, m.row_h, m.touch_min_px) == (48, 4, 44, 45)
+
+    def test_a_round_layout_on_a_short_side_of_400_px_is_the_large_tier(self):
+        assert metrics_for(640, 480, "medium", 0.127).content_tier == CONTENT_LARGE
+        assert metrics_for(399, 399, "medium", 0.127).content_tier == CONTENT_RICH
+
+    def test_the_round_layout_threshold_is_a_short_side_of_200_px(self):
+        assert metrics_for(RICH_MIN_SHORT_SIDE_PX, RICH_MIN_SHORT_SIDE_PX, "small", 0.2).content_tier == CONTENT_RICH
+        with pytest.raises(ValueError):
+            metrics_for(RICH_MIN_SHORT_SIDE_PX - 1, RICH_MIN_SHORT_SIDE_PX - 1, "small", 0.2)
+
+    @pytest.mark.parametrize("size", [(160, 128), (128, 128)])
+    @pytest.mark.parametrize("layout", ["small", "medium", "large"])
+    def test_a_panel_too_small_for_a_round_layout_raises(self, size, layout):
+        with pytest.raises(ValueError):
+            metrics_for(*size, layout, 0.2)
+
+    @pytest.mark.parametrize("layout", ["", "huge", "compact", "base", None])
+    def test_an_unknown_layout_raises(self, layout):
+        with pytest.raises(ValueError):
+            metrics_for(320, 240, layout, 0.1778)
+
+
 class TestTierReporting:
     @pytest.mark.parametrize("size,mm,expected_tier", _CONFIRMED_TIERS)
     def test_confirmed_profiles_report_expected_tier(self, size, mm, expected_tier):
         width, height = size
-        assert metrics_for(width, height, mm).content_tier == expected_tier
+        assert legacy_metrics_for(width, height, mm).content_tier == expected_tier
 
     @pytest.mark.parametrize(
         "size,mm,tier,band_h,rows_per_page,row_h,touch_min_px,round_buttons,supersample",
@@ -1338,7 +1366,7 @@ class TestTierReporting:
         self, size, mm, tier, band_h, rows_per_page, row_h, touch_min_px, round_buttons, supersample,
     ):
         width, height = size
-        m = metrics_for(width, height, mm)
+        m = legacy_metrics_for(width, height, mm)
         assert m.content_tier == tier
         assert m.band_h == band_h
         assert m.rows_per_page == rows_per_page
@@ -1348,84 +1376,41 @@ class TestTierReporting:
         assert m.supersample == supersample
 
     def test_mm_per_px_none_gives_base_at_every_size(self):
-        assert metrics_for(160, 128).content_tier == CONTENT_BASE
-        assert metrics_for(240, 240).content_tier == CONTENT_BASE
-        assert metrics_for(640, 480).content_tier == CONTENT_BASE
+        assert legacy_metrics_for(160, 128).content_tier == CONTENT_BASE
+        assert legacy_metrics_for(240, 240).content_tier == CONTENT_BASE
+        assert legacy_metrics_for(640, 480).content_tier == CONTENT_BASE
 
     def test_touch_min_px_matches_confirmed_table(self):
         from math import ceil
 
         for size, mm, _ in _CONFIRMED_TIERS:
             width, height = size
-            assert metrics_for(width, height, mm).touch_min_px == ceil(TOUCH_MIN_MM / mm)
+            assert legacy_metrics_for(width, height, mm).touch_min_px == ceil(TOUCH_MIN_MM / mm)
 
     def test_touch_min_px_none_when_density_unknown(self):
-        assert metrics_for(160, 128).touch_min_px is None
+        assert legacy_metrics_for(160, 128).touch_min_px is None
 
     # -- pixel-size tier boundaries: short side 199/200/399/400 ------------
-    # Densities are chosen well clear of the touch_short veto, so only the
-    # pixel-size boundary itself is under test.
 
     def test_boundary_just_below_rich_threshold_is_base(self):
         side = RICH_MIN_SHORT_SIDE_PX - 1
-        assert metrics_for(side, side, 0.2).content_tier == CONTENT_BASE
+        assert legacy_metrics_for(side, side, 0.2).content_tier == CONTENT_BASE
 
     def test_boundary_at_rich_threshold_is_rich(self):
         side = RICH_MIN_SHORT_SIDE_PX
-        assert metrics_for(side, side, 0.2).content_tier == CONTENT_RICH
+        assert legacy_metrics_for(side, side, 0.2).content_tier == CONTENT_RICH
 
     def test_boundary_just_below_large_threshold_is_rich(self):
         side = LARGE_MIN_SHORT_SIDE_PX - 1
-        assert metrics_for(side, side, 0.1).content_tier == CONTENT_RICH
+        assert legacy_metrics_for(side, side, 0.1).content_tier == CONTENT_RICH
 
     def test_boundary_at_large_threshold_is_large(self):
         side = LARGE_MIN_SHORT_SIDE_PX
-        assert metrics_for(side, side, 0.1).content_tier == CONTENT_LARGE
+        assert legacy_metrics_for(side, side, 0.1).content_tier == CONTENT_LARGE
 
     def test_mm_per_px_none_is_base_regardless_of_pixel_size(self):
-        assert metrics_for(200, 200).content_tier == CONTENT_BASE
-        assert metrics_for(640, 480).content_tier == CONTENT_BASE
-
-    # -- the touch_short veto ------------------------------------------------
-
-    def test_touch_short_veto_downgrades_an_automatic_size(self):
-        # At this density 240x240 is compact (23.4mm short side), decided
-        # ahead of the pixel-tier ladder the veto below lives in — so this
-        # panel never reaches the veto at all any more; it is caught by the
-        # compact gate first. touch_short is still reported, informationally.
-        m = metrics_for(240, 240, 0.0973)
-        assert m.touch_short is True
-        assert m.content_tier == CONTENT_COMPACT
-
-    def test_touch_short_veto_does_not_apply_to_a_chosen_size(self):
-        # size_chosen lifts the older rich/large veto, but never lifts
-        # compact — compact is a physical tier down, decided from the glass
-        # itself, not a pixel tier the veto ever tiers back up to.
-        m = metrics_for(240, 240, 0.0973, size_chosen=True)
-        assert m.touch_short is True
-        assert m.content_tier == CONTENT_COMPACT
-
-    def test_touch_short_is_reported_on_the_compact_tier_too(self):
-        # Any density fine enough to trip touch_short is also fine enough to
-        # trip the compact gate (COMPACT_MAX_SHORT_SIDE_MM is deliberately
-        # looser than the veto's own implied screen size) — touch_short
-        # still reports correctly there, alongside the compact tier itself.
-        m = metrics_for(128, 128, 0.2021)
-        assert m.touch_short is False  # band_mm is 6.47mm here, not short
-        m = metrics_for(240, 240, 0.05)
-        assert m.touch_short is True
-        assert m.content_tier == CONTENT_COMPACT
-
-    def test_touch_short_boundary_is_strict_less_than(self):
-        # band_mm exactly at the threshold must NOT read touch_short — the
-        # comparison is strict '<'. At this density the panel is also well
-        # within the compact gate (24mm short side), so content_tier reads
-        # compact rather than the rich tier this boundary predates.
-        quarter = 240 // 4
-        mm = TOUCH_SHORT_BELOW_BAND_MM / quarter
-        m = metrics_for(240, 240, mm)
-        assert m.touch_short is False
-        assert m.content_tier == CONTENT_COMPACT
+        assert legacy_metrics_for(200, 200).content_tier == CONTENT_BASE
+        assert legacy_metrics_for(640, 480).content_tier == CONTENT_BASE
 
     # -- the band cap ----------------------------------------------------------
 
@@ -1434,15 +1419,15 @@ class TestTierReporting:
 
         mm = 0.127
         expected = min(480 // BAND_DIVISOR_RICH, ceil(BAND_MAX_MM / mm))
-        assert metrics_for(640, 480, mm).band_h == expected == 95
+        assert legacy_metrics_for(640, 480, mm).band_h == expected == 95
 
     def test_band_cap_does_not_bite_at_the_shipped_320x240_density(self):
-        assert metrics_for(320, 240, 0.1778).band_h == 48
+        assert legacy_metrics_for(320, 240, 0.1778).band_h == 48
 
     def test_band_cap_bites_at_a_coarser_320x240_density(self):
         # Same pixel count, physically bigger pixels (a 3.5 inch panel): the
         # cap now bites where it did not at the shipped density.
-        assert metrics_for(320, 240, 0.2778).band_h == 44
+        assert legacy_metrics_for(320, 240, 0.2778).band_h == 44
 
 
 # ---------------------------------------------------------------------------
@@ -1451,8 +1436,8 @@ class TestTierReporting:
 # the base tier (unknown density) and are unaffected.
 # ---------------------------------------------------------------------------
 
-_RICH_320x240 = metrics_for(320, 240, 0.1778)
-_LARGE_640x480 = metrics_for(640, 480, 0.127)
+_RICH_320x240 = legacy_metrics_for(320, 240, 0.1778)
+_LARGE_640x480 = legacy_metrics_for(640, 480, 0.127)
 
 
 class TestRoundListLayout:
@@ -1513,7 +1498,7 @@ class TestFontCaps:
         assert m.divider_w == 4
 
     def test_large_preview_on_a_smaller_chosen_panel_caps_the_same_way(self):
-        m = metrics_for(640, 480, 0.0889, size_chosen=True)
+        m = legacy_metrics_for(640, 480, 0.0889, size_chosen=True)
         assert m.band_h == 96
         assert m.font_body == 36
         assert m.font_readout == 44
@@ -1537,7 +1522,7 @@ class TestFontCaps:
 
     @pytest.mark.parametrize("width,height", [(160, 128), (128, 128)])
     def test_base_tier_is_uncapped_and_has_no_album_line(self, width, height):
-        m = metrics_for(width, height)
+        m = legacy_metrics_for(width, height)
         assert m.font_body == 13
         assert m.font_readout == 15
         assert m.icon == 15
@@ -1552,7 +1537,7 @@ class TestFontCaps:
         # despite a pixel size that would otherwise scale past the cap: the
         # gate is the resolved tier, not the raw scaled value. Compact keeps
         # the base tier's own font formula, uncapped.
-        m = metrics_for(240, 240, 0.0973)
+        m = legacy_metrics_for(240, 240, 0.0973)
         assert m.content_tier == CONTENT_COMPACT
         assert m.font_body == round(240 * 13 / 128) == 24
         assert m.font_readout == round(240 * 15 / 128) == 28
@@ -1563,7 +1548,7 @@ class TestFontCaps:
         # A much bigger large-tier panel scales to a far higher natural
         # value than the native panel, but both land on the same cap — the
         # cap is a min(), not a hardcoded replacement for one specific size.
-        big_large = metrics_for(960, 960, 0.05)
+        big_large = legacy_metrics_for(960, 960, 0.05)
         assert big_large.content_tier == CONTENT_LARGE
         assert big_large.font_body == 36        # round(960*36/480) = 72, capped
         assert big_large.font_readout == 44     # round(960*44/480) = 88, capped
@@ -1582,7 +1567,7 @@ class TestAlbumLine:
         assert layout.artist == (11, 338, 629, 385)
 
     def test_large_preview_panel_album_rect(self):
-        metrics = metrics_for(640, 480, 0.0889, size_chosen=True)
+        metrics = legacy_metrics_for(640, 480, 0.0889, size_chosen=True)
         layout = layout_for(640, 480, metrics=metrics)
         assert layout.album == (11, 240, 629, 288)
 
@@ -1613,49 +1598,26 @@ class TestAlbumLine:
 # ---------------------------------------------------------------------------
 # The compact tier: a physically tiny panel's 2x2 grid, replacing the
 # band+body+footer layouts entirely. Gated purely on physical size (see
-# metrics_for()), never on logical pixel count.
+# legacy_metrics_for()), never on logical pixel count.
 # ---------------------------------------------------------------------------
 
 # Pinned rects at both shipped compact panels — see the module's own
 # CompactLayout/compact_layout_for docstrings.
-_COMPACT_240x240 = metrics_for(240, 240, 0.0973)
-_COMPACT_128x128 = metrics_for(128, 128, 0.2021)
+_COMPACT_240x240 = legacy_metrics_for(240, 240, 0.0973)
+_COMPACT_128x128 = legacy_metrics_for(128, 128, 0.2021)
 
 
 class TestCompactGate:
     def test_shipped_compact_panels_resolve_compact(self):
-        assert metrics_for(240, 240, 0.0973).content_tier == CONTENT_COMPACT  # 1.3in
-        assert metrics_for(128, 128, 0.2021).content_tier == CONTENT_COMPACT  # 1.44in
+        assert legacy_metrics_for(240, 240, 0.0973).content_tier == CONTENT_COMPACT  # 1.3in
+        assert legacy_metrics_for(128, 128, 0.2021).content_tier == CONTENT_COMPACT  # 1.44in
 
     def test_shipped_larger_panels_do_not_resolve_compact(self):
-        assert metrics_for(160, 128, 0.2231).content_tier != CONTENT_COMPACT  # 1.8in
-        assert metrics_for(320, 240, 0.1778).content_tier != CONTENT_COMPACT  # 2.8in
-
-    def test_boundary_is_at_or_below(self):
-        # short * mm_per_px == COMPACT_MAX_SHORT_SIDE_MM resolves compact
-        # (<=); one hundredth of a millimetre more does not.
-        width = height = 128
-        at_boundary = COMPACT_MAX_SHORT_SIDE_MM / width
-        just_over = (COMPACT_MAX_SHORT_SIDE_MM + 0.01) / width
-        assert metrics_for(width, height, at_boundary).content_tier == CONTENT_COMPACT
-        assert metrics_for(width, height, just_over).content_tier != CONTENT_COMPACT
-
-    def test_unknown_density_never_resolves_compact(self):
-        assert metrics_for(240, 240).content_tier == CONTENT_BASE
-        assert metrics_for(128, 128).content_tier == CONTENT_BASE
-
-    def test_size_chosen_does_not_lift_compact(self):
-        # A deliberately chosen logical size lifts the older rich/large
-        # touch_short veto, but compact is never reached through that veto
-        # in the first place — it is decided purely from the glass, ahead
-        # of the pixel-tier ladder, so size_chosen has no effect on it.
-        without = metrics_for(240, 240, 0.0973, size_chosen=False)
-        with_chosen = metrics_for(240, 240, 0.0973, size_chosen=True)
-        assert without.content_tier == CONTENT_COMPACT
-        assert with_chosen.content_tier == CONTENT_COMPACT
+        assert legacy_metrics_for(160, 128, 0.2231).content_tier != CONTENT_COMPACT  # 1.8in
+        assert legacy_metrics_for(320, 240, 0.1778).content_tier != CONTENT_COMPACT  # 2.8in
 
     def test_compact_metrics_keep_base_formulas_except_rows_per_page(self):
-        base = metrics_for(240, 240)
+        base = legacy_metrics_for(240, 240)
         compact = _COMPACT_240x240
         assert compact.rows_per_page == 2
         assert base.rows_per_page == 3
@@ -1729,7 +1691,7 @@ class TestCompactLayoutFor:
         # setting to resolve compact. Not a shipped target, but each axis
         # is still split on its own, so the cells need not be square.
         mm = 1.4 * 25.4 / (320 ** 2 + 240 ** 2) ** 0.5
-        metrics = metrics_for(320, 240, mm)
+        metrics = legacy_metrics_for(320, 240, mm)
         assert metrics.content_tier == CONTENT_COMPACT
         layout = compact_layout_for(320, 240, metrics=metrics)
         x0, y0, x1, y1 = layout.tl
@@ -2034,7 +1996,7 @@ class TestInfoValueGeometry:
         # A pure function of (width, height, metrics) — only the compact
         # tier ever opens the screen that reads it, but the geometry itself
         # makes no tier check of its own.
-        metrics = metrics_for(width, height)
+        metrics = legacy_metrics_for(width, height)
         layout = info_value_layout_for(width, height, metrics=metrics_at(width, height, None))
         band_h = metrics.font_body + metrics.pad
         assert layout.label == (0, 0, width, band_h)
@@ -2259,7 +2221,7 @@ class TestBellRects:
         ((128, 128), 0.2021, (41, 0, 74, 32), (50, 0, 74, 32)),
     ])
     def test_band_bell_pinned(self, size, mm, name, bell):
-        metrics = metrics_for(*size, mm) if mm else metrics_for(*size)
+        metrics = legacy_metrics_for(*size, mm) if mm else legacy_metrics_for(*size)
         assert layout_for(*size, metrics=metrics).name == name
         assert band_bell_rect(name, metrics.band_h) == bell
 
@@ -2274,7 +2236,7 @@ class TestBellRects:
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_the_band_bell_overlaps_the_right_end_of_the_name_and_is_listed_first(self, width, height):
-        metrics = metrics_for(width, height)
+        metrics = legacy_metrics_for(width, height)
         layout = layout_for(width, height, metrics=metrics)
         bell = band_bell_rect(layout.name, metrics.band_h)
         assert bell[2] == layout.name[2] and bell[1] == 0 and bell[3] == metrics.band_h
@@ -2284,7 +2246,7 @@ class TestBellRects:
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_the_bell_wins_the_name_it_overlaps_only_when_live(self, width, height):
-        metrics = metrics_for(width, height)
+        metrics = legacy_metrics_for(width, height)
         bell = band_bell_rect(layout_for(width, height, metrics=metrics).name, metrics.band_h)
         cx, cy = (bell[0] + bell[2]) // 2, (bell[1] + bell[3]) // 2
         assert hit_test(GEOMETRY_MAIN, cx, cy, width, height, metrics=metrics_at(width, height, None)).zone == TouchZone.BAND_BELL

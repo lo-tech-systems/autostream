@@ -23,10 +23,10 @@ import dial_button_layout as bl  # noqa: E402
 from dial_display_compositor import DialDisplayCompositor, _reset_render_caches  # noqa: E402
 from dial_display_list_scroll import LIST_SCROLL_S, ListScroll  # noqa: E402
 from dial_display_views import ListScrollView, ListState  # noqa: E402
-from dial_layout_metrics import metrics_for  # noqa: E402
+from dial_test_support import legacy_metrics_for
 from dial_test_support import FakeBackend, _status_result, _target, make_display  # noqa: E402
 
-RICH = metrics_for(320, 240, 0.1778)
+RICH = legacy_metrics_for(320, 240, 0.1778)
 ROWS = tuple((name, False, str(20 + i)) for i, name in enumerate(
     ("Lounge", "Kitchen", "Dining Room", "Bedroom", "Study", "Patio")))
 

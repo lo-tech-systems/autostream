@@ -374,7 +374,7 @@ class TestTheCard:
         on_sd_health_view(display, _sd(15))
         open_warnings_page(display)
         assert display._screen == "warnings"
-        assert display.touch_surface() == ("card1", False, False, False, False)
+        assert display.touch_surface() == ("card_roles_c", False, False, False, False)
         view = _painted(display)
         assert (view.title, view.message, view.source, view.buttons) == (
             "microSD card", "Replace soon", "This Dial", ("Close",))
@@ -403,7 +403,7 @@ class TestTheCard:
         open_warnings_page(display)
         view = _painted(display)
         assert (view.title, view.buttons) == ("No WiFi", ("Close", "Restart"))
-        assert display.touch_surface()[0] == "card2"
+        assert display.touch_surface()[0] == "card_roles_ca"
 
     def test_several_entries_page_with_next_and_wrap(self):
         display = _rig()
@@ -426,11 +426,11 @@ class TestTheCard:
         on_sd_health_view(display, _sd(15))
         open_warnings_page(display)
         assert _painted(display).buttons == ("Close", "Restart", "Next")
-        assert display.touch_surface()[0] == "card3"
+        assert display.touch_surface()[0] == "card_roles_cna"
         tap_card(display, 2)
         _fold(display)
         assert _painted(display).buttons == ("Close", "Next")
-        assert display.touch_surface()[0] == "card2"
+        assert display.touch_surface()[0] == "card_roles_cn"
 
     def test_the_text_follows_the_reading(self):
         display = _rig()
@@ -507,7 +507,7 @@ class TestAnEntryClears:
         view = _painted(display)
         assert (view.title, view.buttons, view.source, view.severity) == (
             "microSD card", ("Close",), "This Dial", "warning")
-        assert display.touch_surface()[0] == "card1"
+        assert display.touch_surface()[0] == "card_roles_c"
 
     def test_the_page_closes_when_the_last_entry_clears(self):
         display = _rig()
@@ -1134,7 +1134,7 @@ class TestUpdateWarnings:
         apply_update_view(display, self._finished())
         _fold(display)
         assert display._screen == "update_result"
-        assert display.touch_surface() == ("card1", False, False, False, False)
+        assert display.touch_surface() == ("card_roles_c", False, False, False, False)
         tap_card(display, 0)
         _fold(display)
         assert display._screen == "main"

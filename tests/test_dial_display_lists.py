@@ -24,7 +24,7 @@ for _p in (_DIAL, _CORE):
         sys.path.insert(0, _p)
 
 from dial_display_views import OverlayState
-from dial_layout_metrics import metrics_for
+from dial_test_support import legacy_metrics_for
 from dial_touch_layout import TouchZone, list_layout_for
 import dial_core_state
 import dial_display as dd
@@ -83,17 +83,17 @@ class TestSelectorRows:
         display.open_selector()
         with display._lock:
             display._repaint_current_locked()
-        display.list_page(+1)  # page 1 (rows_per_page == 3 -> pages 0,1)
+        display.list_page(+1)  # one row down: the list scrolls by list_scroll_rows
         with display._lock:
             display._repaint_current_locked()
-        assert display._selector.first == 1 * display._rows_per_page()
+        assert display._selector.first == 1 * display._list_step()
 
         # Roster shrinks to one row: the next poll's rebuild must clamp the
         # preserved page back down rather than raise or go negative.
         gt.return_value = [targets[0]]
         with patch("dial_test_support.fetch_target_status", return_value=_status_result(track_id=None)):
             display.fold_for_tests()
-        assert display._selector.first == 0 * display._rows_per_page()
+        assert display._selector.first == 0 * display._list_step()
 
 
 class TestListsOpenWithTheCurrentRows:
@@ -312,15 +312,15 @@ class TestSelectorUnauthorizedRows:
         )
 
     def test_hint_back_returns_to_selector_on_same_page(self):
-        display = self._display(authorized_count=4)  # rows: T0..T3 then Lounge on page 1
+        display = self._display(authorized_count=4)  # rows: T0..T3 then Lounge, below the first four
         display.open_selector()
         with display._lock:
             display._repaint_current_locked()
         display.list_page(+1)
         with display._lock:
             display._repaint_current_locked()
-        assert display._selector.first == 1 * display._rows_per_page()
-        display.selector_pick(1)  # Lounge, the second row of page 1
+        assert display._selector.first == 1 * display._list_step()
+        display.selector_pick(3)  # Lounge, the last row of the scrolled list
         with display._lock:
             display._repaint_current_locked()
         assert display._screen == "info_value"
@@ -328,7 +328,7 @@ class TestSelectorUnauthorizedRows:
         with display._lock:
             display._repaint_current_locked()
         assert display._screen == "selector"
-        assert display._selector.first == 1 * display._rows_per_page()
+        assert display._selector.first == 1 * display._list_step()
         assert display.core.snapshot().focus.manual_id is None
 
     def test_pick_on_authorized_row_still_sets_focus_and_closes(self):
@@ -348,7 +348,7 @@ class TestSelectorUnauthorizedRows:
         from PIL import ImageDraw
         from dial_touch_layout import info_value_layout_for
 
-        metrics = metrics_for(width, height, mm_per_px)
+        metrics = legacy_metrics_for(width, height, mm_per_px)
         label, text = dds.unauthorised_hint(name)
         layout = info_value_layout_for(width, height, metrics=metrics)
         draw = ImageDraw.Draw(Image.new("RGB", (width, height)))
@@ -398,33 +398,31 @@ class TestSelectorPickAndPage:
         assert display._screen == "main"
 
     def test_page_clamps_to_valid_range(self):
-        display, fb, gt, targets = self._opened_display(count=5)  # rows_per_page == 3 -> pages 0, 1
-        assert display._selector.first == 0 * display._rows_per_page()
+        display, fb, gt, targets = self._opened_display(count=5)  # more rows than one screen holds
+        assert display._selector.first == 0
 
         display.list_page(-1)
         with display._lock:
             display._repaint_current_locked()
-        assert display._selector.first == 0 * display._rows_per_page()
+        assert display._selector.first == 0
 
         display.list_page(+5)
         with display._lock:
             display._repaint_current_locked()
         width, height = display._active_panel_dims()
-        rows_per_page = list_layout_for(width, height, metrics=metrics_at(width, height, None)).rows_per_page
-        last_page_start = (len(targets) - 1) // rows_per_page * rows_per_page
-        assert display._selector.first == last_page_start
+        rows_per_page = list_layout_for(width, height, metrics=display._layout_metrics()).rows_per_page
+        # A scrolling list stops with its last row at the foot of the card.
+        assert display._selector.first == len(targets) - rows_per_page
 
     def test_pick_addresses_the_current_page_not_page_zero(self):
         display, fb, gt, targets = self._opened_display(count=5)
-        width, height = display._active_panel_dims()
-        rows_per_page = list_layout_for(width, height, metrics=metrics_at(width, height, None)).rows_per_page
         display.list_page(+1)
         with display._lock:
             display._repaint_current_locked()
-        assert display._selector.first == 1 * display._rows_per_page()
+        assert display._selector.first == 1 * display._list_step()
 
-        display.selector_pick(0)  # row 0 of PAGE 1, not row 0 overall
-        expected_id = targets[rows_per_page].appliance_id
+        display.selector_pick(0)  # row 0 of the scrolled list, not row 0 overall
+        expected_id = targets[display._selector.first].appliance_id
         assert display.core.snapshot().focus.manual_id == expected_id
 
 
@@ -734,31 +732,11 @@ class TestPressedChannelFeedsEachScreen:
         pressed = fb.displayed[-1]
 
         assert list(unpressed.getdata()) != list(pressed.getdata())
-        layout = list_layout_for(width, height, metrics=metrics_at(width, height, None))
+        layout = list_layout_for(width, height, metrics=display._layout_metrics())
         for i, rect in enumerate(layout.rows):
             if i == 1:
                 continue
             assert list(unpressed.crop(rect).getdata()) == list(pressed.crop(rect).getdata())
-
-    def test_picker_back_wash_confined_to_the_bar(self):
-        display, fb, gt = make_display(targets=[])
-        display.enable()
-        display.core.set_field_for_tests("idle_affordance", True)
-        display.open_picker()
-        with display._lock:
-            display._repaint_current_locked()
-        width, height = display._active_panel_dims()
-        unpressed = fb.displayed[-1]
-
-        display.set_pressed(TouchZone.LIST_BACK)
-        with display._lock:
-            display._repaint_current_locked()
-        pressed = fb.displayed[-1]
-
-        layout = list_layout_for(width, height, metrics=metrics_at(width, height, None))
-        assert list(unpressed.crop(layout.back).getdata()) != list(pressed.crop(layout.back).getdata())
-        assert list(unpressed.crop(layout.down).getdata()) == list(pressed.crop(layout.down).getdata())
-        assert list(unpressed.crop(layout.up).getdata()) == list(pressed.crop(layout.up).getdata())
 
     def test_foreign_zone_on_a_list_screen_washes_nothing(self):
         display, fb = self._opened_selector(count=1)
@@ -1196,7 +1174,7 @@ class TestCompactWrapPaging:
                      auth="authorized", playing_since=float(i))
             for i in range(5)
         ]
-        display, fb, gt = make_display(targets=targets)  # base tier, rows_per_page == 3
+        display, fb, gt = make_display(targets=targets)  # a scrolling list
         display.enable()
         with patch("dial_test_support.fetch_target_status", return_value=_status_result(track_id=None)):
             display.fold_for_tests()
@@ -1206,7 +1184,7 @@ class TestCompactWrapPaging:
         display.list_page(+5)
         with display._lock:
             display._repaint_current_locked()
-        assert display._selector.first == 1 * display._rows_per_page()  # clamped at the last page, not wrapped
+        assert display._selector.first == len(targets) - display._rows_per_page()  # clamped at the end, not wrapped
 
 
 class TestCompactDisplayListLockedPassesBase:
@@ -1353,7 +1331,7 @@ class TestInfoPage:
         assert display._info.rows == dds.INFO_PLACEHOLDER_ROWS
 
     def test_result_after_close_is_dropped(self):
-        display, fb, gt = make_display(targets=[])
+        display, fb, gt = make_display(targets=[], screen_layout="tiny")
         display.enable()
         seq = self._opened(display)
         display.close_list()
@@ -1471,7 +1449,7 @@ class TestInfoPageLifetime:
             display._repaint_current_locked()
 
     def test_x_closes_to_main(self):
-        display, fb, gt = make_display(targets=[])
+        display, fb, gt = make_display(targets=[], screen_layout="tiny")
         display.enable()
         self._opened(display)
         assert display._screen == "info"

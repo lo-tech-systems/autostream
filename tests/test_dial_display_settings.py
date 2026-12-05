@@ -34,7 +34,7 @@ from dial_core_state import (
     UPDATE_CHECK_UP_TO_DATE, ActionResult, UpdateCheck,
 )
 from dial_display_views import ROW_MARK_CHEVRON, ROW_MARK_NONE, ROW_MARK_PLAY, WarningView
-from dial_layout_metrics import metrics_for
+from dial_test_support import legacy_metrics_for
 from dial_settings_text import (
     RESTART_CONFIRM_TITLE, SETTINGS_TITLE, UPDATE_CARD_TITLE, UPDATE_CONFIRM_TEXT, UPDATE_CONFIRM_TITLE,
     UPDATE_STARTING_TEXT,
@@ -49,7 +49,7 @@ from dial_warnings import (
 )
 from dial_test_support import metrics_at  # noqa: E402
 
-RICH = metrics_for(320, 240, 0.1778)
+RICH = legacy_metrics_for(320, 240, 0.1778)
 CHECKED = UpdateCheck(UPDATE_CHECK_UP_TO_DATE, "0.8.0", "0.8.0", "stable", 100.0)
 AVAILABLE = UpdateCheck(UPDATE_CHECK_AVAILABLE, "0.8.0", "0.8.1", "stable", 100.0)
 
@@ -65,7 +65,10 @@ def _display(tier="rich"):
         fb.width, fb.height = 240, 240
         display, fb, gt = make_display(screen_type="st7789_240x240", backend=fb, targets=[])
     else:
-        display, fb, gt = make_display(targets=[])
+        # The 1.8 inch 160x128 panel, which can only draw the tiny layout.
+        fb = FakeBackend()
+        fb.width, fb.height = 160, 128
+        display, fb, gt = make_display(screen_type="st7735s_160x128", backend=fb, targets=[])
     display.enable()
     return display
 
@@ -223,7 +226,7 @@ class TestInfo:
         _apply(display)
         assert display._screen == "settings"
 
-    @pytest.mark.parametrize("tier", ["base", "compact"])
+    @pytest.mark.parametrize("tier", ["tiny_5x4", "compact"])
     def test_the_other_tiers_open_info_directly_and_go_back_to_main(self, tier):
         display = _display(tier)
         assert not display._settings_tier()
@@ -234,7 +237,7 @@ class TestInfo:
         _apply(display)
         assert display._screen == "main"
 
-    @pytest.mark.parametrize("tier", ["base", "compact"])
+    @pytest.mark.parametrize("tier", ["tiny_5x4", "compact"])
     def test_the_other_tiers_draw_their_lists_as_before(self, tier):
         display = _display(tier)
         with display._lock:
@@ -620,7 +623,7 @@ def test_the_wifi_setup_card_text_fits_whole(state, width, height, mm):
     as the round card draws them."""
     from PIL import Image, ImageDraw
     import dial_display_render_round as rounds
-    metrics = metrics_for(width, height, mm)
+    metrics = legacy_metrics_for(width, height, mm)
     card = settings.wifi_setup_card(state, CHECKED)
     draw = ImageDraw.Draw(Image.new("RGB", (width, height)))
     cb = bl.card_buttons(width, height, metrics, action=True)

@@ -620,11 +620,9 @@ class TestDisplaySettings:
             dc.SETTINGS_PATH = orig
         assert data["display"] == {
             "fitted": True, "rotate": False,
-            "screen_type": dc.DEFAULT_PROFILE_KEY, "bgr": False,
+            "screen_type": dc.DEFAULT_PROFILE_KEY, "screen_layout": None, "bgr": False,
             "touch_type": dc.DEFAULT_TOUCH_KEY,
             "always_show_controls": False,
-            "screen_size_inches": None,
-            "layout_size": None,
             "volume_scope": "current",
             "mute_scope": "current",
             "poll_interval_s": 6,
@@ -671,11 +669,9 @@ class TestDisplaySettings:
             dc.SETTINGS_PATH = orig
         assert data["display"] == {
             "fitted": True, "rotate": True,
-            "screen_type": dc.DEFAULT_PROFILE_KEY, "bgr": False,
+            "screen_type": dc.DEFAULT_PROFILE_KEY, "screen_layout": None, "bgr": False,
             "touch_type": dc.DEFAULT_TOUCH_KEY,
             "always_show_controls": False,
-            "screen_size_inches": None,
-            "layout_size": None,
             "volume_scope": "current",
             "mute_scope": "current",
             "poll_interval_s": 6,
@@ -998,159 +994,72 @@ class TestPollInterval:
 
 
 # ---------------------------------------------------------------------------
-# Screen-size setting (physical diagonal, inches) — colocated with the other
-# screen fields, same save path and validation path as the settings above.
-# None means "use the selected profile's own built-in default".
+# Screen layout setting: one of the layouts the selected screen type offers,
+# or None for that type's default. Colocated with the other screen fields,
+# same save path and validation path as the settings above.
 # ---------------------------------------------------------------------------
 
-class TestScreenSizeInchesSetting:
+class TestScreenLayoutSetting:
     def test_default_is_none(self):
-        assert DialDisplayConfig().screen_size_inches is None
+        assert DialDisplayConfig().screen_layout is None
+
+    def test_it_is_validated_straight_after_the_screen_type(self):
+        names = [f.name for f in dc._SCREEN_FIELDS]
+        assert names.index("screen_layout") == names.index("screen_type") + 1
+
+    def test_the_old_size_and_layout_size_fields_are_gone(self):
+        assert not hasattr(DialDisplayConfig(), "screen_size_inches")
+        assert not hasattr(DialDisplayConfig(), "layout_size")
 
     def test_missing_display_defaults_none(self, tmp_path):
         hw = tmp_path / "hw.json"
         _write_hw(hw)
         with _redirect(tmp_path, hw_path=hw):
             cfg = load_config()
-        assert cfg.display.screen_size_inches is None
-
-    def test_hw_display_value_applied(self, tmp_path):
-        hw = tmp_path / "hw.json"
-        _write_hw(hw, display={"fitted": True, "screen_size_inches": 2.8})
-        with _redirect(tmp_path, hw_path=hw):
-            cfg = load_config()
-        assert cfg.display.screen_size_inches == 2.8
-
-    def test_mutable_settings_override_hw(self, tmp_path):
-        hw = tmp_path / "hw.json"
-        _write_hw(hw, display={"fitted": True, "screen_size_inches": 1.8})
-        s = tmp_path / "settings.json"
-        _write_settings(s, display={"fitted": True, "screen_size_inches": 3.5})
-        with _redirect(tmp_path, hw_path=hw, settings_path=s):
-            cfg = load_config()
-        assert cfg.display.screen_size_inches == 3.5
-
-    def test_save_persists_float(self, tmp_path):
-        s = tmp_path / "dial-settings.json"
-        orig = dc.SETTINGS_PATH
-        dc.SETTINGS_PATH = s
-        try:
-            cfg = DialConfig(uuid="x", display=DialDisplayConfig(fitted=True, screen_size_inches=2.8))
-            save_config(cfg)
-            data = json.loads(s.read_text())
-        finally:
-            dc.SETTINGS_PATH = orig
-        assert data["display"]["screen_size_inches"] == 2.8
-
-    def test_save_persists_none_as_null(self, tmp_path):
-        s = tmp_path / "dial-settings.json"
-        orig = dc.SETTINGS_PATH
-        dc.SETTINGS_PATH = s
-        try:
-            cfg = DialConfig(uuid="x", display=DialDisplayConfig(fitted=True, screen_size_inches=None))
-            save_config(cfg)
-            data = json.loads(s.read_text())
-        finally:
-            dc.SETTINGS_PATH = orig
-        assert data["display"]["screen_size_inches"] is None
-
-    def test_save_and_reload_round_trip(self, tmp_path):
-        s = tmp_path / "dial-settings.json"
-        hw = tmp_path / "hw.json"
-        _write_hw(hw)
-        orig_s, orig_hw = dc.SETTINGS_PATH, dc.HW_CONFIG_PATH
-        dc.SETTINGS_PATH = s
-        dc.HW_CONFIG_PATH = hw
-        try:
-            cfg = DialConfig(
-                uuid="hw-uuid-1234",
-                display=DialDisplayConfig(fitted=True, screen_size_inches=3.5),
-            )
-            save_config(cfg)
-            reloaded = load_config()
-        finally:
-            dc.SETTINGS_PATH = orig_s
-            dc.HW_CONFIG_PATH = orig_hw
-        assert reloaded.display.screen_size_inches == 3.5
-
-    def test_missing_key_migration_resolves_to_profile_default(self, tmp_path):
-        """A settings file written before this field existed has no key at
-        all -- must resolve to None (falling through to the selected
-        profile's own default), never raise, and never coerce to a stray
-        value."""
-        hw = tmp_path / "hw.json"
-        _write_hw(hw)
-        s = tmp_path / "settings.json"
-        _write_settings(s, display={"fitted": True, "screen_type": "ili9341_320x240"})
-        with _redirect(tmp_path, hw_path=hw, settings_path=s):
-            cfg = load_config()
-        assert cfg.display.screen_size_inches is None
-
-        from dial_display_profiles import effective_diagonal_inches, get_profile
-
-        profile = get_profile(cfg.display.screen_type)
-        assert effective_diagonal_inches(profile, cfg.display.screen_size_inches) == 2.8
-
-    def test_corrupt_string_value_falls_back_to_none(self, tmp_path):
-        hw = tmp_path / "hw.json"
-        _write_hw(hw)
-        s = tmp_path / "settings.json"
-        _write_settings(s, display={"fitted": True, "screen_size_inches": "2.8"})
-        with _redirect(tmp_path, hw_path=hw, settings_path=s):
-            cfg = load_config()
-        assert cfg.display.screen_size_inches is None
-
-    def test_corrupt_bool_value_falls_back_to_none(self, tmp_path):
-        hw = tmp_path / "hw.json"
-        _write_hw(hw)
-        s = tmp_path / "settings.json"
-        _write_settings(s, display={"fitted": True, "screen_size_inches": True})
-        with _redirect(tmp_path, hw_path=hw, settings_path=s):
-            cfg = load_config()
-        assert cfg.display.screen_size_inches is None
-
-    def test_corrupt_out_of_range_value_falls_back_to_none(self, tmp_path):
-        hw = tmp_path / "hw.json"
-        _write_hw(hw)
-        s = tmp_path / "settings.json"
-        _write_settings(s, display={"fitted": True, "screen_size_inches": 25})
-        with _redirect(tmp_path, hw_path=hw, settings_path=s):
-            cfg = load_config()
-        assert cfg.display.screen_size_inches is None
-
-
-class TestLayoutSizeSetting:
-    def test_default_is_none(self):
-        assert DialDisplayConfig().layout_size is None
-
-    def test_missing_display_defaults_none(self, tmp_path):
-        hw = tmp_path / "hw.json"
-        _write_hw(hw)
-        with _redirect(tmp_path, hw_path=hw):
-            cfg = load_config()
-        assert cfg.display.layout_size is None
+        assert cfg.display.screen_layout is None
 
     def test_hw_display_value_applied(self, tmp_path):
         hw = tmp_path / "hw.json"
         _write_hw(hw, display={
-            "fitted": True, "screen_type": "ili9341_320x240", "layout_size": "large",
+            "fitted": True, "screen_type": "ili9341_320x240", "screen_layout": "large",
         })
         with _redirect(tmp_path, hw_path=hw):
             cfg = load_config()
-        assert cfg.display.layout_size == "large"
+        assert cfg.display.screen_layout == "large"
 
     def test_mutable_settings_override_hw(self, tmp_path):
         hw = tmp_path / "hw.json"
         _write_hw(hw, display={
-            "fitted": True, "screen_type": "ili9341_320x240", "layout_size": "small",
+            "fitted": True, "screen_type": "ili9341_320x240", "screen_layout": "small",
         })
         s = tmp_path / "settings.json"
         _write_settings(s, display={
-            "fitted": True, "screen_type": "ili9341_320x240", "layout_size": "medium",
+            "fitted": True, "screen_type": "ili9341_320x240", "screen_layout": "medium",
         })
         with _redirect(tmp_path, hw_path=hw, settings_path=s):
             cfg = load_config()
-        assert cfg.display.layout_size == "medium"
+        assert cfg.display.screen_layout == "medium"
+
+    def test_old_keys_in_a_stored_file_are_ignored_and_dropped_on_save(self, tmp_path):
+        hw = tmp_path / "hw.json"
+        _write_hw(hw)
+        s = tmp_path / "settings.json"
+        _write_settings(s, display={
+            "fitted": True, "screen_type": "ili9341_320x240",
+            "screen_size_inches": 2.8, "layout_size": "large",
+        })
+        with _redirect(tmp_path, hw_path=hw, settings_path=s):
+            cfg = load_config()
+            assert cfg.display.screen_layout is None
+            orig = dc.SETTINGS_PATH
+            dc.SETTINGS_PATH = s
+            try:
+                save_config(cfg)
+            finally:
+                dc.SETTINGS_PATH = orig
+        saved = json.loads(s.read_text())["display"]
+        assert "screen_size_inches" not in saved and "layout_size" not in saved
+        assert saved["screen_layout"] is None
 
     def test_save_persists_string(self, tmp_path):
         s = tmp_path / "dial-settings.json"
@@ -1158,86 +1067,123 @@ class TestLayoutSizeSetting:
         dc.SETTINGS_PATH = s
         try:
             cfg = DialConfig(uuid="x", display=DialDisplayConfig(
-                fitted=True, screen_type="ili9341_320x240", layout_size="large",
+                fitted=True, screen_type="ili9341_320x240", screen_layout="large",
             ))
             save_config(cfg)
             data = json.loads(s.read_text())
         finally:
             dc.SETTINGS_PATH = orig
-        assert data["display"]["layout_size"] == "large"
+        assert data["display"]["screen_layout"] == "large"
 
     def test_save_persists_none_as_null(self, tmp_path):
         s = tmp_path / "dial-settings.json"
         orig = dc.SETTINGS_PATH
         dc.SETTINGS_PATH = s
         try:
-            cfg = DialConfig(uuid="x", display=DialDisplayConfig(fitted=True, layout_size=None))
+            cfg = DialConfig(uuid="x", display=DialDisplayConfig(fitted=True, screen_layout=None))
             save_config(cfg)
             data = json.loads(s.read_text())
         finally:
             dc.SETTINGS_PATH = orig
-        assert data["display"]["layout_size"] is None
+        assert data["display"]["screen_layout"] is None
 
     def test_validate_accepts_null(self):
         result = validate_screen_settings({"fitted": True})
-        assert result.layout_size is None
+        assert result.screen_layout is None
 
-    def test_validate_accepts_offered_key_for_default_profile(self):
-        result = validate_screen_settings({"fitted": True, "layout_size": "small"})
-        assert result.layout_size == "small"
+    def test_validate_accepts_an_explicit_null(self):
+        result = validate_screen_settings({"fitted": True, "screen_type": "ili9341_320x240", "screen_layout": None})
+        assert result.screen_layout is None
 
-    @pytest.mark.parametrize("key", ["small", "medium", "large"])
-    def test_validate_accepts_every_offered_key_on_a_4x3_panel(self, key):
+    def test_validate_accepts_tiny_for_the_default_profile(self):
+        result = validate_screen_settings({"fitted": True, "screen_layout": "tiny"})
+        assert result.screen_layout == "tiny"
+
+    @pytest.mark.parametrize("key", ["tiny", "small", "medium", "large"])
+    @pytest.mark.parametrize("screen_type", ["ili9341_320x240", "st7789_320x240"])
+    def test_validate_accepts_every_offered_key_on_a_4x3_panel(self, key, screen_type):
         result = validate_screen_settings({
-            "fitted": True, "screen_type": "ili9341_320x240", "layout_size": key,
+            "fitted": True, "screen_type": screen_type, "screen_layout": key,
         })
-        assert result.layout_size == key
+        assert result.screen_layout == key
+
+    @pytest.mark.parametrize("screen_type", ["st7735s_160x128", "st7735s_128x128", "st7789_240x240"])
+    def test_a_tiny_only_type_takes_tiny_and_null_only(self, screen_type):
+        assert validate_screen_settings(
+            {"fitted": True, "screen_type": screen_type, "screen_layout": "tiny"}
+        ).screen_layout == "tiny"
+        assert validate_screen_settings({"fitted": True, "screen_type": screen_type}).screen_layout is None
+        with pytest.raises(InvalidScreenSettings):
+            validate_screen_settings({"fitted": True, "screen_type": screen_type, "screen_layout": "medium"})
+
+    def test_a_kiosk_takes_null_and_refuses_any_layout(self):
+        assert validate_screen_settings(
+            {"fitted": True, "screen_type": "hd_kiosk", "screen_layout": None}
+        ).screen_layout is None
+        for key in ("tiny", "medium", ""):
+            with pytest.raises(InvalidScreenSettings):
+                validate_screen_settings({"fitted": True, "screen_type": "hd_kiosk", "screen_layout": key})
 
     def test_validate_rejects_non_string(self):
         with pytest.raises(InvalidScreenSettings):
-            validate_screen_settings({"fitted": True, "layout_size": 1})
+            validate_screen_settings({"fitted": True, "screen_type": "ili9341_320x240", "screen_layout": 1})
 
     def test_validate_rejects_bool(self):
         with pytest.raises(InvalidScreenSettings):
-            validate_screen_settings({"fitted": True, "layout_size": True})
+            validate_screen_settings({"fitted": True, "screen_type": "ili9341_320x240", "screen_layout": True})
 
     def test_validate_rejects_unknown_string(self):
         with pytest.raises(InvalidScreenSettings):
-            validate_screen_settings({"fitted": True, "layout_size": "huge"})
+            validate_screen_settings({"fitted": True, "screen_type": "ili9341_320x240", "screen_layout": "huge"})
 
-    def test_validate_rejects_key_not_offered_for_screen_type(self):
-        """"medium" is native on a 4:3 panel but not offered on the default
-        5:4 st7789_240x240... use a square panel instead, which offers
-        nothing at all."""
+    def test_a_type_change_carrying_the_old_types_layout_is_refused(self):
+        """"large" belongs to the 4:3 panels; posting it with a square
+        panel's type is the stale carry-over a type change must not make."""
         with pytest.raises(InvalidScreenSettings):
             validate_screen_settings({
-                "fitted": True, "screen_type": "st7789_240x240", "layout_size": "medium",
+                "fitted": True, "screen_type": "st7789_240x240", "screen_layout": "large",
             })
+
+    @pytest.mark.parametrize("old_key", ["screen_size_inches", "layout_size"])
+    def test_the_removed_keys_are_refused_in_a_post(self, old_key):
+        with pytest.raises(InvalidScreenSettings):
+            validate_screen_settings({"fitted": True, old_key: None})
 
     def test_persisted_resolver_warns_and_yields_none_for_unknown_value(self, caplog):
         from dial_config import _resolve_persisted
         with caplog.at_level("WARNING"):
-            result = _resolve_persisted("layout_size", "huge", screen_type="ili9341_320x240")
+            result = _resolve_persisted("screen_layout", "huge", screen_type="ili9341_320x240")
         assert result is None
-        assert "layout_size" in caplog.text
+        assert "screen_layout" in caplog.text
 
     def test_persisted_resolver_warns_and_yields_none_for_value_not_offered(self, caplog):
         from dial_config import _resolve_persisted
         with caplog.at_level("WARNING"):
-            result = _resolve_persisted("layout_size", "medium", screen_type="st7789_240x240")
+            result = _resolve_persisted("screen_layout", "medium", screen_type="st7789_240x240")
         assert result is None
-        assert "layout_size" in caplog.text
+        assert "screen_layout" in caplog.text
 
     def test_persisted_resolver_silent_for_none(self, caplog):
         from dial_config import _resolve_persisted
         with caplog.at_level("WARNING"):
-            result = _resolve_persisted("layout_size", None, screen_type="ili9341_320x240")
+            result = _resolve_persisted("screen_layout", None, screen_type="ili9341_320x240")
         assert result is None
         assert caplog.text == ""
 
     def test_persisted_resolver_accepts_offered_value(self):
         from dial_config import _resolve_persisted
-        assert _resolve_persisted("layout_size", "large", screen_type="ili9341_320x240") == "large"
+        assert _resolve_persisted("screen_layout", "large", screen_type="ili9341_320x240") == "large"
+
+    def test_a_stored_layout_the_type_no_longer_offers_loads_as_the_default(self, tmp_path):
+        hw = tmp_path / "hw.json"
+        _write_hw(hw)
+        s = tmp_path / "settings.json"
+        _write_settings(s, display={
+            "fitted": True, "screen_type": "st7789_240x240", "screen_layout": "large",
+        })
+        with _redirect(tmp_path, hw_path=hw, settings_path=s):
+            cfg = load_config()
+        assert cfg.display.screen_layout is None
 
 
 class TestValidateScreenSettings:
@@ -1370,47 +1316,6 @@ class TestValidateScreenSettings:
             "bgr": False, "touch_type": dc.DEFAULT_TOUCH_KEY,
         })
         assert result.always_show_controls is False
-
-    def test_screen_size_inches_absent_defaults_none(self):
-        result = validate_screen_settings({"fitted": True})
-        assert result.screen_size_inches is None
-
-    def test_screen_size_inches_null_accepted(self):
-        result = validate_screen_settings({"fitted": True, "screen_size_inches": None})
-        assert result.screen_size_inches is None
-
-    def test_screen_size_inches_float_accepted(self):
-        result = validate_screen_settings({"fitted": True, "screen_size_inches": 2.8})
-        assert result.screen_size_inches == 2.8
-
-    def test_screen_size_inches_int_accepted_and_becomes_float(self):
-        result = validate_screen_settings({"fitted": True, "screen_size_inches": 3})
-        assert result.screen_size_inches == 3.0
-        assert isinstance(result.screen_size_inches, float)
-
-    def test_screen_size_inches_bool_rejected(self):
-        with pytest.raises(InvalidScreenSettings):
-            validate_screen_settings({"fitted": True, "screen_size_inches": True})
-
-    def test_screen_size_inches_string_rejected(self):
-        with pytest.raises(InvalidScreenSettings):
-            validate_screen_settings({"fitted": True, "screen_size_inches": "2.8"})
-
-    def test_screen_size_inches_below_range_rejected(self):
-        with pytest.raises(InvalidScreenSettings):
-            validate_screen_settings({"fitted": True, "screen_size_inches": 0.1})
-
-    def test_screen_size_inches_above_range_rejected(self):
-        with pytest.raises(InvalidScreenSettings):
-            validate_screen_settings({"fitted": True, "screen_size_inches": 25})
-
-    def test_screen_size_inches_boundary_values_accepted(self):
-        assert validate_screen_settings(
-            {"fitted": True, "screen_size_inches": 0.5}
-        ).screen_size_inches == 0.5
-        assert validate_screen_settings(
-            {"fitted": True, "screen_size_inches": 20}
-        ).screen_size_inches == 20.0
 
     def test_volume_scope_omitted_defaults_current(self):
         result = validate_screen_settings({"fitted": True})

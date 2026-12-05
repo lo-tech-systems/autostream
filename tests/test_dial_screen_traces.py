@@ -51,7 +51,7 @@ from dial_sdhealth import SdHealthView, STATUS_VALID
 from dial_touch_layout import CARD_BUTTON_ZONES
 from dial_touch_layout import TouchZone
 from dial_test_support import (
-    MONOTONIC_TARGETS, FakeBackend, RosterEntry, _FakeClock, attach_bridge, on_eq_result, on_outputs_result,
+    MONOTONIC_TARGETS, TEST_PROFILE_KEY, FakeBackend, RosterEntry, _FakeClock, attach_bridge, on_eq_result, on_outputs_result,
     seed_repeat, set_appliance_warnings, set_roster,
 )
 from dial_warnings import WarningManager
@@ -166,9 +166,9 @@ def _aid(tag: str) -> str:
 
 def _make_display(targets, get_roster, cfg=None, backend=None, warnings=None) -> tuple[DialDisplay, FakeBackend, MagicMock]:
     """*cfg*/*backend* let a scenario opt into a non-default profile/panel
-    size (e.g. the compact tier's own 240x240 glass) — every existing call
-    site leaves both None and gets exactly today's base-tier fixture."""
-    cfg = cfg if cfg is not None else DialDisplayConfig(fitted=True)
+    size (e.g. the compact tier's own 240x240 glass) — a call site that
+    leaves both None gets the 2.8 inch 320x240 panel in its default layout."""
+    cfg = cfg if cfg is not None else DialDisplayConfig(fitted=True, screen_type=TEST_PROFILE_KEY)
     fb = backend if backend is not None else FakeBackend()
     gt = MagicMock(return_value=list(targets))
     core = DialCore(
@@ -909,7 +909,7 @@ def _scripted_scenarios() -> list[tuple[str, list[tuple]]]:
         ("poll",),
         ("open_selector",),
         ("repaint",),
-        ("update_config", {"layout_size": "large"}),
+        ("update_config", {"screen_layout": "large"}),
     ])
 
     # Waking leaves the screen exactly as it was (main, after the earlier
@@ -1805,7 +1805,7 @@ def _scripted_scenarios() -> list[tuple[str, list[tuple]]]:
 # already resolves the compact content tier (see
 # dial_layout_metrics.metrics_for) — each scenario below carries its own (cfg, backend) pair for
 # _run_scenario, since every scenario above shares the module's default
-# 128x160 base-tier fixture.
+# 320x240 fixture.
 # ---------------------------------------------------------------------------
 
 def _compact_display_args() -> tuple[DialDisplayConfig, "FakeBackend"]:
@@ -2225,9 +2225,9 @@ def _random_walk_steps(seed: int, n_steps: int, tag: str) -> list[tuple]:
         elif kind == "update_config":
             field = rng.choice(["layout_large", "layout_none", "fitted_off", "fitted_on"])
             if field == "layout_large":
-                steps.append(("update_config", {"layout_size": "large"}))
+                steps.append(("update_config", {"screen_layout": "large"}))
             elif field == "layout_none":
-                steps.append(("update_config", {"layout_size": None}))
+                steps.append(("update_config", {"screen_layout": None}))
             elif field == "fitted_off":
                 steps.append(("update_config", {"fitted": False}))
             else:

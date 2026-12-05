@@ -18,7 +18,7 @@ for _p in (_DIAL, _CORE):
 
 from dial_display_views import RepeatViewState  # noqa: E402
 from dial_display_compositor import DialDisplayCompositor  # noqa: E402
-from dial_layout_metrics import metrics_for  # noqa: E402
+from dial_test_support import legacy_metrics_for
 
 # The profile sizes from dial_display_profiles.DISPLAY_PROFILES, and their
 # confirmed mm_per_px (see the profiles module's design notes) — mirrors
@@ -32,12 +32,12 @@ PROFILE_SIZES = [
 
 # A confirmed rich panel (the shipped 320x240 density) and a confirmed large
 # one (640x480), used by the rail-specific render/pressed-wash tests below.
-_RICH_METRICS = metrics_for(320, 240, 0.1778)
-_LARGE_METRICS = metrics_for(640, 480, 0.127)
+_RICH_METRICS = legacy_metrics_for(320, 240, 0.1778)
+_LARGE_METRICS = legacy_metrics_for(640, 480, 0.127)
 
 # The two shipped compact panels — 1.3in 240x240 and 1.44in 128x128.
-_COMPACT_240 = metrics_for(240, 240, 0.0973)
-_COMPACT_128 = metrics_for(128, 128, 0.2021)
+_COMPACT_240 = legacy_metrics_for(240, 240, 0.0973)
+_COMPACT_128 = legacy_metrics_for(128, 128, 0.2021)
 
 
 def _marked_image(size=(4, 4)):

@@ -44,10 +44,10 @@ PIN_LENGTHS = (4, 6)
 WARNING_BUTTON_COUNTS = (0, 1, 2, 3)
 
 
-def panel_metrics(panel, **kwargs):
-    """metrics_for() for one ROUND_PANELS entry."""
+def panel_metrics(panel, layout="medium"):
+    """metrics_for() for one ROUND_PANELS entry in *layout*."""
     _name, width, height, mm = panel
-    return metrics_for(width, height, mm, **kwargs)
+    return metrics_for(width, height, layout, mm)
 
 
 def raw_snapshot(width: int, height: int, metrics) -> dict:

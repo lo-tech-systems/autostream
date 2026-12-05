@@ -22,7 +22,7 @@ import autostream_sysutils
 # docstring for why that must never change. Importing it here is therefore
 # safe even though dial_config is imported unconditionally at process start,
 # before the display stack gets a chance to isolate a broken Adafruit install.
-from dial_display_profiles import DEFAULT_PROFILE_KEY, DISPLAY_PROFILES, LAYOUT_SIZES, layout_sizes_for
+from dial_display_profiles import DEFAULT_PROFILE_KEY, DISPLAY_PROFILES
 
 # dial_touch_controllers.py is likewise pure data (no hardware imports) — see
 # its module docstring for the same argument as dial_display_profiles above.
@@ -138,17 +138,11 @@ class DialDisplayConfig:
     bgr: bool = False
     touch_type: str = DEFAULT_TOUCH_KEY
     always_show_controls: bool = False
-    # Screen diagonal in inches, or None to use the selected profile's own
-    # built-in default (dial_display_profiles.DisplayProfile.
-    # default_diagonal_inches). A user override, since the same controller
-    # and resolution ship in several physical sizes. See
-    # dial_display_profiles.effective_diagonal_inches().
-    screen_size_inches: float | None = None
-    # Logical render size, or None to render at the panel's own resolution
-    # (today's behaviour). One of dial_display_profiles.LAYOUT_SIZES' keys;
-    # the frame is composed at that size and resampled to the panel, and
-    # touch is mapped the other way. See layout_context_for().
-    layout_size: str | None = None
+    # The layout the screen is drawn in: one the selected screen_type
+    # offers (DisplayProfile.layouts), or None for that type's default.
+    # None also on a type that offers none (the HD kiosk draws itself). See
+    # dial_display_profiles.panel_layout_for().
+    screen_layout: str | None = None
     # Which appliances a volume twist addresses while the screen is enabled:
     # the bound appliance ("current") or every playing appliance ("all").
     # See effective_scope() below for what happens while the screen is not
@@ -252,17 +246,12 @@ def _check_touch_type(value, screen_type):
     return None
 
 
-def _check_screen_size(value, screen_type):
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not (0.5 <= value <= 20.0):
-        return "screen.screen_size_inches must be a number between 0.5 and 20, or null"
-    return None
-
-
-def _check_layout_size(value, screen_type):
-    if not isinstance(value, str) or value not in LAYOUT_SIZES:
-        return f"screen.layout_size must be one of {sorted(LAYOUT_SIZES)} or null"
-    if value not in layout_sizes_for(DISPLAY_PROFILES[screen_type]):
-        return f"screen.layout_size {value!r} is not available for screen_type {screen_type!r}"
+def _check_screen_layout(value, screen_type):
+    offered = DISPLAY_PROFILES[screen_type].layouts
+    if not isinstance(value, str) or value not in offered:
+        if not offered:
+            return f"screen.screen_layout must be null for screen_type {screen_type!r}, which offers none"
+        return f"screen.screen_layout must be one of {list(offered)} for screen_type {screen_type!r}, or null"
     return None
 
 
@@ -318,10 +307,9 @@ def _field(name: str, check, **flags) -> _ScreenField:
 #   controller. An unknown one is a hard error rather than a silent fallback,
 #   since silently coercing a wrong driver choice would hide the mistake this
 #   check exists to catch.
-# - screen_size_inches is a number from 0.5 to 20 or null (the profile's own
-#   size).
-# - layout_size is null (the panel's own resolution) or a key of LAYOUT_SIZES
-#   that the selected screen_type offers.
+# - screen_layout is null (the screen_type's default) or one of the layouts
+#   the selected screen_type offers; a type that offers none (the HD kiosk)
+#   takes only null.
 # - volume_scope and mute_scope are one of SCOPES.
 # - poll_interval_s, sleep_after_s and brightness are JSON integers in their
 #   ranges; panel_power_off is a JSON boolean. These four are carried: a POST
@@ -334,10 +322,9 @@ _SCREEN_FIELDS = (
     _field("rotate", _check_bool("rotate"), coerce_on_load=True),
     _field("bgr", _check_bool("bgr"), coerce_on_load=True),
     _field("screen_type", _check_screen_type),
+    _field("screen_layout", _check_screen_layout, nullable=True),
     _field("touch_type", _check_touch_type),
     _field("always_show_controls", _check_bool("always_show_controls"), coerce_on_load=True),
-    _field("screen_size_inches", _check_screen_size, nullable=True, convert=float),
-    _field("layout_size", _check_layout_size, nullable=True),
     _field("volume_scope", _check_scope("volume_scope")),
     _field("mute_scope", _check_scope("mute_scope")),
     _field("poll_interval_s", _check_poll_interval, carried=True),
@@ -395,7 +382,7 @@ def _resolve_persisted(name: str, value: object, *, screen_type: str) -> object:
     its default with a warning log rather than raising.
 
     A corrupt or stale file (a profile renamed or removed across an upgrade,
-    a screen_type swap that no longer offers a layout size) must not brick the
+    a screen_type swap that no longer offers a layout) must not brick the
     dial at startup: only the strict API-facing validate_screen_settings() may
     reject a value outright. A missing or null value silently means the
     default, which is the ordinary "never overridden" state; the booleans that

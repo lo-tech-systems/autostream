@@ -24,7 +24,7 @@ for _p in (_DIAL, _CORE):
 
 from dial_config import DialDisplayConfig
 from dial_display_palette import LIST_BG_RGB
-from dial_display_profiles import DEFAULT_PROFILE_KEY, get_profile, mm_per_px_for_size
+from dial_display_profiles import DEFAULT_PROFILE_KEY, get_profile, mm_per_px_for_profile, mm_per_px_for_size
 from dial_layout_metrics import metrics_for
 import dial_artwork
 from dial_core import DialCore
@@ -34,6 +34,7 @@ import dial_display_image as dd_image
 from dial_display import DialDisplay, create_dial_display
 from dial_display_backend import DisplayBackend, NoOpBackend
 from dial_test_support import (
+    TEST_PROFILE_KEY,
     FakeBackend,
     _status_result,
     _target,
@@ -120,7 +121,7 @@ class TestBackendFailureDegradation:
     def test_disabled_config_never_touches_backend(self):
         fb = FakeBackend()
         display, _, gt = make_display(fitted=False, backend=fb)
-        display.update_config(DialDisplayConfig(fitted=False))
+        display.update_config(DialDisplayConfig(fitted=False, screen_type=TEST_PROFILE_KEY))
         assert fb.opened is False
 
 
@@ -179,6 +180,15 @@ class TestPushFrameLocked:
         with display._lock:
             display._push_frame_locked(bad_compose)
         assert display._last_frame is previous
+
+
+def _narrow_window_display():
+    """A display on a 128 px wide windowed backend (the gap the planner needs
+    before it splits one write in two depends on the width), in its tiny
+    layout, which any panel can draw."""
+    fb = FakeWindowBackend()
+    fb.width, fb.height = 128, 160
+    return make_display(backend=fb, screen_type=DEFAULT_PROFILE_KEY)
 
 
 def _frame(fb, color):
@@ -401,7 +411,7 @@ class TestPushFrameWindowed:
     # -----------------------------------------------------------------
 
     def test_two_far_apart_changes_write_two_windows(self):
-        display, fb, gt = make_display(backend=FakeWindowBackend())
+        display, fb, gt = _narrow_window_display()
         display.enable()
         a = _frame(fb, (0, 0, 0))
         _push(display, a)
@@ -419,7 +429,7 @@ class TestPushFrameWindowed:
         assert len(fb.displayed) == displayed_before  # no full-frame fallback
 
     def test_close_changes_stay_one_window(self):
-        display, fb, gt = make_display(backend=FakeWindowBackend())
+        display, fb, gt = _narrow_window_display()
         display.enable()
         a = _frame(fb, (0, 0, 0))
         _push(display, a)
@@ -451,7 +461,7 @@ class TestPushFrameWindowed:
         assert boxes == [(10, 0, 19, 127)]
 
     def test_four_bands_are_four_windows(self):
-        display, fb, gt = make_display(backend=FakeWindowBackend())
+        display, fb, gt = _narrow_window_display()
         display.enable()
         a = _frame(fb, (0, 0, 0))
         _push(display, a)
@@ -507,7 +517,7 @@ class TestPushFrameWindowed:
     def test_planner_unavailable_uses_the_bounding_box_path(self, monkeypatch, caplog):
         import logging
         monkeypatch.setattr(dd_panel, "frame_words", lambda *a, **k: None)
-        display, fb, gt = make_display(backend=FakeWindowBackend())
+        display, fb, gt = _narrow_window_display()
         display.enable()
         a = _frame(fb, (0, 0, 0))
         _push(display, a)
@@ -857,7 +867,7 @@ class TestLatestFramePng:
 class TestUpdateConfig:
     def test_enable_via_update_config_opens_backend(self):
         display, fb, gt = make_display(fitted=False)
-        status = display.update_config(DialDisplayConfig(fitted=True))
+        status = display.update_config(DialDisplayConfig(fitted=True, screen_type=TEST_PROFILE_KEY))
         assert fb.opened is True
         assert status["backend_loaded"] is True
 
@@ -865,59 +875,22 @@ class TestUpdateConfig:
         display, fb, gt = make_display(fitted=True)
         display.enable()
         assert fb.opened is True
-        status = display.update_config(DialDisplayConfig(fitted=False))
+        status = display.update_config(DialDisplayConfig(fitted=False, screen_type=TEST_PROFILE_KEY))
         assert fb.closed is True
         assert status["showing"] == "noop"
 
 
 # ---------------------------------------------------------------------------
-# Screen-size setting (physical diagonal) — mm_per_px derivation and its
-# plumbing into _layout_metrics() / redisplay-on-change. Density has no
-# effect on rendered bytes in this stage (see test_dial_display_compositor.py
-# for that invariant); these tests cover the manager's own bookkeeping.
+# Density: the pixel pitch is the profile's own, and its plumbing into
+# _layout_metrics().
 # ---------------------------------------------------------------------------
 
-class TestScreenSizeSetting:
+class TestPanelDensity:
     def test_init_derives_mm_per_px_from_profile_default(self):
         display, fb, gt = make_display(fitted=False, screen_type=DEFAULT_PROFILE_KEY)
         profile = get_profile(DEFAULT_PROFILE_KEY)
         expected = mm_per_px_for_size(profile.default_diagonal_inches, profile.width, profile.height)
         assert display._mm_per_px == pytest.approx(expected)
-
-    def test_init_derives_mm_per_px_from_override(self):
-        display, fb, gt = make_display(fitted=False, screen_size_inches=3.5)
-        profile = get_profile(DEFAULT_PROFILE_KEY)
-        expected = mm_per_px_for_size(3.5, profile.width, profile.height)
-        assert display._mm_per_px == pytest.approx(expected)
-
-    def test_update_config_size_only_change_redisplays_synchronously(self):
-        t = _target()
-        display, fb, gt = make_display(targets=[t], fitted=True)
-        display.enable()
-
-        fake_image = _marked_image(size=(fb.width, fb.height))
-        with patch("dial_test_support.fetch_target_status", return_value=_status_result(track_id=_track_id())), \
-             patch("dial_artwork.default_fetch_artwork", return_value=(b"jpegdata", "")), \
-             patch("dial_display_fold.decode_artwork", return_value=fake_image), \
-             patch("dial_display_compositor.transform_artwork_for_panel", return_value=fake_image):
-            display.fold_for_tests()
-        fb.displayed.clear()
-
-        # A size-only change must take effect synchronously via
-        # update_config — not via the 6s poll loop — same as rotate/bgr.
-        status = display.update_config(DialDisplayConfig(fitted=True, screen_size_inches=3.5))
-        assert status["fitted"] is True
-        assert len(fb.displayed) == 1
-
-    def test_update_config_updates_mm_per_px(self):
-        display, fb, gt = make_display(fitted=True)
-        display.enable()
-        profile = get_profile(DEFAULT_PROFILE_KEY)
-        before = display._mm_per_px
-        display.update_config(DialDisplayConfig(fitted=True, screen_size_inches=3.5))
-        after = display._mm_per_px
-        assert after != before
-        assert after == pytest.approx(mm_per_px_for_size(3.5, profile.width, profile.height))
 
     def test_screen_type_change_updates_mm_per_px_to_new_profile_default(self):
         fb_old = FakeBackend()
@@ -939,17 +912,16 @@ class TestScreenSizeSetting:
         expected = mm_per_px_for_size(new_profile.default_diagonal_inches, new_profile.width, new_profile.height)
         assert display._mm_per_px == pytest.approx(expected)
 
-    def test_layout_metrics_reflects_backend_dims_and_density(self):
-        display, fb, gt = make_display(fitted=True, screen_size_inches=2.8)
+    def test_layout_metrics_reflects_backend_dims_density_and_layout(self):
+        display, fb, gt = make_display(fitted=True)
         display.enable()
-        profile = get_profile(DEFAULT_PROFILE_KEY)
-        expected_mm = mm_per_px_for_size(2.8, profile.width, profile.height)
+        expected_mm = mm_per_px_for_profile(get_profile("ili9341_320x240"))
         with display._lock:
             m = display._layout_metrics()
         assert m.width == fb.width
         assert m.height == fb.height
         assert m.mm_per_px == pytest.approx(expected_mm)
-        assert m == metrics_for(fb.width, fb.height, mm_per_px=expected_mm)
+        assert m == metrics_for(fb.width, fb.height, "medium", expected_mm)
 
 
 # ---------------------------------------------------------------------------
@@ -1195,7 +1167,7 @@ class TestRotation:
 
         # Toggling rotate must take effect synchronously via update_config —
         # not via the 6s poll loop.
-        status = display.update_config(DialDisplayConfig(fitted=True, rotate=True))
+        status = display.update_config(DialDisplayConfig(fitted=True, rotate=True, screen_type=TEST_PROFILE_KEY))
 
         assert status["rotate"] is True
         expected = fake_image.transpose(Image.ROTATE_180)
@@ -1270,7 +1242,7 @@ class TestBgr:
             display.fold_for_tests()
         fb.displayed.clear()
 
-        status = display.update_config(DialDisplayConfig(fitted=True, bgr=True))
+        status = display.update_config(DialDisplayConfig(fitted=True, bgr=True, screen_type=TEST_PROFILE_KEY))
 
         assert status["bgr"] is True
         expected = Image.merge("RGB", fake_image.split()[::-1])
@@ -1448,10 +1420,10 @@ class TestPanelDimensionDefaults:
         assert NoOpBackend.width == profile.width
         assert NoOpBackend.height == profile.height
 
-    def test_active_panel_dims_falls_back_to_default_profile_when_backend_closed(self):
+    def test_active_panel_dims_falls_back_to_the_configured_profile_when_backend_closed(self):
         display, fb, gt = make_display(targets=[])
         # Never enabled — self._backend is still None.
-        profile = get_profile(DEFAULT_PROFILE_KEY)
+        profile = get_profile(TEST_PROFILE_KEY)
         assert display._active_panel_dims() == (profile.width, profile.height)
 
 
@@ -1491,9 +1463,7 @@ class TestActiveBackendDimsPassthrough:
 
 
 # ---------------------------------------------------------------------------
-# Layout size — render at a logical size, resample to the panel. The None
-# path is the regression corpus for byte-identity (see the pin below); the
-# rest of this suite exercises a chosen size.
+# Layout — every layout a panel offers is composed at the panel's own size.
 # ---------------------------------------------------------------------------
 
 class TestNoResizeWhenSizesMatch:
@@ -1501,9 +1471,7 @@ class TestNoResizeWhenSizesMatch:
     and _layout_metrics() equals metrics_for at the display's own density."""
 
     def test_no_resize_when_composed_size_already_matches_physical(self):
-        fb = FakeBackend()
-        fb.width, fb.height = 320, 240
-        display, fb, gt = make_display(screen_type="ili9341_320x240", screen_size_inches=2.8, backend=fb)
+        display, fb, gt = make_display(screen_type="ili9341_320x240")
         display.enable()
         fb.displayed.clear()
         sentinel = Image.new("RGB", (320, 240))
@@ -1513,35 +1481,26 @@ class TestNoResizeWhenSizesMatch:
         assert fb.displayed[-1] is sentinel
         mock_resample.assert_not_called()
 
-    def test_layout_metrics_matches_metrics_for_default_formula(self):
-        fb = FakeBackend()
-        fb.width, fb.height = 320, 240
-        display, fb, gt = make_display(screen_type="ili9341_320x240", screen_size_inches=2.8, backend=fb)
+    def test_layout_metrics_matches_metrics_for_the_default_layout(self):
+        display, fb, gt = make_display(screen_type="ili9341_320x240")
         display.enable()
-        assert display._layout_metrics() == metrics_for(320, 240, mm_per_px=display._mm_per_px)
+        assert display._layout_metrics() == metrics_for(320, 240, "medium", display._mm_per_px)
 
 
-class TestRendersAtLogicalArrivesPhysical:
-    def test_large_on_320x240_panel(self):
-        fb = FakeBackend()
-        fb.width, fb.height = 320, 240
-        display, fb, gt = make_display(
-            screen_type="ili9341_320x240", screen_size_inches=2.8, layout_size="large", backend=fb,
-        )
-        with patch("dial_display_panel.resample_filter", wraps=dd_image.resample_filter) as spy:
-            display.enable()
-        assert display._current_base_image.size == (640, 480)
+class TestRendersTheChosenLayout:
+    @pytest.mark.parametrize("layout", ["tiny", "small", "medium", "large"])
+    def test_every_layout_the_panel_offers_composes_at_the_panel_size(self, layout):
+        display, fb, gt = make_display(screen_type="ili9341_320x240", screen_layout=layout)
+        display.enable()
+        assert display._current_base_image.size == (320, 240)
         assert fb.displayed[-1].size == (320, 240)
-        spy.assert_called_with((640, 480), (320, 240))
+        metrics = display._layout_metrics()
+        assert metrics.content_tier == ("compact" if layout == "tiny" else "rich")
+        assert metrics.proportions == ("medium" if layout == "tiny" else layout)
 
     def test_compose_is_told_the_panel_size(self):
-        # So a reveal slide's frames can be built at the panel's own size
-        # rather than built large and shrunk each frame.
-        fb = FakeBackend()
-        fb.width, fb.height = 320, 240
-        display, fb, gt = make_display(
-            screen_type="ili9341_320x240", screen_size_inches=2.8, layout_size="large", backend=fb,
-        )
+        # So a reveal slide's frames can be built at the panel's own size.
+        display, fb, gt = make_display(screen_type="ili9341_320x240", screen_layout="large")
         display.enable()
         compositor = display._compositor
         with patch.object(compositor, "compose", wraps=compositor.compose) as compose:
@@ -1549,81 +1508,57 @@ class TestRendersAtLogicalArrivesPhysical:
                 display._display_locked(display._current_base_image)
         assert compose.call_args.kwargs["output_size"] == (320, 240)
 
-    def test_small_on_320x240_panel(self):
-        fb = FakeBackend()
-        fb.width, fb.height = 320, 240
-        display, fb, gt = make_display(
-            screen_type="ili9341_320x240", screen_size_inches=2.8, layout_size="small", backend=fb,
-        )
-        display.enable()
-        assert display._current_base_image.size == (160, 128)
-        assert fb.displayed[-1].size == (320, 240)
-
-    def test_medium_on_160x128_panel(self):
+    def test_a_tiny_only_panel_composes_its_compact_layout(self):
         fb = FakeBackend()
         fb.width, fb.height = 160, 128
-        display, fb, gt = make_display(
-            screen_type=DEFAULT_PROFILE_KEY, screen_size_inches=1.8, layout_size="medium", backend=fb,
-        )
+        display, fb, gt = make_display(screen_type=DEFAULT_PROFILE_KEY, backend=fb)
         display.enable()
-        assert display._current_base_image.size == (320, 240)
+        assert display._current_base_image.size == (160, 128)
         assert fb.displayed[-1].size == (160, 128)
+        assert display._layout_metrics().content_tier == "compact"
 
-    def test_large_artwork_poll_renders_at_logical_size(self):
-        fb = FakeBackend()
-        fb.width, fb.height = 320, 240
+    def test_artwork_poll_renders_at_the_panel_size(self):
         t = _target()
-        display, fb, gt = make_display(
-            screen_type="ili9341_320x240", screen_size_inches=2.8, layout_size="large",
-            backend=fb, targets=[t],
-        )
+        display, fb, gt = make_display(screen_type="ili9341_320x240", screen_layout="large", targets=[t])
         display.enable()
-        fake_image = _marked_image(size=(640, 480))
+        fake_image = _marked_image(size=(320, 240))
         with patch("dial_test_support.fetch_target_status", return_value=_status_result(track_id=_track_id())), \
              patch("dial_artwork.default_fetch_artwork", return_value=(b"jpegdata", "")), \
              patch("dial_display_fold.decode_artwork", return_value=fake_image), \
              patch("dial_display_compositor.transform_artwork_for_panel", return_value=fake_image):
             display.fold_for_tests()
-        assert display._current_rendered_image.size == (640, 480)
+        assert display._current_rendered_image.size == (320, 240)
         assert fb.displayed[-1].size == (320, 240)
 
 
 class TestMetricsFollowLayout:
-    def test_large_on_320x240(self):
-        display, fb, gt = make_display(
-            screen_type="ili9341_320x240", screen_size_inches=2.8, layout_size="large",
-        )
+    @pytest.mark.parametrize("layout,rows", [("small", 3), ("medium", 4), ("large", 5)])
+    def test_round_layouts_page_their_own_row_count(self, layout, rows):
+        display, fb, gt = make_display(screen_type="ili9341_320x240", screen_layout=layout)
         m = display._layout_metrics()
-        assert m.content_tier == "large"
-        assert m.rows_per_page == 4
-        assert m.supersample == 2
-        assert m.mm_per_px == pytest.approx(0.0889, abs=1e-4)
-        assert display._rows_per_page() == 4
+        assert m.content_tier == "rich"
+        assert m.rows_per_page == rows
+        assert display._rows_per_page() == rows
+        assert m.mm_per_px == pytest.approx(0.1778, abs=1e-4)
 
-    def test_small_on_320x240(self):
-        display, fb, gt = make_display(
-            screen_type="ili9341_320x240", screen_size_inches=2.8, layout_size="small",
-        )
+    def test_tiny_pages_two_rows(self):
+        display, fb, gt = make_display(screen_type="ili9341_320x240", screen_layout="tiny")
         m = display._layout_metrics()
-        assert m.content_tier == "base"
-        assert m.rows_per_page == 3
-        assert display._rows_per_page() == 3
+        assert m.content_tier == "compact"
+        assert m.rows_per_page == 2
+        assert display._rows_per_page() == 2
 
 
 class TestArtworkGuardDropsStaleLayoutSizedFrame:
     def test_dropped_when_logical_size_changed_mid_fetch(self):
-        fb = FakeBackend()
-        fb.width, fb.height = 320, 240
         t = _target()
-        display, fb, gt = make_display(
-            screen_type="ili9341_320x240", screen_size_inches=2.8, backend=fb, targets=[t],
-        )
+        display, fb, gt = make_display(screen_type="ili9341_320x240", targets=[t])
         display.enable()
         before = len(fb.displayed)
         fake_image = _marked_image(size=(320, 240))
-        # Simulates a layout_size change racing the fetch: _logical_dims()
-        # returns the size active when the transform ran, then the new
-        # (superseded) size for the guard check taken under the lock.
+        # Simulates a size change racing the fetch: _logical_dims() returns
+        # the size active when the transform ran, then the new (superseded)
+        # size for the guard check taken under the lock.
         with patch.object(display, "_logical_dims", side_effect=[(320, 240), (640, 480)]), \
              patch("dial_test_support.fetch_target_status", return_value=_status_result(track_id=_track_id())), \
              patch("dial_artwork.default_fetch_artwork", return_value=(b"jpegdata", "")), \
@@ -1635,13 +1570,9 @@ class TestArtworkGuardDropsStaleLayoutSizedFrame:
 
 
 class TestUpdateConfigLayoutChange:
-    def _opened_with_artwork(self, screen_type="ili9341_320x240", screen_size_inches=2.8):
-        fb = FakeBackend()
-        fb.width, fb.height = 320, 240
+    def _opened_with_artwork(self, screen_type="ili9341_320x240", **config):
         t = _target()
-        display, fb, gt = make_display(
-            screen_type=screen_type, screen_size_inches=screen_size_inches, backend=fb, targets=[t],
-        )
+        display, fb, gt = make_display(screen_type=screen_type, targets=[t], **config)
         display.enable()
         fake_image = _marked_image(size=(320, 240))
         with patch("dial_test_support.fetch_target_status", return_value=_status_result(track_id=_track_id())), \
@@ -1651,42 +1582,90 @@ class TestUpdateConfigLayoutChange:
             display.fold_for_tests()
         return display, fb, gt
 
-    def test_none_to_large_drops_caches_and_shows_logo_at_new_size(self):
+    def test_a_layout_change_drops_caches_and_shows_the_logo_in_the_new_layout(self):
         display, fb, gt = self._opened_with_artwork()
         assert display._current_rendered_image is not None
         fb.displayed.clear()
         display._core._wake.clear()
 
         display.update_config(DialDisplayConfig(
-            fitted=True, screen_type="ili9341_320x240", screen_size_inches=2.8, layout_size="large",
+            fitted=True, screen_type="ili9341_320x240", screen_layout="large",
         ))
 
         assert display._current_rendered_image is None
         assert display._source_artwork_key == ""
         assert display._screen == "main"
         assert len(fb.displayed) == 1
-        assert display._current_base_image.size == (640, 480)
-        assert fb.displayed[-1].size == (320, 240)
+        assert display._current_base_image.size == (320, 240)
+        assert display._layout_metrics().proportions == "large"
         assert display._core._wake.is_set()
 
-    def test_screen_size_only_change_still_redisplays_without_dropping_caches(self):
+    def test_a_layout_change_forgets_the_frame_the_panel_holds(self):
         display, fb, gt = self._opened_with_artwork()
-        cached = display._current_rendered_image
-        fb.displayed.clear()
+        assert display._last_frame is not None
+        with patch.object(display, "_render_logo_locked") as logo:
+            display.update_config(DialDisplayConfig(
+                fitted=True, screen_type="ili9341_320x240", screen_layout="small",
+            ))
+        logo.assert_called_once()
+        assert display._last_frame is None
 
+    def test_a_layout_change_abandons_the_controls_window_and_the_list_scroll(self):
+        display, fb, gt = self._opened_with_artwork()
+        with patch.object(display._controls, "abandon") as abandon, \
+             patch.object(display._list_scroll, "stop") as stop:
+            display.update_config(DialDisplayConfig(
+                fitted=True, screen_type="ili9341_320x240", screen_layout="small",
+            ))
+        abandon.assert_called_once()
+        stop.assert_called_once()
+
+    def test_a_layout_change_closes_a_secondary_screen(self):
+        display, fb, gt = self._opened_with_artwork()
+        display.open_settings()
+        _fold(display)
+        assert display._screen == "settings"
         display.update_config(DialDisplayConfig(
-            fitted=True, screen_type="ili9341_320x240", screen_size_inches=3.5,
+            fitted=True, screen_type="ili9341_320x240", screen_layout="small",
         ))
+        assert display._screen == "main"
 
+    def test_a_layout_change_closes_an_open_keypad_as_cancelled(self):
+        display, fb, gt = self._opened_with_artwork()
+        display._screen = "pin"
+        display._pin = object()
+        with patch.object(display, "_cancel_keypad_locked") as cancel:
+            display.update_config(DialDisplayConfig(
+                fitted=True, screen_type="ili9341_320x240", screen_layout="tiny",
+            ))
+        cancel.assert_called_once()
+        assert display._screen == "main"
+        assert display._pin is None
+
+    def test_switching_to_tiny_drops_the_eq_without_more_code(self):
+        display, fb, gt = self._opened_with_artwork()
+        assert display._compact_tier() is False
+        display.update_config(DialDisplayConfig(
+            fitted=True, screen_type="ili9341_320x240", screen_layout="tiny",
+        ))
+        assert display._compact_tier() is True
+
+    def test_the_default_spelled_out_is_no_change(self):
+        """None and the profile's own default are the same layout: neither
+        direction drops anything."""
+        display, fb, gt = self._opened_with_artwork()
+        cached = display._current_rendered_image
+        display.update_config(DialDisplayConfig(
+            fitted=True, screen_type="ili9341_320x240", screen_layout="medium",
+        ))
         assert display._current_rendered_image is cached
-        assert len(fb.displayed) == 1
 
-    def test_none_to_none_other_field_change_does_not_drop_caches(self):
+    def test_another_field_change_does_not_drop_caches(self):
         display, fb, gt = self._opened_with_artwork()
         cached = display._current_rendered_image
 
         display.update_config(DialDisplayConfig(
-            fitted=True, screen_type="ili9341_320x240", screen_size_inches=2.8, bgr=True,
+            fitted=True, screen_type="ili9341_320x240", bgr=True,
         ))
 
         assert display._current_rendered_image is cached
@@ -1758,7 +1737,7 @@ class TestBootSplash:
         t = _target()
         display, fb, gt = make_display(targets=[t])
         display.show_starting()
-        fake_image = Image.new("RGB", (128, 160))
+        fake_image = Image.new("RGB", (fb.width, fb.height))
         with patch("dial_test_support.fetch_target_status", return_value=_status_result(track_id=_track_id())), \
              patch("dial_artwork.default_fetch_artwork", return_value=(b"jpegdata", "")), \
              patch("dial_display_fold.decode_artwork", return_value=fake_image), \

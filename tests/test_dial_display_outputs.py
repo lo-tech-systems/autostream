@@ -25,7 +25,7 @@ for _p in (_DIAL, _CORE):
 from dial_display_views import DEFAULT_MARK
 from dial_display_profiles import get_profile, mm_per_px_for_size
 from dial_network import LINK_DOWN
-from dial_layout_metrics import metrics_for
+from dial_test_support import legacy_metrics_for
 import dial_core_effects
 import dial_display as dd
 import dial_display_state as dds
@@ -62,7 +62,7 @@ from dial_test_support import (
     update_availability,
 )
 from dial_display_test_support import idle_display, open_repeat_screen, picker_with_row, selector_display
-from dial_display_test_support import _HINT_TIERS, _view
+from dial_display_test_support import _HINT_TIERS, _make_compact_display, _view
 from dial_test_support import metrics_at  # noqa: E402
 
 
@@ -132,8 +132,8 @@ class TestOnOutputsResult:
 # close, idle focus, timeouts) are covered by the trace corpus instead.
 # ---------------------------------------------------------------------------
 
-def _make_outputs_display(dial_outputs=True, auth="unknown", appliance_id="a" * 20):
-    display, fb, gt = make_display(targets=[])
+def _make_outputs_display(dial_outputs=True, auth="unknown", appliance_id="a" * 20, screen_layout=None):
+    display, fb, gt = make_display(targets=[], screen_layout=screen_layout)
     display.core.set_field_for_tests("reporting_id", appliance_id)
     set_roster(display, [_roster_entry(
         appliance_id=appliance_id, auth=auth, dial_outputs=dial_outputs,
@@ -575,7 +575,7 @@ class TestCyclePages:
         so cycling never reaches "eq" -- a two-way main<->repeat toggle."""
         t = _target(appliance_id="a" * 20)
         roster = [_roster_entry(appliance_id="a" * 20, playing=True, dial_eq=True)]
-        display, fb, gt = make_display(targets=[t], roster=roster, screen_size_inches=1.3)
+        display, fb, gt = _make_compact_display(targets=[t], roster=roster)
         display.enable()
         result = _status_result(track_id=_track_id(), appliance_id="a" * 20)
         result["repeat"] = _repeat_obj(state="idle", available=True)
@@ -1194,7 +1194,9 @@ class TestPairInAutostreamPage:
     PIN_REQUIRED = {"ok": False, "pin_required": True, "error": "Output requires PIN"}
 
     def _detail(self, needs_auth_key=False, selected=False):
-        display = _make_outputs_display()
+        # The Small layout has no PIN keypad (it needs the Medium or Large
+        # card), so a refused speaker shows the hint page.
+        display = _make_outputs_display(screen_layout="small")
         display._open_outputs_locked()
         row = OutputRow(id="1", name="Apple TV", selected=selected, volume=0, needs_auth_key=needs_auth_key)
         seed_outputs(display, (row,), loaded=False)
@@ -1227,7 +1229,7 @@ class TestPairInAutostreamPage:
         from PIL import ImageDraw
         from dial_touch_layout import info_value_layout_for
 
-        metrics = metrics_for(width, height, mm_per_px)
+        metrics = legacy_metrics_for(width, height, mm_per_px)
         label, text = dds.pairing_hint(name)
         layout = info_value_layout_for(width, height, metrics=metrics)
         draw = ImageDraw.Draw(Image.new("RGB", (width, height)))
@@ -1251,7 +1253,7 @@ class TestPairInAutostreamPage:
 
         profile = get_profile(key)
         width, height = profile.width, profile.height
-        metrics = metrics_for(width, height, mm_per_px_for_size(profile.default_diagonal_inches, profile.width, profile.height))
+        metrics = legacy_metrics_for(width, height, mm_per_px_for_size(profile.default_diagonal_inches, profile.width, profile.height))
         label, text = dds.pairing_hint("Living Room Hi-Fi")
         layout = info_value_layout_for(width, height, metrics=metrics)
         draw = ImageDraw.Draw(Image.new("RGB", (width, height)))
@@ -1486,7 +1488,8 @@ class TestLatePairingHint:
     AID = "a" * 20
 
     def _display(self, screen):
-        display = _make_outputs_display()
+        # Small has no PIN keypad, so a late request shows the hint page.
+        display = _make_outputs_display(screen_layout="small")
         display._open_outputs_locked()
         seed_outputs(display, (OutputRow(id="1", name="Apple TV", selected=False, volume=0),
                                OutputRow(id="2", name="Patio", selected=False, volume=0)),

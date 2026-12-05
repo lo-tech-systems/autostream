@@ -451,11 +451,10 @@ values from this endpoint.
     "fitted": false,
     "rotate": false,
     "screen_type": "st7735s_160x128",
+    "screen_layout": "tiny",
     "bgr": false,
     "touch_type": "none",
     "always_show_controls": false,
-    "screen_size_inches": null,
-    "layout_size": null,
     "volume_scope": "current",
     "mute_scope": "current",
     "poll_interval_s": 6,
@@ -468,33 +467,22 @@ values from this endpoint.
     "surface": "spi"
   },
   "supported": [
-    {"key": "st7735s_160x128", "text": "ST7735S (128x160)", "default_inches": 1.8},
-    {"key": "st7735s_128x128", "text": "ST7735S (128x128)", "default_inches": 1.44},
-    {"key": "st7789_240x240", "text": "ST7789 (240x240)", "default_inches": 1.3},
-    {"key": "st7789_320x240", "text": "ST7789 (240x320)", "default_inches": 2.8},
-    {"key": "ili9341_320x240", "text": "ILI9341 (320x240)", "default_inches": 2.8},
-    {"key": "hd_kiosk", "text": "HD touchscreen (HDMI or DSI, kiosk browser)", "default_inches": 5.0}
+    {"key": "st7735s_160x128", "text": "ST7735S (128x160)", "layouts": [{"key": "tiny", "text": "Tiny"}], "default_layout": "tiny"},
+    {"key": "st7735s_128x128", "text": "ST7735S (128x128)", "layouts": [{"key": "tiny", "text": "Tiny"}], "default_layout": "tiny"},
+    {"key": "st7789_240x240", "text": "ST7789 (240x240)", "layouts": [{"key": "tiny", "text": "Tiny"}], "default_layout": "tiny"},
+    {"key": "st7789_320x240", "text": "ST7789 (240x320)",
+     "layouts": [{"key": "tiny", "text": "Tiny"}, {"key": "small", "text": "Small"}, {"key": "medium", "text": "Medium"}, {"key": "large", "text": "Large"}],
+     "default_layout": "medium"},
+    {"key": "ili9341_320x240", "text": "ILI9341 (320x240)",
+     "layouts": [{"key": "tiny", "text": "Tiny"}, {"key": "small", "text": "Small"}, {"key": "medium", "text": "Medium"}, {"key": "large", "text": "Large"}],
+     "default_layout": "medium"},
+    {"key": "hd_kiosk", "text": "HD touchscreen (HDMI or DSI, kiosk browser)", "layouts": [], "default_layout": null}
   ],
   "supported_touch": [
     {"key": "none", "text": "None"},
     {"key": "xpt2046", "text": "Resistive (XPT2046/HR2046)"},
     {"key": "ft6206", "text": "Capacitive (FT6206/FT6236)"}
   ],
-  "layout_sizes": [
-    {"key": "small", "text": "Small (160x128)"},
-    {"key": "medium", "text": "Medium (320x240)"},
-    {"key": "large", "text": "Large (640x480)"}
-  ],
-  "layout": {
-    "logical_width": 160,
-    "logical_height": 128,
-    "physical_width": 160,
-    "physical_height": 128,
-    "resampled": false,
-    "size_chosen": false,
-    "content_tier": "base",
-    "touch_short": false
-  },
   "runtime": {
     "fitted": false,
     "rotate": false,
@@ -526,8 +514,7 @@ values from this endpoint.
 | `screen.bgr` | bool | Persisted colour-order swap setting. Optional, defaults to `false` |
 | `screen.touch_type` | string | Persisted touch controller key. Optional, defaults to `"none"` (touch disabled). An unrecognised value is rejected outright - see **Validation** under `POST /screen/settings` below |
 | `screen.always_show_controls` | bool | Persisted "always show controls" setting - keeps the now-playing/volume overlay visible rather than only on a touch. Optional, defaults to `false`. No separate capability gate: like `rotate`/`bgr`, it is always accepted and always reported |
-| `screen.screen_size_inches` | number\|null | Persisted physical screen diagonal, in inches. `null` means "use the selected profile's own built-in default" (see `default_inches` under **Supported profiles** below). Optional, defaults to `null` |
-| `screen.layout_size` | string\|null | Persisted logical render size: the dial composes and hit-tests every screen at this size and resamples the finished frame to the panel. `null` means "use the panel's own resolution" - today's behaviour. When present, must be one of the keys in `layout_sizes` for the current `screen_type`. Optional, defaults to `null` |
+| `screen.screen_layout` | string\|null | The layout the screen is drawn in. On a `screen_type` that offers layouts this is the layout in force, never `null`: the one configured, or that type's `default_layout` when none has been. It is one of the keys in that type's `layouts` entry in `supported`. A `screen_type` that offers none (the HD kiosk draws its own page) reports `null` and accepts only `null`. Optional on a POST, defaulting to `null` (the type's default). **Its presence in this response is the capability gate for the field** - see **Layout capability gate** below |
 | `screen.volume_scope` | string | Which appliances a volume twist addresses while `screen.fitted` is true: `"current"` (the bound appliance) or `"all"` (every playing appliance). Optional, defaults to `"current"`. See **Scope capability gate** and **Broadcast scope** below |
 | `screen.mute_scope` | string | The same choice for a mute push. Optional, defaults to `"current"` |
 | `screen.poll_interval_s` | integer | How often the dial polls the appliances for their state, in whole seconds, from `2` to `6` inclusive. A lower value reacts sooner to a new track or a start/stop, at the cost of more traffic. Optional: omitted keeps the current value (`6` by default). Applies live. No capability gate |
@@ -539,15 +526,8 @@ values from this endpoint.
 | `screen.list_card_transparency` | integer | How much of that artwork shows through a list's card on a screen with round buttons, as a percentage from `0` (a solid card) to `100`. Optional: omitted keeps the current value (`69` by default). Applies live. No capability gate |
 | `screen.surface` | string | Where this dial's screen lives, derived from the selected profile: `"spi"` for a panel the dial drives itself, `"kiosk"` for an HD screen that shows a page the dial serves (profile `hd_kiosk`). Report only: a `screen` object sent with it, such as one fetched and posted back with a field changed, is accepted and the value is ignored. A kiosk dial has no frame, so `GET /screen/image` answers `404` and `runtime.backend` is `noop`. An old dial does not send the field; read its absence as `"spi"` |
 | `scope.volume`, `scope.mute` | string | The EFFECTIVE values: the stored `screen.volume_scope`/`screen.mute_scope` while `screen.fitted` is true, otherwise always `"all"` - a dial with no screen (or one too small to select an appliance) cannot choose which appliance to address. Informational only; a client never sends either back |
-| `supported` | array | Catalogue of display profiles this dial firmware supports, as `[{"key", "text", "default_inches"}, ...]` - see **Supported profiles** below |
+| `supported` | array | Catalogue of display profiles this dial firmware supports, as `[{"key", "text", "layouts", "default_layout"}, ...]` - see **Supported profiles** below |
 | `supported_touch` | array | Catalogue of touch controllers this dial firmware supports, as `[{"key", "text"}, ...]`. **This is a separate capability from `supported`** - see **Touch capability gate** below |
-| `layout_sizes` | array | The logical render sizes this dial can compose the *current* `screen_type` at, as `[{"key", "text"}, ...]` (e.g. `{"key": "medium", "text": "Medium (320x240)"}`). The panel's own native resolution is not listed here - a client represents it as `screen.layout_size: null`. **Its presence is the capability gate for this field** - see **Layout-size capability gate** below |
-| `layout.logical_width`, `layout.logical_height` | int | The size every screen is composed and hit-tested at: the chosen `screen.layout_size`, or the panel's own resolution when none is chosen |
-| `layout.physical_width`, `layout.physical_height` | int | The configured profile's panel size - the size the composed frame is resampled to before it is sent |
-| `layout.resampled` | bool | `true` when the logical size differs from the physical size, i.e. the frame is scaled to the panel before it is sent |
-| `layout.size_chosen` | bool | `true` when `screen.layout_size` is set, meaning the automatic small-screen fallback (see `layout.touch_short`) does not apply |
-| `layout.content_tier` | string | The chrome density the logical size resolves to: `"compact"` (physically small glass - a 2x2 grid of controls, no name or readout), `"base"`, `"rich"`, or `"large"`. Informational - clients should not assume this set is closed |
-| `layout.touch_short` | bool | `true` when the quarter-height control band on this glass works out below the comfortable-touch floor (a fixed 6 mm), so on-screen controls are shorter than a fingertip |
 | `runtime.fitted` | bool | Effective fitted flag currently applied by the display manager |
 | `runtime.rotate` | bool | Effective rotation flag currently applied by the display manager |
 | `runtime.screen_type` | string | The **active** display profile key - see **Configured vs. active** below |
@@ -568,13 +548,14 @@ Never returns secrets or provider artwork URLs.
 **Supported profiles.** `supported` is the catalogue of display profiles this dial
 firmware knows how to drive. `key` is the opaque value a client sends back in
 `screen.screen_type` to select that profile; `text` is a display label for presenting the
-choice to a user. `default_inches` is the profile's own built-in physical screen size, in
-inches - the value a client should pre-fill a screen-size control with before the user
-overrides it. **`key` and `text` are opaque to clients** - clients must not parse either
-string for meaning (e.g. extracting dimensions from the label), and must render only what
-the dial itself published in `supported`. `default_inches` is the one exception: it is a
-plain number, not an opaque string, and is meant to be read directly. Sorting the list by
-`text` for presentation is fine; inferring structure from `key`/`text` themselves is not.
+choice to a user. `layouts` is the menu of layouts the profile offers, in menu order, as
+`[{"key", "text"}, ...]`: a client fills its Layout control from the entry of the profile
+currently selected, and refills it when the selection changes. `default_layout` is the key
+in force until another is chosen, and is `null` when `layouts` is empty (the HD kiosk).
+**`key` and `text` are opaque to clients** - clients must not parse either string for
+meaning (e.g. extracting dimensions from the label), and must render only what the dial
+itself published in `supported`. Sorting the list by `text` for presentation is fine;
+inferring structure from `key`/`text` themselves is not.
 
 **Configured vs. active.** `screen.screen_type`/`screen.bgr` are the persisted
 configuration; `runtime.screen_type`/`runtime.bgr` are what the display manager currently
@@ -598,32 +579,19 @@ touch. A client must not send
 and must not infer touch support from the presence (or non-emptiness) of `supported` - the
 two capabilities are independent and must be checked independently.
 
-**Layout-size capability gate.** `layout_sizes` is a **separate capability from
-`supported` and `supported_touch`**, gated the identical way: a client must not send
-`screen.layout_size` to a dial that did not advertise a `layout_sizes` array in this
-response (even an empty one - an empty array means the current `screen_type` offers no
-named size, e.g. a square panel, not that the capability is absent), and must not infer
-this capability from `supported`/`supported_touch`. `layout_sizes` reflects the
-**currently configured** `screen_type` - a client re-fetches or reads the array returned
-by `POST /screen/settings` after changing `screen_type`, rather than assuming the
-previous list still applies.
-
-**Layout report.** `layout` reports what the persisted `screen` settings resolve to: the
-logical size the dial composes and hit-tests at, the physical panel size it resamples to,
-and the content tier and touch-target assessment for that combination. It is informational
-and computed from the **persisted** configuration, so it is meaningful even before a panel
-is fitted or open - never from the open backend; compare `screen.screen_type` with
-`runtime.screen_type` for what is actually open. Its presence indicates the dial publishes
-this report; a client never sends any of it back. `layout.content_tier` names one of four
-tiers today, but clients should not assume the set is closed. `layout.touch_short` is an
-assessment against a fixed 6 mm control-band floor, and `layout.size_chosen` records
-whether a deliberate layout-size choice overrides the automatic fallback to the smallest
-tier. `layout.resampled` means the composed frame is scaled to the panel before it is sent.
+**Layout capability gate.** `screen_layout` is a **separate capability from `supported`
+and `supported_touch`**, gated the identical way: a client must not send
+`screen.screen_layout` to a dial whose `screen` object did not carry the key (even with
+value `null`: that means the current `screen_type` offers none), and must not infer this
+capability from `supported`/`supported_touch`. The choices for a profile are its `layouts`
+entry in `supported`, so a client changing `screen_type` refills its Layout control from
+the new profile's entry and sends `screen_layout: null`, letting the dial pick the new
+type's default; a layout the new type does not offer is rejected.
 
 **Scope capability gate.** `volume_scope`/`mute_scope` are **one joint capability**,
 advertised by the presence of BOTH `screen.volume_scope` and `screen.mute_scope` in this
 response. A client must not send either field to a dial that did not advertise both, and
-must not infer this capability from `supported`, `supported_touch`, `layout_sizes`, or any
+must not infer this capability from `supported`, `supported_touch`, `screen_layout`, or any
 other field - it is checked independently, the same pattern every other screen capability in
 this document follows. An old dial's `GET` response simply omits both fields.
 
@@ -684,11 +652,10 @@ restart was actually fired for it:
     "fitted": true,
     "rotate": false,
     "screen_type": "st7735s_160x128",
+    "screen_layout": "tiny",
     "bgr": false,
     "touch_type": "xpt2046",
     "always_show_controls": false,
-    "screen_size_inches": null,
-    "layout_size": null,
     "volume_scope": "current",
     "mute_scope": "current",
     "poll_interval_s": 6,
@@ -699,17 +666,6 @@ restart was actually fired for it:
     "list_background_dim": 50,
     "list_card_transparency": 69,
     "surface": "spi"
-  },
-  "layout_sizes": [],
-  "layout": {
-    "logical_width": 160,
-    "logical_height": 128,
-    "physical_width": 160,
-    "physical_height": 128,
-    "resampled": false,
-    "size_chosen": false,
-    "content_tier": "base",
-    "touch_short": false
   },
   "scope": {
     "volume": "all",
@@ -736,10 +692,10 @@ restart was actually fired for it:
 }
 ```
 
-(`layout_sizes`, `layout`, and `scope` follow the same shape and gating rules as on `GET
-/screen/settings` above - they are included here as they always are on every `POST
-/screen/settings` response, success or `screen_apply_failed`. `supported`/`supported_touch`
-are not - a client re-fetches `GET /screen/settings` for those.)
+(`scope` follows the same shape as on `GET /screen/settings` above - it is included here as
+it always is on every `POST /screen/settings` response, success or `screen_apply_failed`.
+`supported`/`supported_touch` are not - a client re-fetches `GET /screen/settings` for
+those.)
 
 (`runtime.touch_type` in this example still reads `"none"` - the previously-running
 state - because the touch controller change does not apply live; see **`restart_required`**
@@ -748,9 +704,11 @@ service by the time this response arrives; poll `GET /screen/settings` afterward
 `runtime.touch_type` reflect `"xpt2046"`.)
 
 `restart_required` reports whether **this specific POST** requires a dial service restart
-before it is fully applied. `fitted`, `rotate`, `screen_type`, `bgr`, and `layout_size`
+before it is fully applied. `fitted`, `rotate`, `screen_type`, `bgr`, and `screen_layout`
 all apply live - the dial starts, stops, or swaps the current display provider internally,
-and re-scales the touch stack to match, with no restart needed for any of them. `touch_type`
+or redraws in the new layout, and re-maps the touch stack to match, with no restart needed
+for any of them. A layout change returns the screen to the main page and shows the logo
+until the next poll, closing any secondary screen (a PIN keypad closes as cancelled). `touch_type`
 is the one exception: the touch stack (driver, filter,
 state machine) is built once at dial process startup from the persisted controller choice,
 so a `touch_type` change is saved immediately but has no live effect until the dial process
@@ -794,14 +752,13 @@ advertised by `GET /screen/settings` returning a non-empty `supported` array (se
 `touch_type` follows the identical rule as its **own, separate** capability - see **Touch
 capability gate** above: gate on `supported_touch`, not on `supported`.
 
-`layout_size` follows the identical rule as its **own, separate** capability - see
-**Layout-size capability gate** above: gate on `layout_sizes`, not on `supported` or
-`supported_touch`.
+`screen_layout` follows the identical rule as its **own, separate** capability - see
+**Layout capability gate** above: gate on the key's presence in `screen`, not on
+`supported` or `supported_touch`.
 
-Both response shapes below also carry `layout_sizes`, `layout` (see **Layout report**
-above), and `scope` for the configuration they echo: the success path reflects the
-newly-saved `screen`, and the `screen_apply_failed` path reflects the still-persisted
-`screen` it echoes instead.
+Both response shapes below also carry `scope` for the configuration they echo: the success
+path reflects the newly-saved `screen`, and the `screen_apply_failed` path reflects the
+still-persisted `screen` it echoes instead.
 
 **Validation:**
 
@@ -817,16 +774,19 @@ newly-saved `screen`, and the `screen_apply_failed` path reflects the still-pers
   string naming a controller key present in `supported_touch`. An unknown value is rejected
   outright, the same as `screen_type`.
 - `always_show_controls` is optional and defaults to `false` when omitted; when present it
-  must also be a strict JSON boolean. Unlike `touch_type`/`screen_type`/`layout_size`, this
+  must also be a strict JSON boolean. Unlike `touch_type`/`screen_type`/`screen_layout`, this
   field has no capability gate - it is always accepted, the same as `rotate`/`bgr` - so an
   old appliance's whole-object POST (which never sends it) never 400s.
-- `screen_size_inches` is optional and defaults to `null` when omitted (meaning "use the
-  selected profile's own default"); when present it must be a JSON number (not a boolean)
-  between `0.5` and `20`, or JSON `null`. Anything else is rejected outright.
-- `layout_size` is optional and defaults to `null` when omitted (meaning "use the panel's
-  own resolution"); when present it must be a string naming a key present in
-  `layout_sizes` for the posted `screen_type`, or JSON `null`. A key not offered for that
-  `screen_type` is rejected the same as an unrecognised one.
+- `screen_layout` is optional and defaults to `null` when omitted (meaning "the posted
+  `screen_type`'s default layout"); when present it must be a string naming a key in the
+  `layouts` entry of the posted `screen_type` in `supported`, or JSON `null`. A layout that
+  type does not offer is rejected the same as an unrecognised one, so a request that
+  changes `screen_type` and carries the previous type's layout is refused: send `null`
+  with a type change. A `screen_type` that offers no layouts (the HD kiosk) accepts only
+  `null`. The HD page's settings route, which posts the whole screen object back with one
+  field changed, stays valid because the object reports the layout in force (or `null` on
+  the kiosk). A request carrying `screen_size_inches` or `layout_size` is rejected as an
+  unknown field.
 - `volume_scope` is optional and defaults to `"current"` when omitted; when present it must
   be the string `"current"` or `"all"`. Anything else is rejected outright.
 - `mute_scope` follows the identical rule as `volume_scope` immediately above, independently.
@@ -892,15 +852,13 @@ written to disk, and is persisted only if the apply succeeded:
   "ok": false,
   "error": "screen_apply_failed",
   "screen": {
-    "fitted": true, "rotate": false, "screen_type": "st7735s_160x128", "bgr": false,
-    "touch_type": "none", "always_show_controls": false, "screen_size_inches": null,
-    "layout_size": null, "volume_scope": "current", "mute_scope": "current",
+    "fitted": true, "rotate": false, "screen_type": "st7735s_160x128", "screen_layout": "tiny",
+    "bgr": false, "touch_type": "none", "always_show_controls": false,
+    "volume_scope": "current", "mute_scope": "current",
     "poll_interval_s": 6, "sleep_after_s": 300, "brightness": 80, "panel_power_off": false,
     "list_scroll_rows": 1, "list_background_dim": 50, "list_card_transparency": 69,
     "surface": "spi"
   },
-  "layout_sizes": [ "..." ],
-  "layout": { "...": "..." },
   "scope": { "volume": "all", "mute": "all" },
   "runtime": { "...": "..." }
 }

@@ -17,13 +17,14 @@ from dial_layout_metrics import (  # noqa: E402
     CONTENT_COMPACT,
     ROUND_PROPORTIONS,
     metrics_for,
+    metrics_for_tier,
 )
 
 _MM = 0.1778   # the 2.8 in 320x240 glass
 
 
 def _at(proportions=None, width=320, height=240, mm=_MM):
-    return metrics_for(width, height, mm, proportions=proportions)
+    return metrics_for(width, height, proportions or "medium", mm)
 
 
 class TestRoundProportionsTable:
@@ -84,16 +85,14 @@ class TestMetricsAtEachSize:
 
 
 class TestIgnoredOffTheRoundTiers:
-    @pytest.mark.parametrize("key", ["small", "large"])
-    def test_compact_ignores_it(self, key):
-        compact = metrics_for(240, 240, 0.0973)
-        assert compact.content_tier == CONTENT_COMPACT
-        assert metrics_for(240, 240, 0.0973, proportions=key) == compact
-        assert compact.proportions == "medium"
+    def test_tiny_carries_no_proportions(self):
+        tiny = metrics_for(240, 240, "tiny", 0.0973)
+        assert tiny.content_tier == CONTENT_COMPACT
+        assert tiny.proportions == "medium"
 
     @pytest.mark.parametrize("key", ["small", "large"])
-    def test_base_ignores_it(self, key):
-        assert metrics_for(160, 128, proportions=key) == metrics_for(160, 128)
+    def test_the_compact_tier_ignores_it(self, key):
+        assert metrics_for_tier(240, 240, CONTENT_COMPACT, 0.0973, key) == metrics_for(240, 240, "tiny", 0.0973)
 
 
 class TestListRowsFollowThePage:
@@ -122,7 +121,7 @@ def test_metrics_stay_a_frozen_value():
 class TestSpan:
     def test_a_span_is_a_px_while_the_band_grows_no_faster_than_the_width(self):
         for w, h, mm in ((320, 240, _MM), (480, 320, 0.1541), (640, 480, 0.127)):
-            m = metrics_for(w, h, mm)
+            m = metrics_for(w, h, "medium", mm)
             assert bl.span(m, 116) == bl.px(m, 116)
 
     def test_a_span_stops_at_its_share_of_the_width_on_a_tall_band(self):
@@ -138,7 +137,7 @@ class TestSpan:
 class TestRaisedReplayingReadout:
     @pytest.mark.parametrize("w,h,mm", [(320, 240, _MM), (480, 320, 0.1541), (640, 480, 0.127)])
     def test_medium_keeps_the_time_between_the_buttons(self, w, h, mm):
-        rb = bl.replaying_buttons(w, h, metrics_for(w, h, mm))
+        rb = bl.replaying_buttons(w, h, metrics_for(w, h, "medium", mm))
         assert rb.restart.rect[2] < rb.readout[0] < rb.readout[2] < rb.stop.rect[0]
         assert rb.readout[1] == rb.restart.rect[1]
 
@@ -170,4 +169,4 @@ class TestKeypadGate:
         (640, 480, 0.127, "small", True), (640, 480, 0.127, "medium", True), (640, 480, 0.127, "large", True),
     ])
     def test_shown_where_320_reference_pixels_fit_the_width(self, w, h, mm, key, shown):
-        assert bl.keypad_fits(metrics_for(w, h, mm, proportions=key)) is shown
+        assert bl.keypad_fits(metrics_for(w, h, key, mm)) is shown

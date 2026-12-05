@@ -35,7 +35,7 @@ from dial_core_state import PIN_LENGTH, OutputRow
 from dial_display_compositor import DialDisplayCompositor
 from dial_display_palette import ACCENT_RGB, BELL_CRITICAL_RGB
 from dial_display_views import PinViewState
-from dial_layout_metrics import metrics_for
+from dial_test_support import legacy_metrics_for
 from dial_pin_text import (
     DIAL_PIN_CHANGE_TITLE, DIAL_PIN_CHANGED_TEXT, DIAL_PIN_CONFIRM_INSTRUCTION, DIAL_PIN_CURRENT_INSTRUCTION,
     DIAL_PIN_MISMATCH_TEXT, DIAL_PIN_NEW_INSTRUCTION, DIAL_PIN_SAVE_FAILED_TEXT, DIAL_PIN_SET_DONE_TEXT,
@@ -51,8 +51,8 @@ from dial_touch_surfaces import SURFACE_PIN
 from dial_warning_text import CLOSE_TEXT
 from dial_warnings import ACTION_BACK, ACTION_DONE
 
-RICH = metrics_for(320, 240, 0.1778)
-LARGE = metrics_for(640, 480, 0.127)
+RICH = legacy_metrics_for(320, 240, 0.1778)
+LARGE = legacy_metrics_for(640, 480, 0.127)
 AID = "a" * 20
 PIN_REQUIRED = {"ok": False, "pin_required": True, "error": "Output requires PIN"}
 
@@ -205,7 +205,8 @@ def _display(tier="rich", screen="output", needs_auth_key=False, selected=False)
         fb.width, fb.height = 320, 240
         display, fb, gt = make_display(screen_type="ili9341_320x240", backend=fb, targets=[])
     else:
-        display, fb, gt = make_display(targets=[])
+        # The Small layout: no PIN keypad (it needs the Medium or Large card).
+        display, fb, gt = make_display(screen_layout="small", targets=[])
     display.enable()
     display.core.set_field_for_tests("reporting_id", AID)
     set_roster(display, [_roster_entry(appliance_id=AID, dial_outputs=True)])

@@ -29,7 +29,7 @@ import dial_display_compositor as comp  # noqa: E402
 import dial_display_views as views  # noqa: E402
 from covers import render_cover  # noqa: E402
 from dial_display_image import load_logo  # noqa: E402
-from dial_display_profiles import get_profile, layout_context_for  # noqa: E402
+from dial_display_profiles import effective_layout, get_profile, mm_per_px_for_profile  # noqa: E402
 from dial_core_state import PIN_LENGTH, UPDATE_CHECK_AVAILABLE, UPDATE_CHECK_CHECKING, UpdateCheck  # noqa: E402
 from dial_display_settings import (  # noqa: E402
     SETTINGS_ROWS, restart_card, update_card, update_confirm_card, wifi_setup_card)
@@ -65,24 +65,16 @@ _UPDATE_AVAILABLE = UpdateCheck(UPDATE_CHECK_AVAILABLE, "0.8.0", "0.8.1", "stabl
 _UPDATE_CHECKING = UpdateCheck(UPDATE_CHECK_CHECKING, "0.8.0", "", "stable", 0.0)
 
 
-class _Cfg:
-    def __init__(self, screen_type):
-        self.screen_type = screen_type
-        self.screen_size_inches = None
-        self.layout_size = None
-
-
 class Panel:
-    """One panel's size and layout metrics. *proportions* (small, medium or
-    large; None is medium) sets the round layouts' proportions."""
+    """One panel's size and layout metrics. *layout* (a layout the panel
+    offers; None is its default) says which layout is drawn."""
 
-    def __init__(self, variant, proportions=None):
+    def __init__(self, variant, layout=None):
         profile = get_profile(VARIANTS[variant])
-        ctx = layout_context_for(_Cfg(profile.key))
         self.variant = variant
-        self.width, self.height = ctx.logical_size
+        self.width, self.height = profile.width, profile.height
         self.metrics = metrics_for(
-            self.width, self.height, mm_per_px=ctx.mm_per_px, size_chosen=False, proportions=proportions)
+            self.width, self.height, effective_layout(profile, layout), mm_per_px_for_profile(profile))
         self.compact = self.metrics.content_tier == CONTENT_COMPACT
         self.rows_per_page = list_layout_for(self.width, self.height, metrics=self.metrics).rows_per_page
         self.compositor = comp.DialDisplayCompositor()

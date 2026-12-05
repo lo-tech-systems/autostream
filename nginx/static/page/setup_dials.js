@@ -85,7 +85,6 @@ var pageData = (function () {
           var rotateEl = card.querySelector('.dial-screen-rotate');
           var bgrEl = card.querySelector('.dial-screen-bgr');
           var typeEl = card.querySelector('.dial-screen-type');
-          var sizeEl = card.querySelector('.dial-screen-size');
           var layoutEl = card.querySelector('.dial-screen-layout');
           var touchEl = card.querySelector('.dial-screen-touch');
           if (!fittedEl || !rotateEl) return;
@@ -103,7 +102,6 @@ var pageData = (function () {
           if (panelOffRow) panelOffRow.classList.toggle('is-disabled', panelOffOff);
           if (bgrEl) bgrEl.disabled = off;
           if (typeEl) typeEl.disabled = off;
-          if (sizeEl) sizeEl.disabled = off;
           if (layoutEl) layoutEl.disabled = off;
           if (touchEl) touchEl.disabled = off;
           // Dim the rows too -- a disabled input still renders its label text
@@ -643,11 +641,9 @@ var pageData = (function () {
             var rotateEl = card.querySelector('.dial-screen-rotate');
             var bgrEl = card.querySelector('.dial-screen-bgr');
             var typeEl = card.querySelector('.dial-screen-type');
-            var sizeEl = card.querySelector('.dial-screen-size');
             var touchEl = card.querySelector('.dial-screen-touch');
             var bgrRow = card.querySelector('.dial-screen-bgr-row');
             var typeRow = card.querySelector('.dial-screen-type-row');
-            var sizeRow = card.querySelector('.dial-screen-size-row');
             var touchRow = card.querySelector('.dial-screen-touch-row');
             if (fittedEl && j.screen && j.screen.fitted != null) {
               fittedEl.checked = !!j.screen.fitted;
@@ -669,16 +665,13 @@ var pageData = (function () {
                   var o = document.createElement('option');
                   o.value = opt.key;
                   o.textContent = opt.text;
-                  o.dataset.defaultInches = opt.default_inches;
+                  // The layouts this type offers, for the Layout select to
+                  // fill from (see dialFillLayouts).
+                  o.dataset.layouts = JSON.stringify(Array.isArray(opt.layouts) ? opt.layouts : []);
+                  o.dataset.defaultLayout = opt.default_layout || '';
                   typeEl.appendChild(o);
                 });
                 if (j.screen && j.screen.screen_type != null) typeEl.value = j.screen.screen_type;
-                // Tracks the currently-selected option's own default, so a
-                // later type change (see the save-screen dispatch) can tell
-                // whether the size input still holds "the old default" (and
-                // should move to the new one) or a genuine user override.
-                var loadedTypeOpt = typeEl.selectedOptions[0];
-                if (loadedTypeOpt) typeEl.dataset.prevDefault = loadedTypeOpt.dataset.defaultInches;
               }
               if (bgrEl && j.screen) bgrEl.checked = !!j.screen.bgr;
               if (bgrRow) bgrRow.style.display = 'flex';
@@ -727,48 +720,22 @@ var pageData = (function () {
               delete card.dataset.controlsCaps;
               if (ctlRow) ctlRow.style.display = 'none';
             }
-            // `screen_size_inches` is a FOURTH, independent capability gate
-            // -- same reasoning as always_show_controls above: a dial can
-            // support screen profiles, touch and the controls toggle while
-            // still predating this field, and must never receive it in the
-            // save body until its own GET has advertised it. Pre-filled
-            // from the override when the dial has one, else the selected
-            // type's own built-in default (set on each <option> above).
-            if (j.screen && j.screen.screen_size_inches !== undefined) {
-              card.dataset.sizeCaps = '1';
-              if (sizeEl) {
-                var sizeTypeOpt = typeEl ? typeEl.selectedOptions[0] : null;
-                if (typeof j.screen.screen_size_inches === 'number') {
-                  sizeEl.value = j.screen.screen_size_inches;
-                } else if (sizeTypeOpt) {
-                  sizeEl.value = sizeTypeOpt.dataset.defaultInches;
-                }
-              }
-              if (sizeRow) sizeRow.style.display = 'flex';
-            } else {
-              delete card.dataset.sizeCaps;
-              if (sizeRow) sizeRow.style.display = 'none';
-            }
-            // `layout_sizes` is a FIFTH, independent capability gate -- same
-            // reasoning as sizeCaps above: a dial can support everything else
-            // above while still predating this field, and must never receive
-            // it in the save body until its own GET has advertised it. The
-            // fixed first option (value "", text "Native") represents the
-            // panel's own resolution -- the client sends that as JSON null.
-            var layoutRow = card.querySelector('.dial-screen-layout-row');
-            if (Array.isArray(j.layout_sizes)) {
+            // `screen_layout` is a FOURTH, independent capability gate --
+            // same reasoning as always_show_controls above: a dial can
+            // support everything above while still predating this field, and
+            // must never receive it in the save body until its own GET has
+            // advertised it. The choices come from the selected type's own
+            // entry in `supported`; the row stays hidden unless that type
+            // offers more than one.
+            if (j.screen && j.screen.screen_layout !== undefined) {
               card.dataset.layoutCaps = '1';
-              dialFillLayoutSizes(card, j.layout_sizes, j.screen ? j.screen.layout_size : null);
-              if (layoutRow) layoutRow.style.display = 'flex';
+              dialFillLayouts(card, j.screen.screen_layout);
             } else {
               delete card.dataset.layoutCaps;
+              var layoutRow = card.querySelector('.dial-screen-layout-row');
               if (layoutRow) layoutRow.style.display = 'none';
             }
-            // Live setup-card notes: what the screen settings above resolve
-            // to, from the dial's own report. Hidden entirely on an older
-            // dial that publishes no `layout`.
-            dialRenderLayoutNotes(card, j.layout);
-            // `volume_scope`/`mute_scope` are a SIXTH, independent
+            // `volume_scope`/`mute_scope` are a FIFTH, independent
             // capability gate -- same reasoning as layoutCaps above: a dial
             // can support everything else while still predating broadcast
             // scope, and must never receive either field in the save body
@@ -788,6 +755,7 @@ var pageData = (function () {
               scopeRows.forEach(function(r) { r.style.display = 'none'; });
             }
             dialApplySurface(card, j);
+            dialApplyLayoutVisibility(card);
             // Only now is it safe to save: the controls hold the dial's real
             // values, so a whole-object POST cannot reset an unread field.
             card.dataset.screenLoaded = '1';
@@ -806,9 +774,8 @@ var pageData = (function () {
           var screen = (j && j.screen) || {};
           var kiosk = screen.surface === 'kiosk';
           card.dataset.surface = kiosk ? 'kiosk' : 'spi';
-          var spiOnly = ['dial-screen-rotate-row', 'dial-screen-bgr-row', 'dial-screen-size-row',
-            'dial-screen-layout-row', 'dial-screen-touch-row', 'dial-screen-controls-row', 'dial-screen-layout-note',
-            'dial-screen-touch-warning'];
+          var spiOnly = ['dial-screen-rotate-row', 'dial-screen-bgr-row', 'dial-screen-layout-row',
+            'dial-screen-touch-row', 'dial-screen-controls-row'];
           if (kiosk) {
             spiOnly.forEach(function(cls) {
               var el = card.querySelector('.' + cls);
@@ -861,83 +828,43 @@ var pageData = (function () {
           if (el && val) val.textContent = el.value + '%';
         }
 
-        // Fill the layout-size <select> with the fixed "Native" option
-        // (value "", meaning the panel's own resolution) followed by one
-        // option per entry in *list* ({key, text}), and select *selected*
-        // (or "" when it is null/undefined). Shared by dialLoadScreenSettings
-        // and the POST success path (a screen_type change can change which
-        // sizes are offered without a second GET).
-        function dialFillLayoutSizes(card, list, selected) {
+        // Fill the layout <select> with the layouts the selected screen
+        // type offers (each type <option> carries its menu, from the dial's
+        // `supported` list) and select *selected*, or the type's own default
+        // when that is empty or not offered. The row shows only when there is
+        // a choice to make. Shared by dialLoadScreenSettings, a screen type
+        // change and the POST success path.
+        function dialFillLayouts(card, selected) {
           var layoutEl = card.querySelector('.dial-screen-layout');
+          var layoutRow = card.querySelector('.dial-screen-layout-row');
           if (!layoutEl) return;
+          var typeEl = card.querySelector('.dial-screen-type');
+          var typeOpt = typeEl ? typeEl.selectedOptions[0] : null;
+          var list = [];
+          try { list = JSON.parse((typeOpt && typeOpt.dataset.layouts) || '[]'); } catch (e) { list = []; }
           layoutEl.innerHTML = '';
-          var native = document.createElement('option');
-          native.value = '';
-          native.textContent = 'Native';
-          layoutEl.appendChild(native);
           list.forEach(function(opt) {
             var o = document.createElement('option');
             o.value = opt.key;
             o.textContent = opt.text;
             layoutEl.appendChild(o);
           });
-          layoutEl.value = selected || '';
+          var offered = list.some(function(opt) { return opt.key === selected; });
+          layoutEl.value = offered ? selected : ((typeOpt && typeOpt.dataset.defaultLayout) || '');
+          if (layoutRow) layoutRow.style.display = list.length > 1 ? 'flex' : 'none';
+          dialApplyLayoutVisibility(card);
         }
 
-        // Human labels for the dial's content tiers. Fallback to the raw key
-        // so a tier this page does not know yet still reads as something.
-        var _DIAL_TIER_LABEL = { base: 'compact', rich: 'standard', large: 'large' };
-
-        function dialLayoutNoteText(layout) {
-          var tier = _DIAL_TIER_LABEL[layout.content_tier] || String(layout.content_tier);
-          var text = 'Renders at ' + layout.logical_width + 'x' + layout.logical_height
-            + ' (' + tier + ' layout)';
-          if (layout.resampled) {
-            var down = layout.logical_width > layout.physical_width
-              || layout.logical_height > layout.physical_height;
-            text += ', scaled to the ' + layout.physical_width + 'x' + layout.physical_height + ' panel.';
-            text += down
-              ? ' Preview only: fine detail is lost and touch targets are smaller than a fingertip.'
-              : ' Preview only: shown enlarged.';
-          } else {
-            text += '.';
-          }
-          return text;
-        }
-
-        function dialTouchWarningText(layout) {
-          if (!layout.touch_short) return '';
-          var text = 'Controls on this screen are shorter than the recommended 6 mm.';
-          text += layout.size_chosen
-            ? ' The chosen layout size overrides the automatic fallback to the compact layout.'
-            : ' The compact layout is used automatically.';
-          return text;
-        }
-
-        // Renders (or hides) the two setup-card notes below the layout-size
-        // select from the screen-settings response's `layout` object -- the
-        // dial's own report of what the persisted settings resolve to (see
-        // dialLoadScreenSettings/dialSaveScreenSettings call sites below).
-        // Called with null/undefined on an older dial that publishes no
-        // `layout` at all, which simply hides both.
-        function dialRenderLayoutNotes(card, layout) {
-          var noteEl = card.querySelector('.dial-screen-layout-note');
-          var warnEl = card.querySelector('.dial-screen-touch-warning');
-          // A kiosk dial has no panel layout to describe.
-          if (card.dataset.surface === 'kiosk') layout = null;
-          if (!layout || typeof layout !== 'object') {
-            if (noteEl) noteEl.style.display = 'none';
-            if (warnEl) warnEl.style.display = 'none';
-            return;
-          }
-          if (noteEl) {
-            noteEl.textContent = dialLayoutNoteText(layout);
-            noteEl.style.display = 'block';
-          }
-          if (warnEl) {
-            var warning = dialTouchWarningText(layout);
-            warnEl.textContent = warning;
-            warnEl.style.display = warning ? 'block' : 'none';
+        // "Always show on-screen controls" does nothing in the tiny layout,
+        // so its row is hidden there (and on a kiosk, or a dial that did not
+        // advertise it).
+        function dialApplyLayoutVisibility(card) {
+          var layoutEl = card.querySelector('.dial-screen-layout');
+          var ctlRow = card.querySelector('.dial-screen-controls-row');
+          var tiny = card.dataset.layoutCaps === '1' && !!layoutEl && layoutEl.value === 'tiny';
+          if (ctlRow) {
+            ctlRow.style.display = (card.dataset.controlsCaps === '1' && card.dataset.surface !== 'kiosk' && !tiny)
+              ? 'flex' : 'none';
           }
         }
 
@@ -981,26 +908,13 @@ var pageData = (function () {
             screen.always_show_controls = ctlEl ? ctlEl.checked : false;
           }
           // Independent capability gate, same reasoning as touchCaps/
-          // controlsCaps above. Sends null (use the selected type's own
-          // default) when the typed value equals that default, an empty
-          // input, or is not a number -- otherwise the typed float. This
-          // keeps the table authoritative for a dial that never deviated.
-          if (card.dataset.sizeCaps === '1') {
-            var sizeEl = card.querySelector('.dial-screen-size');
-            var selectedTypeOpt = typeEl ? typeEl.selectedOptions[0] : null;
-            var defaultInches = selectedTypeOpt ? parseFloat(selectedTypeOpt.dataset.defaultInches) : NaN;
-            var rawSize = sizeEl ? sizeEl.value : '';
-            var parsedSize = parseFloat(rawSize);
-            screen.screen_size_inches = (
-              rawSize === '' || isNaN(parsedSize) || parsedSize === defaultInches
-            ) ? null : parsedSize;
-          }
-          // Independent capability gate, same reasoning as touchCaps/
-          // controlsCaps/sizeCaps above. The select's "" value (Native) is
-          // the panel's own resolution, sent as JSON null.
+          // controlsCaps above. A screen type change sends null, so the dial
+          // picks the new type's own default rather than meeting a layout
+          // the new type may not offer.
           if (card.dataset.layoutCaps === '1') {
             var layoutEl = card.querySelector('.dial-screen-layout');
-            screen.layout_size = (layoutEl && layoutEl.value !== '') ? layoutEl.value : null;
+            screen.screen_layout = (changedEl === typeEl || !layoutEl || layoutEl.value === '')
+              ? null : layoutEl.value;
           }
           // Independent capability gate, same reasoning as the others above.
           // Posts the STORED choice (dataset.stored), never the forced
@@ -1040,6 +954,7 @@ var pageData = (function () {
           // The change has already happened, so a checkbox's previous value
           // is the opposite of its current one.
           var prevValue = null;
+          var prevLayout = card.dataset.prevLayout || '';
           if (changedEl) {
             prevValue = (changedEl.tagName === 'SELECT' || changedEl.type === 'number' || changedEl.type === 'range')
               ? changedEl.value : !changedEl.checked;
@@ -1053,11 +968,8 @@ var pageData = (function () {
                 // ordinary immediate-success path.
                 dialBeginTouchRestartPoll(card, screen.touch_type);
               } else {
-                if (result.body && Array.isArray(result.body.layout_sizes)) {
-                  dialFillLayoutSizes(
-                    card, result.body.layout_sizes,
-                    result.body.screen ? result.body.screen.layout_size : null
-                  );
+                if (card.dataset.layoutCaps === '1' && result.body && result.body.screen) {
+                  dialFillLayouts(card, result.body.screen.screen_layout);
                 }
                 var savedSurface = (result.body && result.body.screen && result.body.screen.surface === 'kiosk') ? 'kiosk' : 'spi';
                 if (savedSurface !== card.dataset.surface) {
@@ -1065,7 +977,6 @@ var pageData = (function () {
                   // reload so the rows match what it now reports.
                   dialLoadScreenSettings(card);
                 }
-                dialRenderLayoutNotes(card, result.body ? result.body.layout : null);
                 dialMsg(card, 'Saved', true); setTimeout(function(){ dialMsg(card, '', true); }, 2000);
                 dialSyncScreenControlsEnabled(card);
               }
@@ -1079,6 +990,8 @@ var pageData = (function () {
                 else changedEl.checked = prevValue;
                 if (changedEl.classList.contains('dial-volume-scope')
                     || changedEl.classList.contains('dial-mute-scope')) changedEl.dataset.stored = prevValue;
+                if (changedEl === typeEl && card.dataset.layoutCaps === '1') dialFillLayouts(card, prevLayout);
+                dialApplyLayoutVisibility(card);
               }
               dialSyncScreenControlsEnabled(card);
             }
@@ -1089,6 +1002,8 @@ var pageData = (function () {
               else changedEl.checked = prevValue;
               if (changedEl.classList.contains('dial-volume-scope')
                   || changedEl.classList.contains('dial-mute-scope')) changedEl.dataset.stored = prevValue;
+              if (changedEl === typeEl && card.dataset.layoutCaps === '1') dialFillLayouts(card, prevLayout);
+              dialApplyLayoutVisibility(card);
             }
             dialSyncScreenControlsEnabled(card);
           }
@@ -1836,28 +1751,17 @@ var pageData = (function () {
               if (action === 'save-screen') {
                 if (ev.target.classList.contains('dial-screen-fitted')
                     || ev.target.classList.contains('dial-screen-touch')) dialSyncScreenControlsEnabled(card);
-                if (ev.target.classList.contains('dial-screen-type')) {
-                  // Move the size input to the new type's own default unless
-                  // the user already overrode it (its value no longer
-                  // matches the PREVIOUS type's default) -- see
-                  // dialLoadScreenSettings's prevDefault tracking.
-                  var sizeInput = card.querySelector('.dial-screen-size');
-                  var newTypeOpt = ev.target.selectedOptions[0];
-                  if (card.dataset.sizeCaps === '1' && sizeInput && newTypeOpt) {
-                    var prevDefault = parseFloat(ev.target.dataset.prevDefault);
-                    var currentSize = parseFloat(sizeInput.value);
-                    if (sizeInput.value === '' || currentSize === prevDefault) {
-                      sizeInput.value = newTypeOpt.dataset.defaultInches;
-                    }
-                  }
-                  if (newTypeOpt) ev.target.dataset.prevDefault = newTypeOpt.dataset.defaultInches;
-                  // Reset the layout-size select to Native before saving --
-                  // the new type may not offer whatever size was selected,
-                  // and posting one it does not offer would 400 the whole
-                  // save. The response repopulates the options for the new
-                  // type (see dialSaveScreenSettings's success path).
-                  var layoutEl = card.querySelector('.dial-screen-layout');
-                  if (card.dataset.layoutCaps === '1' && layoutEl) layoutEl.value = '';
+                if (ev.target.classList.contains('dial-screen-type') && card.dataset.layoutCaps === '1') {
+                  // The new type offers its own layouts: refill the select
+                  // with the new type's default (the save sends null, so the
+                  // dial picks it), remembering the old choice to restore if
+                  // the save fails.
+                  var oldLayoutEl = card.querySelector('.dial-screen-layout');
+                  card.dataset.prevLayout = oldLayoutEl ? oldLayoutEl.value : '';
+                  dialFillLayouts(card, null);
+                }
+                if (ev.target.classList.contains('dial-screen-layout')) {
+                  dialApplyLayoutVisibility(card);
                 }
                 if (ev.target.classList.contains('dial-volume-scope')
                     || ev.target.classList.contains('dial-mute-scope')) {

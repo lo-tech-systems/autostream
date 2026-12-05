@@ -90,10 +90,17 @@ def dial_url():
         server.shutdown()
 
 
-def _body(surface: str | None, *, hd_fields: bool = True, panel_power_off: bool = False) -> dict:
+_LAYOUTS = [{"key": "tiny", "text": "Tiny"}, {"key": "small", "text": "Small"},
+            {"key": "medium", "text": "Medium"}, {"key": "large", "text": "Large"}]
+
+
+def _body(surface: str | None, *, hd_fields: bool = True, panel_power_off: bool = False,
+          layout: str = "medium") -> dict:
     screen = {
-        "fitted": True, "rotate": False, "bgr": False, "screen_type": "hd_kiosk" if surface == "kiosk" else "st7735s",
-        "touch_type": "none", "screen_size_inches": None, "layout_size": None,
+        "fitted": True, "rotate": False, "bgr": False,
+        "screen_type": "hd_kiosk" if surface == "kiosk" else "ili9341_320x240",
+        "screen_layout": None if surface == "kiosk" else layout,
+        "touch_type": "none",
         "always_show_controls": False, "volume_scope": "current", "mute_scope": "current",
     }
     if surface is not None:
@@ -105,10 +112,12 @@ def _body(surface: str | None, *, hd_fields: bool = True, panel_power_off: bool 
     return {
         "ok": True,
         "screen": screen,
-        "supported": [{"key": "st7735s", "text": "ST7735S", "default_inches": 1.8},
-                      {"key": "hd_kiosk", "text": "HD touchscreen", "default_inches": 7.0}],
+        "supported": [
+            {"key": "st7735s_160x128", "text": "ST7735S", "layouts": _LAYOUTS[:1], "default_layout": "tiny"},
+            {"key": "ili9341_320x240", "text": "ILI9341", "layouts": _LAYOUTS, "default_layout": "medium"},
+            {"key": "hd_kiosk", "text": "HD touchscreen", "layouts": [], "default_layout": None},
+        ],
         "supported_touch": [{"key": "none", "text": "None"}],
-        "layout_sizes": [],
         "runtime": {"backend": "noop" if surface == "kiosk" else "adafruit_st7735s"},
     }
 
@@ -139,16 +148,16 @@ class TestDialCardSurface:
         assert _visible(page, "dial-screen-sleep-row")
         assert page.locator(".dial-card .dial-screen-brightness").input_value() == "45"
         assert page.locator(".dial-card .dial-screen-sleep").input_value() == "900"
-        for cls in ("dial-screen-rotate-row", "dial-screen-bgr-row", "dial-screen-size-row",
-                    "dial-screen-layout-row", "dial-screen-touch-row", "dial-screen-controls-row",
-                    "dial-screen-layout-note", "dial-screen-touch-warning"):
+        for cls in ("dial-screen-rotate-row", "dial-screen-bgr-row",
+                    "dial-screen-layout-row", "dial-screen-touch-row", "dial-screen-controls-row"):
             assert not _visible(page, cls), cls
         expect(page.locator('.dial-card [data-dial-action="show-screen"]')).to_be_hidden()
 
     def test_spi_dial_is_unchanged(self, page: "Page", dial_url: str):
         _open_dials(page, dial_url, _body("spi"))
         assert _visible(page, "dial-screen-rotate-row")
-        assert _visible(page, "dial-screen-size-row")
+        assert _visible(page, "dial-screen-layout-row")
+        assert page.locator(".dial-card .dial-screen-layout").input_value() == "medium"
         assert _visible(page, "dial-screen-controls-row")
         assert not _visible(page, "dial-screen-brightness-row")
         assert not _visible(page, "dial-screen-sleep-row")
@@ -159,6 +168,31 @@ class TestDialCardSurface:
         assert _visible(page, "dial-screen-rotate-row")
         assert not _visible(page, "dial-screen-brightness-row")
         expect(page.locator('.dial-card [data-dial-action="show-screen"]')).to_be_visible()
+
+    def test_a_type_offering_one_layout_hides_the_layout_row(self, page: "Page", dial_url: str):
+        body = _body("spi")
+        body["screen"]["screen_type"] = "st7735s_160x128"
+        body["screen"]["screen_layout"] = "tiny"
+        _open_dials(page, dial_url, body)
+        assert not _visible(page, "dial-screen-layout-row")
+
+    def test_the_tiny_layout_hides_always_show_controls(self, page: "Page", dial_url: str):
+        _open_dials(page, dial_url, _body("spi", layout="tiny"))
+        assert _visible(page, "dial-screen-layout-row")
+        assert not _visible(page, "dial-screen-controls-row")
+        page.locator(".dial-card .dial-screen-layout").select_option("small")
+        page.wait_for_timeout(300)
+        assert _visible(page, "dial-screen-controls-row")
+
+    def test_a_layout_choice_is_sent_and_a_type_change_sends_null(self, page: "Page", dial_url: str):
+        _open_dials(page, dial_url, _body("spi"))
+        page.locator(".dial-card .dial-screen-layout").select_option("large")
+        page.wait_for_timeout(300)
+        assert _POSTS[-1]["screen"]["screen_layout"] == "large"
+        page.locator(".dial-card .dial-screen-type").select_option("st7735s_160x128")
+        page.wait_for_timeout(300)
+        assert _POSTS[-1]["screen"]["screen_type"] == "st7735s_160x128"
+        assert _POSTS[-1]["screen"]["screen_layout"] is None
 
     def test_kiosk_save_sends_hd_fields(self, page: "Page", dial_url: str):
         _open_dials(page, dial_url, _body("kiosk"))

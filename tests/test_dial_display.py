@@ -62,7 +62,7 @@ from dial_test_support import (
     set_focus_pending,
 )
 from dial_display_test_support import _REPLAY_AID, _fold, _poll_with_artwork, _view, idle_display
-from dial_test_support import metrics_at  # noqa: E402
+from dial_test_support import TEST_PROFILE_KEY, metrics_at  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # A change of the now-playing line asks for a repaint.
@@ -147,7 +147,7 @@ class TestArtworkRendering:
         display.enable()
         fb.displayed.clear()
 
-        fake_image = Image.new("RGB", (128, 160))
+        fake_image = Image.new("RGB", (fb.width, fb.height))
         with patch("dial_test_support.fetch_target_status", return_value=_status_result(track_id=_track_id())), \
              patch("dial_artwork.default_fetch_artwork", return_value=(b"jpegdata", "")) as mock_fetch_art, \
              patch("dial_display_fold.decode_artwork", return_value=fake_image) as mock_decode, \
@@ -189,7 +189,7 @@ class TestArtworkRendering:
         t = _target()
         display, fb, gt = make_display(targets=[t])
         display.enable()
-        fake_image = Image.new("RGB", (128, 160))
+        fake_image = Image.new("RGB", (fb.width, fb.height))
         with patch("dial_test_support.fetch_target_status", return_value=_status_result(track_id=_track_id())),              patch("dial_artwork.default_fetch_artwork", return_value=(b"jpegdata", "")),              patch("dial_display_fold.decode_artwork", return_value=fake_image),              patch("dial_display_compositor.transform_artwork_for_panel", return_value=fake_image):
             display.fold_for_tests()
         held = display._core.snapshot().artwork
@@ -345,7 +345,7 @@ class TestIdleSleep:
         display, fb, gt = make_display(targets=[t])
         display.enable()
 
-        fake_image = Image.new("RGB", (128, 160))
+        fake_image = Image.new("RGB", (fb.width, fb.height))
         with patch("dial_test_support.fetch_target_status", return_value=_status_result(track_id=_track_id())), \
              patch("dial_artwork.default_fetch_artwork", return_value=(b"jpegdata", "")), \
              patch("dial_display_fold.decode_artwork", return_value=fake_image), \
@@ -476,7 +476,7 @@ class TestIdleSleep:
             display.fold_for_tests()
         assert display.get_status()["display_sleeping"] is True
 
-        status = display.update_config(DialDisplayConfig(fitted=False))
+        status = display.update_config(DialDisplayConfig(fitted=False, screen_type=TEST_PROFILE_KEY))
         assert status["display_sleeping"] is False
         assert status["display_idle_seconds"] == 0
         assert display._idle_started_at is None
@@ -765,10 +765,10 @@ class TestArtistRowFallbackRichLarge:
             result = display._effective_overlay_locked(OverlayState(visible=True))
         assert result.artist == "Real Artist"
 
-    def test_base_tier_artist_row_is_unaffected(self):
-        # make_display defaults to the base (160x128) tier -- no patch
-        # needed, this is the tier's own natural resolution.
-        display, fb, gt = make_display(targets=[])
+    def test_tiny_layout_artist_row_is_unaffected(self):
+        # The tiny layout is neither the rich nor the large tier -- no patch
+        # needed, this is its own natural resolution.
+        display, fb, gt = make_display(targets=[], screen_layout="tiny")
         display.enable()
         with display._lock:
             display.core.set_field_for_tests("now_playing", NowPlaying("svc", "", "", 50, playing=False))
@@ -892,9 +892,11 @@ class TestOverlaySetAndRepaintExecutor:
         # A playing target, not an idle one: the idle screen has its own
         # compose_idle() path with no pressed-overlay content at
         # all, so this coalescing check needs the ordinary now-playing
-        # overlay path to have a pressed zone worth asserting on.
+        # overlay path to have a pressed zone worth asserting on. The tiny
+        # layout, because a round layout animates a shown overlay in over
+        # many frames and this counts repaints.
         t = _target()
-        display, fb, gt = make_display(targets=[t])
+        display, fb, gt = make_display(targets=[t], screen_layout="tiny")
         display.enable()
         _poll_with_artwork(display, fb)
         # Start the coalescing measurement from a clean slate: the poll
@@ -947,7 +949,7 @@ class TestOverlaySetAndRepaintExecutor:
         display.set_overlay(OverlayState(visible=True))
         display.set_pressed(TouchZone.UP)
 
-        fake_image = Image.new("RGB", (128, 160))
+        fake_image = Image.new("RGB", (fb.width, fb.height))
         with patch("dial_test_support.fetch_target_status",
                    return_value=_status_result(track_id=_track_id())), \
              patch("dial_artwork.default_fetch_artwork", return_value=(b"jpegdata", "")), \
@@ -1579,7 +1581,7 @@ class TestArtworkLogging:
         only the short artwork key: the URL is never stored on the display
         (the cache-reuse key is a hash), nor held by the core."""
         display, result = _artwork_display()
-        fake_image = Image.new("RGB", (128, 160))
+        fake_image = Image.new("RGB", (320, 240))
         with patch("dial_test_support.fetch_target_status", return_value=result), \
                 caplog.at_level(logging.DEBUG):
             with patch("dial_artwork.default_fetch_artwork", return_value=(None, "timeout")):

@@ -42,12 +42,11 @@ from dial_config import (
 from dial_display_profiles import (
     DEFAULT_PROFILE_KEY,
     UnknownDisplayProfileError,
+    effective_layout,
     get_profile,
-    layout_context_for,
-    layout_size_options,
     list_profiles,
+    panel_layout_for,
 )
-from dial_layout_metrics import metrics_for
 from dial_touch_controllers import list_controllers
 
 import dial_admin
@@ -64,40 +63,12 @@ _TOUCH_RESTART_COOLDOWN_SECONDS = 60
 def _profile_for(display_cfg):
     """Resolve *display_cfg*'s screen_type to a DisplayProfile, falling back
     to the default profile for an unresolvable key — the same fallback
-    layout_context_for() and the display manager use, so the layout sizes
-    this reports always match what the display would actually offer."""
+    panel_layout_for() and the display manager use, so the layouts this
+    reports always match what the display would actually offer."""
     try:
         return get_profile(display_cfg.screen_type)
     except UnknownDisplayProfileError:
         return get_profile(DEFAULT_PROFILE_KEY)
-
-
-def _layout_report_for(display_cfg) -> dict:
-    """What *display_cfg*'s screen_type, screen_size_inches and layout_size
-    resolve to: the logical size the display composes and hit-tests at, the
-    physical panel size it resamples to, and the content tier and touch-
-    target assessment for that combination. Computed from the persisted
-    configuration (not the open backend), so the answer is available before
-    a panel is fitted or open — the display manager's own
-    layout_context_for()/metrics_for() pair, applied here to the request's
-    own config snapshot. Pure and lock-free: a few multiplications on that
-    snapshot. Never raises: an unknown screen_type resolves to the default
-    profile inside layout_context_for()."""
-    ctx = layout_context_for(display_cfg)
-    m = metrics_for(
-        ctx.logical_width, ctx.logical_height,
-        mm_per_px=ctx.mm_per_px, size_chosen=ctx.size_chosen,
-    )
-    return {
-        "logical_width": ctx.logical_width,
-        "logical_height": ctx.logical_height,
-        "physical_width": ctx.physical_width,
-        "physical_height": ctx.physical_height,
-        "resampled": ctx.resamples,
-        "size_chosen": ctx.size_chosen,
-        "content_tier": m.content_tier,
-        "touch_short": m.touch_short,
-    }
 
 
 def _scope_report_for(display_cfg) -> dict:
@@ -115,8 +86,14 @@ def _scope_report_for(display_cfg) -> dict:
 
 def screen_report(display) -> dict:
     """The `screen` object the screen-settings replies carry for *display*
-    (a DialDisplayConfig)."""
-    return {**display_settings(display), 'surface': _profile_for(display).surface}
+    (a DialDisplayConfig). screen_layout is the layout in force, never the
+    stored null, except on a screen type that offers none, where it is null."""
+    profile = _profile_for(display)
+    report = display_settings(display)
+    report['screen_layout'] = (
+        effective_layout(profile, display.screen_layout) if profile.layouts else None
+    )
+    return {**report, 'surface': profile.surface}
 
 
 class NoOpDisplayStatusProvider:
@@ -234,7 +211,7 @@ class ScreenSettingsService:
         if self._touch_source is not None:
             try:
                 self._touch_source.display_config_changed(
-                    new_display.rotate, layout=layout_context_for(new_display),
+                    new_display.rotate, layout=panel_layout_for(new_display),
                 )
             except Exception as e:
                 logging.warning("dial touch: remap failed (%s)", e)
@@ -279,8 +256,6 @@ class ScreenSettingsService:
                 'ok':      False,
                 'error':   'screen_apply_failed',
                 'screen':  screen_report(cfg.display),
-                'layout_sizes': layout_size_options(_profile_for(cfg.display)),
-                'layout': _layout_report_for(cfg.display),
                 'scope': _scope_report_for(cfg.display),
                 'runtime': runtime,
             }
@@ -296,11 +271,11 @@ class ScreenSettingsService:
 
         logging.info(
             "screen settings updated: fitted=%s rotate=%s screen_type=%s bgr=%s "
-            "touch_type=%s always_show_controls=%s screen_size_inches=%s layout_size=%s "
+            "touch_type=%s always_show_controls=%s screen_layout=%s "
             "poll_interval_s=%s sleep_after_s=%s brightness=%s panel_power_off=%s",
             new_display.fitted, new_display.rotate, new_display.screen_type,
             new_display.bgr, new_display.touch_type, new_display.always_show_controls,
-            new_display.screen_size_inches, new_display.layout_size,
+            new_display.screen_layout,
             new_display.poll_interval_s, new_display.sleep_after_s,
             new_display.brightness, new_display.panel_power_off,
         )
@@ -322,8 +297,6 @@ class ScreenSettingsService:
         response = {
             'ok':               True,
             'screen':           screen_report(new_cfg.display),
-            'layout_sizes':     layout_size_options(_profile_for(new_cfg.display)),
-            'layout':           _layout_report_for(new_cfg.display),
             'scope':            _scope_report_for(new_cfg.display),
             'runtime':          runtime,
             'restart_required': touch_type_changed,
@@ -342,8 +315,6 @@ class ScreenSettingsService:
             'screen':         screen_report(cfg.display),
             'supported':      list_profiles(),
             'supported_touch': list_controllers(),
-            'layout_sizes':   layout_size_options(_profile_for(cfg.display)),
-            'layout':         _layout_report_for(cfg.display),
             'scope':          _scope_report_for(cfg.display),
             'runtime':        runtime,
         }

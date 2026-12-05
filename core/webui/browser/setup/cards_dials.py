@@ -247,17 +247,10 @@ def _dial_card_html(
                     <select class="dial-screen-type" data-dial-action="save-screen" disabled></select>
                   </div>
                   <p class="dial-screen-hd-note dial-screen-ctl-row" style="display:none;margin:0.25rem 0 0;font-size:0.85em;color:var(--color-text-secondary,#888);">Needs the HD kiosk install; see the HD dial guide.</p>
-                  <div class="dial-screen-size-row dial-screen-ctl-row" style="display:none;align-items:center;gap:0.5rem;margin-top:0.5rem;">
-                    <span>Screen Size (inches):</span>
-                    <input type="number" class="dial-screen-size" step="0.1" min="0.5" max="20"
-                           data-dial-action="save-screen" disabled style="width:5rem;">
-                  </div>
                   <div class="dial-screen-layout-row dial-screen-ctl-row" style="display:none;align-items:center;gap:0.5rem;margin-top:0.5rem;">
-                    <span>Layout Size:</span>
+                    <span>Layout:</span>
                     <select class="dial-screen-layout" data-dial-action="save-screen" disabled></select>
                   </div>
-                  <p class="dial-screen-layout-note dial-screen-ctl-row" style="display:none;margin:0.25rem 0 0;font-size:0.85em;color:var(--color-text-secondary,#888);"></p>
-                  <p class="dial-screen-touch-warning dial-screen-ctl-row" style="display:none;margin:0.25rem 0 0;font-size:0.85em;color:var(--color-warning,#c98a00);"></p>
                   <div class="dial-screen-touch-row dial-screen-ctl-row" style="display:none;align-items:center;gap:0.5rem;margin-top:0.5rem;">
                     <span>Touch Panel:</span>
                     <select class="dial-screen-touch" data-dial-action="save-screen" disabled></select>

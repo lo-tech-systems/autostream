@@ -25,36 +25,82 @@ import dial_network
 import dial_peer_view
 from dial_config import DialDisplayConfig
 from dial_display import WARNING_DESCRIPTORS, DialDisplay
-from dial_display_profiles import DEFAULT_PROFILE_KEY, get_profile, mm_per_px_for_size
-from dial_layout_metrics import ROUND_PROPORTIONS, metrics_for
+from dial_display_profiles import effective_layout, get_profile, mm_per_px_for_profile
+from dial_layout_metrics import (
+    CONTENT_BASE,
+    CONTENT_COMPACT,
+    CONTENT_LARGE,
+    CONTENT_RICH,
+    LARGE_MIN_SHORT_SIDE_PX,
+    RICH_MIN_SHORT_SIDE_PX,
+    TOUCH_SHORT_BELOW_BAND_MM,
+    metrics_for,
+    metrics_for_tier,
+)
 from dial_mdns import PlayingTarget
 from dial_warnings import WarningManager
+
+# The tier ladder the classic layout was chosen by, kept here for the tests
+# that still pin that layout's drawing: compact by physical size, then
+# base/rich/large by the short side, with the density-unknown and
+# touch-short vetoes. The product no longer resolves a tier this way (a
+# layout is chosen), so only metrics_at() and legacy_metrics_for() use it.
+COMPACT_MAX_SHORT_SIDE_MM = 27.0
+
+
+def legacy_tier(width: int, height: int, mm_per_px, size_chosen: bool = False) -> str:
+    """The content tier the classic ladder picked for a *width* x *height*
+    panel of pixel pitch *mm_per_px* (None: unknown)."""
+    short = min(width, height)
+    band_mm = (height // 4) * mm_per_px if mm_per_px is not None else None
+    touch_short = band_mm is not None and band_mm < TOUCH_SHORT_BELOW_BAND_MM
+    short_mm = short * mm_per_px if mm_per_px is not None else None
+    if short_mm is not None and short_mm <= COMPACT_MAX_SHORT_SIDE_MM:
+        tier = CONTENT_COMPACT
+    elif short >= LARGE_MIN_SHORT_SIDE_PX:
+        tier = CONTENT_LARGE
+    elif short >= RICH_MIN_SHORT_SIDE_PX:
+        tier = CONTENT_RICH
+    else:
+        tier = CONTENT_BASE
+    if tier not in (CONTENT_BASE, CONTENT_COMPACT) and mm_per_px is None:
+        tier = CONTENT_BASE
+    if tier not in (CONTENT_BASE, CONTENT_COMPACT) and touch_short and not size_chosen:
+        tier = CONTENT_BASE
+    return tier
+
+
+def legacy_metrics_for(width, height, mm_per_px=None, *, size_chosen=False, proportions=None):
+    """metrics_for() as it was before a layout was chosen: the tier comes
+    from legacy_tier(), so a test can still build the classic layout's
+    metrics (until that layout is removed) or a tier by panel size."""
+    return metrics_for_tier(
+        width, height, legacy_tier(width, height, mm_per_px, size_chosen), mm_per_px, proportions,
+    )
+
 
 def metrics_at(*args):
     """The LayoutMetrics a test draws or hit-tests with, in two forms.
 
-    metrics_at(profile_key, layout=None): the profile's native size and the
-    density its default diagonal gives it.
+    metrics_at(profile_key, layout=None): the profile's native size and
+    density, in *layout* or the profile's default layout.
     metrics_at(width, height, mm_per_px, layout=None): a panel the test
-    builds itself; mm_per_px None is a panel of unknown density.
-
-    *layout* is None or a round layout's key ("small", "medium", "large"),
-    which sets the round tier's proportions. None and "medium" are the same
-    and give exactly what metrics_for(width, height, mm_per_px) always gave:
-    the round tier at medium proportions where the panel is round-capable,
-    the compact or base tier otherwise (the proportions are ignored there).
-    Any other layout raises ValueError."""
+    builds itself. With a *layout* ("tiny", "small", "medium" or "large")
+    that is metrics_for() exactly; with None the tier is the one the classic
+    ladder picks for the size and density (legacy_tier), so a test of the
+    classic layout can say mm_per_px None for a panel of unknown density."""
     if isinstance(args[0], str):
         profile = get_profile(args[0])
-        width, height = profile.width, profile.height
-        mm_per_px = mm_per_px_for_size(profile.default_diagonal_inches, width, height)
         layout = args[1] if len(args) > 1 else None
-    else:
-        width, height, mm_per_px, *rest = args
-        layout = rest[0] if rest else None
-    if layout is not None and layout not in ROUND_PROPORTIONS:
-        raise ValueError(f"unknown layout {layout!r}")
-    return metrics_for(width, height, mm_per_px, proportions=layout)
+        return metrics_for(
+            profile.width, profile.height, effective_layout(profile, layout),
+            mm_per_px_for_profile(profile),
+        )
+    width, height, mm_per_px, *rest = args
+    layout = rest[0] if rest else None
+    if layout is None:
+        return legacy_metrics_for(width, height, mm_per_px)
+    return metrics_for(width, height, layout, mm_per_px)
 
 
 # The built-in warning descriptors by id.
@@ -179,10 +225,15 @@ def _repeat_obj(**overrides) -> dict:
     return base
 
 
+# The panel the display tests run on unless one says otherwise: the 2.8 inch
+# 320x240 ILI9341, in its default (Medium) layout.
+TEST_PROFILE_KEY = "ili9341_320x240"
+
+
 class FakeBackend:
     name = "fake"
-    width = 128
-    height = 160
+    width = 320
+    height = 240
 
     def __init__(self, fail_open=False, fail_display=False, fail_sleep=False):
         self.fail_open = fail_open
@@ -487,8 +538,8 @@ class StatusBridge:
 
 
 def make_display(
-    fitted=True, rotate=False, bgr=False, screen_type=DEFAULT_PROFILE_KEY,
-    always_show_controls=False, screen_size_inches=None, layout_size=None,
+    fitted=True, rotate=False, bgr=False, screen_type=TEST_PROFILE_KEY,
+    always_show_controls=False, screen_layout=None,
     targets=None, backend=None,
     get_targets=None,
     get_roster=None,
@@ -500,8 +551,7 @@ def make_display(
 ) -> tuple[DialDisplay, FakeBackend, MagicMock]:
     cfg = DialDisplayConfig(
         fitted=fitted, rotate=rotate, bgr=bgr, screen_type=screen_type,
-        always_show_controls=always_show_controls, screen_size_inches=screen_size_inches,
-        layout_size=layout_size,
+        always_show_controls=always_show_controls, screen_layout=screen_layout,
     )
     fb = backend or FakeBackend()
     gt = get_targets or MagicMock(return_value=targets or [])
