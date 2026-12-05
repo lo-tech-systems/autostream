@@ -32,8 +32,8 @@ the Bluetooth input adds and how late the source may run before a gap. The
 ALSA ring is requested a few periods larger than the target so writes have
 somewhere to land; if the device negotiates a smaller ring, the target is
 clamped to what fits and the effective value is logged (never surfaced to
-callers). A ``set_buffer_ms()`` call takes effect on the next (re)open (a
-rate change or startup), never by force-reopening a stream in progress.
+callers). A ``set_buffer_ms()`` call takes effect on the next wake: the
+playback is reopened at the new size, which costs a moment of silence.
 
 ``python3-alsaaudio`` is imported lazily (inside ``start()``, not at module
 import time) because dev machines and the WSL test runner do not have it
@@ -214,6 +214,9 @@ class LoopbackPump:
         self._pin_recovery_log = loop_mod.RecoveryLog("bluetooth loopback playback open")
 
         self._geometry: Optional[feed_mod.Geometry] = None
+        # The buffer the playback is open at; set_buffer_ms() changes only
+        # the configured one, and the next wake reopens to match.
+        self._open_buffer_ms: Optional[int] = None
         self._feed: Optional[feed_mod.FeedMachine] = None
         self._next_sleep = period_frames / float(rate or DEFAULT_RATE)
         self._pump_error: Optional[str] = None
@@ -247,9 +250,10 @@ class LoopbackPump:
                 self._capture_rate = rate
 
     def set_buffer_ms(self, buffer_ms: int) -> None:
-        """Update the configured audio buffer (thread-safe). Takes effect on
-        the playback PCM's *next* (re)open — a stream already in progress is
-        never force-reopened to pick this up."""
+        """Update the configured audio buffer (thread-safe). The pump thread
+        reopens the playback at the new size on its next wake, playing or
+        not; the source's clock is unchanged, so the servo keeps what it has
+        learned."""
         with self._lock:
             self._buffer_ms = buffer_ms
 
@@ -474,6 +478,7 @@ class LoopbackPump:
         except Exception as e:
             logger.debug("bluetooth pump: loopback prefill failed: %s", e)
         self._install_geometry(geometry)
+        self._open_buffer_ms = buffer_ms
         return pcm
 
     def _install_geometry(self, geometry: feed_mod.Geometry) -> None:
@@ -509,16 +514,8 @@ class LoopbackPump:
             "bluetooth pump: reopening loopback playback at %d Hz (was %d Hz)",
             rate, self._playback_rate,
         )
-        try:
-            self._playback_pcm.close()
-        except Exception:
-            pass
         self._rate = rate
-        playback = self._open_playback(self._alsaaudio)
-        with self._lock:
-            self._playback_pcm = playback
-            if playback is not None:
-                self._playback_rate = rate
+        self._reopen_playback()
         # The control's unit means something else at the new rate: start
         # the servo over and forget what this device taught it.
         self._servo.reset()
@@ -529,6 +526,33 @@ class LoopbackPump:
         if device is not None:
             self._servo_seed.pop(device, None)
         self._seed_device = None
+
+    def _maybe_apply_buffer(self) -> None:
+        """Reopen the playback when the configured buffer differs from the
+        one it is open at. The feed waits for audio again behind a fade and
+        opens a start-up catch-up window; the servo is held through it and
+        keeps its integrator and the seeds."""
+        with self._lock:
+            wanted = self._buffer_ms
+        if wanted == self._open_buffer_ms:
+            return
+        logger.info("bluetooth pump: buffer changed to %d ms (was %d ms); reopening the "
+                    "loopback playback", wanted, self._open_buffer_ms)
+        self._servo.hold()
+        self._reopen_playback()
+
+    def _reopen_playback(self) -> None:
+        """Close the playback and open it again at ``self._rate`` and the
+        configured buffer; None from the open leaves the pin retry to it."""
+        try:
+            self._playback_pcm.close()
+        except Exception:
+            pass
+        playback = self._open_playback(self._alsaaudio)
+        with self._lock:
+            self._playback_pcm = playback
+            if playback is not None:
+                self._playback_rate = self._rate
 
     # ---- the capture ----
 
@@ -783,6 +807,10 @@ class LoopbackPump:
         self._next_sleep = self._period_frames / float(self._rate or DEFAULT_RATE)
         if self._playback_pcm is None:
             self._retry_playback()
+            self._publish()
+            return
+        self._maybe_apply_buffer()
+        if self._playback_pcm is None:
             self._publish()
             return
 

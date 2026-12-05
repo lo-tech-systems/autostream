@@ -369,7 +369,7 @@ class BluetoothStateMachine:
 
     def set_buffer_change_callback(self, cb: Callable[[int], None]) -> None:
         """*cb(buffer_ms)* fires whenever the configured audio buffer
-        changes, so the pump can be told to apply it on its next (re)open."""
+        changes, so the pump can apply it (on its next wake)."""
         self._on_buffer_change = cb
 
     def attach_pump(self, pump) -> None:
@@ -606,9 +606,10 @@ class BluetoothStateMachine:
         Returns None on success, else the pinned error: invalid_request
         (empty or unknown keys), invalid_buffer_ms, invalid_always_discoverable.
 
-        A new buffer reaches the pump on its next (re)open. A change of the
-        always-discoverable option is written to the adapter at once when
-        no pairing window is open; otherwise the window's close applies it.
+        A new buffer reaches the pump, which applies it on its next wake. A
+        change of the always-discoverable option is written to the adapter
+        at once when no pairing window is open; otherwise the window's close
+        applies it.
         """
         self._assert_on_loop()
         if not isinstance(changes, dict) or not changes or set(changes) - CONFIGURE_KEYS:

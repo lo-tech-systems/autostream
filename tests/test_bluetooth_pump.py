@@ -646,11 +646,50 @@ class TestPlaybackRing:
 
 
 class TestSetBufferMs:
-    def test_set_buffer_ms_does_not_reopen_playback_immediately(self):
+    """The setting applies on the pump thread's next wake: the playback is
+    reopened at the new size, the feed waits for audio again, and the servo
+    is held with its integrator and the per-device seeds kept."""
+
+    def test_set_buffer_ms_does_not_reopen_playback_on_the_callers_thread(self):
         pump, fake, _ = _make_pump()
         pump.set_buffer_ms(500)
         assert fake.playbacks()[0].closed is False
         assert len(fake.playbacks()) == 1
+
+    def test_the_next_wake_reopens_at_the_new_size(self):
+        pump, fake, _ = _make_pump()
+        pump.set_buffer_ms(300)
+        pump._step()
+        original, new = fake.playbacks()
+        assert original.closed is True
+        assert pump._playback_pcm is new
+        assert pump._geometry.target_frames == 13230 and new.fill == 13230
+        assert pump.status()["target_ms"] == 300
+
+    def test_an_unchanged_value_does_not_reopen(self):
+        pump, fake, _ = _make_pump()
+        pump.set_buffer_ms(pump_mod.DEFAULT_BUFFER_MS)
+        pump._step()
+        assert len(fake.playbacks()) == 1
+
+    def test_a_change_while_playing_holds_the_servo_and_keeps_the_seeds(self):
+        pump, fake, clock, _ = _servo_pump()
+        fake.sources[DEV_A] = _streaming_source()
+        pump.set_active_source(DEV_A)
+        _run(pump, clock, 1.0)
+        assert pump._servo.state == servo_mod.SERVO_TRACKING
+        pump._servo._integrator = 42.0
+        pump._servo_seed[DEV_B] = 17.0
+        pump.set_buffer_ms(300)
+        pump._step()
+        assert pump._servo.state == servo_mod.SERVO_HOLD
+        assert pump._servo.integrator == 42.0
+        assert pump._servo_seed == {DEV_B: 17.0}
+        # The same wake read the source again: audio, behind a start-up window.
+        assert pump._feed.catchup is not None and not pump._feed.catchup.after_stall
+        _run(pump, clock, 1.0)
+        assert pump._servo.state == servo_mod.SERVO_TRACKING
+        assert pump._servo.integrator == pytest.approx(42.0, abs=0.5)
 
     def test_set_buffer_ms_takes_effect_on_next_rate_triggered_reopen(self):
         pump, fake, _ = _make_pump()
