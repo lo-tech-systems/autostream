@@ -2,11 +2,8 @@ var pageData = (function () {
   try { return JSON.parse(document.getElementById('page-data').textContent); }
   catch (e) { return {}; }
 })();
-        var btServicesEnabled = pageData.bt_services_enabled;
-        var btOnboardEnabled = pageData.bt_onboard_enabled;
+        // The pairing script, when it is on the page, has declared this already.
         if (typeof btPaired === 'undefined') var btPaired = pageData.bt_paired;
-        if (typeof _btLinkState === 'undefined') var _btLinkState = pageData.bt_link_state;
-        window._btLastStatus = pageData.bt_status;
         window._btUiText = pageData.bt_ui_text;
 
         // Cross-input exclusivity over the wired inputs' device selects (input
@@ -210,47 +207,34 @@ var pageData = (function () {
           _btBufferSet(Math.max(lim.min, Math.min(lim.max, next)));
         }
 
+        // The card shows the status reply's ui object as given: the server
+        // decides every text and switch state, the same way it renders them.
         function _btApplyStatus(body) {
-          if (!body) return;
-          btServicesEnabled = !!body.services_enabled;
-          btOnboardEnabled = !!body.onboard_enabled;
-          var daemon = body.daemon || null;
-          window._btLastStatus = daemon;
-          var ui = body.ui || null;
-          window._btUiText = (ui && ui.bt_input_text) || 'Not Connected';
-          btPaired = !!(daemon && daemon.paired);
-          _btLinkState = (daemon && daemon.link) || 'disconnected';
-          var adapterPresent = !!(daemon && daemon.adapter_present);
-
+          var ui = body && body.ui;
+          if (!ui) return;
+          window._btUiText = ui.bt_input_text;
+          btPaired = ui.forget_visible;
           var adapterRow = document.getElementById('btAdapterRow');
-          if (adapterRow) {
-            var kind = daemon && daemon.adapter_kind;
-            var noAdapter = body.onboard_refused
-              ? 'No Bluetooth adapter found \u2014 plug in a USB adapter.'
-              : 'No Bluetooth adapter found \u2014 plug in a USB adapter, or enable the onboard device below.';
-            var text = !adapterPresent
-              ? noAdapter
-              : (kind === 'usb' ? 'USB adapter' : (kind === 'onboard' ? 'Onboard' : 'Detected'));
-            adapterRow.textContent = 'Adapter: ' + text;
-          }
+          if (adapterRow) adapterRow.textContent = ui.adapter_text;
           var onboardToggle = document.getElementById('btOnboardToggle');
           if (onboardToggle) {
-            onboardToggle.checked = btOnboardEnabled;
-            // Where the board refuses the onboard radio it can only be turned off.
-            onboardToggle.disabled = !btServicesEnabled || (!!body.onboard_refused && !btOnboardEnabled);
+            onboardToggle.checked = ui.onboard_checked;
+            onboardToggle.disabled = ui.onboard_locked;
           }
           var gatedRow = document.getElementById('btAdapterGatedRow');
           if (gatedRow) {
-            gatedRow.style.opacity = adapterPresent ? '' : '0.4';
-            gatedRow.style.pointerEvents = adapterPresent ? '' : 'none';
+            gatedRow.style.opacity = ui.controls_enabled ? '' : '0.4';
+            gatedRow.style.pointerEvents = ui.controls_enabled ? '' : 'none';
           }
           var pairedRow = document.getElementById('btPairedRow');
-          if (pairedRow) pairedRow.textContent = (ui && ui.paired_text) || 'No device paired';
+          if (pairedRow) pairedRow.textContent = ui.paired_text;
           var forgetBtn = document.getElementById('btnBtForget');
-          if (forgetBtn) forgetBtn.style.display = btPaired ? '' : 'none';
+          if (forgetBtn) forgetBtn.style.display = ui.forget_visible ? '' : 'none';
+          // Without a daemon status the switch is left as it is, and while a
+          // change is in flight the poll leaves it alone.
           var discoverableToggle = document.getElementById('btAlwaysDiscoverableToggle');
-          if (discoverableToggle && daemon && !_btDiscoverablePending) {
-            discoverableToggle.checked = daemon.always_discoverable === true;
+          if (discoverableToggle && typeof ui.discoverable_on === 'boolean' && !_btDiscoverablePending) {
+            discoverableToggle.checked = ui.discoverable_on;
           }
 
           // Input 3's summary carries the Bluetooth device or connection state.

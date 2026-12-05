@@ -46,9 +46,6 @@ class SetupCtx:
     parsed: object
     monitor_devices: list
     bt_enabled: bool
-    bt_status: Optional[dict]
-    bt_services_on: bool
-    bt_onboard_on: bool
     bt_buffer_ms: int
     bt_view: dict
     bt_memory_note: str

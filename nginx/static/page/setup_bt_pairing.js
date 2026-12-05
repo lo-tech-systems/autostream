@@ -9,7 +9,6 @@ var pageData = (function () {
         // and confirms it with the button.
         var _BT = pageData.bt_pairing_names;
         var btPaired = pageData.bt_paired;
-        var _btLinkState = pageData.bt_link_state;
         var _btSelectedMac = null;
         var _btDevices = [];
         var _btWindowState = _BT.WINDOW_IDLE;
@@ -256,8 +255,6 @@ var pageData = (function () {
             if (titleEl) titleEl.textContent = 'Paired';
             if (msgEl) msgEl.textContent = message;
             if (errEl) errEl.style.display = 'none';
-            btPaired = true;
-            _btLinkState = 'connected';
             _btRefreshLinkStatus();
             if (okBtn) { okBtn.style.display = ''; okBtn.textContent = 'Done'; okBtn.onclick = closeBtPairingModal; }
           } else {
@@ -275,8 +272,6 @@ var pageData = (function () {
         async function _btForgetCurrent() {
           if (!window.confirm('Forget the currently paired Bluetooth device?')) return;
           var res = await _btPost('/api/bluetooth/forget', {});
-          btPaired = false;
-          _btLinkState = 'disconnected';
           _btRefreshLinkStatus();
           closeBtPairingModal();
           var busyText = _btBusyText(res.body);

@@ -99,8 +99,8 @@ ISLAND_KEYS = {
     "hostname_changed": {"redirect_url"},
     "auth": set(),
     "setup": {
-        "app_version", "icons", "bt_paired", "bt_link_state", "bt_services_enabled",
-        "bt_onboard_enabled", "bt_memory_note", "bt_status", "bt_ui_text", "sd_health", "missing_rate_texts",
+        "app_version", "icons", "bt_paired", "bt_memory_note", "bt_ui_text", "sd_health",
+        "missing_rate_texts",
         "input_indices", "bluetooth_input_index", "legacy_input_fields", "input_disabled_text",
     },
 }
@@ -277,8 +277,7 @@ def test_the_setup_island_holds_the_values_the_old_substitutions_did():
     }
     assert island["input_disabled_text"] == {"1": "Not configured"}
     assert island["app_version"] == "2.0.0"
-    assert island["bt_link_state"] == "disconnected"
-    assert island["bt_status"] is None
+    assert "bt_link_state" not in island and "bt_status" not in island
     assert isinstance(island["bt_paired"], bool) and isinstance(island["sd_health"], dict)
 
 
@@ -292,7 +291,7 @@ def test_the_setup_island_and_scripts_follow_the_bluetooth_state():
     from webui.browser.setup.cards_bluetooth import BLUETOOTH_PAIRING_NAMES  # noqa: PLC0415
     assert island["bt_pairing_names"] == BLUETOOTH_PAIRING_NAMES
     assert "bt_pairing_names" not in _source_text.page_data(plain)
-    assert island["bt_status"]["adapter_present"] is True
-    assert island["bt_services_enabled"] is True
+    assert island["bt_paired"] is False
+    assert island["bt_ui_text"] == "Not Connected"
     assert island["input_indices"] == [1, 2, 3]
     assert "input3-card-sub" in with_bt and "input3-card-sub" not in plain

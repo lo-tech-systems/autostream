@@ -220,9 +220,6 @@ def _setup_compute_bluetooth_state(state: WebUIState) -> dict:
     return {
         "bt_memory_note": bt_memory_note,
         "bt_enabled": bt_enabled,
-        "bt_status": bt_status,
-        "bt_services_on": bt_services_on,
-        "bt_onboard_on": bt_onboard_on,
         "bt_buffer_ms": bt_buffer_ms,
         "bt_view": bt_view,
     }

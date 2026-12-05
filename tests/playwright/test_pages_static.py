@@ -554,7 +554,6 @@ class TestSetup:
             page.wait_for_load_state("networkidle")
             assert page.evaluate("SETUP_INPUT_INDICES") == [1, 2, 3]
             assert page.evaluate("btPaired") is True
-            assert page.evaluate("_btLinkState") == "connected"
             assert page.evaluate("window._btUiText") == page.evaluate("pageData.bt_ui_text") == "Test Turntable"
             page.evaluate("openBtPairingModal()")
             expect(page.locator("#btPairingModal")).to_have_class(_SHOWN)
@@ -782,8 +781,73 @@ class TestSetup:
             page.goto(f"{base}/")
             page.wait_for_load_state("networkidle")
             assert page.evaluate("typeof openBtPairingModal") == "undefined"
-            assert page.evaluate("typeof btServicesEnabled") == "boolean"
+            assert page.evaluate("typeof btPaired") == "boolean"
             assert page.evaluate("window._btUiText") == page.evaluate("pageData.bt_ui_text")
+            assert errors == []
+        finally:
+            server.shutdown()
+
+    def test_the_bluetooth_card_shows_the_status_ui_as_given(self, page: "Page"):
+        from autostream_bluetooth_facts import ONBOARD_REFUSED_POWER_BOARD
+        from autostream_bluetooth_presentation import bluetooth_card_view
+
+        def view(status, refused=None):
+            return bluetooth_card_view(
+                status, services_enabled=True, onboard_enabled=False, onboard_refused=refused)
+
+        served = {"adapter_present": True, "adapter_kind": "usb",
+                  "paired": {"mac": "AA:BB:CC:DD:EE:FF", "name": "Test Turntable"},
+                  "link": "connected", "streaming": False, "scanning": False,
+                  "always_discoverable": True}
+        views = [
+            view({"adapter_present": False}, ONBOARD_REFUSED_POWER_BOARD),
+            view(served),
+            view(None),
+        ]
+        current = {"ui": views[0]}
+
+        def _status(route):
+            route.fulfill(json={
+                "ok": True, "installed": True, "services_enabled": True,
+                "onboard_enabled": False, "onboard_refused": None, "daemon": None,
+                "ui": current["ui"],
+            })
+
+        server, base = _serve_setup(bt_enabled=True, bt_status=served)
+        try:
+            errors = _watch_errors(page)
+            page.route("**/api/bluetooth/status", _status)
+            page.goto(f"{base}/")
+            page.wait_for_load_state("networkidle")
+            _open_setup_panel(page, "input3")
+            # The stub's input 3 is not enabled, which hides its rows; the
+            # rows are what this test reads.
+            page.evaluate("document.getElementById('audio3_settings').style.display = 'block'")
+            for index, shown in enumerate(views):
+                current["ui"] = shown
+                page.evaluate("_btRefreshLinkStatus()")
+                expect(page.locator("#btAdapterRow")).to_have_text(shown["adapter_text"])
+                expect(page.locator("#btPairedRow")).to_have_text(shown["paired_text"])
+                if shown["forget_visible"]:
+                    expect(page.locator("#btnBtForget")).to_be_visible()
+                else:
+                    expect(page.locator("#btnBtForget")).to_be_hidden()
+                if shown["onboard_locked"]:
+                    expect(page.locator("#btOnboardToggle")).to_be_disabled()
+                else:
+                    expect(page.locator("#btOnboardToggle")).to_be_enabled()
+                if shown["onboard_checked"]:
+                    expect(page.locator("#btOnboardToggle")).to_be_checked()
+                else:
+                    expect(page.locator("#btOnboardToggle")).not_to_be_checked()
+                expect(page.locator("#btAdapterGatedRow")).to_have_css(
+                    "opacity", "1" if shown["controls_enabled"] else "0.4")
+                assert page.evaluate("btPaired") == shown["forget_visible"]
+                assert page.evaluate("window._btUiText") == shown["bt_input_text"]
+                if index >= 1:
+                    # After the second view the switch is on, and a view with
+                    # no status leaves it as it was.
+                    expect(page.locator("#btAlwaysDiscoverableToggle")).to_be_checked()
             assert errors == []
         finally:
             server.shutdown()

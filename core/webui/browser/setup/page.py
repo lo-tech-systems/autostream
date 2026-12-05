@@ -76,9 +76,6 @@ def _setup_build_ctx(handler, state: WebUIState, auth) -> context.SetupCtx:
         parsed=parsed,
         monitor_devices=monitor_devices,
         bt_enabled=_bt_state["bt_enabled"],
-        bt_status=_bt_state["bt_status"],
-        bt_services_on=_bt_state["bt_services_on"],
-        bt_onboard_on=_bt_state["bt_onboard_on"],
         bt_buffer_ms=_bt_state["bt_buffer_ms"],
         bt_view=_bt_state["bt_view"],
         bt_memory_note=_bt_state["bt_memory_note"],
@@ -174,9 +171,6 @@ def send_setup_page(
     parsed = ctx.parsed
     monitor_devices = ctx.monitor_devices
     bt_enabled = ctx.bt_enabled
-    bt_status = ctx.bt_status
-    bt_services_on = ctx.bt_services_on
-    bt_onboard_on = ctx.bt_onboard_on
     bt_buffer_ms = ctx.bt_buffer_ms
     sd_health = ctx.sd_health
     current_hostname = ctx.current_hostname
@@ -474,11 +468,7 @@ def send_setup_page(
         "legacy_input_fields": cards_inputs.LEGACY_INPUT_FIELDS_JSON,
         "input_disabled_text": cards_inputs.DISABLED_SUMMARY_JSON,
         "bt_paired": bool(ctx.bt_view["forget_visible"]),
-        "bt_link_state": str((bt_status or {}).get("link") or "disconnected"),
-        "bt_services_enabled": bool(bt_services_on),
-        "bt_onboard_enabled": bool(bt_onboard_on),
         "bt_memory_note": ctx.bt_memory_note,
-        "bt_status": bt_status if isinstance(bt_status, dict) else None,
         "bt_ui_text": ctx.bt_view["bt_input_text"],
         "sd_health": sd_health,
         "missing_rate_texts": list(MISSING_RATE_TEXTS),

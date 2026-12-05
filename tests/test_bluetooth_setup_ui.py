@@ -478,7 +478,7 @@ class TestBluetoothStatusPollJsIsServerAuthored:
         assert "bluetooth-card-sub" not in html
 
     def test_paired_row_assigned_verbatim_from_ui(self, html):
-        assert "pairedRow.textContent = (ui && ui.paired_text) || 'No device paired';" in html
+        assert "pairedRow.textContent = ui.paired_text;" in html
 
     def test_input_card_fragment_uses_server_text(self, html):
         assert "dev = window._btUiText || 'Not Connected';" in html
@@ -827,10 +827,12 @@ class TestOnboardRadioRefusal:
         assert "can break up on the onboard radio while streaming over Wi-Fi" in html
         assert "power board" not in html
 
-    def test_status_poll_keeps_the_switch_locked_on_a_refused_board(self, tmp_path):
-        html = _SetupRenderer().render(tmp_path, bt_enabled=True, bt_services_on=True)
-        assert "onboardToggle.disabled = !btServicesEnabled || (!!body.onboard_refused && !btOnboardEnabled);" in html
-        assert "var noAdapter = body.onboard_refused" in html
+    def test_status_poll_keeps_the_switch_locked_on_a_refused_board(self):
+        js = (REPO_ROOT / "nginx" / "static" / "page" / "setup_bt_card.js").read_text(encoding="utf-8")
+        assert "onboardToggle.disabled = ui.onboard_locked;" in js
+        for gone in ("onboard_refused", "No Bluetooth adapter found", "'USB adapter'",
+                     "adapter_present", "daemon.paired"):
+            assert gone not in js, gone
 
 
 # ---------------------------------------------------------------------------
@@ -923,7 +925,7 @@ class TestAlwaysDiscoverableAndBufferText:
         js = (REPO_ROOT / "nginx" / "static" / "page" / "setup_bt_card.js").read_text(encoding="utf-8")
         assert "function btAlwaysDiscoverableChanged(checked)" in js
         assert "settingsTransact('/api/bluetooth/discoverable', {enabled: checked}" in js
-        assert "discoverableToggle.checked = daemon.always_discoverable === true;" in js
+        assert "discoverableToggle.checked = ui.discoverable_on;" in js
 
 
 class TestBootConfigReadOnce:
@@ -942,7 +944,7 @@ class TestBootConfigReadOnce:
                    create=True) as m_open:
             result = cards._setup_compute_bluetooth_state(state)
         assert [c.args[0] for c in m_open.call_args_list].count(str(cfg)) == 1
-        assert result["bt_onboard_on"] is False
+        assert result["bt_view"]["onboard_checked"] is False
         assert result["bt_view"]["onboard_help"] == (
             onboard_refused_text(ONBOARD_REFUSED_POWER_BOARD) + " Changing this restarts the appliance.")
 
@@ -969,6 +971,17 @@ def test_a_card_view_that_raises_gives_the_safe_view():
         assert cards._bluetooth_card_view(
             {"adapter_present": True}, services_enabled=True, onboard_enabled=True,
             onboard_refused=None) == safe
+
+
+def test_the_scripts_keep_no_bluetooth_state_of_their_own():
+    page = REPO_ROOT / "nginx" / "static" / "page"
+    card = (page / "setup_bt_card.js").read_text(encoding="utf-8")
+    pairing = (page / "setup_bt_pairing.js").read_text(encoding="utf-8")
+    for script in (card, pairing):
+        for name in ("_btLinkState", "_btLastStatus", "btServicesEnabled", "btOnboardEnabled",
+                     "btPaired = true", "btPaired = false"):
+            assert name not in script, name
+    assert "btPaired = ui.forget_visible;" in card
 
 
 def test_the_pairing_names_are_the_protocols():
