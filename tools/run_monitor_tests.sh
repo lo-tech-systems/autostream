@@ -75,6 +75,7 @@ SUITES=(
     "test_published||-lpthread|yes|"
     "test_id_ring||-lpthread|yes|"
     "test_command_slot||-lpthread|yes|"
+    "test_wake_word||-lpthread|yes|"
     "test_recorder_queue||-lpthread|yes|"
     "test_repeat_buffer|||no|"
     "test_repeat_transitions||-lpthread|no|"
