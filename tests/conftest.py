@@ -179,6 +179,20 @@ def _hermetic_session_flag(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def _reset_wifi_network_caches():
+    """Forget the Wi-Fi helper's long-lived adapter-detail and profile caches
+    around each test, so one test's NetworkManager answers never serve
+    another's."""
+    m = _mod("autostream_wifi_network")
+    if m is not None and hasattr(m, "clear_long_lived_caches"):
+        m.clear_long_lived_caches()
+    yield
+    m = _mod("autostream_wifi_network")
+    if m is not None and hasattr(m, "clear_long_lived_caches"):
+        m.clear_long_lived_caches()
+
+
+@pytest.fixture(autouse=True)
 def _reset_player_state():
     """Save/restore player backend registry; clear detection cache after each test."""
     m = _mod("autostream_players")

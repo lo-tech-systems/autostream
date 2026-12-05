@@ -31,6 +31,7 @@ import logging
 import os
 import tempfile
 import threading
+import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -156,6 +157,107 @@ def _pass_memo(key: tuple, kind: str, compute: Callable):
 def pass_memo(key: tuple, kind: str, compute: Callable):
     """Public form of the per-pass memo for watcher-side reads."""
     return _pass_memo(key, kind, compute)
+
+
+# ---------------------------------------------------------------------------
+# Long-lived read caches
+# ---------------------------------------------------------------------------
+#
+# Two facts change only when hardware or a profile changes, so they are kept
+# across passes:
+#   * an adapter's static NetworkManager detail (permanent MAC, product,
+#     vendor), keyed by interface name and kernel ifindex, so a re-enumerated
+#     or swapped dongle is a miss by construction;
+#   * a saved profile's mode and SSID, keyed by the name or uuid asked about,
+#     dropped on every profile write the watcher makes and after a TTL that
+#     bounds a change made behind its back.
+# Both are guarded by one lock; every thread may use them.
+
+ADAPTER_DETAIL_TTL = 60 * 60       # seconds; backstop on a cached adapter detail
+ADAPTER_DETAIL_MAX = 16            # entries; more adapters than any device has
+PROFILE_CACHE_TTL = 10 * 60        # seconds; bounds a profile edited outside the watcher
+
+_long_lived_lock = threading.Lock()
+_detail_cache: dict = {}           # (ifname, ifindex) -> (detail dict, cached_at)
+_profile_cache: dict = {}          # (ident, key) -> (value, cached_at)
+
+
+def clear_long_lived_caches() -> None:
+    """Forget every cached adapter detail and profile value."""
+    with _long_lived_lock:
+        _detail_cache.clear()
+        _profile_cache.clear()
+
+
+def invalidate_profile_cache() -> None:
+    """Forget every cached profile value (called after a profile write)."""
+    with _long_lived_lock:
+        _profile_cache.clear()
+
+
+def _now() -> float:
+    return time.monotonic()
+
+
+def _profile_value(ident: str, key: str, read: Callable) -> Optional[str]:
+    """A profile property through the profile cache.
+
+    *read* returns the property's text, or None when NetworkManager could not
+    answer; only a non-empty answer is cached.
+    """
+    now = _now()
+    with _long_lived_lock:
+        hit = _profile_cache.get((ident, key))
+        if hit is not None and now - hit[1] < PROFILE_CACHE_TTL:
+            return hit[0]
+    value = read()
+    if value:
+        with _long_lived_lock:
+            _profile_cache[(ident, key)] = (value, now)
+    return value
+
+
+def read_ifindex(ifname: str, sys_root: str = "/sys/class/net") -> Optional[int]:
+    """The kernel ifindex of *ifname*, or None when unreadable."""
+    try:
+        with open(os.path.join(sys_root, ifname, "ifindex"), "r", encoding="utf-8") as f:
+            return int(f.read().strip())
+    except (OSError, ValueError):
+        return None
+
+
+def _detail_is_complete(detail: dict, nm_state: str) -> bool:
+    """A detail worth keeping: NetworkManager knew the permanent MAC and the
+    device was ready (an early-boot or unavailable device can report a
+    placeholder that must not stick for the life of the process)."""
+    return (bool(normalise_mac(detail.get("WIFI-PROPERTIES.PERM-HW-ADDRESS")))
+            and nm_state not in ("unavailable", "unmanaged"))
+
+
+def _cached_device_detail(ifname: str, ifindex: Optional[int], nm_state: str) -> dict:
+    """``_nmcli_device_detail`` through the adapter detail cache."""
+    now = _now()
+    if ifindex is not None:
+        with _long_lived_lock:
+            hit = _detail_cache.get((ifname, ifindex))
+            if hit is not None and now - hit[1] < ADAPTER_DETAIL_TTL:
+                return hit[0]
+    detail = _nmcli_device_detail(ifname)
+    if ifindex is not None and _detail_is_complete(detail, nm_state):
+        with _long_lived_lock:
+            _detail_cache[(ifname, ifindex)] = (detail, now)
+            while len(_detail_cache) > ADAPTER_DETAIL_MAX:
+                _detail_cache.pop(min(_detail_cache, key=lambda k: _detail_cache[k][1]))
+    else:
+        logger.debug("Adapter detail for %s read fresh (not cached)", ifname)
+    return detail
+
+
+def _evict_absent_details(present: set) -> None:
+    """Drop cached details whose (ifname, ifindex) is no longer present."""
+    with _long_lived_lock:
+        for k in [k for k in _detail_cache if k not in present]:
+            del _detail_cache[k]
 
 
 # ---------------------------------------------------------------------------
@@ -670,17 +772,26 @@ def _is_supported_builtin(ifname: str, is_usb: bool, managed: bool) -> bool:
     return managed and not is_usb
 
 
-def discover_adapters(sys_root: str = "/sys/class/net") -> list[WifiAdapter]:
+def discover_adapters(sys_root: str = "/sys/class/net",
+                      ifindexes: Optional[dict] = None) -> list[WifiAdapter]:
     """Enumerate managed/available Wi-Fi adapters via NetworkManager + sysfs.
 
     NetworkManager is the source of the device list; ``/sys/class/net`` is used
-    only to determine USB backing and to provide a MAC fallback.
+    only to determine USB backing, the kernel ifindex and the current MAC.
+    The static detail (permanent MAC, product, vendor) comes from the adapter
+    detail cache, keyed by ifindex: *ifindexes* (ifname -> ifindex) when the
+    caller has just read them, otherwise sysfs is read here.
     """
     adapters: list[WifiAdapter] = []
+    present: set = set()
     for dev in _nmcli_wifi_devices():
         ifname = dev["ifname"]
         managed = dev["managed"]
-        detail = _nmcli_device_detail(ifname)
+        ifindex = (ifindexes or {}).get(ifname)
+        if ifindex is None:
+            ifindex = read_ifindex(ifname, sys_root)
+        present.add((ifname, ifindex))
+        detail = _cached_device_detail(ifname, ifindex, dev["state"])
 
         perm = normalise_mac(
             detail.get("WIFI-PROPERTIES.PERM-HW-ADDRESS")
@@ -688,7 +799,7 @@ def discover_adapters(sys_root: str = "/sys/class/net") -> list[WifiAdapter]:
         )
         if not perm:
             perm = _sys_read_mac(ifname, sys_root)
-        current = normalise_mac(detail.get("GENERAL.HWADDR")) or _sys_read_mac(ifname, sys_root)
+        current = _sys_read_mac(ifname, sys_root) or normalise_mac(detail.get("GENERAL.HWADDR"))
 
         is_usb = _sys_path_is_usb(ifname, sys_root)
         is_builtin = _is_supported_builtin(ifname, is_usb, managed)
@@ -707,6 +818,7 @@ def discover_adapters(sys_root: str = "/sys/class/net") -> list[WifiAdapter]:
             state=dev["state"],
             description=description,
         ))
+    _evict_absent_details(present)
     return adapters
 
 
@@ -1178,11 +1290,13 @@ def get_connection_ssid(name_or_uuid: str) -> str:
     """
     if not name_or_uuid:
         return ""
-    r = run_cmd(["nmcli", "-g", "802-11-wireless.ssid", "connection", "show", name_or_uuid],
-                timeout=NMCLI_TIMEOUT)
-    if r.returncode != 0:
-        return ""
-    return r.stdout.strip()
+
+    def read() -> Optional[str]:
+        r = run_cmd(["nmcli", "-g", "802-11-wireless.ssid", "connection", "show", name_or_uuid],
+                    timeout=NMCLI_TIMEOUT)
+        return r.stdout.strip() if r.returncode == 0 else None
+
+    return _profile_value(name_or_uuid, "ssid", read) or ""
 
 
 def is_wifi_connected(ifname: str) -> bool:
@@ -1202,14 +1316,29 @@ def is_wifi_connected(ifname: str) -> bool:
             continue
         if state not in ("connected", "activated") or not conn:
             return False
-        mode_result = run_cmd(["nmcli", "-t", "-f", "802-11-wireless.mode", "connection", "show", conn],
-                              timeout=NMCLI_TIMEOUT)
-        if mode_result.returncode != 0:
-            logger.warning("Error checking mode for connection '%s': %s", conn, mode_result.stderr.strip())
+        mode = _profile_mode(conn)
+        if mode is None:
             return False
-        _, _, mode = mode_result.stdout.strip().partition(":")
-        return mode.strip().lower() != "ap"
+        return mode != "ap"
     return False
+
+
+def _profile_mode(name_or_uuid: str, warn: bool = True) -> Optional[str]:
+    """The lowercased 802-11-wireless.mode of a profile through the profile
+    cache, or None (logged when *warn*) when NetworkManager could not answer."""
+    def read() -> Optional[str]:
+        r = run_cmd(["nmcli", "-t", "-f", "802-11-wireless.mode", "connection", "show", name_or_uuid],
+                    timeout=NMCLI_TIMEOUT)
+        if r.returncode != 0:
+            if not warn:
+                return None
+            logger.warning("Error checking mode for connection '%s': %s",
+                           name_or_uuid, (r.stderr or "").strip())
+            return None
+        _, _, mode = r.stdout.strip().partition(":")
+        return mode.strip().lower()
+
+    return _profile_value(name_or_uuid, "mode", read)
 
 
 # ===========================================================================
@@ -1528,12 +1657,7 @@ def wifi_profile_mode(name_or_uuid: str) -> str:
     """
     if not name_or_uuid:
         return ""
-    r = run_cmd(["nmcli", "-t", "-f", "802-11-wireless.mode", "connection", "show", name_or_uuid],
-                timeout=NMCLI_TIMEOUT)
-    if r.returncode != 0:
-        return ""
-    _, _, mode = r.stdout.strip().partition(":")
-    return mode.strip().lower()
+    return _profile_mode(name_or_uuid, warn=False) or ""
 
 
 def set_autoconnect_no_cmd(uuid: str, name: str = "") -> list[str]:

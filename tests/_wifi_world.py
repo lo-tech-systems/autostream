@@ -24,6 +24,10 @@ def command_kind(argv) -> str:
     """A short name for the command *argv* runs (the count key)."""
     a = list(argv)
     if a[:1] == ["nmcli"]:
+        if a[1:2] == ["connection"] and a[2:3] and a[2] in ("up", "modify", "add", "delete"):
+            return "nmcli write"
+        if a[1:3] == ["device", "disconnect"]:
+            return "nmcli write"
         if "status" in a and "device" in a:
             return "nmcli device status"
         if "802-11-wireless.mode" in a and "connection" in a:
@@ -37,10 +41,6 @@ def command_kind(argv) -> str:
             if "IP4.ADDRESS" in fields:
                 return "nmcli device show state"
             return "nmcli device show detail"
-        if "connection" in a and a[a.index("connection") + 1] in ("up", "modify", "add", "delete"):
-            return "nmcli write"
-        if "device" in a and "disconnect" in a:
-            return "nmcli write"
         return "nmcli other"
     if a[:2] == ["ip", "-j"]:
         return f"ip {a[2]}"
@@ -57,6 +57,8 @@ class FakeNetWorld:
     ifname: str = "wlan0"
     mac: str = "aa:bb:cc:dd:ee:01"
     connection: str = "Home"
+    connection_uuid: str = "uuid-home"
+    ifindex: int = 3
     ssid: str = "HomeNet"
     nm_state: str = "connected"
     ipv4: str = "192.168.1.23"
@@ -161,6 +163,11 @@ def world_patches(watcher, world, stack: ExitStack, *, now: float = 100_000.0) -
     stack.enter_context(patch.object(net, "usb_sysfs_paths", return_value=None))
     stack.enter_context(patch.object(net, "list_sysfs_netdevs", return_value=[world.ifname]))
     stack.enter_context(patch.object(net, "find_sysfs_netdev_by_mac", return_value=""))
+    stack.enter_context(patch.object(net, "read_ifindex", lambda ifname, sys_root=None: world.ifindex))
+    stack.enter_context(patch.object(
+        watcher, "get_configured_network_state",
+        return_value=net.NetworkState(connection_name=world.connection,
+                                      connection_uuid=world.connection_uuid)))
     stack.enter_context(patch.object(watcher, "wired_carrier_ifnames", return_value=[]))
     stack.enter_context(patch.object(watcher, "is_wifi_configured", return_value=True))
     stack.enter_context(patch.object(watcher, "query_playing_status", return_value=False))

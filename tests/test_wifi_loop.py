@@ -978,16 +978,26 @@ class TestPerTickFactsSnapshot:
 
     # Subprocesses one healthy single-adapter pass may cost, by command.  A
     # later change may lower a ceiling, never raise it.
+    # The first pass also fills the long-lived caches (adapter detail, profile
+    # mode and SSID); a warm pass reads none of them.
     HEALTHY_PASS_CEILING = {
         "nmcli device status": 1,
-        "nmcli mode": 4,
-        "nmcli device show detail": 2,
         "nmcli device show state": 0,
-        "nmcli wifi list": 1,
+        "nmcli wifi list": 0,
         "ip addr": 1,
         "ip route": 5,
         "ip neigh": 3,
     }
+    COLD_EXTRA = {
+        "nmcli mode": 1,
+        "nmcli device show detail": 2,
+        "nmcli ssid": 2,   # the active profile by name, the committed one by uuid
+    }
+
+    def _expected(self, extra=None):
+        merged = dict(self.HEALTHY_PASS_CEILING)
+        merged.update(extra or {})
+        return {k: v for k, v in merged.items() if v}
 
     def test_subprocess_ceiling_per_command(self, watcher):
         from _wifi_world import FakeNetWorld, world_patches
@@ -995,11 +1005,16 @@ class TestPerTickFactsSnapshot:
         with ExitStack() as stack:
             world_patches(watcher, world, stack)
             watcher.network_monitor_loop(run_once=True)
+            cold = dict(world.calls)
+            world.calls.clear()
+            watcher.network_monitor_loop(run_once=True)
         snap = watcher.SNAPSHOT_STATE.network_status_snapshot
         assert snap["device"]["state"] == "online"
         assert snap["device"]["primary_ifname"] == "wlan0"
-        expected = {k: v for k, v in self.HEALTHY_PASS_CEILING.items() if v}
-        assert dict(world.calls) == expected
+        assert snap["device"]["primary_ssid"] == "HomeNet"
+        assert snap["device"]["configured_ssid"] == "HomeNet"
+        assert cold == self._expected(self.COLD_EXTRA)
+        assert dict(world.calls) == self._expected()
 
     def test_two_decisions_observe_identical_adapter_facts(self, watcher):
         capture: dict = {}

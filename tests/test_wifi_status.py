@@ -52,7 +52,8 @@ class TestBuildNetworkStatusSnapshot:
              patch.object(watcher.wifi_net, "read_link_down", return_value=False), \
              patch.object(watcher.wifi_net, "read_operstate", return_value="up"), \
              patch.object(watcher.wifi_net, "default_gateway_ipv4", return_value="192.168.1.1"), \
-             patch.object(watcher.wifi_net, "get_active_wifi_ssid", return_value="MyHomeWiFi"), \
+             patch.object(watcher.wifi_net, "get_active_wifi_connection_name", return_value="Home"), \
+             patch.object(watcher.wifi_net, "get_connection_ssid", return_value="MyHomeWiFi"), \
              patch.object(watcher.RECOVERY_CTX, "is_wifi_client_healthy", return_value=True), \
              patch.object(watcher.STATUS_CTX, "is_gateway_reachable", return_value=True), \
              patch.object(watcher.STATUS_CTX, "resolve_hotspot_adapter", return_value=usb):
@@ -229,7 +230,8 @@ class TestBuildNetworkStatusSnapshot:
              patch.object(watcher.wifi_net, "read_operstate", return_value="up"), \
              patch.object(watcher.wifi_net, "default_gateway_ipv4",
                           side_effect=lambda ifname: gateways.get(ifname, "")), \
-             patch.object(watcher.wifi_net, "get_active_wifi_ssid", return_value="MyHomeWiFi"), \
+             patch.object(watcher.wifi_net, "get_active_wifi_connection_name", return_value="Home"), \
+             patch.object(watcher.wifi_net, "get_connection_ssid", return_value="MyHomeWiFi"), \
              patch.object(watcher.RECOVERY_CTX, "is_wifi_client_healthy", return_value=True), \
              patch.object(watcher.STATUS_CTX, "is_gateway_reachable", return_value=True), \
              patch.object(watcher.STATUS_CTX, "resolve_hotspot_adapter", return_value=None):
@@ -585,7 +587,8 @@ class TestIf7StatusTruthfulness:
              patch.object(watcher.wifi_net, "read_link_down", return_value=False), \
              patch.object(watcher.wifi_net, "read_operstate", return_value="up"), \
              patch.object(watcher.wifi_net, "default_gateway_ipv4", return_value="192.168.1.1"), \
-             patch.object(watcher.wifi_net, "get_active_wifi_ssid", return_value="MyHomeWiFi"), \
+             patch.object(watcher.wifi_net, "get_active_wifi_connection_name", return_value="Home"), \
+             patch.object(watcher.wifi_net, "get_connection_ssid", return_value="MyHomeWiFi"), \
              patch.object(watcher.RECOVERY_CTX, "is_wifi_client_healthy", return_value=True), \
              patch.object(watcher.STATUS_CTX, "is_gateway_reachable", return_value=True), \
              patch.object(watcher.STATUS_CTX, "resolve_hotspot_adapter", return_value=None):
@@ -597,7 +600,7 @@ class TestIf7StatusTruthfulness:
         assert rec["health"]["reason"] == ""
         assert rec["policy"]["noip_failures"] == 0
 
-    # ---- (c) primary_ssid fallback for hidden / scan-stale networks ----
+    # ---- (c) primary_ssid from the active profile (hidden networks included) ----
 
     def _ssid_snapshot(self, watcher, usb, *, scan_ssid, conn_name, conn_ssid):
         watcher.STATE.active_client_ifname = "wlan0"
@@ -619,23 +622,20 @@ class TestIf7StatusTruthfulness:
                 watcher.STATUS_CTX, [usb], wired_connected=False, wired_ok=False)
         return snap, get_ssid, get_conn, get_conn_ssid
 
-    def test_hidden_ssid_falls_back_to_profile_ssid(self, watcher):
+    def test_hidden_ssid_comes_from_the_active_profile(self, watcher):
         usb = _adapter(watcher, "wlan0", self.MAC, is_usb=True)
         snap, get_ssid, get_conn, get_conn_ssid = self._ssid_snapshot(
             watcher, usb, scan_ssid="", conn_name="netplan-wlan0-IoT", conn_ssid="IoT-Hidden")
         assert snap["device"]["primary_ssid"] == "IoT-Hidden"
-        get_ssid.assert_called_once()
         get_conn.assert_called_once()
-        get_conn_ssid.assert_called_once_with("netplan-wlan0-IoT")
+        get_conn_ssid.assert_any_call("netplan-wlan0-IoT")
 
-    def test_scan_hit_wins_without_extra_nmcli_calls(self, watcher):
+    def test_ssid_never_needs_a_scan_list(self, watcher):
         usb = _adapter(watcher, "wlan0", self.MAC, is_usb=True)
         snap, get_ssid, get_conn, get_conn_ssid = self._ssid_snapshot(
-            watcher, usb, scan_ssid="MyHomeWiFi", conn_name="x", conn_ssid="y")
+            watcher, usb, scan_ssid="FromScan", conn_name="Home", conn_ssid="MyHomeWiFi")
         assert snap["device"]["primary_ssid"] == "MyHomeWiFi"
-        get_ssid.assert_called_once()
-        get_conn.assert_not_called()
-        get_conn_ssid.assert_not_called()
+        get_ssid.assert_not_called()
 
     def test_no_active_connection_name_yields_empty_ssid(self, watcher):
         usb = _adapter(watcher, "wlan0", self.MAC, is_usb=True)

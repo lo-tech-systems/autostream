@@ -229,3 +229,168 @@ class TestLoopThreadValidatorsAfterWrites:
             world.calls.clear()
             assert watcher.wait_for_connection("wlan0", timeout=45, interval=2) is True
         assert world.calls["nmcli device show state"] == 2
+
+
+class TestAdapterDetailCache:
+    def _discover(self, watcher, world, ifindex=3):
+        with patch.object(watcher.wifi_net, "read_ifindex", return_value=ifindex), \
+             patch.object(watcher.wifi_net, "_sys_read_mac", return_value=""):
+            return watcher.wifi_net.discover_adapters()
+
+    def test_detail_read_once_then_served(self, watcher, world):
+        first = self._discover(watcher, world)
+        second = self._discover(watcher, world)
+        assert world.calls["nmcli device show detail"] == 2   # HWADDR block + PERM-HW-ADDRESS
+        assert first == second
+        assert second[0].permanent_mac == "aa:bb:cc:dd:ee:01"
+        assert second[0].description == "Broadcom BCM43430"
+
+    def test_ifindexes_from_the_caller_skip_sysfs(self, watcher, world):
+        with patch.object(watcher.wifi_net, "read_ifindex") as read, \
+             patch.object(watcher.wifi_net, "_sys_read_mac", return_value=""):
+            watcher.wifi_net.discover_adapters(ifindexes={"wlan0": 3})
+            watcher.wifi_net.discover_adapters(ifindexes={"wlan0": 3})
+        read.assert_not_called()
+        assert world.calls["nmcli device show detail"] == 2
+
+    def test_new_ifindex_is_a_miss(self, watcher, world):
+        self._discover(watcher, world, ifindex=3)
+        world.perm_mac = "aa:bb:cc:dd:ee:99"   # a different dongle on the same name
+        adapters = self._discover(watcher, world, ifindex=7)
+        assert world.calls["nmcli device show detail"] == 4
+        assert adapters[0].permanent_mac == "aa:bb:cc:dd:ee:99"
+
+    def test_unknown_ifindex_is_never_cached(self, watcher, world):
+        self._discover(watcher, world, ifindex=None)
+        self._discover(watcher, world, ifindex=None)
+        assert world.calls["nmcli device show detail"] == 4
+
+    def test_detail_without_permanent_mac_is_not_cached(self, watcher, world):
+        world.perm_mac = ""
+        self._discover(watcher, world)
+        self._discover(watcher, world)
+        assert world.calls["nmcli device show detail"] == 4
+
+    @pytest.mark.parametrize("state", ["unavailable", "unmanaged"])
+    def test_detail_of_a_not_ready_device_is_not_cached(self, watcher, world, state):
+        world.nm_state = state
+        self._discover(watcher, world)
+        self._discover(watcher, world)
+        assert world.calls["nmcli device show detail"] == 4
+
+    def test_detail_expires_after_the_ttl(self, watcher, world):
+        net = watcher.wifi_net
+        with patch.object(net, "_now", return_value=1000.0):
+            self._discover(watcher, world)
+        with patch.object(net, "_now", return_value=1000.0 + net.ADAPTER_DETAIL_TTL - 1):
+            self._discover(watcher, world)
+        assert world.calls["nmcli device show detail"] == 2
+        with patch.object(net, "_now", return_value=1000.0 + net.ADAPTER_DETAIL_TTL):
+            self._discover(watcher, world)
+        assert world.calls["nmcli device show detail"] == 4
+
+    def test_absent_adapter_is_evicted(self, watcher, world):
+        self._discover(watcher, world)
+        world.present = False
+        assert self._discover(watcher, world) == []
+        world.present = True
+        self._discover(watcher, world)
+        assert world.calls["nmcli device show detail"] == 4
+
+    def test_current_mac_comes_from_sysfs_not_the_cache(self, watcher, world):
+        self._discover(watcher, world)
+        with patch.object(watcher.wifi_net, "read_ifindex", return_value=3), \
+             patch.object(watcher.wifi_net, "_sys_read_mac", return_value="02:00:00:00:00:42"):
+            adapters = watcher.wifi_net.discover_adapters()
+        assert adapters[0].current_mac == "02:00:00:00:00:42"
+        assert adapters[0].permanent_mac == "aa:bb:cc:dd:ee:01"
+
+    def test_cache_is_capped(self, watcher, world):
+        net = watcher.wifi_net
+        detail = {"WIFI-PROPERTIES.PERM-HW-ADDRESS": "aa:bb:cc:dd:ee:01"}
+        with patch.object(net, "_nmcli_device_detail", return_value=detail):
+            for i in range(net.ADAPTER_DETAIL_MAX + 5):
+                with patch.object(net, "_now", return_value=float(i)):
+                    net._cached_device_detail(f"wlan{i}", i, "connected")
+        assert len(net._detail_cache) == net.ADAPTER_DETAIL_MAX
+
+
+class TestProfileCache:
+    def test_mode_read_once_across_passes(self, watcher, world):
+        net = watcher.wifi_net
+        for _ in range(3):
+            with net.pass_cache():
+                assert net.is_wifi_connected("wlan0") is True
+        assert world.calls["nmcli mode"] == 1
+        assert net.wifi_profile_mode("Home") == "infrastructure"
+        assert world.calls["nmcli mode"] == 1
+
+    def test_ssid_cached_and_expires(self, watcher, world):
+        net = watcher.wifi_net
+        with patch.object(net, "_now", return_value=50.0):
+            assert net.get_connection_ssid("Home") == "HomeNet"
+        world.ssid = "Renamed"
+        with patch.object(net, "_now", return_value=50.0 + net.PROFILE_CACHE_TTL - 1):
+            assert net.get_connection_ssid("Home") == "HomeNet"
+        with patch.object(net, "_now", return_value=50.0 + net.PROFILE_CACHE_TTL):
+            assert net.get_connection_ssid("Home") == "Renamed"
+
+    def test_empty_ssid_is_never_cached(self, watcher, world):
+        net = watcher.wifi_net
+        world.ssid = ""
+        assert net.get_connection_ssid("Home") == ""
+        world.ssid = "HomeNet"
+        assert net.get_connection_ssid("Home") == "HomeNet"
+        assert world.calls["nmcli ssid"] == 2
+
+    def test_failed_mode_read_is_not_cached(self, watcher, world):
+        import subprocess
+        net = watcher.wifi_net
+        with patch.object(world, "_nmcli_mode",
+                          lambda argv: subprocess.CompletedProcess(argv, 10, "", "boom")):
+            assert net.is_wifi_connected("wlan0") is False
+        assert net.is_wifi_connected("wlan0") is True
+        assert world.calls["nmcli mode"] == 2
+
+    @pytest.mark.parametrize("write", [
+        lambda nm: nm.set_autoconnect_no("uuid-home"),
+        lambda nm: nm.delete_by_uuid("uuid-x"),
+        lambda nm: nm.run_candidate_setup(["nmcli", "connection", "modify", "c", "k", "v"]),
+        lambda nm: nm.add_ap_connection("wlan0", "s", "Hotspot"),
+    ])
+    def test_profile_write_drops_the_cache(self, watcher, world, write):
+        net = watcher.wifi_net
+        net.get_connection_ssid("Home")
+        net.wifi_profile_mode("Home")
+        write(watcher.nm)
+        net.get_connection_ssid("Home")
+        net.wifi_profile_mode("Home")
+        assert world.calls["nmcli ssid"] == 2
+        assert world.calls["nmcli mode"] == 2
+
+    def test_activation_keeps_the_profile_cache(self, watcher, world):
+        net = watcher.wifi_net
+        net.wifi_profile_mode("Home")
+        watcher.nm.activate("uuid-home", "Home", "wlan0")
+        net.wifi_profile_mode("Home")
+        assert world.calls["nmcli mode"] == 1
+
+
+class TestSnapshotSsids:
+    def test_primary_and_configured_ssid_without_a_scan(self, watcher):
+        from contextlib import ExitStack
+        from _wifi_world import world_patches
+        w = FakeNetWorld()
+        with ExitStack() as stack:
+            world_patches(watcher, w, stack)
+            watcher.network_monitor_loop(run_once=True)
+        snap = watcher.SNAPSHOT_STATE.network_status_snapshot
+        assert snap["device"]["primary_ssid"] == "HomeNet"
+        assert snap["device"]["configured_ssid"] == "HomeNet"
+        assert w.calls["nmcli wifi list"] == 0
+
+    def test_configured_ssid_empty_when_nothing_is_saved(self, watcher, world):
+        with patch.object(watcher, "get_configured_network_state",
+                          return_value=watcher.wifi_net.NetworkState()):
+            assert watcher.configured_network_ssid() == ""
+        assert world.calls["nmcli ssid"] == 0

@@ -27,16 +27,23 @@ import autostream_wifi_network as wifi_net
 logger = logging.getLogger(__name__)
 
 
+_PROFILE_WRITES = ("add", "modify", "delete")
+
+
 def _write(cmd: list, **kwargs):
     """Run one NetworkManager write.
 
     Whatever it changed, the monitor loop's per-pass read cache serves
-    nothing more this pass, so every later read sees the new state.
+    nothing more this pass, so every later read sees the new state.  A write
+    to a saved profile (add, modify, delete) also drops the cached profile
+    modes and SSIDs.
     """
     try:
         return run_cmd(cmd, **kwargs)
     finally:
         wifi_net.disable_pass_cache()
+        if cmd[1:2] == ["connection"] and cmd[2:3] and cmd[2] in _PROFILE_WRITES:
+            wifi_net.invalidate_profile_cache()
 
 
 def _run_teardown(cmd: list, benign_substring: str, timeout: float):

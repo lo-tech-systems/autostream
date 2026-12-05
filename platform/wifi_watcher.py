@@ -764,6 +764,17 @@ def is_wifi_configured() -> bool:
     return get_configured_wifi_connection_name() is not None
 
 
+def configured_network_ssid() -> str:
+    """The SSID of the committed network profile (uuid preferred), or "".
+
+    Read through the profile cache, so it costs a NetworkManager query only
+    when the cache is cold or the profile was rewritten.
+    """
+    state = get_configured_network_state()
+    ident = state.connection_uuid or state.connection_name
+    return wifi_net.get_connection_ssid(ident) if ident else ""
+
+
 def is_wifi_connected(ifname: str = AP_IFNAME) -> bool:
     """True if *ifname* is connected to a non-AP WiFi network.
 
@@ -876,10 +887,6 @@ def get_ap_ssid(ifname: str) -> str:
 def _get_active_wifi_connection_name(ifname: str = AP_IFNAME) -> str:
     """Active connection profile name on *ifname* (policy wrapper over helper)."""
     return wifi_net.get_active_wifi_connection_name(ifname)
-
-def _get_active_wifi_ssid(ifname: str = AP_IFNAME) -> str:
-    """SSID currently in use on *ifname* (policy wrapper over helper)."""
-    return wifi_net.get_active_wifi_ssid(ifname)
 
 def _commit_network_state(conn_name: str, conn_uuid: str = "") -> None:
     """Persist a successfully validated connection to both state files.
@@ -2214,6 +2221,7 @@ def build_contexts() -> None:
         is_wifi_configured=is_wifi_configured,
         _adapter_recovery_facts=partial(wifi_recovery.adapter_recovery_facts, RECOVERY_CTX),
         reported_txpower_dbm=RADIO_POWER.reported_dbm,
+        configured_ssid=lambda: configured_network_ssid(),
     )
 
     # The avahi/mDNS block (hostname-drift repair + address-set re-announce

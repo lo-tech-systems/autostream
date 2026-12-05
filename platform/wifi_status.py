@@ -68,6 +68,8 @@ class StatusContext:
     # () -> whether a Wi-Fi network is saved; used only when the caller has no
     # per-pass fact to hand (a publish between passes).
     is_wifi_configured: Optional[Callable] = None
+    # () -> the SSID of the committed network profile, or "".
+    configured_ssid: Optional[Callable] = None
 
 
 def _effective_log_level_name(ctx) -> str:
@@ -476,16 +478,18 @@ def build_network_status_snapshot(ctx, adapters: Optional[list] = None,
     )
     primary_ssid = ""
     if primary_kind in ("builtin_wifi", "usb_wifi"):
-        primary_ssid = wifi_net.get_active_wifi_ssid(primary_ifname) or ""
-        if not primary_ssid:
-            # Hidden SSID (never in the scan list) or a stale scan cache: fall
-            # back to the *active* connection's configured SSID.  Cost is
-            # two extra bounded nmcli calls per publish tick, incurred only when
-            # the scan-based lookup came up empty.  Active (not committed)
-            # profile keeps this truthful in the transient active != committed
-            # window.
-            conn = wifi_net.get_active_wifi_connection_name(primary_ifname)
-            primary_ssid = wifi_net.get_connection_ssid(conn) if conn else ""
+        # The SSID of the profile active on the primary (not the committed
+        # one, so this stays truthful in the transient active != committed
+        # window), from the pass's device list and the profile cache.  Works
+        # for a hidden network too, which a scan list never shows.
+        conn = wifi_net.get_active_wifi_connection_name(primary_ifname)
+        primary_ssid = wifi_net.get_connection_ssid(conn) if conn else ""
+    configured_ssid = ""
+    if ctx.configured_ssid is not None:
+        try:
+            configured_ssid = ctx.configured_ssid() or ""
+        except Exception:
+            configured_ssid = ""
 
     if in_setup:
         device_state = "setup_mode"
@@ -547,6 +551,8 @@ def build_network_status_snapshot(ctx, adapters: Optional[list] = None,
             "primary_ipv6": primary_ipv6,
             # Whether a Wi-Fi network is saved on the device.
             "wifi_configured": bool(wifi_configured),
+            # The SSID of the saved (committed) network, joined or not.
+            "configured_ssid": configured_ssid,
         },
         "hotspot": {
             "active": bool(hotspot_ifname),
