@@ -58,9 +58,12 @@ def waiting():
 
 
 def in_audio(value=1000):
+    """In AUDIO with the start-up catch-up window closed (nothing to cut)."""
     m = waiting()
-    step(m, obs(0.1, data=audio(P, value)))
-    step(m, obs(0.2, data=audio(P, value)))
+    step(m, obs(0.01, data=audio(P, value)))
+    step(m, obs(0.02, data=audio(P, value)))
+    step(m, obs(0.02 + fm.CATCHUP_QUIET_S))
+    assert m.catchup is None
     return m
 
 
@@ -100,12 +103,12 @@ ROWS = [
     ("idle", obs(cap=False), "waiting", fm.SERVO_RESET, False, True),
     ("waiting", obs(cap=False), "waiting", None, False, True),
     ("waiting", obs(), "waiting", None, False, False),
-    ("waiting", obs(data=audio(P)), "audio", fm.SERVO_START, False, False),
+    ("waiting", obs(data=audio(P)), "audio", fm.SERVO_HOLD, False, False),
     ("audio", obs(data=audio(P)), "audio", fm.SERVO_SAMPLE, False, False),
     ("audio", obs(), "audio", fm.SERVO_SAMPLE, False, False),
     ("audio", obs(ring=R), "stalled", fm.SERVO_HOLD, False, False),
     ("stalled", obs(ring=T - 400), "stalled", None, False, False),
-    ("stalled", obs(data=audio(P)), "audio", fm.SERVO_START, False, False),
+    ("stalled", obs(data=audio(P)), "audio", fm.SERVO_HOLD, False, False),
     ("waiting", obs(wanted=False), "idle", fm.SERVO_RESET, True, False),
     ("audio", obs(wanted=False), "idle", fm.SERVO_RESET, True, False),
     ("stalled", obs(wanted=False), "idle", fm.SERVO_RESET, True, False),
@@ -354,6 +357,105 @@ class TestTransitions:
         assert frame_values(plan.write)[0] == 0
 
 
+class TestCatchup:
+    """The window after a stall or at start: the ring stops at the target
+    plus one period, a surplus waits in pending and is cut once, from the
+    lowest level after the peak, when the level has been quiet."""
+
+    MARGIN = fm.CATCHUP_MARGIN_PERIODS * P
+
+    def _resumed(self, frames, at=0.4):
+        """Stalled, then *frames* of audio arrive at once with the ring at
+        the target (where the stall refill left it)."""
+        m = stalled()
+        plan = step(m, obs(at, ring=T, data=counted(frames)))
+        return m, plan
+
+    def _wake(self, m, now, ring=None):
+        return step(m, obs(now, ring=T + self.MARGIN if ring is None else ring))
+
+    def test_a_backlog_after_a_stall_is_cut_once_from_the_head(self, caplog):
+        m, plan = self._resumed(4000)
+        assert m.catchup is not None and plan.servo_action == fm.SERVO_HOLD
+        # The ring was let fill only to the target plus the margin (and the
+        # one period of slack the ring reading needs).
+        assert len(plan.write) // FB == self.MARGIN + P
+        held = [self._wake(m, t) for t in (0.5, 0.6)]
+        assert all(p.servo_action == fm.SERVO_HOLD for p in held)
+        assert all(len(p.write) // FB <= P for p in held)
+        pending_before = m.pending_frames
+        closing = self._wake(m, 0.4 + fm.CATCHUP_QUIET_S + 0.01)
+        assert m.catchup is None and closing.servo_action == fm.SERVO_START
+        assert m.late_drops == 1
+        cut = m.late_dropped_frames
+        assert 0 < cut <= pending_before
+        # What is left is the join's ramp and at most one wake's write.
+        assert m.pending_frames <= FADE + P
+        assert any("caught up after the gap" in msg for _, msg, _ in closing.log)
+        assert self._wake(m, 1.0).servo_action == fm.SERVO_SAMPLE
+
+    def test_no_backlog_cuts_nothing(self):
+        m, _ = self._resumed(P)
+        for t in (0.5, 0.6, 0.75):
+            step(m, obs(t, ring=T, data=audio(P)))
+        assert m.catchup is None
+        assert m.late_drops == 0 and m.late_dropped_frames == 0
+
+    def test_ordinary_early_packets_are_not_cut(self):
+        # The level jumps a few periods above the target and falls back:
+        # the low since the peak is back at the target, so nothing is cut.
+        m, _ = self._resumed(4 * P)
+        for t, ring in ((0.45, T + P), (0.5, T), (0.6, T), (0.8, T)):
+            self._wake(m, t, ring=ring)
+        assert m.catchup is None and m.late_drops == 0
+
+    def test_a_second_stall_inside_the_window_cancels_it(self):
+        m, _ = self._resumed(4000)
+        self._wake(m, 0.45)
+        m.discard_pending()
+        plan = step(m, obs(0.5, ring=R))
+        assert plan.state == fm.FEED_STALLED and m.catchup is None
+        assert m.late_drops == 0
+
+    def test_the_window_closes_when_it_runs_out(self):
+        m, _ = self._resumed(P)
+        t, level = 0.4, T + P
+        while m.catchup is not None:
+            t += 0.2
+            level += 50  # still rising: the quiet rule never closes it
+            step(m, obs(t, ring=level, data=audio(1)))
+        assert t == pytest.approx(0.4 + fm.CATCHUP_WINDOW_S, abs=0.21)
+
+    @pytest.mark.parametrize("event", [
+        dict(xrun=True), dict(error="ENODEV"), dict(wanted=False),
+    ])
+    def test_lifecycle_events_cancel_the_window(self, event):
+        m, _ = self._resumed(4000)
+        step(m, obs(0.45, **event))
+        assert m.catchup is None
+
+    def test_retarget_cancels_the_window(self):
+        m, _ = self._resumed(4000)
+        m.retarget(G)
+        assert m.catchup is None and m.state == fm.FEED_WAITING
+
+    def test_a_start_up_burst_is_cut_and_logged_at_debug(self):
+        m = waiting()
+        plan = step(m, obs(0.1, data=counted(6000)))
+        assert m.catchup is not None and not m.catchup.after_stall
+        assert plan.servo_action == fm.SERVO_HOLD
+        closing = self._wake(m, 0.1 + fm.CATCHUP_QUIET_S + 0.01)
+        assert m.late_drops == 1 and closing.servo_action == fm.SERVO_START
+        assert any(lvl == logging.DEBUG and "start-up backlog" in msg
+                   for lvl, msg, _ in closing.log)
+
+    def test_the_cut_is_counted_in_the_status(self):
+        m, _ = self._resumed(4000)
+        self._wake(m, 0.8)
+        assert m.status()["late_drops"] == 1
+        assert m.status()["late_dropped_ms"] == round(m.late_dropped_frames * 1000 / 44100)
+
+
 class TestPendingCap:
     def test_a_backlog_past_the_cap_is_cut_to_half_with_a_faded_join(self):
         m = in_audio(value=1200)
@@ -413,6 +515,7 @@ class TestStatus:
     def test_status_keys(self):
         st = stalled().status()
         assert set(st) == {"feed", "level_ms", "target_ms", "backlog_ms", "stalls", "underruns",
-                           "open_xruns", "capture_overruns", "backlog_skips", "stalled_for_ms"}
+                           "open_xruns", "capture_overruns", "backlog_skips", "late_drops",
+                           "late_dropped_ms", "stalled_for_ms"}
         assert st["feed"] == "stalled" and st["target_ms"] == 200 and st["stalls"] == 1
         assert st["stalled_for_ms"] == 0

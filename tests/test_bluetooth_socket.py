@@ -157,6 +157,8 @@ class TestDispatchStatus:
             "open_xruns": 0,
             "capture_overruns": 0,
             "backlog_skips": 0,
+            "late_drops": 0,
+            "late_dropped_ms": 0,
             "stalled_for_ms": None,
             "servo": "off",
             "servo_ppm": 0.0,

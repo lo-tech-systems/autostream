@@ -22,6 +22,7 @@ for _p in (REPO_ROOT / "platform", REPO_ROOT / "tests"):
 
 import bluetooth_feed as feed_mod  # noqa: E402
 import bluetooth_pump as pump_mod  # noqa: E402
+import bluetooth_servo as servo_mod  # noqa: E402
 from _bluetooth_ring import (  # noqa: E402
     FakeAlsa, FakeClock, FakeRateShift, a2dp_source, frame_values, steady,
 )
@@ -302,8 +303,8 @@ class TestStartGuards:
 
 STATUS_KEYS = {
     "feed", "level_ms", "target_ms", "backlog_ms", "stalls", "underruns", "open_xruns",
-    "capture_overruns", "backlog_skips", "stalled_for_ms", "servo", "servo_ppm",
-    "source_ppm", "rate_shift", "servo_disabled_reason", "pump_error",
+    "capture_overruns", "backlog_skips", "late_drops", "late_dropped_ms", "stalled_for_ms",
+    "servo", "servo_ppm", "source_ppm", "rate_shift", "servo_disabled_reason", "pump_error",
 }
 
 
@@ -435,17 +436,21 @@ class TestRateServoWiring:
 
 
 class TestServoSeed:
-    def _learn(self, pump, clock, device, integrator):
+    # The servo is held through the start-up catch-up window, and a seed is
+    # kept only after SEED_MIN_TRACK_S of tracking, which the tests stand in
+    # for by setting the tick count.
+    def _learn(self, pump, clock, device, integrator, tracked_s=servo_mod.SEED_MIN_TRACK_S):
         pump.set_active_source(device)
-        _run(pump, clock, 0.3)
+        _run(pump, clock, 1.0)
         assert pump._servo.state == "tracking"
         pump._servo._integrator = integrator
+        pump._servo._tracked_ticks = int(tracked_s / servo_mod.SERVO_TICK_S)
         pump.set_active_source(None)
         _run(pump, clock, 0.1)
 
     def _start(self, pump, clock, device):
         pump.set_active_source(device)
-        _run(pump, clock, 0.3)
+        _run(pump, clock, 1.0)
         return pump._servo.integrator
 
     def _pump(self):
@@ -479,12 +484,25 @@ class TestServoSeed:
     def test_a_capture_error_saves_the_seed(self):
         pump, clock = self._pump()
         pump.set_active_source(DEV_A)
-        _run(pump, clock, 0.3)
+        _run(pump, clock, 1.0)
         pump._servo._integrator = 37.0
+        pump._servo._tracked_ticks = servo_mod.SEED_MIN_TRACK_S
         pump._capture_pcm.enodev = OSError(19, "No such device")
         pump._step()
         assert pump._servo.state == "hold"
         assert pump._servo_seed[DEV_A] == pytest.approx(37.0, abs=0.5)
+
+    def test_a_short_transport_keeps_the_earlier_seed(self):
+        pump, clock = self._pump()
+        self._learn(pump, clock, DEV_A, 42.0)
+        self._learn(pump, clock, DEV_A, 150.0, tracked_s=servo_mod.SEED_MIN_TRACK_S - 1)
+        assert pump._servo_seed == {DEV_A: pytest.approx(42.0, abs=0.5)}
+
+    def test_an_implausible_offset_is_not_remembered(self):
+        pump, clock = self._pump()
+        self._learn(pump, clock, DEV_A, 42.0)
+        self._learn(pump, clock, DEV_A, servo_mod.SEED_MAX_PPM + 1)
+        assert pump._servo_seed == {DEV_A: pytest.approx(42.0, abs=0.5)}
 
     def test_a_rate_follow_reopen_forgets_the_device(self):
         pump, clock = self._pump()

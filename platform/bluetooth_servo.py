@@ -57,6 +57,11 @@ SERVO_MAX_PPM = 500.0
 # overshoot of a full-range correction is about 550 frames.
 SERVO_SLEW_PPM_PER_S = 5.0
 SERVO_RUNAWAY_S = 120
+# A device's offset is remembered only from a transport that tracked this
+# long (the integrator is about half converged at 60 s) and only when it is
+# a plausible clock; otherwise the device's earlier seed stands.
+SEED_MIN_TRACK_S = 300
+SEED_MAX_PPM = 200.0
 SERVO_REPORT_AFTER_S = 300
 SERVO_LOG_EVERY_S = 60
 
@@ -156,13 +161,22 @@ class RateServo:
         self._u = 0.0
         self._value = NEUTRAL_VALUE
 
+    def learned(self) -> Optional[float]:
+        """The integrator as a seed for this device, or None when it is not
+        one: not tracking or held, tracked for less than SEED_MIN_TRACK_S
+        since the last reset, or beyond SEED_MAX_PPM."""
+        if self._state not in (SERVO_TRACKING, SERVO_HOLD):
+            return None
+        if self._tracked_ticks * SERVO_TICK_S < SEED_MIN_TRACK_S:
+            return None
+        if abs(self._integrator) > SEED_MAX_PPM:
+            return None
+        return self._integrator
+
     def reset(self) -> Optional[float]:
-        """Transport stopped: back to OFF. Returns the integrator learned
-        since the last reset, for the caller's seed table, or None when
-        nothing was learned (already off, unavailable or disabled)."""
-        learned = None
-        if self._state in (SERVO_TRACKING, SERVO_HOLD):
-            learned = self._integrator
+        """Transport stopped: back to OFF. Returns ``learned()`` from before
+        the reset, for the caller's seed table."""
+        learned = self.learned()
         if self._state != SERVO_UNAVAILABLE:
             self._state = SERVO_OFF
         self._filtered = 0.0

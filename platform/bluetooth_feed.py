@@ -32,6 +32,17 @@ refilled to the target behind a short fade, so a late source costs one
 faded gap and the latency is the target again afterwards. Every transition
 between audio and silence is faded (a speaker safety requirement), except
 after a playback underrun, where the kernel has already played zeros.
+
+Catch-up: a source that was only late sends the audio the gap replaced as
+soon as it can, which would leave the level that much above the target.
+When audio starts (from WAITING, which covers a source's start-up burst)
+or resumes after a stall, a window opens for up to CATCHUP_WINDOW_S. While
+it is open the ring is filled only to the target plus a margin, so any
+surplus collects in ``pending``, and the servo is held. Once the level has
+stopped rising for CATCHUP_QUIET_S (or the window runs out), the audio
+above the target plus the margin is cut once from the head of ``pending``:
+it is the oldest audio, whose time has passed. A source that lost the audio
+has no surplus, so nothing is cut. The servo then starts sampling again.
 """
 from __future__ import annotations
 
@@ -55,6 +66,12 @@ PLAYBACK_HEADROOM_PERIODS = 4
 PENDING_MAX_SECONDS = 2
 FADE_SECONDS = 0.005
 BACKLOG_LOG_MS = 100
+# Catch-up after a stall or at start: recordings showed arrival back on
+# time 0.1 to 2.9 s after every gap. Quiet is longer than the CD player's
+# 60 to 100 ms pauses between clumps. The margin is the ring reading's lag.
+CATCHUP_WINDOW_S = 5.0
+CATCHUP_QUIET_S = 0.3
+CATCHUP_MARGIN_PERIODS = 1
 
 STALL_INFO_THROTTLE_S = 30.0
 UNDERRUN_LOG_THROTTLE_S = 30.0
@@ -168,6 +185,18 @@ class Plan:
     log: list = field(default_factory=list)
 
 
+@dataclass
+class Catchup:
+    """An open catch-up window. ``after_stall`` says what opened it (a
+    resume, or audio starting), which sets how its close is logged."""
+
+    opened_at: float
+    after_stall: bool
+    peak: int = -1
+    peak_at: float = 0.0
+    low: int = 0
+
+
 class Fader:
     """Linear 5 ms fades on interleaved S16 audio, applied only at
     transitions. ``remember`` keeps the last frame the ring accepted, which
@@ -255,6 +284,9 @@ class FeedMachine:
         self.open_xruns = 0
         self.capture_overruns = 0
         self.backlog_skips = 0
+        self.late_drops = 0
+        self.late_dropped_frames = 0
+        self.catchup: Optional[Catchup] = None
         self.stalled_since: Optional[float] = None
         self.audio_since: Optional[float] = None
         self._level: Optional[int] = None
@@ -274,6 +306,7 @@ class FeedMachine:
     def _apply_geometry(self, geometry: Geometry) -> None:
         self.g = geometry
         self._fb = geometry.frame_bytes
+        self._margin = CATCHUP_MARGIN_PERIODS * geometry.period_frames
         self.fader = Fader(geometry.fade_frames, geometry.channels)
 
     # ---- the pump's calls ----
@@ -283,6 +316,7 @@ class FeedMachine:
         old plays, and the feed waits for audio again behind a fade."""
         self._apply_geometry(geometry)
         self.discard_pending()
+        self.catchup = None
         if self.state != FEED_IDLE:
             self.state = FEED_WAITING
             self.fader.arm()
@@ -344,6 +378,8 @@ class FeedMachine:
             "open_xruns": self.open_xruns,
             "capture_overruns": self.capture_overruns,
             "backlog_skips": self.backlog_skips,
+            "late_drops": self.late_drops,
+            "late_dropped_ms": g.ms(self.late_dropped_frames),
             "stalled_for_ms": (round((self._now - self.stalled_since) * 1000)
                                if self.state == FEED_STALLED and self.stalled_since is not None
                                else None),
@@ -385,21 +421,23 @@ class FeedMachine:
     def _waiting_data(self, obs, plan, ring) -> None:
         self.state = FEED_AUDIO
         self.audio_since = obs.now
-        self._write_pending(plan)
-        plan.servo_action = SERVO_START
+        self.catchup = Catchup(opened_at=obs.now, after_stall=False)
         opened = self._capture_opened_at if self._capture_opened_at is not None else obs.now
         plan.log.append((logging.INFO, "bluetooth pump: capture started %d ms after open",
                          (round((obs.now - opened) * 1000),)))
+        self._audio_data(obs, plan, ring)
 
     def _audio_data(self, obs, plan, ring) -> None:
+        closed = self._run_catchup(plan)
         self._write_pending(plan)
-        plan.servo_action = SERVO_SAMPLE
+        plan.servo_action = self._audio_servo_action(closed)
 
     def _audio_tick(self, obs, plan, ring) -> None:
-        plan.servo_action = SERVO_SAMPLE
+        plan.servo_action = self._audio_servo_action(self._run_catchup(plan))
 
     def _audio_level_low(self, obs, plan, ring) -> None:
         self.state = FEED_STALLED
+        self.catchup = None
         silent_for = obs.now - (self._last_data_at if self._last_data_at is not None else obs.now)
         frames = self._ramp_out_block(plan)
         self.fader.arm()
@@ -421,17 +459,18 @@ class FeedMachine:
 
     def _stalled_data(self, obs, plan, ring) -> None:
         self.state = FEED_AUDIO
-        self._write_pending(plan)
-        plan.servo_action = SERVO_START
+        self.catchup = Catchup(opened_at=obs.now, after_stall=True)
         since = self.stalled_since if self.stalled_since is not None else obs.now
         plan.log.append((self._pair_level, "bluetooth pump: capture resumed after %.1f s",
                          (obs.now - since,)))
         self.audio_since = obs.now
         self._meter_start = obs.now
         self._meter_frames = len(obs.data) // self._fb
+        self._audio_data(obs, plan, ring)
 
     def _source_cleared(self, obs, plan, ring) -> None:
         was_audio = self.state == FEED_AUDIO
+        self.catchup = None
         self.discard_pending()
         plan.level = ring
         if was_audio:
@@ -456,6 +495,7 @@ class FeedMachine:
         if self.state == FEED_AUDIO:
             self.stalled_since = obs.now
         self.state = FEED_STALLED
+        self.catchup = None
         self.discard_pending()
         plan.level = 0
         self._zeros_to_target(plan)
@@ -473,6 +513,7 @@ class FeedMachine:
 
     def _capture_error(self, obs, plan, ring) -> None:
         was_audio = self.state == FEED_AUDIO
+        self.catchup = None
         self.discard_pending()
         plan.level = ring
         if was_audio:
@@ -504,10 +545,61 @@ class FeedMachine:
     def _write_pending(self, plan: Plan) -> None:
         # The ring part of the level reads high by up to a period, so allow
         # one period more than it says is free; the write takes what fits.
+        # During a catch-up window the ring stops at the target plus the
+        # margin, so a surplus stays in pending where it can be cut.
         ring = plan.level - self.pending_frames
-        room = max(0, self.g.ring_frames - ring + self.g.period_frames)
+        limit = (self.g.ring_frames if self.catchup is None
+                 else self.g.target_frames + self._margin)
+        room = max(0, limit - ring + self.g.period_frames)
         plan.write = bytes(self._pending[:room * self._fb])
         plan.write_is_pending = True
+
+    # ---- catch-up ----
+
+    def _run_catchup(self, plan: Plan) -> bool:
+        """Advance an open window; True on the wake it closes. Closing cuts
+        once from the head of pending: what stayed above the target plus the
+        margin at the lowest level since the peak. A surplus is still there
+        at the low; a source's ordinary early packets are not."""
+        c = self.catchup
+        if c is None:
+            return False
+        if plan.level > c.peak:
+            c.peak, c.peak_at, c.low = plan.level, self._now, plan.level
+        else:
+            c.low = min(c.low, plan.level)
+        if (self._now - c.peak_at < CATCHUP_QUIET_S
+                and self._now - c.opened_at < CATCHUP_WINDOW_S):
+            return False
+        self.catchup = None
+        cut = min(c.low - self.g.target_frames - self._margin, self.pending_frames)
+        if cut > 0:
+            ring = plan.level - self.pending_frames
+            self._drop_head(cut)
+            plan.level = ring + self.pending_frames
+            self.late_drops += 1
+            self.late_dropped_frames += cut
+        if c.after_stall:
+            plan.log.append((self._pair_level,
+                             "bluetooth pump: caught up after the gap: %d ms of late audio dropped",
+                             (self.g.ms(max(cut, 0)),)))
+        else:
+            plan.log.append((logging.DEBUG, "bluetooth pump: start-up backlog: %d ms dropped",
+                             (self.g.ms(max(cut, 0)),)))
+        return True
+
+    def _audio_servo_action(self, closed: bool) -> str:
+        if self.catchup is not None:
+            return SERVO_HOLD
+        return SERVO_START if closed else SERVO_SAMPLE
+
+    def _drop_head(self, frames: int) -> None:
+        """Discard *frames* from the head of pending. The join is the same
+        as a stall and resume: a ramp from the last written frame to 0,
+        then the kept audio faded in."""
+        kept = bytes(self._pending[frames * self._fb:])
+        self.fader.arm()
+        self._pending = bytearray(self.fader.ramp_out() + self.fader.fade_in(kept))
 
     # ---- capture data ----
 
@@ -528,13 +620,8 @@ class FeedMachine:
             self._cut_backlog(now)
 
     def _cut_backlog(self, now: float) -> None:
-        """Discard the oldest audio down to half the cap. The join is the
-        same as a stall and resume: a ramp from the last written frame to
-        0, then the kept audio faded in."""
-        keep = (self.g.pending_max_frames // 2) * self._fb
-        kept = bytes(self._pending[-keep:])
-        self.fader.arm()
-        self._pending = bytearray(self.fader.ramp_out() + self.fader.fade_in(kept))
+        """Discard the oldest audio down to half the cap (``_drop_head``)."""
+        self._drop_head(self.pending_frames - self.g.pending_max_frames // 2)
         self.backlog_skips += 1
         if now - self._last_skip_log >= BACKLOG_LOG_THROTTLE_S:
             self._last_skip_log = now

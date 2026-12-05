@@ -165,6 +165,19 @@ class TestStatesAndSeed:
         s = servo_mod.RateServo(44100, T)
         assert s.reset() is None
 
+    def test_a_short_transport_learns_nothing(self):
+        s = _tracking()
+        _plant(s, 80, servo_mod.SEED_MIN_TRACK_S - 10)
+        assert s.learned() is None and s.reset() is None
+
+    def test_an_offset_beyond_the_seed_range_is_not_learned(self):
+        s = _tracking()
+        _plant(s, 80, servo_mod.SEED_MIN_TRACK_S + 10)
+        s._integrator = servo_mod.SEED_MAX_PPM + 1
+        assert s.learned() is None
+        s._integrator = servo_mod.SEED_MAX_PPM
+        assert s.learned() == servo_mod.SEED_MAX_PPM
+
     def test_start_with_a_seed_steers_to_it_at_the_slew(self):
         s = servo_mod.RateServo(44100, T)
         s.start(seed=60.0)
@@ -329,15 +342,19 @@ def test_simulated_hour_without_the_servo_stalls_only_at_the_drift_rate():
     rig, _, _ = _simulate(-100, 60, servo=False)
     feed = rig.feed
     # A 100 ppm slow source loses 4.4 frames a second: a stall when the
-    # level, less the source's own bursts, reaches the reserve, then about
-    # (T - R) / 4.4 s = 27.5 minutes of tolerance again.
-    assert 1 <= feed.stalls <= 2
+    # level, less the source's 100 ms hold-back, reaches the reserve. The
+    # held-back audio then arrives as a backlog and the catch-up cuts it,
+    # so each stall leaves the latency at the target rather than above it,
+    # and the next stall follows at the drift rate from there.
+    assert 2 <= feed.stalls <= 4
     assert feed.underruns == 0 and rig.ring.xruns == 0
     assert feed.backlog_skips == 0
     stall_times = [t for t, _ in rig.stall_plans]
     assert len(stall_times) == feed.stalls
     assert stall_times[0] > 5 * 60
-    assert all(b - a > 20 * 60 for a, b in zip(stall_times, stall_times[1:]))
+    assert all(b - a > 10 * 60 for a, b in zip(stall_times, stall_times[1:]))
+    assert feed.late_drops == feed.stalls
+    assert feed.status()["late_dropped_ms"] <= 100 * feed.stalls
     # Each stall restores the latency to the target.
     for _, plan in rig.stall_plans:
         assert plan.level + len(plan.write) // 4 == T

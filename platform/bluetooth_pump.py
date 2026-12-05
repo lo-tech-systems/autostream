@@ -722,10 +722,10 @@ class LoopbackPump:
 
     def _servo_hold(self, plan: feed_mod.Plan) -> None:
         self._servo.hold()
-        if (plan.event == feed_mod.EV_CAPTURE_ERROR
-                and self._servo.state == servo_mod.SERVO_HOLD
-                and self._seed_device is not None):
-            self._remember_seed(self._seed_device, self._servo.integrator)
+        if plan.event == feed_mod.EV_CAPTURE_ERROR and self._seed_device is not None:
+            learned = self._servo.learned()
+            if learned is not None:
+                self._remember_seed(self._seed_device, learned)
 
     def _servo_sample(self, plan: feed_mod.Plan) -> None:
         self._servo.sample(plan.level)
@@ -828,7 +828,8 @@ class LoopbackPump:
                 "feed": feed_mod.FEED_IDLE, "level_ms": None,
                 "target_ms": self._buffer_ms, "backlog_ms": 0, "stalls": 0,
                 "underruns": 0, "open_xruns": 0, "capture_overruns": 0,
-                "backlog_skips": 0, "stalled_for_ms": None,
+                "backlog_skips": 0, "late_drops": 0, "late_dropped_ms": 0,
+                "stalled_for_ms": None,
             }
         if self._playback_pcm is None:
             snapshot["level_ms"] = None
