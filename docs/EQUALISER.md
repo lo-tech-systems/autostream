@@ -55,8 +55,9 @@ stop that overshoot happening again, then holds that cut for the rest of the ses
 - While auto-trim is on, a status line under the toggle reads "Calculating…" until the monitor
   has reported a value, then "Auto-trim: -N dB applied" (or "unavailable" if the monitor can't be
   reached).
-- Turning auto-trim off holds whatever cut has accumulated but stops it from moving further.
-- Turning auto-trim back on resets the accumulated cut to 0 dB and starts fresh.
+- Turning auto-trim off releases whatever cut has accumulated: the level returns to your
+  Output gain setting straight away, with a short fade rather than a jump.
+- Turning auto-trim back on starts fresh from 0 dB.
 
 Auto-trim is a safety net for occasional loud peaks, not a substitute for setting a sensible
 baseline level yourself - see the recommended workflow below.
@@ -69,7 +70,7 @@ baseline level yourself - see the recommended workflow below.
    past its loudest section.
 4. Check the auto-trim status line for how much cut was needed.
 5. Set **Output gain** manually to roughly that same negative value.
-6. Turn auto-trim off and back on to reset the accumulated cut back to 0 dB now that the manual
+6. Turn auto-trim off and back on to reset the accumulated cut to 0 dB now that the manual
    gain covers the everyday case.
 7. Leave auto-trim enabled so occasional louder peaks are still caught. For a turntable, consider
    turning it off instead once you've set the baseline gain - a stylus dust click or pop can spike

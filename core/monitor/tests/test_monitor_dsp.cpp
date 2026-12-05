@@ -2243,6 +2243,32 @@ static void test_gain_ramp_lands_on_target()
     CHECK(none == 2.0f && n[0] == 2.0f, "gain ramp: no previous gain starts at the target");
 }
 
+// Turning auto-trim off gives the level back at once, ramped over a block.
+static void test_disabling_auto_trim_restores_the_level()
+{
+    OutputProcessor op;
+    op.set_auto_trim_enabled(true);
+    std::vector<float> clip(2 * 256, 1.5f);
+    op.apply(clip.data(), 256);
+    std::vector<float> settle(2 * 256, 0.5f);
+    op.apply(settle.data(), 256);   // the cut ramps in
+    const float cut_level = settle[2 * 255];
+    CHECK(cut_level < 0.5f, "trim off: a cut was in force");
+
+    op.set_auto_trim_enabled(false);
+    CHECK(op.get_gain_state().auto_trim_db == 0.0f, "trim off: the cut is released");
+    CHECK(!op.get_gain_state().auto_trim_enabled, "trim off: and auto-trim is off");
+
+    std::vector<float> back(2 * 256, 0.5f);
+    op.apply(back.data(), 256);
+    CHECK(std::fabs(back[0] - cut_level) < 0.01f, "trim off: the level ramps up from the cut");
+    CHECK(back[2 * 255] == 0.5f, "trim off: and lands on the full level");
+
+    std::vector<float> loud(2 * 256, 1.5f);
+    op.apply(loud.data(), 256);
+    CHECK(op.get_gain_state().auto_trim_db == 0.0f, "trim off: a clip no longer cuts");
+}
+
 // An auto-trim cut lands as a ramp: the block after the clip is not a step.
 static void test_output_trim_cut_is_ramped()
 {
@@ -2297,6 +2323,7 @@ int main()
     test_eq_ramp_has_no_step();
     test_gain_ramp_lands_on_target();
     test_output_trim_cut_is_ramped();
+    test_disabling_auto_trim_restores_the_level();
 
     // RateEstimator
     test_rate_estimator_initial_ratio();

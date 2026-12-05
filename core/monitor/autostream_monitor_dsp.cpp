@@ -404,19 +404,13 @@ void OutputProcessor::set_manual_gain(float gain_db)
 
 void OutputProcessor::set_auto_trim_enabled(bool enabled)
 {
-    if (enabled)
-    {
-        // Reset any accumulated trim before enabling so each newly-enabled
-        // auto-trim session starts from zero attenuation.
-        float prev = _auto_trim_db.exchange(0.0f, std::memory_order_relaxed);
-        LOG_INFO("[output] Auto-trim enabled (trim reset: %.2f dB -> 0.0 dB)", prev);
-    }
-    else
-    {
-        LOG_INFO("[output] Auto-trim disabled (trim held at %.2f dB)",
-                 _auto_trim_db.load(std::memory_order_relaxed));
-    }
+    // Either way the accumulated trim goes back to 0 dB: enabling starts a
+    // fresh measurement, and disabling gives the level back at once (the
+    // output thread ramps it over one block, so it is not a step).
     _auto_trim_enabled.store(enabled, std::memory_order_relaxed);
+    float prev = _auto_trim_db.exchange(0.0f, std::memory_order_relaxed);
+    LOG_INFO("[output] Auto-trim %s (trim reset: %.2f dB -> 0.0 dB)",
+             enabled ? "enabled" : "disabled", prev);
 }
 
 float OutputProcessor::take_auto_trim()

@@ -1736,6 +1736,16 @@ std::string AudioMonitor::api_set_output_auto_trim(bool enabled)
 {
     _output_processor.set_auto_trim_enabled(enabled);
 
+    // A block already being processed when auto-trim was switched off may
+    // still have added a cut after the reset above. Taking the trim again on
+    // the output thread, between blocks, makes the release certain.
+    if (!enabled)
+    {
+        OutputCommand cmd;
+        cmd.kind = OutputCommand::Kind::TakeAutoTrim;
+        _output_stage.post(cmd);
+    }
+
     OutputGainState gs = _output_processor.get_gain_state();
     std::ostringstream oss;
     oss << std::fixed << std::setprecision(1);

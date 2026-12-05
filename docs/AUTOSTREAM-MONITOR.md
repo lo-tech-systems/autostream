@@ -273,7 +273,8 @@ This ordering matters:
   the other input and resets the output auto-trim to `0.0 dB`.
 - `stop_input` also resets the output auto-trim to `0.0 dB`; each new session
   starts from zero attenuation regardless of what accumulated in the previous one.
-- `get_status` is a poll/reset API for peak and clip accumulators, not a pure
+- `get_status` resets the peak and clip accumulators only when the request
+  asks (`"reset_peaks": true`, the coordinator's own poll); otherwise it is a
   read-only snapshot.
 - `output_auto_trim_db` is always reported (even when auto-trim is disabled) so
   that polling clients can display the current effective gain without needing to

@@ -786,8 +786,10 @@ Behavior:
 - the trim is session-scoped: it resets to `0.0 dB` on `stop_input` or on
   `set_allow_capture(true)` (input handoff)
 - enabling always resets the current trim to `0.0 dB`
-- disabling preserves the current trim value in `output_auto_trim_db` but stops
-  the trim from being updated further
+- disabling also resets the trim to `0.0 dB`, so the level comes back at once
+  (ramped over one output block, about 20 ms, rather than stepped); to keep an
+  auto-derived cut, move it into `set_output_gain` first (see
+  `effective_output_gain_db` below)
 - the minimum allowed auto-trim is `-10.0 dB`
 
 Success response:

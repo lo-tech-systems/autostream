@@ -386,7 +386,8 @@ public:
     // When enabled, apply() reacts to post-EQ/gain clipping by cutting the
     // trim enough to prevent equivalent future clipping.  The trim only cuts,
     // never boosts, and accumulates within a session (reset by reset_auto_trim).
-    // Enabling always resets the current trim to 0.0 dB.
+    // Enabling and disabling both reset the current trim to 0.0 dB, so
+    // turning it off restores the level live (ramped over one block).
     // Safe to call from any thread at any time.
     void set_auto_trim_enabled(bool enabled);
 
