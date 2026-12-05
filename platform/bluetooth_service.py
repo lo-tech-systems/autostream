@@ -455,6 +455,11 @@ class BluetoothStateMachine:
         """Bind the running pump to the audio source machine."""
         self.source.bind(pump)
 
+    def on_pump_stopped(self) -> None:
+        """The pump has stopped: the audio source machine goes off. Called
+        at shutdown, which must not raise, so without the loop check."""
+        self.source.handle(source_mod.EV_PUMP_STOP)
+
     # ---- persistence ----
 
     def _load_persisted(self) -> None:
@@ -798,12 +803,20 @@ class BluetoothStateMachine:
             # The transport goes with the link; do not wait for its signal.
             self.source.handle(source_mod.EV_TRANSPORT_IDLE, mac)
 
-    def on_transport(self, mac: Optional[str], state: str, rate: Optional[int] = None) -> None:
-        """One transport's state for *mac*: active, idle or removed."""
+    def on_transport(
+        self, path: str, mac: Optional[str], state: str,
+        rate: Optional[int] = None, codec: Optional[str] = None,
+    ) -> None:
+        """One BlueZ transport object's state for *mac*: active, idle or
+        removed, with its rate and codec when BlueZ reported them."""
         self._assert_on_loop()
-        if not mac:
-            return
-        self.source.handle(_TRANSPORT_EVENTS[state], mac, rate)
+        self.source.on_transport(path, mac, state, rate, codec)
+
+    def active_transport(self) -> Optional[dict]:
+        """The transport the status describes: the live device's, else any
+        active one, else None. Read only."""
+        self._assert_on_loop()
+        return self.source.active_transport()
 
     # ---- the 1 s tick (driven by the GLib timer) ----
     #
@@ -838,13 +851,6 @@ class BluetoothStateMachine:
             "always_discoverable": self._always_discoverable,
             "log_level": current_log_level(),
         }
-
-
-_TRANSPORT_EVENTS = {
-    bluez_mod.TRANSPORT_ACTIVE: source_mod.EV_TRANSPORT_ACTIVE,
-    bluez_mod.TRANSPORT_IDLE: source_mod.EV_TRANSPORT_IDLE,
-    bluez_mod.TRANSPORT_REMOVED: source_mod.EV_TRANSPORT_REMOVED,
-}
 
 
 # ---------------------------------------------------------------------------
@@ -893,40 +899,12 @@ class BluetoothService:
         # thread, and main()'s finally: calls it again once the loop exits.
         self._stop_started = False
 
-        # Every MediaTransport1 object seen, by object path: {mac, rate,
-        # codec, active}. A device can have more than one (a stream restarted
-        # as a new object), so a removal only matters for the source when no
-        # other transport of that device is still active.
-        self._transports: dict[str, dict] = {}
-
     def _on_transport(
         self, path: str, mac: Optional[str], state: str,
         rate: Optional[int] = None, codec: Optional[str] = None,
     ) -> None:
         assert self.state_machine is not None
-        entry = self._transports.get(path) or {"mac": mac, "rate": None, "codec": None}
-        if rate:
-            entry["rate"] = rate
-        if codec:
-            entry["codec"] = codec
-        entry["mac"] = entry["mac"] or mac
-        entry["active"] = state == bluez_mod.TRANSPORT_ACTIVE
-        if state == bluez_mod.TRANSPORT_REMOVED:
-            self._transports.pop(path, None)
-        else:
-            self._transports[path] = entry
-        mac = entry["mac"]
-        if state != bluez_mod.TRANSPORT_ACTIVE and self._active_transport(mac) is not None:
-            logger.debug("bluetooth: transport %s %s; %s has another active", path, state, mac)
-            return
-        self.state_machine.on_transport(mac, state, entry["rate"])
-
-    def _active_transport(self, mac: Optional[str] = None) -> Optional[dict]:
-        """An active transport (of *mac*, or of any device), else None."""
-        for entry in self._transports.values():
-            if entry.get("active") and (mac is None or entry.get("mac") == mac):
-                return entry
-        return None
+        self.state_machine.on_transport(path, mac, state, rate, codec)
 
     def _on_pair_success(self, mac: str) -> None:
         """Pair-success hook: re-query actual BlueZ connection state -- the
@@ -1016,8 +994,7 @@ class BluetoothService:
         # published snapshot (see LoopbackPump.status).
         if self.pump is not None:
             status.update(self.pump.status())
-        transport = (self._active_transport(self.state_machine.source.live_mac)
-                     or self._active_transport())
+        transport = self.state_machine.active_transport()
         if transport is not None:
             sample_rate = transport.get("rate")
             if not sample_rate and self.pump is not None and self.pump.is_streaming():
@@ -1285,7 +1262,7 @@ class BluetoothService:
         if self.pump is not None:
             self.pump.stop()
         if self.state_machine is not None:
-            self.state_machine.source.handle(source_mod.EV_PUMP_STOP)
+            self.state_machine.on_pump_stopped()
         if self._glib_loop is not None:
             self._glib_loop.quit()
 

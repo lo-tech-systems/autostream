@@ -1289,6 +1289,12 @@ class TestTransportsAndTheHold:
         assert service.pump.active_source == source_mod.bluealsa_capture_device(MAC_A)
         assert service._get_status()["sample_rate"] == 44100
 
+    def test_the_status_reports_the_live_device_when_another_came_first(self, tmp_path):
+        service, _ = _make_service(tmp_path, paired=MAC_A)
+        service._on_transport(TRANSPORT_B, MAC_B, bluez_mod.TRANSPORT_ACTIVE, 48000, "SBC")
+        service._on_transport(TRANSPORT_A, MAC_A, bluez_mod.TRANSPORT_ACTIVE, 44100, "SBC")
+        assert service._get_status()["sample_rate"] == 44100
+
     def test_the_transport_coming_back_is_taken_again(self, tmp_path):
         service, _ = _make_service(tmp_path, paired=MAC_A)
         service._on_transport(TRANSPORT_A, MAC_A, bluez_mod.TRANSPORT_ACTIVE, 44100, "SBC")
@@ -1329,6 +1335,15 @@ class TestTransportsAndTheHold:
         service._on_transport(TRANSPORT_A, MAC_A, bluez_mod.TRANSPORT_ACTIVE, 44100, "SBC")
         service.state_machine.on_link_state_changed(MAC_A, False)
         assert service.pump.active_source is None
+
+    def test_link_down_keeps_the_codec_until_bluez_reports_the_transport(self, tmp_path):
+        service, _ = _make_service(tmp_path, paired=MAC_A)
+        service.state_machine.on_link_state_changed(MAC_A, True)
+        service._on_transport(TRANSPORT_A, MAC_A, bluez_mod.TRANSPORT_ACTIVE, 44100, "SBC")
+        service.state_machine.on_link_state_changed(MAC_A, False)
+        status = service._get_status()
+        assert status["streaming"] is False
+        assert (status["codec"], status["sample_rate"]) == ("SBC", 44100)
 
 
 class TestStartupSync:
@@ -1449,6 +1464,12 @@ class TestSigtermAndStop:
         assert ops.adapter_writes[:3] == CLOSED_WRITES
         assert ("disconnect", MAC_A) in ops.calls
         assert service.state_machine.source.state == source_mod.SOURCE_OFF
+
+    def test_a_stopped_pump_turns_the_source_off(self, tmp_path):
+        machine, _, _ = _make_machine(tmp_path, paired=MAC_A)
+        assert machine.source.state == source_mod.SOURCE_SILENT
+        machine.on_pump_stopped()
+        assert machine.source.state == source_mod.SOURCE_OFF
 
     def test_stop_closes_the_adapter_even_during_a_tap(self, tmp_path):
         service, ops = _make_service(tmp_path)
@@ -1717,4 +1738,10 @@ def test_the_service_has_no_scan_or_pairing_modes_left():
     text = (REPO_ROOT / "platform" / "bluetooth_service.py").read_text(encoding="utf-8")
     for gone in ("MODE_SCANNING", "MODE_PAIRING", "PAIR_STATE_", "start_pairing",
                  "get_scan_results", "SCAN_WINDOW_SECONDS"):
+        assert gone not in text
+
+
+def test_the_service_reaches_the_source_machine_only_through_the_state_machine():
+    text = (REPO_ROOT / "platform" / "bluetooth_service.py").read_text(encoding="utf-8")
+    for gone in ("state_machine.source", "_transports", "_active_transport"):
         assert gone not in text
