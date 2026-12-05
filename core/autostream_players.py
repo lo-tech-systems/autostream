@@ -673,13 +673,38 @@ def detect_backend(
 _CONFLICT_CODES = ("reselect_required", "group_not_present", "not_holdable", "busy")
 
 
+@dataclass(frozen=True)
+class BackendError:
+    """A refusal as owntone-mini names it in a JSON body: {"error": name,
+    "field": name, "message": text}. Empty when the body names none."""
+
+    name: str = ""
+    field: str = ""
+    message: str = ""
+
+    @property
+    def text(self) -> str:
+        """One line for a detail: the name, the field in brackets and the
+        message, as far as they are given; "" when nothing is."""
+        head = f"{self.name} ({self.field})" if self.field else self.name
+        return f"{head}: {self.message}" if head and self.message else head or self.message
+
+
+def backend_error(payload: object) -> BackendError:
+    """The error a JSON body names, or an empty BackendError."""
+    if not isinstance(payload, dict):
+        return BackendError()
+    return BackendError(
+        name=str(payload.get("error") or "").strip(),
+        field=str(payload.get("field") or "").strip(),
+        message=str(payload.get("message") or "").strip(),
+    )
+
+
 def _conflict_code(payload: object) -> str:
     """The conflict a 409 body names, or "" for a body that names none."""
-    if isinstance(payload, dict):
-        text = str(payload.get("error") or "")
-        if text in _CONFLICT_CODES:
-            return text
-    return ""
+    name = backend_error(payload).name
+    return name if name in _CONFLICT_CODES else ""
 
 
 class OwnToneHttpBackendBase(PlayerBackend, ABC):
@@ -774,7 +799,7 @@ class OwnToneHttpBackendBase(PlayerBackend, ABC):
                 ok=False,
                 error=f"Backend returned HTTP {resp.status_code}",
                 error_code="http_error",
-                detail=(resp.text or "").strip() or err,
+                detail=backend_error(_payload).text or (resp.text or "").strip() or err,
             )
         if err:
             return ActionResult(ok=False, error="Backend request failed", error_code=failure_code(err), detail=err)
@@ -820,15 +845,27 @@ class OwnToneHttpBackendBase(PlayerBackend, ABC):
         body: Optional[dict[str, Any]],
         resp: requests.Response,
     ) -> ActionResult:
-        """Say why a 400 refused an enable: a PIN request or a failed start.
+        """Say why a 400 refused an enable.
 
-        A backend that names the reason in the body is believed. Otherwise
-        the output's own row decides: only a speaker that says it needs
-        pairing is asking for a PIN.
+        A body that names the reason is believed: rejected is a start the
+        player could not make, invalid_value a request it would not take,
+        pin_required a PIN request. Otherwise the output's own row decides:
+        only a speaker that says it needs pairing is asking for a PIN.
         """
-        detail = (resp.text or "").strip()
-        reason = str((body or {}).get("error") or "").strip()
-        if reason not in ("pin_required", "start_failed"):
+        err = backend_error(body)
+        detail = err.text or (resp.text or "").strip()
+        if err.name == "invalid_value":
+            return ActionResult(
+                ok=False,
+                error="Backend refused the request",
+                error_code="invalid_value",
+                detail=detail,
+            )
+        if err.name == "pin_required":
+            reason = "pin_required"
+        elif err.name in ("rejected", "start_failed"):
+            reason = "start_failed"
+        else:
             row = self.get_output(out_id)
             needs_pin = bool(
                 row.ok and row.output is not None
@@ -886,21 +923,30 @@ class OwnToneHttpBackendBase(PlayerBackend, ABC):
                     ok=False,
                     error=f"Backend refused the change: {conflict}",
                     error_code=conflict,
-                    detail=(resp.text or "").strip(),
+                    detail=backend_error(response_payload).text or (resp.text or "").strip(),
                 )
-        if resp is not None and resp.status_code == 503 and "encoder_capacity" in ((resp.text or "")):
-            return ActionResult(
-                ok=False,
-                error="Output declined: appliance CPU cannot encode another stream",
-                error_code="encoder_capacity",
-                detail=(resp.text or "").strip(),
-            )
+        if resp is not None and resp.status_code == 503:
+            refusal = backend_error(response_payload)
+            if refusal.name == "encoder_capacity" or "encoder_capacity" in (resp.text or ""):
+                return ActionResult(
+                    ok=False,
+                    error="Output declined: appliance CPU cannot encode another stream",
+                    error_code="encoder_capacity",
+                    detail=refusal.text or (resp.text or "").strip(),
+                )
+            if refusal.name == "player_unresponsive":
+                return ActionResult(
+                    ok=False,
+                    error="The player did not take the request",
+                    error_code="player_unresponsive",
+                    detail=refusal.text,
+                )
         if resp is not None and resp.status_code != 204:
             return ActionResult(
                 ok=False,
                 error=f"Backend returned HTTP {resp.status_code}",
                 error_code="http_error",
-                detail=(resp.text or "").strip() or err,
+                detail=backend_error(response_payload).text or (resp.text or "").strip() or err,
             )
         if err:
             return ActionResult(ok=False, error="Backend request failed", error_code=failure_code(err), detail=err)

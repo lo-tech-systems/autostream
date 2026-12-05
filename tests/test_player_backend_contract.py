@@ -352,6 +352,18 @@ class TestRefusedEnableReason:
         assert result.ok is False and result.error_code == "start_failed"
         get.assert_not_called()
 
+    def test_a_rejected_body_is_a_failed_start_and_its_field_is_the_detail(self, backend_cls):
+        result, get = self._refuse(backend_cls, {"error": "rejected", "field": "selected"},
+                                   row_json={"id": "abc", "needs_auth_key": True})
+        assert (result.error_code, result.detail) == ("start_failed", "rejected (selected)")
+        get.assert_not_called()
+
+    def test_an_invalid_value_body_is_a_refused_request_with_its_message(self, backend_cls):
+        result, get = self._refuse(backend_cls, {"error": "invalid_value", "field": "volume", "message": "0..100"})
+        assert result.ok is False
+        assert (result.error_code, result.detail) == ("invalid_value", "invalid_value (volume): 0..100")
+        get.assert_not_called()
+
     @pytest.mark.parametrize("flag", ["needs_auth_key", "requires_auth"])
     def test_a_bare_400_on_a_row_that_needs_pairing_is_a_pin_request(self, backend_cls, flag):
         result, _ = self._refuse(backend_cls, None, row_json={"id": "abc", flag: True})
@@ -404,6 +416,22 @@ class TestPutOutputFields:
                                           allow_pin_invalid=True)
         assert result.ok is False
         assert result.error_code == "pin_invalid"
+
+    def test_503_player_unresponsive_has_its_own_code(self):
+        b = self._b()
+        r = _resp(status=503, json_data={"error": "player_unresponsive"}, content=b"{}")
+        r.text = '{"error":"player_unresponsive"}'
+        with patch("autostream_players._session.put", return_value=r):
+            result = b._put_output_fields("abc", {"selected": True})
+        assert (result.ok, result.error_code, result.detail) == (False, "player_unresponsive", "player_unresponsive")
+
+    def test_503_encoder_capacity_named_in_the_body(self):
+        b = self._b()
+        r = _resp(status=503, json_data={"error": "encoder_capacity"}, content=b"{}")
+        r.text = ""
+        with patch("autostream_players._session.put", return_value=r):
+            result = b._put_output_fields("abc", {"selected": True})
+        assert result.error_code == "encoder_capacity"
 
     def test_503_encoder_capacity_returns_encoder_capacity(self):
         b = self._b()
@@ -1693,3 +1721,20 @@ class TestMiniHold:
             result = OwnToneBackend(base_url="http://localhost:3689").set_output_hold("12", True)
         assert result.ok is False and result.error_code == "not_holdable"
         put.assert_not_called()
+
+
+class TestBackendError:
+    def test_a_body_that_names_nothing_is_empty(self):
+        assert ap.backend_error(None) == ap.BackendError()
+        assert ap.backend_error([]) == ap.BackendError()
+        assert ap.backend_error({}).text == ""
+
+    @pytest.mark.parametrize("body, text", [
+        ({"error": "rejected"}, "rejected"),
+        ({"error": "rejected", "field": "selected"}, "rejected (selected)"),
+        ({"error": "invalid_value", "field": "volume", "message": "0..100"}, "invalid_value (volume): 0..100"),
+        ({"error": "busy", "message": "try later"}, "busy: try later"),
+        ({"message": "only a message"}, "only a message"),
+    ])
+    def test_the_text_is_one_line(self, body, text):
+        assert ap.backend_error(body).text == text
