@@ -26,7 +26,7 @@ from __future__ import annotations
 import logging
 from typing import Callable, Optional
 
-from bluetooth_bluez import _mac_from_path  # noqa: F401 (re-exported convenience)
+from bluetooth_bluez import mac_from_path
 
 logger = logging.getLogger(__name__)
 
@@ -160,7 +160,7 @@ def build_agent_class(dbus):
     import dbus.service
 
     def _decide(policy: PairingPolicy, kind: str, device, **extra) -> None:
-        mac = _mac_from_path(str(device)) or ""
+        mac = mac_from_path(str(device)) or ""
         if not policy.decide(kind, mac, **extra):
             raise dbus.exceptions.DBusException(REJECT_ERROR, "not authorised")
 

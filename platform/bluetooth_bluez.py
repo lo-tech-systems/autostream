@@ -55,11 +55,11 @@ def _mac_in_path(path: str) -> Optional[str]:
     transport (.../dev_AA_..._FF/sep1/fd0). None when there is none."""
     for part in (path or "").split("/"):
         if part.startswith("dev_"):
-            return _mac_from_path(part)
+            return mac_from_path(part)
     return None
 
 
-def _mac_from_path(path: str) -> Optional[str]:
+def mac_from_path(path: str) -> Optional[str]:
     """Recover AA:BB:CC:DD:EE:FF from a .../dev_AA_BB_CC_DD_EE_FF object path.
 
     Returns None when *path* does not look like a BlueZ device object path.
@@ -214,7 +214,7 @@ def parse_device_props(path: str, props: dict) -> dict:
     """Translate BlueZ Device1 properties (+ object path) into the plain dict
     shape used throughout this daemon: {mac, name, rssi, paired, audio_capable}.
     """
-    mac = props.get("Address") or _mac_from_path(path) or ""
+    mac = props.get("Address") or mac_from_path(path) or ""
     name = props.get("Alias") or props.get("Name") or ""
     rssi = props.get("RSSI")
     return {
@@ -627,7 +627,7 @@ class BluezClient:
             if DEVICE_IFACE not in ifaces:
                 continue
             props = ifaces[DEVICE_IFACE]
-            mac = str(props.get("Address") or _mac_from_path(str(path)) or "").upper()
+            mac = str(props.get("Address") or mac_from_path(str(path)) or "").upper()
             if mac and mac in keep:
                 continue
             if bool(props.get("Paired", False)) != bonded:
@@ -659,7 +659,7 @@ class BluezClient:
         for path, ifaces in objects.items():
             if DEVICE_IFACE in ifaces:
                 props = _plain(ifaces[DEVICE_IFACE])
-                mac = props.get("Address") or _mac_from_path(str(path)) or ""
+                mac = props.get("Address") or mac_from_path(str(path)) or ""
                 if mac:
                     devices[str(mac).upper()] = bool(props.get("Connected", False))
             if MEDIA_TRANSPORT_IFACE in ifaces:
@@ -745,19 +745,20 @@ class BluezClient:
         if MEDIA_TRANSPORT_IFACE in interfaces and self._on_transport:
             self._on_transport(path, _mac_in_path(path), TRANSPORT_REMOVED, None, None)
         if DEVICE_IFACE in interfaces and self._on_device_removed:
-            mac = _mac_from_path(path)
+            mac = mac_from_path(path)
             if mac:
                 self._on_device_removed(mac)
         if ADAPTER_IFACE in interfaces and path == self._adapter_path:
             logger.warning("BlueZ adapter %s removed", path)
             self._adapter_path = None
+            self._adapter_kind = None
             if self._on_adapter_lost:
                 self._on_adapter_lost()
 
     def _handle_props_changed(self, interface, changed, invalidated, path=None) -> None:
         path = str(path)
         if interface == DEVICE_IFACE and self._on_props_changed:
-            self._on_props_changed(_mac_from_path(path) or "", _plain(changed))
+            self._on_props_changed(mac_from_path(path) or "", _plain(changed))
         elif interface == MEDIA_TRANSPORT_IFACE and self._on_transport and "State" in changed:
             state = _TRANSPORT_STATES.get(str(changed["State"]))
             if state is not None:

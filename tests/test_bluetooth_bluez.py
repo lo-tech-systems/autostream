@@ -684,6 +684,14 @@ class TestSignalRouting:
         assert client.adapter_present is False
         assert rec.lost == [True]
 
+    def test_losing_the_adapter_clears_its_kind(self):
+        client, _ = self._client()
+        client._adapter_kind = "usb"
+        client._handle_interfaces_removed("/org/bluez/hci1", [bluez_mod.ADAPTER_IFACE])
+        assert client.adapter_kind == "usb"
+        client._handle_interfaces_removed("/org/bluez/hci0", [bluez_mod.ADAPTER_IFACE])
+        assert client.adapter_kind is None
+
     def test_device_property_changes_are_forwarded(self):
         client, rec = self._client()
         client._handle_props_changed(bluez_mod.DEVICE_IFACE, {"Paired": True}, [],

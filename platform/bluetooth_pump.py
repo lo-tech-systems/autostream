@@ -31,9 +31,10 @@ milliseconds (``buffer_ms``, ``set_buffer_ms()``), which is both the delay
 the Bluetooth input adds and how late the source may run before a gap. The
 ALSA ring is requested a few periods larger than the target so writes have
 somewhere to land; if the device negotiates a smaller ring, the target is
-clamped to what fits and the effective value is logged (never surfaced to
-callers). A ``set_buffer_ms()`` call takes effect on the next wake: the
-playback is reopened at the new size, which costs a moment of silence.
+clamped to what fits; the effective value is logged, and ``status()``
+reports it as ``target_ms`` while the feed runs. A ``set_buffer_ms()``
+call takes effect on the next wake: the playback is reopened at the new
+size, which costs a moment of silence.
 
 ``python3-alsaaudio`` is imported lazily (inside ``start()``, not at module
 import time) because dev machines and the WSL test runner do not have it
@@ -470,10 +471,11 @@ class LoopbackPump:
         requested rate/format (the shared cable is currently pinned by its
         other end at incompatible parameters). None means "do not write":
         the playback state becomes LOCKED_OUT and the wake loop retries on
-        PLAYBACK_PIN_RETRY_SECONDS pacing until the cable frees up. This is the one deliberate exception to the
-        never-close-DEV=0 rule -- writing through a mismatched open would
-        deliver noise to the capture side, which is strictly worse than the
-        capture clock pausing until parameters agree.
+        PLAYBACK_PIN_RETRY_SECONDS pacing until the cable frees up. This is
+        the one deliberate exception to the never-close-DEV=0 rule: writing
+        through a mismatched open would deliver noise to the capture side,
+        which is strictly worse than the capture clock pausing until
+        parameters agree.
 
         This is the only place an open's outcome is recorded: it sends
         OPENED with the handle and the buffer it opened for (the rate is
@@ -525,9 +527,9 @@ class LoopbackPump:
             info = {}
         geometry = feed_mod.Geometry.from_open(
             info, buffer_ms, self._rate, self._period_frames, self._channels)
-        # A smaller ring than requested clamps the target to what fits. Never
-        # surfaced beyond this log line: callers only see the buffer_ms they
-        # configured.
+        # A smaller ring than requested clamps the target to what fits. The
+        # clamped target is logged here and reported as target_ms by
+        # status(); buffer_ms stays what was configured.
         logger.log(
             log_level,
             "bluetooth pump: loopback playback opened at %d Hz (buffer_ms=%d -> target %d "
