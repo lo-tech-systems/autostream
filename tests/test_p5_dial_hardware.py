@@ -1,9 +1,10 @@
 """P5 — Dial hardware runtime tests.
 
 What runs here (offline, no GPIO, no Pi hardware):
-  - setup_rotary_encoder / setup_button (autostream_dial_gpio): gpiozero absent,
-    init failure, successful init — verify callbacks, pins, debounce, pull-up,
-    wrap=False, and max_steps=0.
+  - setup_rotary_encoder / setup_button (autostream_dial_gpio), on the
+    gpiozero fallback (python-gpiod made absent): gpiozero absent, init
+    failure, successful init — verify callbacks, pins, debounce, pull-up,
+    wrap=False, and max_steps=0. The gpiod path is in test_dial_gpio.py.
   - DialLED: gpio=None no-ops; gpiozero absent no-ops; mock LED on/off/blink.
   - dial_main._configure_logging: reads APP_LOG_LEVEL env var.
   - dial_volume: worker skips fan-out when no targets available.
@@ -52,7 +53,7 @@ class TestSetupRotaryEncoderGpioAbsent:
 
     def test_returns_none_without_gpiozero(self):
         import autostream_dial_gpio as gpio
-        with patch.dict(sys.modules, {"gpiozero": None}):
+        with patch.dict(sys.modules, {"gpiozero": None, "gpiod": None}):
             result = gpio.setup_rotary_encoder(17, 18, lambda: None, lambda: None)
         assert result is None
 
@@ -60,7 +61,7 @@ class TestSetupRotaryEncoderGpioAbsent:
         import autostream_dial_gpio as gpio
         fake_gpio = MagicMock()
         fake_gpio.RotaryEncoder.side_effect = RuntimeError("lgpio device open failed")
-        with patch.dict(sys.modules, {"gpiozero": fake_gpio}):
+        with patch.dict(sys.modules, {"gpiozero": fake_gpio, "gpiod": None}):
             result = gpio.setup_rotary_encoder(17, 18, lambda: None, lambda: None)
         assert result is None
 
@@ -68,7 +69,7 @@ class TestSetupRotaryEncoderGpioAbsent:
         import autostream_dial_gpio as gpio
         fake_gpio = MagicMock()
         fake_gpio.RotaryEncoder.side_effect = Exception("gpio error")
-        with patch.dict(sys.modules, {"gpiozero": fake_gpio}):
+        with patch.dict(sys.modules, {"gpiozero": fake_gpio, "gpiod": None}):
             gpio.setup_rotary_encoder(17, 18, lambda: None, lambda: None)  # must not raise
 
     def test_logs_warning_on_gpio_failure(self, caplog):
@@ -76,7 +77,7 @@ class TestSetupRotaryEncoderGpioAbsent:
         fake_gpio = MagicMock()
         fake_gpio.RotaryEncoder.side_effect = RuntimeError("no device")
         with caplog.at_level(logging.WARNING), \
-             patch.dict(sys.modules, {"gpiozero": fake_gpio}):
+             patch.dict(sys.modules, {"gpiozero": fake_gpio, "gpiod": None}):
             gpio.setup_rotary_encoder(17, 18, lambda: None, lambda: None)
         assert any("encoder" in r.message.lower() for r in caplog.records), (
             "No warning logged when encoder GPIO init failed"
@@ -92,7 +93,7 @@ class TestSetupRotaryEncoderWithFakeGpio:
         FakeEncoder = MagicMock(return_value=fake_enc)
         fake_gpio = MagicMock()
         fake_gpio.RotaryEncoder = FakeEncoder
-        with patch.dict(sys.modules, {"gpiozero": fake_gpio}):
+        with patch.dict(sys.modules, {"gpiozero": fake_gpio, "gpiod": None}):
             enc = gpio.setup_rotary_encoder(clk, dt, on_cw, on_ccw)
         return enc, fake_enc, FakeEncoder
 
@@ -122,7 +123,7 @@ class TestSetupRotaryEncoderWithFakeGpio:
             return MagicMock()
 
         fake_gpio.RotaryEncoder = fake_encoder_cls
-        with patch.dict(sys.modules, {"gpiozero": fake_gpio}):
+        with patch.dict(sys.modules, {"gpiozero": fake_gpio, "gpiod": None}):
             gpio.setup_rotary_encoder(23, 24, lambda: None, lambda: None)
 
         # autostream_dial_gpio passes clk and dt as positional args
@@ -139,7 +140,7 @@ class TestSetupRotaryEncoderWithFakeGpio:
             return MagicMock()
 
         fake_gpio.RotaryEncoder = fake_encoder_cls
-        with patch.dict(sys.modules, {"gpiozero": fake_gpio}):
+        with patch.dict(sys.modules, {"gpiozero": fake_gpio, "gpiod": None}):
             gpio.setup_rotary_encoder(17, 18, lambda: None, lambda: None)
 
         assert created_kwargs[0].get("wrap") is False
@@ -154,7 +155,7 @@ class TestSetupRotaryEncoderWithFakeGpio:
             return MagicMock()
 
         fake_gpio.RotaryEncoder = fake_encoder_cls
-        with patch.dict(sys.modules, {"gpiozero": fake_gpio}):
+        with patch.dict(sys.modules, {"gpiozero": fake_gpio, "gpiod": None}):
             gpio.setup_rotary_encoder(17, 18, lambda: None, lambda: None)
 
         assert created_kwargs[0].get("max_steps") == 0
@@ -181,7 +182,7 @@ class TestSetupRotaryEncoderWithFakeGpio:
 class TestSetupButton:
     def test_returns_none_without_gpiozero(self):
         import autostream_dial_gpio as gpio
-        with patch.dict(sys.modules, {"gpiozero": None}):
+        with patch.dict(sys.modules, {"gpiozero": None, "gpiod": None}):
             result = gpio.setup_button(22, lambda: None)
         assert result is None
 
@@ -189,7 +190,7 @@ class TestSetupButton:
         import autostream_dial_gpio as gpio
         fake_gpio = MagicMock()
         fake_gpio.Button.side_effect = RuntimeError("GPIO init failed")
-        with patch.dict(sys.modules, {"gpiozero": fake_gpio}):
+        with patch.dict(sys.modules, {"gpiozero": fake_gpio, "gpiod": None}):
             result = gpio.setup_button(22, lambda: None)
         assert result is None
 
@@ -197,7 +198,7 @@ class TestSetupButton:
         import autostream_dial_gpio as gpio
         fake_gpio = MagicMock()
         fake_gpio.Button.side_effect = Exception("gpio error")
-        with patch.dict(sys.modules, {"gpiozero": fake_gpio}):
+        with patch.dict(sys.modules, {"gpiozero": fake_gpio, "gpiod": None}):
             gpio.setup_button(22, lambda: None)  # must not raise
 
     def test_press_callback_wired(self):
@@ -207,7 +208,7 @@ class TestSetupButton:
         fake_btn = MagicMock()
         fake_gpio = MagicMock()
         fake_gpio.Button.return_value = fake_btn
-        with patch.dict(sys.modules, {"gpiozero": fake_gpio}):
+        with patch.dict(sys.modules, {"gpiozero": fake_gpio, "gpiod": None}):
             gpio.setup_button(22, press_fn)
         assert fake_btn.when_pressed is press_fn
 
@@ -221,7 +222,7 @@ class TestSetupButton:
             return MagicMock()
 
         fake_gpio.Button = fake_btn_cls
-        with patch.dict(sys.modules, {"gpiozero": fake_gpio}):
+        with patch.dict(sys.modules, {"gpiozero": fake_gpio, "gpiod": None}):
             gpio.setup_button(22, lambda: None)
 
         assert created_kwargs[0].get("pull_up") is True
@@ -236,7 +237,7 @@ class TestSetupButton:
             return MagicMock()
 
         fake_gpio.Button = fake_btn_cls
-        with patch.dict(sys.modules, {"gpiozero": fake_gpio}):
+        with patch.dict(sys.modules, {"gpiozero": fake_gpio, "gpiod": None}):
             gpio.setup_button(22, lambda: None)
 
         assert created_kwargs[0].get("bounce_time") == 0.1
@@ -251,7 +252,7 @@ class TestSetupButton:
             return MagicMock()
 
         fake_gpio.Button = fake_btn_cls
-        with patch.dict(sys.modules, {"gpiozero": fake_gpio}):
+        with patch.dict(sys.modules, {"gpiozero": fake_gpio, "gpiod": None}):
             gpio.setup_button(22, lambda: None, bounce_time=0.2)
 
         assert created_kwargs[0].get("bounce_time") == 0.2
@@ -266,7 +267,7 @@ class TestSetupButton:
             return MagicMock()
 
         fake_gpio.Button = fake_btn_cls
-        with patch.dict(sys.modules, {"gpiozero": fake_gpio}):
+        with patch.dict(sys.modules, {"gpiozero": fake_gpio, "gpiod": None}):
             gpio.setup_button(22, lambda: None)
 
         assert created_args[0][0] == 22

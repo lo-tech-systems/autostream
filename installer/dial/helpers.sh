@@ -69,10 +69,12 @@ install_image_packages() {
     # via --system-site-packages. fonts-dejavu-core supplies the DejaVu Sans
     # TTF the now-playing overlay renders artist/volume text with; it lives
     # here (rather than install_os_packages()) because it is only needed by
-    # the display stack, same lifecycle as python3-pil. Called unconditionally
-    # on fresh install and --update so existing installs gain both without
-    # requiring a re-image.
-    apt_step apt-get install -y --no-install-recommends python3-pil fonts-dejavu-core
+    # the display stack, same lifecycle as python3-pil. python3-libgpiod
+    # (python-gpiod 2.x) reads the knob, the button and the touch interrupt
+    # through kernel edge events, so the inputs cost nothing while idle.
+    # Called unconditionally on fresh install and --update so existing
+    # installs gain all three without requiring a re-image.
+    apt_step apt-get install -y --no-install-recommends python3-pil fonts-dejavu-core python3-libgpiod
 }
 
 install_recovery_packages() {

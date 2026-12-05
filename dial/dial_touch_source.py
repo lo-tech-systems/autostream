@@ -283,13 +283,13 @@ class TouchEventSource:
     # -- main loop -----------------------------------------------------
 
     def _make_default_irq(self):
-        from gpiozero import DigitalInputDevice
-
         # Imported here so this module keeps no import-time dependency on
-        # the drivers. T_IRQ is active-low.
+        # the GPIO stack or the drivers. T_IRQ is active-low; the line is a
+        # kernel edge request, so the wait below sleeps until a touch.
+        from autostream_dial_gpio import open_touch_irq
         from dial_touch_drivers import TOUCH_IRQ_GPIO
 
-        return DigitalInputDevice(TOUCH_IRQ_GPIO, pull_up=True)
+        return open_touch_irq(TOUCH_IRQ_GPIO)
 
     def _run(self) -> None:
         # Close only what this thread created. An injected irq belongs to

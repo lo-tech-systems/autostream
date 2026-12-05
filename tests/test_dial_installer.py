@@ -514,6 +514,18 @@ class TestDisplayImageProcessingDeployment:
         fn_text = content[idx:end]
         assert "fonts-dejavu-core" in fn_text
 
+    def test_install_image_packages_includes_python3_libgpiod(self):
+        """The knob, button and touch interrupt read python-gpiod 2.x edge
+        events; the package rides install_image_packages() (run on --update
+        too) so an existing dial picks it up on its next update, not only a
+        fresh install."""
+        content = self._helpers_content()
+        idx = content.find("install_image_packages() {")
+        end = content.find("\n}", idx)
+        assert "python3-libgpiod" in content[idx:end]
+        os_idx = content.find("install_os_packages() {")
+        assert "python3-libgpiod" not in content[os_idx:content.find("\n}", os_idx)]
+
     def test_install_os_packages_does_not_include_pil(self):
         """python3-pil has its own install site; must not duplicate in install_os_packages."""
         content = self._helpers_content()
