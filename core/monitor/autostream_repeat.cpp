@@ -520,6 +520,7 @@ void RepeatRecorder::worker_thread_func()
         // activity); a no-op once an arena is ready, and gated by the
         // boot-settle rule (kArenaSettleSeconds) before a build ever starts
         // -- see maybe_build_arena()'s own comment.
+        _owner.release_retired_arena();
         _owner.maybe_build_arena();
         // Scheduled arena re-plan and in-flight extension step: same thread,
         // strictly after the build step; a no-op unless a pass is due or an
@@ -611,11 +612,10 @@ void RepeatController::start()
 
 void RepeatController::stop()
 {
-    // Hard-abort any active replay first (no fade -- daemon is shutting
-    // down) so the replay thread is idle before we join it, then join, then
-    // free the buffer. On daemon restart the buffer is gone by
-    // construction -- nothing here needs to survive shutdown.
-    _replay.request_abort();
+    // Stop the replay thread first (a session in progress ends as aborted,
+    // no fade -- the daemon is shutting down), then join, then free the
+    // buffer. On daemon restart the buffer is gone by construction --
+    // nothing here needs to survive shutdown.
     _replay.stop_thread();
     _recorder.stop();
 
@@ -831,10 +831,10 @@ void RepeatController::handle_event_locked(RepeatEvent event, const RepeatEventC
         set_origin_locked(d.origin_input);
 
     if (d.do_request_abort)
-        _replay.request_abort();
+        _replay.request_abort(_replay_seq);
     if (d.do_request_fade_out)
     {
-        _replay.request_fade_out();
+        _replay.request_fade_out(_replay_seq);
         // The fade itself is a gain ramp the output mixer runs on the
         // Replay source; request_fade_out() only flags ReplayEngine's own
         // session loop to notice once the ramp reaches zero. A plain disarm
@@ -847,7 +847,7 @@ void RepeatController::handle_event_locked(RepeatEvent event, const RepeatEventC
     if (d.set_pending_action && d.pending_action == PendingAction::LiveInterrupt)
         _mixer.set_gain(live_source(_pending_interrupt_input), 1.0f, kTakeoverCrossfadeSeconds);
     if (d.do_request_seek)
-        _replay.request_seek(ctx.seek_position_seconds);
+        _replay.request_seek(_replay_seq, ctx.seek_position_seconds);
     if (d.do_begin_replay)
         begin_replay_locked(ctx.seek_position_seconds);
     if (d.do_request_pending_start)
@@ -1056,7 +1056,13 @@ std::string RepeatController::set_enabled(bool enabled, const std::string& codec
             handle_event_locked(RepeatEvent::EnabledOff);
             _armed = false;
         }
-        freed_chunks = teardown_arena_locked(freed_spare);
+        // EnabledOff has asked a live replay session to abort; it still
+        // reads the arena until it reports its end, so the teardown waits
+        // for that.
+        if (_replay_live)
+            _teardown_deferred = true;
+        else
+            freed_chunks = teardown_arena_locked(freed_spare);
     }
     if ((!was_enabled && enabled) || config_changed)
     {
@@ -1398,8 +1404,9 @@ void RepeatController::maybe_build_arena()
     {
         std::lock_guard<std::mutex> lock(_repeat_mutex);
         // Re-validate under the lock: a disable/teardown may have raced in
-        // since the check above.
-        if (!_enabled_cfg)
+        // since the check above. A deferred teardown must happen before any
+        // new build (it tears the arena down whole).
+        if (!_enabled_cfg || _teardown_deferred)
             return;
         if (arena_ready_locked())
             return;   // a racing build (should not happen -- one worker thread
@@ -2018,8 +2025,8 @@ void RepeatController::begin_replay_locked(double start_position_seconds)
         ? static_cast<double>(_buffer.total_bytes()) / static_cast<double>(rate) : 0.0;
 
     transition_locked(RepeatState::Replaying);
-
-    _replay_start_time = get_monotonic_time();
+    ++_replay_seq;
+    _replay_live = true;
 
     // Activated at full gain, no ramp: a replay only ever starts from
     // silence, once the live session that preceded it (if any) has fully
@@ -2028,7 +2035,7 @@ void RepeatController::begin_replay_locked(double start_position_seconds)
     // push_paced()'s very first call already finds the source active.
     _mixer.activate(OutputSource::Replay, 1.0f, 0.0);
 
-    _replay.request_start(_active_codec, _sample_rate_hz, &_buffer, _origin_input,
+    _replay.request_start(_replay_seq, _active_codec, _sample_rate_hz, &_buffer, _origin_input,
                            _origin_silence_threshold_sample,
                            _origin_track_change_silence_seconds,
                            start_position_seconds);
@@ -2189,15 +2196,22 @@ bool RepeatController::is_replay_sourcing_input(int input_index) const
         && _origin_input == input_index;
 }
 
-void RepeatController::on_replay_session_ended_locked_entry()
+void RepeatController::on_replay_session_ended(uint32_t session, ReplayEnd end)
 {
-    // Called by ReplayEngine's OWN thread once it has stopped pushing (fade
-    // completed or a hard abort). Takes _repeat_mutex itself
-    // (hence "_locked_entry" -- this function acquires the lock, unlike the
-    // *_locked() helpers above which assume the caller already holds it).
-    // No pre-lock chunk-storage local: ReplaySessionEnded's cells all
-    // discard (arena persists), never teardown.
+    // Called by ReplayEngine's OWN thread once it has stopped pushing, for
+    // any reason. Takes _repeat_mutex itself, unlike the *_locked() helpers
+    // above which assume the caller already holds it.
     std::lock_guard<std::mutex> lock(_repeat_mutex);
+
+    if (session != _replay_seq)
+    {
+        LOG_DEBUG("[repeat] Replay session %u ended after session %u began; ignored",
+                  session, _replay_seq);
+        return;
+    }
+    (void)end;   // the reason reaches the decision table with the back-off change
+    _replay_live = false;
+    finish_deferred_teardown_locked();
 
     // The three-way PendingAction dispatch (Discard -> free; Live
     // Interrupt -> free + start a new Pending session for the interrupting
@@ -2217,6 +2231,39 @@ void RepeatController::on_replay_session_ended_locked_entry()
     ctx.interrupting_input = _pending_interrupt_input;
     ctx.has_hold_bytes     = (_buffer.total_bytes() > 0);
     handle_event_locked(RepeatEvent::ReplaySessionEnded, ctx);
+}
+
+void RepeatController::finish_deferred_teardown_locked()
+{
+    // The teardown a disable deferred while the session read the arena. This
+    // runs on the replay thread: the storage goes to the recorder worker to
+    // free (release_retired_arena()), not munmap()ed here.
+    if (_teardown_deferred)
+    {
+        _teardown_deferred = false;
+        std::deque<RepeatBuffer::ChunkStorage> spare;
+        std::deque<RepeatBuffer::Chunk> chunks = teardown_arena_locked(spare);
+        for (auto& c : chunks)
+            _retired_chunks.push_back(std::move(c));
+        for (auto& c : spare)
+            _retired_spare.push_back(std::move(c));
+        _retired_pending.store(true, std::memory_order_release);
+    }
+}
+
+void RepeatController::release_retired_arena()
+{
+    if (!_retired_pending.load(std::memory_order_acquire))
+        return;
+    // Declared before the lock so they are freed after it is released.
+    std::deque<RepeatBuffer::ChunkStorage> spare;
+    std::deque<RepeatBuffer::Chunk> chunks;
+    {
+        std::lock_guard<std::mutex> lock(_repeat_mutex);
+        chunks.swap(_retired_chunks);
+        spare.swap(_retired_spare);
+        _retired_pending.store(false, std::memory_order_relaxed);
+    }
 }
 
 void RepeatController::encode_and_append_locked(const float* interleaved, int frames,
@@ -2513,23 +2560,25 @@ void ReplayEngine::stop_thread()
     if (!_running.exchange(false))
         return;
 
-    _stop_requested.store(true, std::memory_order_release);
     {
         std::lock_guard<std::mutex> lk(_cmd_mutex);
-        _pending_cmd = Cmd::Abort;
+        _stop_requested.store(true, std::memory_order_release);
     }
     _cmd_cv.notify_all();
     if (_thread.joinable())
         _thread.join();
 }
 
-void ReplayEngine::request_start(CodecChoice codec, int sample_rate_hz,
+void ReplayEngine::request_start(uint32_t session, CodecChoice codec, int sample_rate_hz,
                                   const RepeatBuffer* buffer,
                                   int origin_input,
                                   int origin_silence_threshold_sample,
                                   float origin_track_change_silence_seconds,
                                   double start_position_seconds)
 {
+    // Written while no session is live (the controller starts one only from
+    // Hold, after the previous one reported its end), and published to the
+    // thread by the release store of _start_seq below.
     _session_codec                        = codec;
     _session_rate_hz                      = sample_rate_hz;
     _session_buffer                       = buffer;
@@ -2538,42 +2587,62 @@ void ReplayEngine::request_start(CodecChoice codec, int sample_rate_hz,
     _session_track_change_silence_seconds = origin_track_change_silence_seconds;
     _session_start_position_seconds       = start_position_seconds;
 
-    std::lock_guard<std::mutex> lk(_cmd_mutex);
-    _pending_cmd = Cmd::Start;
+    {
+        std::lock_guard<std::mutex> lk(_cmd_mutex);
+        _start_seq.store(session, std::memory_order_release);
+    }
     _cmd_cv.notify_all();
 }
 
-void ReplayEngine::request_seek(double position_seconds)
+void ReplayEngine::request_seek(uint32_t session, double position_seconds)
 {
-    // Only sets an atomic, never blocks -- decode_next_slice() consumes it
-    // once per slice batch. Legal only while a session is active
-    // (Replaying); RepeatController::request_seek() never calls this from
-    // any other state.
-    //
     // A seek deliberately does not advance _track_change_seq. The
     // coordinator re-arms track identification itself when it accepts the
     // seek ack, immediately and for every caller; bumping the counter here
     // would only be read on its next poll and would re-arm a second time
     // for the same seek.
-    _seek_request_seconds.store(position_seconds, std::memory_order_release);
+    double ms = std::round(position_seconds * 1000.0);
+    if (!(ms >= 0.0))
+        ms = 0.0;
+    if (ms > 4294967295.0)
+        ms = 4294967295.0;
+    _seek.store((static_cast<uint64_t>(session) << 32) | static_cast<uint64_t>(ms),
+                std::memory_order_release);
 }
 
-void ReplayEngine::request_fade_out()
+void ReplayEngine::request_fade_out(uint32_t session)
 {
     // The ramp itself is the output mixer's own gain ramp on OutputSource::
     // Replay, started by the controller (RepeatController::handle_event_
     // locked()) in the same call that decided a fade-out belongs here; this
-    // only flags run_one_session()'s own loop to notice, once per slice
-    // batch, when that ramp has reached zero. No session to run at all is
-    // harmless: the flag is simply cleared again at the next init_session().
-    _fade_requested.store(true, std::memory_order_relaxed);
+    // only tells the session's steps to watch for that ramp reaching zero.
+    _fade_seq.store(session, std::memory_order_release);
 }
 
-void ReplayEngine::request_abort()
+void ReplayEngine::request_abort(uint32_t session)
 {
-    std::lock_guard<std::mutex> lk(_cmd_mutex);
-    _pending_cmd = Cmd::Abort;
-    _cmd_cv.notify_all();
+    uint32_t current = _abort_seq.load(std::memory_order_relaxed);
+    while (current < session
+           && !_abort_seq.compare_exchange_weak(current, session, std::memory_order_acq_rel))
+    {
+    }
+}
+
+bool ReplayEngine::aborted() const
+{
+    return _abort_seq.load(std::memory_order_acquire) >= _session
+        || _stop_requested.load(std::memory_order_acquire);
+}
+
+bool ReplayEngine::take_seek(double& position_seconds)
+{
+    uint64_t v = _seek.load(std::memory_order_acquire);
+    if (v == 0 || static_cast<uint32_t>(v >> 32) != _session)
+        return false;
+    if (!_seek.compare_exchange_strong(v, 0, std::memory_order_acq_rel))
+        return false;   // a newer seek arrived; the next step takes it
+    position_seconds = static_cast<double>(v & 0xffffffffull) / 1000.0;
+    return true;
 }
 
 ReplayEngine::Snapshot ReplayEngine::get_snapshot() const
@@ -2619,42 +2688,27 @@ void ReplayEngine::thread_func()
 
     for (;;)
     {
-        Cmd cmd;
+        uint32_t session;
         {
             std::unique_lock<std::mutex> lk(_cmd_mutex);
             _cmd_cv.wait(lk, [this]()
             {
-                return _pending_cmd != Cmd::None || _stop_requested.load(std::memory_order_relaxed);
+                return _start_seq.load(std::memory_order_acquire) != _done_seq
+                    || _stop_requested.load(std::memory_order_acquire);
             });
-
-            if (_pending_cmd == Cmd::None)
-            {
-                // Woken only by stop_thread() with nothing queued.
-                break;
-            }
-            cmd = _pending_cmd;
-            _pending_cmd = Cmd::None;
+            session = _start_seq.load(std::memory_order_acquire);
         }
+        if (session == _done_seq)
+            break;   // woken only to stop
 
-        if (cmd == Cmd::Start)
-        {
-            // run_one_session() does not call the terminal handler itself --
-            // every one of its exit paths (decoder-init failure, mid-session
-            // abort, decode/push error, fade complete) funnels through its
-            // return value instead, and this is the single call site for
-            // on_replay_session_ended_locked_entry(). The reason
-            // value itself is not consulted here -- the handler is reason-
-            // agnostic, invoking it identically regardless of why the
-            // session ended.
-            run_one_session();
-            _owner.on_replay_session_ended_locked_entry();
-        }
-        // Abort with no session running: nothing to do (the controller only
-        // issues it while REPLAYING/FADING_OUT, i.e. while a session is
-        // active and this thread is inside run_one_session(), not waiting
-        // here -- this branch is defensive only).
+        // Every session asked to start reports its end, however it ends --
+        // one aborted before this thread woke is reported as Aborted.
+        _session = session;
+        const ReplayEnd end = run_one_session();
+        _done_seq = session;
+        _owner.on_replay_session_ended(session, end);
 
-        if (_stop_requested.load(std::memory_order_relaxed))
+        if (_stop_requested.load(std::memory_order_acquire))
             break;
     }
 }
@@ -2717,15 +2771,6 @@ bool ReplayEngine::init_session(ReplaySessionCtx& ctx, CodecChoice codec, int ra
     ctx.hiss.configure(rate_hz);
     ctx.test_noise.configure(rate_hz);
 
-    // Fresh session: a fade request from a PRIOR replay session must not
-    // leak into this one (request_fade_out() only ever fires while a
-    // session is active, but a fade requested right at the tail of the
-    // PREVIOUS session could otherwise still be sitting here set).
-    _fade_requested.store(false, std::memory_order_relaxed);
-    // A seek requested at the tail of a PRIOR session (mid-fade, or a race
-    // with the session ending) must not leak into this one.
-    _seek_request_seconds.store(-1.0, std::memory_order_relaxed);
-
     // ctx.replay_filters/replay_eq_bands_cache hold this session's own
     // BiquadFilter delay-line state, entirely separate from any
     // InputChannel's -- default-constructed empty here (session start) and
@@ -2757,17 +2802,8 @@ bool ReplayEngine::init_session(ReplaySessionCtx& ctx, CodecChoice codec, int ra
 ReplayEngine::SliceBatchOutcome
 ReplayEngine::decode_next_slice(ReplaySessionCtx& ctx, CodecChoice codec)
 {
-    Cmd cmd = _pending_cmd.exchange(Cmd::None, std::memory_order_acq_rel);
-    if (cmd == Cmd::Abort || _stop_requested.load(std::memory_order_relaxed))
+    if (aborted())
         return SliceBatchOutcome::Aborted;
-
-    // A pending mid-session seek (RepeatController::request_seek() while
-    // Replaying) is applied once here, before the next read -- consuming it
-    // (exchange back to the "none" sentinel) so it never re-applies on a
-    // later slice batch.
-    double seek = _seek_request_seconds.exchange(-1.0, std::memory_order_acq_rel);
-    if (seek >= 0.0 && !seek_session(ctx, codec, _session_rate_hz, seek))
-        return SliceBatchOutcome::DecodeError;
 
     size_t n = ctx.reader->next(ctx.raw_buf.data(), ctx.raw_buf.size());
     if (n == 0)
@@ -2910,7 +2946,7 @@ bool ReplayEngine::seek_session(ReplaySessionCtx& ctx, CodecChoice codec,
 // One kSliceFrames-sized slice: track-gap detect -> ID tap -> gain -> EQ,
 // then push_paced() into the output mixer's Replay ring. Returns
 // push_paced()'s outcome.
-bool ReplayEngine::process_slice(ReplaySessionCtx& ctx, const int16_t* slice, size_t slice_samples,
+ReplayEngine::PushResult ReplayEngine::process_slice(ReplaySessionCtx& ctx, const int16_t* slice, size_t slice_samples,
                                   int silence_threshold, double track_gap_seconds)
 {
     size_t slice_frames = slice_samples / 2;
@@ -2985,22 +3021,77 @@ bool ReplayEngine::process_slice(ReplaySessionCtx& ctx, const int16_t* slice, si
     return push_paced(ctx.dsp_float_buf.data(), slice_frames);
 }
 
-ReplayEngine::SessionEndReason ReplayEngine::run_one_session()
+ReplayEnd ReplayEngine::run_one_session()
 {
-    CodecChoice codec               = _session_codec;
-    int         rate_hz             = _session_rate_hz;
-    const RepeatBuffer* buffer      = _session_buffer;
-    int         origin              = _session_origin_input;
-    int         silence_threshold   = _session_silence_threshold_sample;
-    double      track_gap_seconds   = static_cast<double>(_session_track_change_silence_seconds);
-
     // ReplaySessionCtx owns the decoder, Reader, ID tap, and DSP scratch for
     // this session; its destructor tears everything down when this function
     // returns, via any path below.
     ReplaySessionCtx ctx;
+    ReplayPhase phase = ReplayPhase::Idle;
+    ReplayLast  last  = ReplayLast::None;
+
+    for (;;)
+    {
+        ReplayInputs in;
+        in.start_pending  = phase == ReplayPhase::Idle;
+        in.aborted        = aborted();
+        in.fade_requested = _fade_seq.load(std::memory_order_acquire) == _session;
+        const uint64_t seek = _seek.load(std::memory_order_acquire);
+        in.seek_pending   = seek != 0 && static_cast<uint32_t>(seek >> 32) == _session;
+        in.gain_zero      = _owner._mixer.gain_is_zero(OutputSource::Replay);
+        in.source_active  = _owner._mixer.is_active(OutputSource::Replay);
+        in.last           = last;
+
+        const ReplayStep step = decide_replay_step(phase, in);
+        phase = step.next;
+
+        switch (step.action)
+        {
+            case ReplayDo::Init:
+                last = start_session(ctx) ? ReplayLast::InitOk : ReplayLast::InitFailed;
+                break;
+
+            case ReplayDo::PlaySlice:
+                last = play_batch(ctx);
+                break;
+
+            case ReplayDo::Seek:
+            {
+                double position = 0.0;
+                last = ReplayLast::SliceOk;
+                if (take_seek(position)
+                    && !seek_session(ctx, _session_codec, _session_rate_hz, position))
+                    last = ReplayLast::SliceError;
+                break;
+            }
+
+            case ReplayDo::ReportEnded:
+                _active.store(false, std::memory_order_relaxed);
+                LOG_INFO("[repeat] Replay session ended (input %d) [%s]", _session_origin_input,
+                         step.end == ReplayEnd::FadeComplete ? "fade complete"
+                         : step.end == ReplayEnd::Aborted    ? "aborted"
+                         : step.end == ReplayEnd::InitFailed ? "decoder failed to start"
+                         : step.end == ReplayEnd::SourceLost ? "output source lost"
+                                                             : "decode error");
+                return step.end;
+
+            case ReplayDo::Wait:
+                // Not reached: a session never returns to Idle except
+                // through ReportEnded.
+                _active.store(false, std::memory_order_relaxed);
+                return ReplayEnd::Aborted;
+        }
+    }
+}
+
+bool ReplayEngine::start_session(ReplaySessionCtx& ctx)
+{
+    const CodecChoice codec   = _session_codec;
+    const int         rate_hz = _session_rate_hz;
+    const RepeatBuffer* buffer = _session_buffer;
 
     if (!init_session(ctx, codec, rate_hz, *buffer))
-        return SessionEndReason::DecoderInitFailed;
+        return false;
 
     long byte_rate = byte_rate_for(codec, rate_hz);
     double duration = (byte_rate > 0)
@@ -3017,86 +3108,57 @@ ReplayEngine::SessionEndReason ReplayEngine::run_one_session()
     // always starting at the head.
     if (_session_start_position_seconds > 0.0 &&
         !seek_session(ctx, codec, rate_hz, _session_start_position_seconds))
-        return SessionEndReason::DecoderInitFailed;
-
-    SessionEndReason reason = SessionEndReason::FadeComplete;   // default: only overwritten below
-                                                                 // on an abort/error path (mirrors
-                                                                 // the pre-split `session_aborted`
-                                                                 // bool's default of false)
-
-    for (;;)
     {
-        SliceBatchOutcome outcome = decode_next_slice(ctx, codec);
-        if (outcome == SliceBatchOutcome::Aborted || outcome == SliceBatchOutcome::DecodeError)
-        {
-            reason = SessionEndReason::Aborted;
-            break;
-        }
-        if (outcome == SliceBatchOutcome::Wrapped)
-        {
-            if (!write_loop_gap(rate_hz))
-            {
-                reason = SessionEndReason::Aborted;   // abort/shutdown observed mid-gap
-                break;
-            }
-            continue;
-        }
-        if (outcome == SliceBatchOutcome::Retry)
-            continue;
-
-        size_t total_samples = ctx.pcm_staging.size() - (ctx.pcm_staging.size() % 2);   // stereo-align
-        size_t offset = 0;
-        bool push_failed = false;
-
-        while (offset < total_samples)
-        {
-            size_t slice_samples = std::min(kSliceFrames * 2, total_samples - offset);
-            slice_samples -= (slice_samples % 2);
-            if (slice_samples == 0)
-                break;
-
-            const int16_t* slice = ctx.pcm_staging.data() + offset;
-            if (!process_slice(ctx, slice, slice_samples, silence_threshold, track_gap_seconds))
-            {
-                push_failed = true;
-                break;
-            }
-
-            size_t slice_frames = slice_samples / 2;
-            offset            += slice_samples;
-            ctx.frames_played += static_cast<double>(slice_frames);
-            _position_seconds.store(ctx.frames_played / rate_hz, std::memory_order_relaxed);
-        }
-
-        if (push_failed)
-        {
-            reason = SessionEndReason::Aborted;   // abort/shutdown observed mid-push
-            break;
-        }
-        // A requested fade (disarm, or a confirmed live interrupt) is the
-        // output mixer's own gain ramp on OutputSource::Replay; once it has
-        // reached zero the session is done -- see push_paced()'s own
-        // gain_is_zero() check for why a push landing here is itself
-        // already a clean outcome, not a stall, once this is true.
-        if (_fade_requested.load(std::memory_order_relaxed) &&
-            _owner._mixer.gain_is_zero(OutputSource::Replay))
-        {
-            reason = SessionEndReason::FadeComplete;
-            break;
-        }
+        _active.store(false, std::memory_order_relaxed);
+        return false;
     }
-
-    _active.store(false, std::memory_order_relaxed);
-    // ctx's destructor tears down the decoder/reader/ID tap when this
-    // function returns, below.
-
-    LOG_INFO("[repeat] Replay session ended (input %d)%s", origin,
-             reason == SessionEndReason::FadeComplete ? " [fade complete]" : " [aborted]");
-
-    return reason;
+    return true;
 }
 
-bool ReplayEngine::push_paced(const float* interleaved, size_t frames)
+ReplayLast ReplayEngine::play_batch(ReplaySessionCtx& ctx)
+{
+    const int    rate_hz           = _session_rate_hz;
+    const int    silence_threshold = _session_silence_threshold_sample;
+    const double track_gap_seconds = static_cast<double>(_session_track_change_silence_seconds);
+
+    auto from_push = [](PushResult r) {
+        return r == PushResult::Blocked ? ReplayLast::PushBlocked : ReplayLast::SliceOk;
+    };
+
+    switch (decode_next_slice(ctx, _session_codec))
+    {
+        case SliceBatchOutcome::Aborted:     return ReplayLast::SliceOk;   // the next step sees the abort
+        case SliceBatchOutcome::DecodeError: return ReplayLast::SliceError;
+        case SliceBatchOutcome::Retry:       return ReplayLast::SliceOk;
+        case SliceBatchOutcome::Wrapped:     return from_push(write_loop_gap(rate_hz));
+        case SliceBatchOutcome::Ready:       break;
+    }
+
+    size_t total_samples = ctx.pcm_staging.size() - (ctx.pcm_staging.size() % 2);   // stereo-align
+    size_t offset = 0;
+
+    while (offset < total_samples)
+    {
+        size_t slice_samples = std::min(kSliceFrames * 2, total_samples - offset);
+        slice_samples -= (slice_samples % 2);
+        if (slice_samples == 0)
+            break;
+
+        const int16_t* slice = ctx.pcm_staging.data() + offset;
+        const PushResult pushed = process_slice(ctx, slice, slice_samples, silence_threshold,
+                                                track_gap_seconds);
+        if (pushed != PushResult::Pushed)
+            return from_push(pushed);
+
+        size_t slice_frames = slice_samples / 2;
+        offset            += slice_samples;
+        ctx.frames_played += static_cast<double>(slice_frames);
+        _position_seconds.store(ctx.frames_played / rate_hz, std::memory_order_relaxed);
+    }
+    return ReplayLast::SliceOk;
+}
+
+ReplayEngine::PushResult ReplayEngine::push_paced(const float* interleaved, size_t frames)
 {
     const float* ptr  = interleaved;
     size_t       left = frames;
@@ -3111,25 +3173,28 @@ bool ReplayEngine::push_paced(const float* interleaved, size_t frames)
             continue;
         }
 
-        if (_pending_cmd.load(std::memory_order_relaxed) == Cmd::Abort ||
-            _stop_requested.load(std::memory_order_relaxed))
-            return false;
+        if (aborted())
+            return PushResult::Aborted;
 
         // push() also returns 0 once the mixer has auto-deactivated the
         // Replay source, which is exactly what happens the instant a
         // requested fade's gain ramp reaches zero (OutputMixer::mix_block()'s
         // doc comment) -- report that as the clean fade completion it is,
         // not a stall.
-        if (_fade_requested.load(std::memory_order_relaxed) &&
+        if (_fade_seq.load(std::memory_order_acquire) == _session &&
             _owner._mixer.gain_is_zero(OutputSource::Replay))
-            return true;
+            return PushResult::Pushed;
+
+        // Gone without that fade: waiting would wait for ever.
+        if (!_owner._mixer.is_active(OutputSource::Replay))
+            return PushResult::Blocked;
 
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
-    return true;
+    return PushResult::Pushed;
 }
 
-bool ReplayEngine::write_loop_gap(int rate_hz)
+ReplayEngine::PushResult ReplayEngine::write_loop_gap(int rate_hz)
 {
     // Silence, generated directly (no decode, no DSP chain, no ID tap, no
     // TrackGapDetector update -- see this method's declaration comment),
@@ -3142,9 +3207,10 @@ bool ReplayEngine::write_loop_gap(int rate_hz)
     while (written_frames < gap_frames)
     {
         size_t chunk_frames = std::min(kSliceFrames, gap_frames - written_frames);
-        if (!push_paced(silence.data(), chunk_frames))
-            return false;
+        const PushResult pushed = push_paced(silence.data(), chunk_frames);
+        if (pushed != PushResult::Pushed)
+            return pushed;
         written_frames += chunk_frames;
     }
-    return true;
+    return PushResult::Pushed;
 }

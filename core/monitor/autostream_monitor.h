@@ -45,6 +45,7 @@
 #include "autostream_spsc_ring.h"
 #include "autostream_output_stage.h"
 #include "autostream_input_lifecycle.h"
+#include "autostream_replay_session.h"
 
 #include <algorithm>
 #include <string>
@@ -1324,7 +1325,7 @@ public:
     // Replay gain to zero over the identical kTakeoverCrossfadeSeconds span
     // (RepeatController::handle_event_locked(), autostream_repeat_buffer.h)
     // -- only RepeatController's POST-fade branching differs (its single
-    // _pending_action, consulted by on_replay_session_ended_locked_entry()).
+    // _pending_action, consulted by on_replay_session_ended()).
     // request_fade_out() itself only flags this thread's own session loop
     // (run_one_session()) to notice, once per slice batch, when that ramp
     // has reached zero -- the ramp's shape and length are entirely the
@@ -1334,22 +1335,28 @@ public:
     // called by RepeatController under _repeat_mutex and only sets
     // atomics -- none of them ever block, so the caller's lock hold time
     // stays short.
-    void request_start(CodecChoice codec, int sample_rate_hz,
+    //
+    // Each names the session it is for (RepeatController::_replay_seq). They
+    // are latches, not one shared slot: a later request cannot erase an
+    // earlier one, a fade asked for while the session is still starting is
+    // honoured once it plays, and a request for a session that has already
+    // ended is ignored. Every session that is asked to start reports its end
+    // (RepeatController::on_replay_session_ended()), however it ends --
+    // including one aborted before the thread got to it.
+    void request_start(uint32_t session, CodecChoice codec, int sample_rate_hz,
                         const RepeatBuffer* buffer,
                         int origin_input,
                         int origin_silence_threshold_sample,
                         float origin_track_change_silence_seconds,
                         double start_position_seconds = 0.0);
-    void request_fade_out();
-    void request_abort();   // hard stop, no fade (disable/reload/stop_input)
+    void request_fade_out(uint32_t session);
+    void request_abort(uint32_t session);   // hard stop, no fade (disable/reload/stop_input)
 
     // Requests a mid-session seek to position_seconds, applied by the
-    // replay thread at the top of its next slice batch (decode_next_slice()).
-    // Only sets an atomic, never blocks -- same contract as
-    // request_fade_out(). Legal only while a session is active (Replaying);
-    // the caller (RepeatController::request_seek()) never calls this
-    // outside that state.
-    void request_seek(double position_seconds);
+    // replay thread before its next slice batch. Only sets an atomic, never
+    // blocks -- same contract as request_fade_out(). Ignored while the
+    // session is fading out.
+    void request_seek(uint32_t session, double position_seconds);
 
     struct Snapshot
     {
@@ -1386,27 +1393,6 @@ private:
     // constructed/destroyed inside that TU).
     struct ReplaySessionCtx;
 
-    // Why the most recent session ended, decided by run_one_session()
-    // and consumed by thread_func() to make the single terminal-handler call
-    // (see below).
-    //   DecoderInitFailed -- Mp2Decoder construction/format-negotiation failed.
-    //   Aborted           -- Abort/stop mid-session, a decode error, or a
-    //                        push failure (push_paced() returning false) --
-    //                        today's single `session_aborted` bool covers
-    //                        exactly these three sub-cases with identical
-    //                        log text ("[aborted]"), so they share one
-    //                        reason value here too.
-    //   FadeComplete      -- the takeover/disarm crossfade the output mixer
-    //                        was running on this session's Replay gain ran
-    //                        to zero (the only "successful" end of a
-    //                        session).
-    enum class SessionEndReason
-    {
-        DecoderInitFailed,
-        Aborted,
-        FadeComplete,
-    };
-
     // Outcome of one decode_next_slice() call, driving run_one_session()'s
     // orchestration loop.
     enum class SliceBatchOutcome
@@ -1416,16 +1402,37 @@ private:
         Wrapped,      // buffer-end loop wrap just happened; caller must write the
                       // inter-loop gap (write_loop_gap()) before looping again
         Aborted,      // Abort/stop observed; end the session
-        DecodeError,  // codec decode failed; end the session (treated as Aborted)
+        DecodeError,  // codec decode failed; end the session
+    };
+
+    // What one push attempt came to.
+    enum class PushResult
+    {
+        Pushed,    // every frame accepted (or the fade has finished: nothing more to push)
+        Aborted,   // the session was aborted or the thread is stopping
+        Blocked,   // the Replay source is no longer active and was not faded out
     };
 
     void thread_func();
 
-    // Called on the replay thread once request_start() wakes it. Returns the
-    // reason the session ended; thread_func() is the sole caller of
-    // on_replay_session_ended_locked_entry(): every session-end path
-    // collapses to that one call at the caller.
-    SessionEndReason run_one_session();
+    // Runs the session the thread was woken for (_session) through
+    // decide_replay_step() (autostream_replay_session.h), one action per
+    // step, and returns why it ended. thread_func() is the sole caller of
+    // RepeatController::on_replay_session_ended().
+    ReplayEnd run_one_session();
+
+    // The Init action: init_session(), the snapshot fields, and a start
+    // partway through the buffer. False when the decoder could not start.
+    bool start_session(ReplaySessionCtx& ctx);
+
+    // The PlaySlice action: one decode batch and every slice of it.
+    ReplayLast play_batch(ReplaySessionCtx& ctx);
+
+    // This session was aborted (or the thread is stopping).
+    bool aborted() const;
+
+    // The seek requested for this session, if any, taken once.
+    bool take_seek(double& position_seconds);
 
     // ── run_one_session()'s extracted stages ────────────────────────────────
     // Each takes the session ctx explicitly; no per-slice allocation, no new
@@ -1433,9 +1440,9 @@ private:
 
     // Decoder construction, Reader/ID-tap setup, ID-buffer/track-change-seq
     // reset -- everything that must happen once before the per-slice loop
-    // starts, including clearing _fade_requested so a flag left set by a
-    // PRIOR session can never leak into this one. Returns false (decoder
-    // init failed) or true.
+    // starts. (A request left from a prior session cannot leak into this
+    // one: requests name their session.) Returns false (decoder init
+    // failed) or true.
     bool init_session(ReplaySessionCtx& ctx, CodecChoice codec, int rate_hz,
                        const RepeatBuffer& buffer);
 
@@ -1459,22 +1466,20 @@ private:
     // downstream, by OutputStage and OutputMixer::mix_block() respectively --
     // neither is this class's concern any more). Returns push_paced()'s
     // outcome.
-    bool process_slice(ReplaySessionCtx& ctx, const int16_t* slice, size_t slice_samples,
-                        int silence_threshold, double track_gap_seconds);
+    PushResult process_slice(ReplaySessionCtx& ctx, const int16_t* slice, size_t slice_samples,
+                              int silence_threshold, double track_gap_seconds);
 
     // Pushes interleaved stereo float frames into the output mixer's Replay
     // ring (OutputMixer::push()), looping until every frame is accepted.
     // push() never blocks and returns 0 whenever the ring has no room (the
     // mixer's own consumer thread paces the drain) or the source is not
-    // active -- either sleeps a short fixed interval and retries. A
-    // pending abort/shutdown ends the session, and a push stuck at 0 because
-    // a requested fade has run this source's gain to zero (mix_block()
-    // auto-deactivates it once a ramp to zero completes, so push() then
-    // returns 0 for a wholly different, expected reason) is reported as a
-    // clean success rather than a stall. Returns false only on abort/
-    // shutdown; run_one_session() treats that exactly as it once treated a
-    // write failure.
-    bool push_paced(const float* interleaved, size_t frames);
+    // active -- a full ring sleeps a short fixed interval and retries. A
+    // pending abort/shutdown ends the push (Aborted); a push stuck at 0
+    // because a requested fade has run this source's gain to zero
+    // (mix_block() auto-deactivates it once a ramp to zero completes) is a
+    // clean end (Pushed); and a source that has gone inactive without that
+    // fade is reported (Blocked) rather than waited on for ever.
+    PushResult push_paced(const float* interleaved, size_t frames);
 
     // Pushes kLoopGapSeconds of silence into the Replay ring via
     // push_paced(), in kSliceFrames chunks, so the gap consumes real time at
@@ -1484,11 +1489,9 @@ private:
     // untouched by this call (see decode_next_slice()'s wrap-point comment:
     // it stays frozen at the just-finished loop's duration for the whole
     // gap, then resets to 0 as an ordinary side effect of the first real
-    // post-gap slice). Returns false if an abort/shutdown interrupts the gap
-    // early (same contract as push_paced()).
-    bool write_loop_gap(int rate_hz);
-
-    enum class Cmd { None, Start, Abort };
+    // post-gap slice). Returns push_paced()'s outcome for the first chunk
+    // that did not push cleanly, else Pushed.
+    PushResult write_loop_gap(int rate_hz);
 
     static constexpr size_t kSliceFrames     = 4096;   // 4096 stereo s16 frames = 16 KiB (8-16 KiB slices)
     static constexpr double kLoopGapSeconds  = 1.5;    // inter-loop silence gap
@@ -1498,30 +1501,22 @@ private:
     std::atomic<bool> _running{false};        // thread alive
     std::atomic<bool> _stop_requested{false};
 
+    // Wakes the idle thread when a session is asked to start or the thread
+    // to stop; the requests themselves are the atomics below.
     std::mutex               _cmd_mutex;
     std::condition_variable  _cmd_cv;
-    // Atomic (not just mutex-guarded) because decode_next_slice() (called
-    // from run_one_session()'s per-session loop) polls/clears it directly
-    // from the replay thread without taking _cmd_mutex, for a low-latency
-    // abort check between slices and inside push_paced()'s retry loop;
-    // request_*()/thread_func() still take _cmd_mutex around their
-    // read-modify-write + condition_variable signalling so the "wake the
-    // idle thread" path has no missed-wakeup race.
-    std::atomic<Cmd>         _pending_cmd{Cmd::None};
 
-    // Set by request_fade_out(), cleared by init_session() at the start of
-    // each new session. Polled once per slice batch in run_one_session(): a
-    // requested fade is the output mixer's own gain ramp on OutputSource::
-    // Replay (RepeatController::handle_event_locked() starts it), so this
-    // flag only tells the session loop when to check gain_is_zero() and end
-    // the session, not how the fade itself sounds or how long it takes.
-    std::atomic<bool>        _fade_requested{false};
+    // Requests, latched against session numbers (see request_start()).
+    // Session numbers start at 1, so 0 means "none".
+    std::atomic<uint32_t>    _start_seq{0};   // newest session asked to start
+    std::atomic<uint32_t>    _abort_seq{0};   // every session up to this one must end, no fade
+    std::atomic<uint32_t>    _fade_seq{0};    // the session a fade-out was asked for
+    std::atomic<uint64_t>    _seek{0};        // (session << 32) | position in ms; 0 = none
 
-    // Set by request_seek(), consumed once per slice batch by
-    // decode_next_slice(). < 0 means "no seek pending" -- the sentinel a
-    // legal position (>= 0.0, validated by RepeatController::request_seek()
-    // before this is ever reached) can never collide with.
-    std::atomic<double>      _seek_request_seconds{-1.0};
+    // Replay thread only: the session being run, and the last one that
+    // reported its end.
+    uint32_t                 _session  = 0;
+    uint32_t                 _done_seq = 0;
 
     // Parameters captured by request_start(), read only by the replay thread
     // after it wakes (no concurrent writer while a session is active, since
@@ -1671,7 +1666,7 @@ struct RepeatStatus
 // =============================================================================
 
 // Single pending post-fade action for ReplayEngine's terminal handler
-// (on_replay_session_ended_locked_entry()), replacing the former
+// (on_replay_session_ended()), replacing the former
 // _pending_live_interrupt/_pending_discard_on_replay_end bool pair: a
 // Discard and a live-restart must never both be pending at once with no
 // defined precedence -- PendingAction enforces exactly one outcome per fade.
@@ -1716,7 +1711,7 @@ enum class PendingAction { None, Discard, InterruptProbation, LiveInterrupt };
 // One value per real entry point into the six functions that are thin
 // wrappers around decide_repeat_transition() (set_enabled()/
 // notify_capture_started()/notify_capture_stopped()/set_armed()/
-// notify_input_stopped()/on_replay_session_ended_locked_entry()), plus
+// notify_input_stopped()/on_replay_session_ended()), plus
 // perform_pending_start()'s two outcomes (PendingStartSucceeded/Failed) and
 // the interrupt-probation gate's two outcomes (ProbationConfirmed/
 // ProbationTimedOut, RepeatController::notify_probation_block()).
@@ -1733,7 +1728,7 @@ enum class RepeatEvent
     Armed,                    // set_armed(true), was unarmed
     Disarmed,                 // set_armed(false), was armed
     InputStopped,             // notify_input_stopped(input_index), origin matched
-    ReplaySessionEnded,       // on_replay_session_ended_locked_entry()
+    ReplaySessionEnded,       // on_replay_session_ended()
     PendingStartSucceeded,    // perform_pending_start(): codec/encoder construction ok
     PendingStartFailed,       // perform_pending_start(): refused (mem/encoder init)
     ProbationConfirmed,       // notify_probation_block(): sustained its armed window
@@ -2766,7 +2761,10 @@ public:
     // the controller back in HOLD with the buffer retained and release the
     // Replay output source. Called by ReplayEngine's own thread once it has
     // stopped pushing.
-    void on_replay_session_ended_locked_entry();
+    // Called by the replay thread when a session has ended, for any reason.
+    // Takes _repeat_mutex itself. A session other than _replay_seq is stale
+    // and ignored.
+    void on_replay_session_ended(uint32_t session, ReplayEnd end);
 
 #ifdef AUTOSTREAM_REPEAT_TEST_HOOKS
     // Test-only: writes the current recording buffer's raw encoded bytes to
@@ -2823,7 +2821,7 @@ private:
     // the head, the default every caller but request_seek()'s Hold branch
     // uses). Caller holds _repeat_mutex. Used by notify_capture_stopped()
     // (armed at capture-stop), set_armed() (arm-while-HOLD),
-    // on_replay_session_ended_locked_entry() (re-arm-during-a-disarm-fade
+    // on_replay_session_ended() (re-arm-during-a-disarm-fade
     // restart), and request_seek() (seek-in-Hold starts a replay at the
     // requested position).
     void begin_replay_locked(double start_position_seconds = 0.0);
@@ -2851,7 +2849,7 @@ private:
     // probation mute that never resolved into one, ramps it back to full
     // volume over one second -- a live input must not be left silenced by a
     // replay that no longer exists. Called by
-    // on_replay_session_ended_locked_entry() and stop(), the two places a
+    // on_replay_session_ended() and stop(), the two places a
     // replay session's lifetime definitively ends.
     void release_replay_output_locked();
 
@@ -2878,6 +2876,13 @@ private:
     // for the settle-window/meminfo-read/per-chunk-floor-check/early-stop/
     // arena-ready-kick design.
     void maybe_build_arena();
+
+    // Carries out a teardown deferred while a replay session was live.
+    void finish_deferred_teardown_locked();
+
+    // Frees arena storage retired by a deferred teardown, outside the lock.
+    // Recorder worker thread only; one relaxed load when there is none.
+    void release_retired_arena();
 
     // Scheduled arena re-plan, called once per worker-thread tick right after
     // maybe_build_arena(). At each offset in kArenaReplanOffsetsSeconds after
@@ -2976,7 +2981,7 @@ private:
     bool         _armed       = false;
 
     // Single pending post-fade action for ReplayEngine's terminal handler
-    // (on_replay_session_ended_locked_entry()). A single enum instead of a
+    // (on_replay_session_ended()). A single enum instead of a
     // _pending_live_interrupt/_pending_discard_on_replay_end bool pair gives
     // this a well-defined precedence: two independent booleans can both be
     // true at once with no rule for which wins, whereas one enum can only
@@ -3112,7 +3117,14 @@ private:
     std::unique_ptr<RepeatEncoder>  _encoder;
     // Monotonic timestamp set at begin_replay_locked(); 0.0 when no replay
     // has started this Hold cycle.
-    double       _replay_start_time      = 0.0;
+    // The number of the newest replay session (see ReplayEngine's
+    // request_*()); bumped by begin_replay_locked().
+    uint32_t     _replay_seq             = 0;
+
+    // A replay session is running and may be reading the arena: from
+    // begin_replay_locked() until it reports its end. Not the same as the
+    // state, which an input stop can move on while the session winds down.
+    bool         _replay_live            = false;
     uint64_t     _dropped_frames_baseline = 0;
     std::vector<uint8_t> _encode_scratch;
 
@@ -3195,6 +3207,17 @@ private:
     // follows can warn if it comes out smaller than projected -- memory
     // moved in between. 0 when the next build is not a re-plan rebuild.
     long         _rebuild_planned_capacity_seconds = 0;
+
+    // A disable (or config change) while a replay session is live: the
+    // replay thread reads the arena without the lock, so its teardown waits
+    // for the session's end (on_replay_session_ended()), and no new build
+    // starts until then. The torn-down storage is handed to the recorder
+    // worker to free (release_retired_arena()), never freed on the replay
+    // thread.
+    bool         _teardown_deferred = false;
+    std::deque<RepeatBuffer::Chunk>        _retired_chunks;
+    std::deque<RepeatBuffer::ChunkStorage> _retired_spare;
+    std::atomic<bool> _retired_pending{false};
 
     // Arena-ready kick: tracks
     // whether a PERMITTED input is currently capturing, updated

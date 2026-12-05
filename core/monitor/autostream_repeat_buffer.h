@@ -49,9 +49,12 @@
 // window: the buffer holds "as much of the recording as currently fits",
 // biased toward keeping the most recent audio.
 //
-// NOT thread-safe.  In the daemon this is owned by RepeatController and all
-// access happens under _repeat_mutex; the recorder worker thread appends,
-// the replay thread only reads via Reader.
+// NOT thread-safe.  In the daemon this is owned by RepeatController: the
+// recorder worker thread appends under _repeat_mutex, and the replay thread
+// reads through a Reader WITHOUT the lock. That is safe because the
+// controller never appends to, discards or tears down the buffer while a
+// replay session is live: a disable during replay defers the teardown to
+// the session's end (RepeatController::on_replay_session_ended()).
 //
 // The production chunk size is 16 MiB (RepeatBuffer::kDefaultChunkBytes).
 // Tests inject a much smaller chunk size via the constructor so that chunk-
