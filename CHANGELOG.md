@@ -120,10 +120,11 @@ Zero 2 W.
 ### Inputs
 
 - new: Hiss reduction on every input, Bluetooth included, off by default. A switch
-  and a Strength slider (Light to Strong) in the input's Gain and Equaliser
-  card soften the treble of a noisy source such as a cassette deck whenever
-  the music has little treble of its own, and leave it untouched otherwise.
-  It acts after Gain and before the Equaliser, and a repeat replay follows it.
+  and a Strength dropdown (Low, Medium or High) in a Hiss reduction card under
+  the input's Gain and Equaliser card soften the treble of a noisy source such
+  as a cassette deck whenever the music has little treble of its own, and
+  leave it untouched otherwise. It acts after Gain and before the Equaliser,
+  and a repeat replay follows it.
 
 ### System
 

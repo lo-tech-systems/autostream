@@ -2561,7 +2561,7 @@ public:
         std::shared_ptr<const std::vector<EqBand>> eq_bands;
         float eq_sample_rate = 48000.0f;
         bool  hiss_enabled   = false;
-        int   hiss_strength  = 50;
+        int   hiss_strength  = 60;
         bool  test_noise_on  = false;
         float test_noise_dbfs = -60.0f;
     };
@@ -3645,11 +3645,11 @@ private:
     // _hiss at the top of each block (the _hiss_applied_* pair remembers what
     // it last handed over) and publishes the resulting corner for get_status().
     std::atomic<bool>  _hiss_enabled{false};
-    std::atomic<int>   _hiss_strength{50};
+    std::atomic<int>   _hiss_strength{60};
     std::atomic<float> _hiss_corner_hz{0.0f};
     HissReducer        _hiss;                       // process thread only
     bool               _hiss_applied_enabled  = false;
-    int                _hiss_applied_strength = 50;
+    int                _hiss_applied_strength = 60;
 
     // Developer test noise, handed over the same way (set_test_noise()).
     std::atomic<bool>  _noise_on{false};

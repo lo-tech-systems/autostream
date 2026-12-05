@@ -330,7 +330,7 @@ def _monitor(index: int):
         silence_seconds=30, track_change_silence_seconds=1.25, minimum_playback_seconds=30,
         input_type="line", dynamic_rate_matching=True, start_after_ms=60, gain_db=0.0,
         eq_40hz_db=0.0, eq_100hz_db=0.0, eq_8khz_db=0.0, hiss_reduction=False,
-        hiss_strength=50, _allow_capture=False,
+        hiss_strength=60, _allow_capture=False,
         _allow_capture_sent=None,
     )
 

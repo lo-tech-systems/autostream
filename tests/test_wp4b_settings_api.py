@@ -895,7 +895,7 @@ class TestHissReductionRows:
         code, resp = _post_resp(state, "audio1.hiss_strength", 75)
         assert resp["ok"] is True and resp["value"] == 75
         assert store.snapshot().audio1.hiss_strength == 75
-        assert store.snapshot().audio2.hiss_strength == 50
+        assert store.snapshot().audio2.hiss_strength == 60
         assert store.snapshot().audio1.hiss_reduction is False
 
     def test_input_3_accepts_the_switch(self, tmp_path):
@@ -916,7 +916,7 @@ class TestHissReductionRows:
         state, store = _make_state(str(tmp_path))
         code, resp = _post_resp(state, "audio1.hiss_strength", bad)
         assert code == 400
-        assert store.snapshot().audio1.hiss_strength == 50
+        assert store.snapshot().audio1.hiss_strength == 60
 
     @pytest.mark.parametrize("bad", [1, "true", None])
     def test_the_switch_wants_a_bool(self, tmp_path, bad):

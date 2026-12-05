@@ -92,11 +92,12 @@ A few things worth knowing:
 
 ### Gain, Equaliser and Hiss reduction
 
-Once an input is enabled, a second card appears underneath it with:
+Once an input is enabled, two more cards appear underneath it. The first has:
 
 * **Gain**: a slider from -10 dB to +10 dB, adjusting this input's level before it reaches the shared output stage.
 * **Equaliser**: three bands, **40Hz**, **Bass**, and **Treble**, each adjustable from -10 dB to +10 dB.
-* **Hiss reduction**: a switch and a **Strength** slider, described below.
+
+The second is the **Hiss reduction** card, described below.
 
 These apply to this input only (as opposed to the output equaliser, which affects everything downstream regardless of source). For guidance on setting gain and EQ without causing clipping, see [Equaliser](EQUALISER.md).
 
@@ -104,7 +105,7 @@ These apply to this input only (as opposed to the output equaliser, which affect
 
 **Hiss reduction** quietens the steady background hiss of a cassette deck or another noisy source. Hiss is only easy to hear when the music has little treble of its own, so autostream softens the treble when it finds little treble in the music and leaves it alone when there is plenty. A drum hit or a cymbal opens the treble straight away, and in a quiet passage or a pause it closes over about a twentieth of a second, so the hiss is shut out before you hear it. Switched off, it does nothing at all to the sound.
 
-The **Strength** slider runs from 0 to 100 in steps of 5, with **Light** under its left end and **Strong** under its right, and shows the setting as a word and its number, for example **Medium (50)**. The slider is greyed out while the switch is off. Light is close to transparent on music and takes only part of the hiss out of a pause. Strong takes the treble down hard in a pause and starts doing so on quieter music, and may dull a quiet passage. The slider starts at 50 when you first switch it on. If hiss still comes through in quiet passages, move Strength towards Strong. If voices or cymbals sound dull, move it towards Light.
+The card, titled **Hiss reduction**, sits directly under the Gain and Equaliser card. It has an **Enable** switch and a **Strength** dropdown with three choices: **Low**, **Medium** and **High**. The dropdown is greyed out while the switch is off. Low is close to transparent on music and takes only part of the hiss out of a pause. High takes the treble down hard in a pause and starts doing so on quieter music, and may dull a quiet passage. Medium is the default. If hiss still comes through in quiet passages, choose High. If voices or cymbals sound dull, choose Low.
 
 A few things worth knowing:
 

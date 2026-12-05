@@ -77,34 +77,47 @@ def _silence_seconds_to_pos(seconds: float) -> float:
     return 100.0 * math.log(seconds / SILENCE_SECONDS_MIN) / math.log(SILENCE_SECONDS_MAX / SILENCE_SECONDS_MIN)
 
 
-def hiss_strength_text(strength: int) -> str:
-    """The Strength slider's value as a word and its number: Light (0 to 33),
-    Medium (34 to 66) or Strong (67 to 100). Mirrored by hissStrengthText()
-    in setup_controls.js."""
-    word = "Light" if strength <= 33 else "Medium" if strength <= 66 else "Strong"
-    return f"{word} ({strength})"
+# The three Hiss reduction levels, as (label, strength on the 0 to 100 scale).
+HISS_LEVELS = (("Low", 40), ("Medium", 60), ("High", 75))
 
 
-def _hiss_reduction_html(input_index: int, enabled: bool, strength: int) -> str:
-    """The Hiss reduction switch, its Strength slider and its help text."""
+def hiss_level_value(strength: int) -> int:
+    """The level a stored strength shows as: its own if it is one of the
+    three, otherwise the nearest (a tie goes to the stronger)."""
+    return min((v for _, v in HISS_LEVELS), key=lambda v: (abs(v - strength), -v))
+
+
+def _hiss_reduction_card_html(input_index: int, input_enabled: bool, enabled: bool, strength: int) -> str:
+    """The Hiss reduction card: the switch, the Low / Medium / High level
+    (disabled while the switch is off) and the help text. Shown with the
+    rest of the input's settings while the input is enabled."""
     prefix = f"audio{input_index}"
-    return f"""
-      <div style="display:flex;align-items:center;gap:0.75rem;margin-top:0.9rem;">
+    chosen = hiss_level_value(strength)
+    options = "".join(
+        f'<option value="{value}"{" selected" if value == chosen else ""}>{label}</option>'
+        for label, value in HISS_LEVELS
+    )
+    inner_html = f"""
+      <div class="slider-header"><strong>Hiss reduction</strong></div>
+      <div style="display:flex;align-items:center;gap:0.75rem;margin-top:0.5rem;">
         <label class="output-toggle" style="margin:0;">
           <input type="checkbox" id="{prefix}_hiss_reduction" {'checked' if enabled else ''} onchange="if(liveEnabled) settingsSaveField('{prefix}.hiss_reduction', this.checked); syncHissEnabled({input_index}, this.checked);">
           <span class="switch"></span>
         </label>
-        <span>Hiss reduction</span>
+        <span>Enable</span>
       </div>
       <div id="{prefix}_hiss_strength_wrap" style="margin-top:0.5rem;opacity:{'1' if enabled else '0.45'};">
-        <label><div class="slider-header"><span>Strength:</span><span id="{prefix}_hiss_strength_val">{hiss_strength_text(strength)}</span></div>
-        <input type="range" min="0" max="100" step="5" id="{prefix}_hiss_strength" name="{prefix}_hiss_strength" value="{strength}" {'' if enabled else 'disabled'} oninput="syncHissStrength({input_index}, this.value)"></label>
-        <div class="helptext" style="display:flex;justify-content:space-between;text-align:left;margin-top:0;"><span>Light</span><span>Strong</span></div>
+        <label>Strength: <select id="{prefix}_hiss_strength" name="{prefix}_hiss_strength" {'' if enabled else 'disabled'} onchange="syncHissStrength({input_index}, this.value)">{options}</select></label>
       </div>
       <div class="helptext" style="text-align:left;">
-        Quietens the steady background hiss of a cassette deck or another noisy source by softening the treble whenever the music has little treble of its own. Leave it off for CDs, records and Bluetooth, which have no hiss to remove. If hiss still comes through in quiet passages, move Strength towards Strong; if voices or cymbals sound dull, move it towards Light.
+        Quietens the steady background hiss of a cassette deck or another noisy source by softening the treble whenever the music has little treble of its own. Leave it off for CDs, records and Bluetooth, which have no hiss to remove. If hiss still comes through in quiet passages, choose High; if voices or cymbals sound dull, choose Low.
       </div>
     """
+    return (
+        f'<div id="{prefix}_hiss_card" style="display:{"block" if input_enabled else "none"};">'
+        + settings_card_html(inner_html)
+        + "</div>"
+    )
 
 
 def _audio_controls_card_html(
@@ -114,8 +127,6 @@ def _audio_controls_card_html(
     eq_40hz_db: float,
     eq_100hz_db: float,
     eq_8khz_db: float,
-    hiss_reduction: bool = False,
-    hiss_strength: int = 50,
 ) -> str:
     prefix = f"audio{input_index}"
     inner_html = f"""
@@ -173,7 +184,6 @@ def _audio_controls_card_html(
           </div>
         </div>
       </div>
-      {_hiss_reduction_html(input_index, hiss_reduction, hiss_strength)}
     """
     # The recorder tap sits PRE-DSP and replay applies the origin
     # input's LIVE gain/EQ, so these controls are never locked during replay.
@@ -446,7 +456,7 @@ def summary_input(index: int, ctx: context.SetupCtx) -> str:
 
 def detail_input(index: int, ctx: context.SetupCtx) -> str:
     """An input's detail panel: its card, then its gain and equaliser card,
-    and for input 3 the Bluetooth audio buffer."""
+    its Hiss reduction card, and for input 3 the Bluetooth audio buffer."""
     a = ctx.parsed.audio_section(index)
     enabled = ctx.parsed.audio_enabled(index)
     preamp_html = (
@@ -457,13 +467,12 @@ def detail_input(index: int, ctx: context.SetupCtx) -> str:
             eq_40hz_db=a.eq_40hz_db,
             eq_100hz_db=a.eq_100hz_db,
             eq_8khz_db=a.eq_8khz_db,
-            hiss_reduction=a.hiss_reduction,
-            hiss_strength=a.hiss_strength,
         )
         + "</div>"
     )
+    hiss_html = _hiss_reduction_card_html(index, enabled, a.hiss_reduction, a.hiss_strength)
     buffer_html = cards_bluetooth._bluetooth_buffer_card_html(ctx) if index == BLUETOOTH_INPUT_INDEX else ""
-    return _setup_input_card_html(ctx, index) + preamp_html + buffer_html
+    return _setup_input_card_html(ctx, index) + preamp_html + hiss_html + buffer_html
 
 
 def register_input_card(index: int) -> None:

@@ -1936,7 +1936,7 @@ class TestHissReductionPlumbing:
     def test_the_monitor_defaults_to_off_at_fifty(self):
         mon = _make_monitor()
         assert mon.hiss_reduction is False
-        assert mon.hiss_strength == 50
+        assert mon.hiss_strength == 60
 
     def test_the_monitor_keeps_the_values_it_is_given(self):
         mon = _make_monitor(hiss_reduction=True, hiss_strength=80)
@@ -1957,7 +1957,7 @@ class TestHissReductionPlumbing:
         mock_client.set_hiss_reduction.return_value = False
         with patch.object(monitor_client, "_connected_monitor", _fake_connected(mock_client)):
             assert monitor_control.set_live_input_hiss(2, True, 70) is False
-        assert (mon.hiss_reduction, mon.hiss_strength) == (False, 50)
+        assert (mon.hiss_reduction, mon.hiss_strength) == (False, 60)
 
     def test_startup_pushes_the_setting_after_gain_and_eq(self):
         from autostream_config import parse_config

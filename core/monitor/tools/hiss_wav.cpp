@@ -114,7 +114,7 @@ int main(int argc, char** argv)
                              "[--diff f.wav] [--csv f.csv] [--corner Hz]\n", argv[0]);
         return 2;
     }
-    float strength = 50.0f, gain_db = 0.0f, corner = 0.0f;
+    float strength = 60.0f, gain_db = 0.0f, corner = 0.0f;
     const char *diff_path = nullptr, *csv_path = nullptr;
     for (int i = 3; i + 1 < argc; i += 2)
     {

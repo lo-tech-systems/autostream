@@ -794,7 +794,7 @@ static void test_live_dsp_params_carry_hiss()
 {
     RepeatController::LiveDspParams p;
     CHECK(!p.hiss_enabled, "LiveDspParams default: hiss reduction off");
-    CHECK(p.hiss_strength == 50, "LiveDspParams default: Strength 50");
+    CHECK(p.hiss_strength == 60, "LiveDspParams default: Strength 60");
 
     p.hiss_enabled  = true;
     p.hiss_strength = 85;

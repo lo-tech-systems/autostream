@@ -593,7 +593,7 @@ Switches hiss reduction on or off for one input and sets its Strength.
 Request:
 
 ```json
-{"type":"set_hiss_reduction","input":1,"enabled":true,"strength":50}
+{"type":"set_hiss_reduction","input":1,"enabled":true,"strength":60}
 ```
 
 Validation:
@@ -622,7 +622,7 @@ Behavior:
 Success response:
 
 ```json
-{"type":"ack","command":"set_hiss_reduction","input":1,"enabled":true,"strength":50,"ok":true}
+{"type":"ack","command":"set_hiss_reduction","input":1,"enabled":true,"strength":60,"ok":true}
 ```
 
 Typical errors:
@@ -1298,7 +1298,7 @@ Success response:
       "capture_overruns":0,
       "capture_ring_drops":0,
       "hiss_reduction":false,
-      "hiss_strength":50,
+      "hiss_strength":60,
       "hiss_corner_hz":0.0,
       "test_noise_dbfs":null,
       "vu_history":{
@@ -1607,7 +1607,7 @@ Per-input fields:
   - whether hiss reduction is switched on for this input (the last
     `set_hiss_reduction`); `false` until one arrives
 - `hiss_strength`
-  - the Strength last set, `0` to `100`; `50` until one arrives
+  - the Strength last set, `0` to `100`; `60` until one arrives
 - `hiss_corner_hz`
   - the low-pass corner the filter chose at the end of the last processed
     block, in Hz: about 1000 to 4000 when closed (set by Strength), rising to

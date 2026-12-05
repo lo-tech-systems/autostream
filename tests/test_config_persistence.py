@@ -776,7 +776,7 @@ class TestHissReductionParse:
         cfg = c.parse_config({})
         for a in (cfg.audio1, cfg.audio2, cfg.audio3):
             assert a.hiss_reduction is False
-            assert a.hiss_strength == 50
+            assert a.hiss_strength == 60
 
     @pytest.mark.parametrize("key", ["audio1", "audio2", "audio3"])
     def test_each_input_is_read_separately(self, key):
@@ -785,7 +785,7 @@ class TestHissReductionParse:
         assert mine.hiss_reduction is True and mine.hiss_strength == 80
         for other in {"audio1", "audio2", "audio3"} - {key}:
             assert getattr(cfg, other).hiss_reduction is False
-            assert getattr(cfg, other).hiss_strength == 50
+            assert getattr(cfg, other).hiss_strength == 60
 
     def test_out_of_range_is_clamped(self):
         assert self._section({"hiss_strength": -5}).hiss_strength == 0
@@ -796,4 +796,4 @@ class TestHissReductionParse:
 
     @pytest.mark.parametrize("value", [True, False, None, "strong", float("nan")])
     def test_unusable_values_give_the_default(self, value):
-        assert self._section({"hiss_strength": value}).hiss_strength == 50
+        assert self._section({"hiss_strength": value}).hiss_strength == 60
