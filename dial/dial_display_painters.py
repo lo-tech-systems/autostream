@@ -410,7 +410,9 @@ class _PaintersMixin:
         _display_repeat_locked(). Like the other secondary screens it bypasses _display_locked() and
         has its own dark-chassis compose path. Caller holds self._lock."""
         view = self._build_output_view_locked(time.monotonic())
-        self._paint_locked(self._compositor.compose_output, after=(view,))
+        # The round tiers draw the page over the current artwork, blurred and
+        # dimmed like the speakers list; the band tiers ignore it.
+        self._paint_locked(self._compositor.compose_output, after=(view,), base=self._current_base_image)
 
     def _build_output_view_locked(self, now: float) -> "OutputViewState":
         """Build the compositor's OutputViewState for the open per-output detail page, reading the

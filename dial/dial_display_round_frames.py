@@ -32,7 +32,7 @@ from dial_display_draw import (
     _load_font,
     _text_size,
 )
-from dial_display_palette import ALERT_ALPHA_LOW
+from dial_display_palette import ALERT_ALPHA_LOW, SPEAKER_OFF_OPACITY
 from dial_display_render import eq_steps_open
 from dial_display_views import (
     BG_BASE,
@@ -42,6 +42,7 @@ from dial_display_views import (
     BODY_LIST_CARD,
     BODY_MESSAGE_CARD,
     BODY_NOW_PLAYING,
+    BODY_SPEAKER_CARD,
     SHAPE_CAPSULE,
     SHAPE_CIRCLE,
     Body,
@@ -52,6 +53,7 @@ from dial_display_views import (
     Header,
     InfoValueView,
     ListState,
+    OutputViewState,
     OverlayState,
 )
 from dial_layout_metrics import LayoutMetrics
@@ -251,6 +253,37 @@ def reset_ground() -> None:
     """Drop the memoised list ground (test hook, with the other caches)."""
     global _ground_memo
     _ground_memo = None
+
+
+# A speaker's minus and plus, faded (SPEAKER_OFF_OPACITY) and inert while
+# the speaker is off.
+_OUTPUT_STEPPERS = (TouchZone.OUTPUT_DOWN, TouchZone.OUTPUT_UP)
+
+
+def output_frame(state: OutputViewState, width: int, height: int, metrics: LayoutMetrics, ground=None) -> Frame:
+    """The speaker page: the list header's round close and the appliance's
+    name, the speaker's name and switch in a card, and its volume as a level
+    bar with round minus and plus either end, all faded (and the steppers
+    inert) while the speaker is off."""
+    ob = bl.output_buttons(width, height, metrics)
+    fade = 1.0 if state.selected else SPEAKER_OFF_OPACITY
+    side = ob.header.close.rect[3] - ob.header.close.rect[1]
+    specs = (
+        ButtonSpec(Button(SHAPE_CIRCLE, ob.header.close.rect,
+                          faces=(ButtonFace(glyph=GLYPH_CROSS, size=round(side * _CROSS_FRACTION)),)),
+                   TouchZone.OUTPUT_BACK),
+        ButtonSpec(Button(SHAPE_CIRCLE, ob.down.rect, faces=(ButtonFace(glyph=GLYPH_MINUS),), opacity=fade),
+                   TouchZone.OUTPUT_DOWN),
+        ButtonSpec(Button(SHAPE_CIRCLE, ob.up.rect, faces=(ButtonFace(glyph=GLYPH_PLUS),), opacity=fade),
+                   TouchZone.OUTPUT_UP),
+    )
+    pressed = None if (state.pressed in _OUTPUT_STEPPERS and not state.selected) else state.pressed
+    return Frame(
+        background=BG_BASE if ground is not None else BG_CHASSIS,
+        body=Body(BODY_SPEAKER_CARD, title=state.name, label=state.output_name, armed=state.selected,
+                  percent=state.level),
+        buttons=buttons_for(specs, pressed),
+    )
 
 
 def alert_cell(width: int, height: int, metrics: LayoutMetrics) -> Rect:

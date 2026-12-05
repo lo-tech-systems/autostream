@@ -397,7 +397,7 @@ class DialDisplayCompositor:
 
     def compose_output(
         self, width: int, height: int, state: OutputViewState, *, rotate: bool, bgr: bool,
-        metrics: LayoutMetrics | None = None,
+        metrics: LayoutMetrics | None = None, base=None,
     ):
         """Build one display-ready frame for the per-output detail page.
 
@@ -415,6 +415,16 @@ class DialDisplayCompositor:
         failure degrades to a plainer frame, matching every other screen's
         discipline. metrics: see compose().
         """
+        if metrics is None:
+            metrics = metrics_for(width, height)
+        if metrics.round_buttons:
+            # On the round tiers the page sits on the list's ground (the
+            # artwork blurred and dimmed), as the speakers list does.
+            ground = round_frames.list_ground(base, width, height, metrics)
+            return _compose_frame(
+                ground, width, height, round_frames.output_frame(state, width, height, metrics, ground),
+                rotate=rotate, bgr=bgr, metrics=metrics,
+            )
         return _compose_screen(
             None, width, height, lambda w, h, m: _output_frame(state, w, h, m),
             rotate=rotate, bgr=bgr, metrics=metrics,

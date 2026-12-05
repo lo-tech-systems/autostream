@@ -21,6 +21,8 @@ from PIL import Image, ImageDraw
 import dial_button_layout as bl
 from dial_display_draw import (
     GLYPH_CHEVRON,
+    GLYPH_SWITCH,
+    SWITCH_ASPECT,
     _draw_glyph,
     _draw_text_safe,
     _load_font,
@@ -38,10 +40,12 @@ from dial_display_palette import (
     ROW_HIGHLIGHT_ALPHA,
     ROW_HIGHLIGHT_RGB,
     SECONDARY_TEXT_RGB,
+    SPEAKER_OFF_OPACITY,
 )
 from dial_display_views import (
     BODY_LIST_CARD,
     BODY_MESSAGE_CARD,
+    BODY_SPEAKER_CARD,
     DEFAULT_MARK,
     NEEDS_UPDATE_TEXT,
     NOT_AUTHORISED_TEXT,
@@ -249,7 +253,56 @@ def _body_message_card(img: Image.Image, metrics: LayoutMetrics, body: Body) -> 
         y += line_h
 
 
+# The speaker page's level bar: the track's and its fill's thickness, and
+# the knob's radius (reference px).
+_TRACK_W = 2
+_FILL_W = 5
+_KNOB_R = 5
+_TRACK_RGB = (110, 110, 114)
+
+
+def _body_speaker_card(img: Image.Image, metrics: LayoutMetrics, body: Body) -> None:
+    """The speaker page: the header's title (the appliance's name), the
+    speaker's name and its on/off switch in a one-row card, and the volume
+    caption and level bar between the frame's round minus and plus. While
+    the speaker is off (body.armed False) the volume caption and bar fade
+    with the steppers."""
+    ob = bl.output_buttons(metrics.width, metrics.height, metrics)
+    _draw_title(img, metrics, body.title, wide=True)
+    row = ob.switch_row
+    draw_card(img, row, metrics)
+    draw = ImageDraw.Draw(img)
+    font = _load_font(metrics.font_body)
+    inset = bl.px(metrics, _ROW_INSET)
+    sw_h = bl.px(metrics, 24)
+    sw_w = round(sw_h * SWITCH_ASPECT)
+    cy = (row[1] + row[3]) // 2
+    sw = (row[2] - inset - sw_w, cy - sw_h // 2, row[2] - inset, cy - sw_h // 2 + sw_h)
+    if body.label and font is not None:
+        text = _truncate_to_width(draw, body.label, font, sw[0] - (row[0] + inset) - inset)
+        _text_left(draw, row, text, font, GLYPH_RGB, row[0] + inset)
+    _draw_glyph(img, sw, GLYPH_SWITCH, body.armed, supersample=metrics.supersample)
+    # The volume caption and bar, on their own layer so they fade together.
+    layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    ld = ImageDraw.Draw(layer)
+    t0, t1, ty = ob.track
+    if font is not None:
+        _text_left(ld, ob.caption, "Volume", font, GLYPH_RGB + (255,), ob.caption[0])
+        if body.percent is not None:
+            _text_right(ld, ob.caption, str(body.percent), font, GLYPH_RGB + (255,), ob.caption[2])
+    ld.line([(t0, ty), (t1, ty)], fill=_TRACK_RGB + (255,), width=bl.px(metrics, _TRACK_W))
+    if body.percent is not None:
+        fx = t0 + (t1 - t0) * max(0, min(100, body.percent)) / 100
+        ld.line([(t0, ty), (fx, ty)], fill=GLYPH_RGB + (255,), width=bl.px(metrics, _FILL_W))
+        r = bl.px(metrics, _KNOB_R)
+        ld.ellipse([fx - r, ty - r, fx + r, ty + r], fill=GLYPH_RGB + (255,))
+    if not body.armed:
+        layer.putalpha(layer.getchannel("A").point(lambda v: round(v * SPEAKER_OFF_OPACITY)))
+    img.paste(Image.alpha_composite(img.convert("RGBA"), layer).convert("RGB"), (0, 0))
+
+
 _BODY_RENDERERS = {
+    BODY_SPEAKER_CARD: _body_speaker_card,
     BODY_LIST_CARD: _body_list_card,
     BODY_MESSAGE_CARD: _body_message_card,
 }

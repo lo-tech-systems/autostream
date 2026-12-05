@@ -353,3 +353,44 @@ class TestTheRoundList:
         titled = self._list(rows=(("A", False),), title="Speakers")
         bare = self._list(rows=(("A", False),))
         assert titled.crop(header.title).tobytes() != bare.crop(header.title).tobytes()
+
+
+class TestTheSpeakerPage:
+    """The rich and large tiers' speaker page: the list header, the switch
+    row in a card, and the level bar between round minus and plus."""
+
+    def _page(self, metrics=RICH, base=None, **kw):
+        from dial_display_compositor import DialDisplayCompositor
+        from dial_display_views import OutputViewState
+        state = OutputViewState(**{"name": "Turntable", "output_name": "Lounge", "selected": True, "level": 45, **kw})
+        return DialDisplayCompositor().compose_output(
+            metrics.width, metrics.height, state, rotate=False, bgr=False, metrics=metrics, base=base)
+
+    @pytest.mark.parametrize("metrics", [RICH, LARGE])
+    def test_the_zones_are_the_drawn_controls(self, metrics):
+        from dial_touch_layout import GEOMETRY_OUTPUT, TouchZone, zone_rects_for
+        ob = bl.output_buttons(metrics.width, metrics.height, metrics)
+        entries = {e.zone: e for e in zone_rects_for(GEOMETRY_OUTPUT, metrics.width, metrics.height, metrics=metrics)}
+        assert entries[TouchZone.OUTPUT_BACK].rect == ob.header.close.rect
+        assert entries[TouchZone.OUTPUT_DOWN].rect == ob.down.rect
+        assert entries[TouchZone.OUTPUT_UP].rect == ob.up.rect
+        assert entries[TouchZone.OUTPUT_TOGGLE].rect == ob.switch_row
+
+    def test_off_fades_the_volume_controls_and_a_press_on_them_does_not_light(self):
+        from dial_touch_layout import TouchZone
+        ob = bl.output_buttons(320, 240, RICH)
+        on = self._page()
+        off = self._page(selected=False, level=None)
+        assert sum(sum(p) for p in off.crop(ob.up.rect).getdata()) < sum(sum(p) for p in on.crop(ob.up.rect).getdata())
+        pressed_off = self._page(selected=False, level=None, pressed=TouchZone.OUTPUT_UP)
+        assert pressed_off.tobytes() == off.tobytes()
+
+    def test_a_press_lights_the_plus_when_on(self):
+        from dial_touch_layout import TouchZone
+        ob = bl.output_buttons(320, 240, RICH)
+        plain, pressed = self._page(), self._page(pressed=TouchZone.OUTPUT_UP)
+        assert sum(sum(p) for p in pressed.crop(ob.up.rect).getdata()) > sum(sum(p) for p in plain.crop(ob.up.rect).getdata())
+
+    def test_it_sits_on_the_blurred_artwork(self):
+        art = Image.new("RGB", (320, 240), (200, 120, 40))
+        assert self._page(base=art).getpixel((5, 235)) != self._page().getpixel((5, 235))

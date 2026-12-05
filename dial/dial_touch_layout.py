@@ -136,6 +136,7 @@ from dial_button_layout import (
     idle_buttons,
     list_header,
     list_rows,
+    output_buttons,
     playing_buttons,
 )
 from dial_touch_zones import (
@@ -476,6 +477,20 @@ def _info_value_zone_rects(
 
 
 def _output_zone_rects(width: int, height: int, metrics: "LayoutMetrics | None" = None) -> tuple[ZoneRect, ...]:
+    if metrics is None:
+        metrics = metrics_for(width, height)
+    if metrics.round_buttons:
+        # The list header's round close and title (the appliance's name,
+        # which opens the selector), the switch row's card, and the round
+        # minus and plus either end of the level bar.
+        ob = output_buttons(width, height, metrics)
+        return (
+            ZoneRect(TouchZone.OUTPUT_BACK, ob.header.close.rect, reach=ob.header.close.reach),
+            ZoneRect(TouchZone.NAME, ob.header.title),
+            ZoneRect(TouchZone.OUTPUT_TOGGLE, ob.switch_row),
+            ZoneRect(TouchZone.OUTPUT_DOWN, ob.down.rect, reach=ob.down.reach),
+            ZoneRect(TouchZone.OUTPUT_UP, ob.up.rect, reach=ob.up.reach),
+        )
     layout = output_layout_for(width, height, metrics=metrics)
     return (
         ZoneRect(TouchZone.OUTPUT_BACK, layout.back),

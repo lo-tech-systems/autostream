@@ -401,6 +401,7 @@ BODY_INFO_VALUE = "info_value"              # the compact info page's own drill-
 BODY_EQ_BARS = "eq_bars"                    # the EQ page's own bass/treble bar rows
 BODY_LIST_CARD = "list_card"                # the round tiers' list: a title and a rounded card of rows
 BODY_MESSAGE_CARD = "message_card"          # the round tiers' hint: a title and its message in a card
+BODY_SPEAKER_CARD = "speaker_card"          # the round tiers' speaker page: title, switch row card, level bar
 BODY_IDLE_WIFI = "idle_wifi"                # the idle screen's bare Wi-Fi glyph, where its corner control is a button
 BODY_EQ_TRACKS = "eq_tracks"                # the round tiers' EQ page: captions and tracks, the steppers being buttons
 BODY_WARNING = "warning"                    # a warning page: title (+ message) row over one or more button cells, crosshair dividers

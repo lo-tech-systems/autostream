@@ -125,3 +125,7 @@ SECONDARY_TEXT_RGB = (150, 150, 156)
 # The logo's own orange, used sparingly as an accent: the playing
 # appliance's play mark and the default speaker's dot.
 ACCENT_RGB = (236, 112, 44)
+
+# A speaker's volume controls (its minus and plus, the level bar and its
+# caption) while the speaker is off: faded to this share of their opacity.
+SPEAKER_OFF_OPACITY = 0.35
