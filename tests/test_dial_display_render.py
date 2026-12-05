@@ -1601,7 +1601,7 @@ class TestComposeCard:
             size[0], size[1], view,
             rotate=kw.get("rotate", False), bgr=kw.get("bgr", False), metrics=metrics)
 
-    @pytest.mark.parametrize("size,mm", [((320, 240), 0.1778), ((160, 128), None), ((240, 240), 0.0973)])
+    @pytest.mark.parametrize("size,mm", [((160, 128), None), ((240, 240), 0.0973)])
     def test_card_is_the_whole_panel_on_a_solid_chassis_fill(self, compositor, size, mm):
         frame = self._frame(compositor, size, self._view(), mm)
         w, h = size
@@ -1611,8 +1611,8 @@ class TestComposeCard:
         assert layout.card == (0, 0, w, h)
 
     def test_crosshair_horizontal_full_width_vertical_bottom_row_only(self, compositor):
-        frame = self._frame(compositor, (320, 240), self._view(), 0.1778)
-        l = warning_layout_for(320, 240, buttons=2, metrics=metrics_for(320, 240, 0.1778))
+        frame = self._frame(compositor, (160, 128), self._view())
+        l = warning_layout_for(160, 128, buttons=2, metrics=metrics_for(160, 128))
         (divider_x,) = l.divider_xs
         for x in (l.card[0] + 1, divider_x, l.card[2] - 2):
             assert frame.getpixel((x, l.divider_y)) == (255, 255, 255)
@@ -1623,9 +1623,9 @@ class TestComposeCard:
         assert frame.getpixel((divider_x, l.message[1] + 4)) == LIST_BG_RGB
 
     def test_pressed_cell_washes_only_itself(self, compositor):
-        plain = self._frame(compositor, (320, 240), self._view(), 0.1778)
-        pressed = self._frame(compositor, (320, 240), self._view(pressed=0), 0.1778)
-        l = warning_layout_for(320, 240, buttons=2, metrics=metrics_for(320, 240, 0.1778))
+        plain = self._frame(compositor, (160, 128), self._view())
+        pressed = self._frame(compositor, (160, 128), self._view(pressed=0))
+        l = warning_layout_for(160, 128, buttons=2, metrics=metrics_for(160, 128))
         first, second = l.cells
         assert pressed.getpixel((first[0] + 3, first[1] + 3))[0] > LIST_BG_RGB[0]
         assert plain.getpixel((first[0] + 3, first[1] + 3)) == LIST_BG_RGB
@@ -1687,13 +1687,13 @@ class TestComposeWarning:
         _reset_font_cache()
 
     def test_three_buttons_draw_two_vertical_dividers(self, compositor):
-        metrics = metrics_for(320, 240, 0.1778)
+        metrics = metrics_for(160, 128)
         frame = compositor.compose_warning(
-            320, 240,
+            160, 128,
             WarningView(title="Three", buttons=("A", "B", "C")),
             rotate=False, bgr=False, metrics=metrics,
         )
-        layout = warning_layout_for(320, 240, buttons=3, metrics=metrics)
+        layout = warning_layout_for(160, 128, buttons=3, metrics=metrics)
         for x in layout.divider_xs:
             assert frame.getpixel((x, layout.cells[0][1] + 5)) == (255, 255, 255)
             assert frame.getpixel((x, layout.message[1] + 4)) != (255, 255, 255)
@@ -3024,7 +3024,9 @@ class TestComposeTimerLine:
 # and the guard that the existing No-WiFi and SD frames did not change.
 # ---------------------------------------------------------------------------
 
-_WARNING_MM_PER_PX = {(160, 128): None, (128, 128): None, (320, 240): 0.1778, (240, 240): 0.0973}
+# The band and compact tiers' cards (the rich tier's are round-button
+# cards, see test_dial_display_buttons).
+_WARNING_MM_PER_PX = {(160, 128): None, (128, 128): None, (240, 240): 0.0973}
 
 
 def _reference_body_warning(img, metrics, body):
@@ -3094,7 +3096,7 @@ class TestWarningGenericBody:
         assert Body().percent is None
 
     @pytest.mark.parametrize("width,height,mm_per_px", [
-        (320, 240, 0.1778), (240, 240, 0.0973), (160, 128, None), (128, 128, None),
+        (240, 240, 0.0973), (160, 128, None), (128, 128, None),
     ])
     def test_progress_bar_is_drawn_to_the_percent_and_absent_without_one(self, compositor, width, height, mm_per_px):
         metrics = metrics_for(width, height, mm_per_px) if mm_per_px is not None else metrics_for(width, height)
@@ -3136,9 +3138,9 @@ class TestWarningGenericBody:
 
     def test_progress_bar_moves_the_message_line_up(self, compositor):
         view = dict(title="Updating...", message="Downloading")
-        with_bar = self._compose(compositor, 320, 240, WarningView(percent=40, **view), 0.1778)
-        without = self._compose(compositor, 320, 240, WarningView(**view), 0.1778)
-        layout = warning_layout_for(320, 240, buttons=0, metrics=metrics_for(320, 240, 0.1778))
+        with_bar = self._compose(compositor, 160, 128, WarningView(percent=40, **view))
+        without = self._compose(compositor, 160, 128, WarningView(**view))
+        layout = warning_layout_for(160, 128, buttons=0, metrics=metrics_for(160, 128))
         _, my0, _, my1 = layout.message
         split = my0 + (my1 - my0) * 3 // 5
 
@@ -3187,6 +3189,10 @@ _APPLIANCE_TIERS = {
     "compact_240x240": (240, 240, 0.0973),
     "rich_320x240": (320, 240, 0.1778),
 }
+# The tiers whose composed cards carry the band-card layout (the rich
+# tier's composed cards are round-button cards, tested in
+# test_dial_display_buttons; its planning functions are still tested here).
+_BAND_CARD_TIERS = sorted(t for t in _APPLIANCE_TIERS if not t.startswith("rich"))
 # The longest text the protocol allows: a 40-character title and source and a
 # 120-character message of ordinary words, and the same lengths with no break
 # opportunity at all in the widest letters.
@@ -3340,7 +3346,7 @@ class TestApplianceWarningText:
         draw, rect, metrics, plan, band = _fit_plan(tier, "Kitchen dial · 12 of 16", "Power supply", "")
         assert not band[0].endswith("...") or band[1].size == WARNING_SMALL_FONT_FLOOR_PX
 
-    @pytest.mark.parametrize("tier", sorted(_APPLIANCE_TIERS))
+    @pytest.mark.parametrize("tier", _BAND_CARD_TIERS)
     @pytest.mark.parametrize("texts", [(_WORST_SOURCE, _WORST_TITLE, _WORST_MESSAGE), _UNBROKEN, _TYPICAL],
                              ids=["worst", "unbroken", "typical"])
     def test_nothing_is_drawn_outside_the_message_row(self, compositor, tier, texts):
@@ -3382,7 +3388,7 @@ class TestApplianceWarningText:
     def _pixels(frame, x0, y0, x1, y1):
         return {frame.getpixel((x, y)) for x in range(x0, x1) for y in range(y0, y1)}
 
-    @pytest.mark.parametrize("tier", sorted(_APPLIANCE_TIERS))
+    @pytest.mark.parametrize("tier", _BAND_CARD_TIERS)
     @pytest.mark.parametrize("severity,rule_rgb", [
         ("info", BELL_INFO_RGB), ("warning", BELL_WARNING_RGB), ("critical", BELL_CRITICAL_RGB),
     ])
@@ -3434,7 +3440,7 @@ class TestApplianceWarningText:
         if alpha == "compact":
             assert rows[-1] - rows[0] + 1 >= font.size
 
-    @pytest.mark.parametrize("tier", sorted(_APPLIANCE_TIERS))
+    @pytest.mark.parametrize("tier", _BAND_CARD_TIERS)
     def test_a_long_source_is_ellipsized_between_the_slots_and_never_over_the_bell(self, compositor, tier):
         width, height, mm = _APPLIANCE_TIERS[tier]
         metrics = metrics_for(width, height, mm)

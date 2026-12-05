@@ -42,12 +42,14 @@ from dial_display_views import (
     BG_BASE,
     BG_CHASSIS,
     BODY_EQ_TRACKS,
+    BODY_CARD,
     BODY_IDLE_WIFI,
     BODY_LIST_CARD,
     BODY_NONE,
     BODY_MESSAGE_CARD,
     BODY_NOW_PLAYING,
     BODY_SPEAKER_CARD,
+    BODY_STATUS_CARD,
     SHAPE_CAPSULE,
     SHAPE_CIRCLE,
     Body,
@@ -61,9 +63,11 @@ from dial_display_views import (
     OutputViewState,
     OverlayState,
     RepeatViewState,
+    WarningView,
 )
 from dial_layout_metrics import LayoutMetrics
 from dial_touch_layout import eq_layout_for, idle_layout_for
+from dial_warning_page import ROLE_ACTION, ROLE_CLOSE, ROLE_NEXT, role_of
 from dial_touch_zones import Rect, TouchZone
 
 # The alert's see-through end, as a fraction of the solid red glass: the
@@ -338,6 +342,41 @@ def repeat_frame(state: RepeatViewState, width: int, height: int, metrics: Layou
         body=Body(BODY_NONE),
         buttons=buttons_for(specs, state.pressed),
     )
+
+
+def card_frame(view: WarningView, width: int, height: int, metrics: LayoutMetrics) -> Frame:
+    """A warning or status card filling the panel: a round close top left
+    and, when another warning follows, a round next top right, the bell
+    in its severity's colour between them, the text, and one wide button
+    along the bottom only for a real action (Restart). A card with no
+    buttons (an update in progress) has none."""
+    roles = "".join(sorted({role_of(a) for a in view.actions}, key="cna".index))
+    cb = bl.card_buttons(width, height, metrics, action=ROLE_ACTION in roles)
+    side = cb.close.rect[3] - cb.close.rect[1]
+    specs = []
+    if ROLE_CLOSE in roles:
+        specs.append(ButtonSpec(Button(SHAPE_CIRCLE, cb.close.rect, faces=(
+            ButtonFace(glyph=GLYPH_CROSS, size=round(side * _CROSS_FRACTION)),)), TouchZone.CARD_CLOSE))
+    if ROLE_NEXT in roles:
+        specs.append(ButtonSpec(Button(SHAPE_CIRCLE, cb.next.rect, faces=(
+            ButtonFace(glyph=GLYPH_CHEVRON, params=("right", True), size=round(side * _CHEVRON_FRACTION)),)),
+            TouchZone.CARD_NEXT))
+    if ROLE_ACTION in roles:
+        label = next(lb for lb, a in zip(view.buttons, view.actions) if role_of(a) == ROLE_ACTION)
+        specs.append(ButtonSpec(Button(SHAPE_CAPSULE, cb.action.rect, faces=(ButtonFace(text=label),)),
+                                TouchZone.CARD_ACTION))
+    return Frame(
+        background=BG_CHASSIS,
+        body=Body(BODY_CARD, title=view.title, line=view.message, detail=view.detail, source=view.source,
+                  severity=view.severity, percent=view.percent, card_roles=roles),
+        buttons=buttons_for(specs, view.pressed_zone),
+    )
+
+
+def status_frame(text: str) -> Frame:
+    """The starting and restarting screens: the word over three quiet dots
+    in a card filling the panel; nothing to tap."""
+    return Frame(background=BG_CHASSIS, body=Body(BODY_STATUS_CARD, line=text))
 
 
 def alert_cell(width: int, height: int, metrics: LayoutMetrics) -> Rect:

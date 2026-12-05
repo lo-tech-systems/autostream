@@ -468,7 +468,8 @@ class _PaintersMixin:
             title=card.title, message=card.message, buttons=tuple(label for label, _ in card.buttons),
             pressed=CARD_BUTTON_ZONES.index(zone) if zone in CARD_BUTTON_ZONES else None,
             percent=card.percent, source=card.source, severity=card.severity,
-            detail=card.detail,
+            detail=card.detail, actions=tuple(action for _, action in card.buttons),
+            pressed_zone=zone,
         )
         self._paint_locked(self._compositor.compose_warning, after=(view,))
 

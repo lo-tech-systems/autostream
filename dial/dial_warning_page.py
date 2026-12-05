@@ -116,6 +116,42 @@ class WarningsPageState:
             return None
         return card.buttons[cell][1]
 
+    def action_for(self, role: str, bell: Bell) -> "str | None":
+        """The action filling *role* on the card the finger saw, or None
+        when the card has moved on or has no button in that role."""
+        if self.shown != self.key:
+            return None
+        card = self.card(bell)
+        return action_for_role(card.buttons, role) if card is not None else None
+
+
+# A card's buttons by role, on the tiers whose cards place them by role
+# rather than in a row of cells: close (a round X top left), next (a round
+# chevron top right) and an action (one wide button along the bottom).
+ROLE_CLOSE = "c"
+ROLE_NEXT = "n"
+ROLE_ACTION = "a"
+_ROLE_OF = {ACTION_CLOSE: ROLE_CLOSE, ACTION_NEXT: ROLE_NEXT}
+
+
+def role_of(action: str) -> str:
+    """The role of a card button by its action: Close, Next, or anything
+    else as the card's action."""
+    return _ROLE_OF.get(action, ROLE_ACTION)
+
+
+def card_roles(buttons) -> str:
+    """The roles a card's (label, action) *buttons* fill, as a code in the
+    fixed order close, next, action ("" for none): the key its touch
+    geometry is chosen by."""
+    present = {role_of(action) for _, action in buttons}
+    return "".join(r for r in (ROLE_CLOSE, ROLE_NEXT, ROLE_ACTION) if r in present)
+
+
+def action_for_role(buttons, role: str) -> "str | None":
+    """The action of the first of *buttons* that fills *role*, or None."""
+    return next((action for _, action in buttons if role_of(action) == role), None)
+
 
 def status_card(desc: WarningDescriptor, reading) -> Card:
     """The card of a status descriptor from its latest reading."""

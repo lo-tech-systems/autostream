@@ -456,3 +456,61 @@ def _diff_box_of(a, b):
         return None
     (y0, x0), (y1, x1) = d.min(axis=0), d.max(axis=0)
     return (int(x0), int(y0), int(x1) + 1, int(y1) + 1)
+
+
+class TestTheRoundCards:
+    """The rich and large tiers' warning and status cards: buttons placed
+    by role (close top left, next top right, one wide action at the bottom)
+    and chosen, and acted on, by role rather than by cell."""
+
+    def test_roles_come_from_the_actions_in_a_fixed_order(self):
+        from dial_warning_page import action_for_role, card_roles
+        assert card_roles((("Next", "next"), ("Close", "close"))) == "cn"
+        assert card_roles((("Close", "close"), ("Restart", "restart"))) == "ca"
+        assert card_roles(()) == ""
+        assert action_for_role((("Close", "close"), ("Restart", "restart")), "a") == "restart"
+        assert action_for_role((("Close", "close"),), "n") is None
+
+    @pytest.mark.parametrize("code", ["c", "cn", "ca", "cna"])
+    def test_each_role_zone_is_its_drawn_button(self, code):
+        from dial_touch_layout import CARD_ROLE_ZONES, GEOMETRY_CARD_ROLES, zone_rects_for
+        cb = bl.card_buttons(320, 240, RICH, action="a" in code)
+        placed = {"c": cb.close, "n": cb.next, "a": cb.action}
+        entries = zone_rects_for(GEOMETRY_CARD_ROLES[code], 320, 240, metrics=RICH)
+        assert [e.zone for e in entries] == [CARD_ROLE_ZONES[r] for r in code]
+        assert [e.rect for e in entries] == [placed[r].rect for r in code]
+
+    def test_a_pressed_close_lights_only_its_circle(self):
+        from dial_display_compositor import DialDisplayCompositor
+        from dial_display_views import WarningView
+        from dial_touch_layout import TouchZone
+        cb = bl.card_buttons(320, 240, RICH, action=False)
+        view = dict(title="T", message="M", source="Turntable", severity="warning",
+                    buttons=("Close",), actions=("close",))
+        c = DialDisplayCompositor()
+        plain = c.compose_warning(320, 240, WarningView(**view), rotate=False, bgr=False, metrics=RICH)
+        pressed = c.compose_warning(320, 240, WarningView(pressed_zone=TouchZone.CARD_CLOSE, **view),
+                                    rotate=False, bgr=False, metrics=RICH)
+        x0, y0, x1, y1 = cb.close.rect
+        assert sum(pressed.getpixel((x0 + 5, (y0 + y1) // 2))) > sum(plain.getpixel((x0 + 5, (y0 + y1) // 2)))
+        assert pressed.crop((x1 + 2, 0, 320, 240)).tobytes() == plain.crop((x1 + 2, 0, 320, 240)).tobytes()
+
+    def test_a_status_card_acts_by_role(self):
+        from unittest.mock import patch
+        from dial_test_support import FakeBackend, make_display
+        from dial_touch_layout import TouchZone
+        from dial_touch_surfaces import SURFACE_CARD_ROLES
+        from dial_warning_page import Card
+        fb = FakeBackend()
+        fb.width, fb.height = 320, 240
+        display, fb, gt = make_display(screen_type="ili9341_320x240", backend=fb, targets=[])
+        display.enable()
+        card = Card(title="No WiFi", message="", source="This Dial", percent=None,
+                    buttons=(("Close", "close"), ("Restart", "restart")), status_id="nowifi")
+        display._screen = "update_result"      # a status page
+        with patch.object(display, "_status_card", return_value=card), \
+                patch.object(display._core, "request_dial_reboot") as reboot:
+            assert display.touch_surface().surface == SURFACE_CARD_ROLES["ca"]
+            display.card_button_tap(TouchZone.CARD_ACTION)
+        assert display._screen_request == "restarting"
+        reboot.assert_called_once()

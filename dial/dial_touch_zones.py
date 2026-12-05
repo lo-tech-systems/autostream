@@ -55,6 +55,9 @@ class TouchZone(str, Enum):
     with round buttons, the Wi-Fi status square top left on the base tier.
     CARD_BUTTON_0..2: a warning or status card's button cells, left to
     right; which action each runs is the card's own business.
+    CARD_CLOSE, CARD_NEXT, CARD_ACTION: a card's buttons by role on the
+    tiers with round buttons (the round X top left, the round chevron top
+    right, the one wide button along the bottom).
     ARTWORK: the main surface's inter-band strip (between the top and
     bottom bands); a tap hides the bands for a few seconds.
     EQ_BASS_DOWN, EQ_BASS_UP, EQ_TREBLE_DOWN, EQ_TREBLE_UP: the EQ page's
@@ -90,6 +93,9 @@ class TouchZone(str, Enum):
     EQ_TREBLE_DOWN = "eq_treble_down"
     EQ_TREBLE_UP = "eq_treble_up"
     IDLE_SETTINGS = "idle_settings"
+    CARD_CLOSE = "card_close"
+    CARD_NEXT = "card_next"
+    CARD_ACTION = "card_action"
     CARD_BUTTON_0 = "card_button_0"
     CARD_BUTTON_1 = "card_button_1"
     CARD_BUTTON_2 = "card_button_2"
@@ -106,6 +112,9 @@ BELL_ZONES = frozenset((
 # A card's button zones, left to right; dial_touch_wiring routes any of these to the
 # display's card dispatch, which reads the index as the cell tapped.
 CARD_BUTTON_ZONES = (TouchZone.CARD_BUTTON_0, TouchZone.CARD_BUTTON_1, TouchZone.CARD_BUTTON_2)
+# A card's buttons by role, on the tiers with round buttons, each the zone
+# of one role code letter (see dial_warning_page.card_roles).
+CARD_ROLE_ZONES = {"c": TouchZone.CARD_CLOSE, "n": TouchZone.CARD_NEXT, "a": TouchZone.CARD_ACTION}
 
 
 # Hit-test geometries. These name a geometry, not a screen: the touch layer
@@ -141,6 +150,11 @@ GEOMETRY_EQ = "eq"
 GEOMETRY_CARD1 = "card1"
 GEOMETRY_CARD2 = "card2"
 GEOMETRY_CARD3 = "card3"
+# On the tiers with round buttons a card's table is chosen by the roles its
+# buttons fill instead (close, next, action: see CARD_ROLE_ZONES), keyed by
+# the role code ("" for a card with no buttons).
+CARD_ROLE_CODES = ("", "c", "n", "a", "cn", "ca", "na", "cna")
+GEOMETRY_CARD_ROLES = {code: f"card_roles_{code or 'none'}" for code in CARD_ROLE_CODES}
 # The resting artwork's corner bell: one entry, the idle screen's own corner
 # square. Hit-tested alone, ahead of the reveal-on-touch rule, while the
 # artwork rests with no controls drawn (see the touch state machine).

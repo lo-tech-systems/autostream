@@ -20,6 +20,7 @@ from PIL import Image, ImageDraw
 
 import dial_button_layout as bl
 from dial_display_draw import (
+    GLYPH_BELL,
     GLYPH_CHEVRON,
     GLYPH_SWITCH,
     SWITCH_ASPECT,
@@ -32,6 +33,8 @@ from dial_display_draw import (
 )
 from dial_display_palette import (
     ACCENT_RGB,
+    BELL_CRITICAL_RGB,
+    BELL_WARNING_RGB,
     CARD_RGB,
     CARD_SEPARATOR_RGB,
     GLYPH_RGB,
@@ -43,9 +46,11 @@ from dial_display_palette import (
     SPEAKER_OFF_OPACITY,
 )
 from dial_display_views import (
+    BODY_CARD,
     BODY_LIST_CARD,
     BODY_MESSAGE_CARD,
     BODY_SPEAKER_CARD,
+    BODY_STATUS_CARD,
     DEFAULT_MARK,
     NEEDS_UPDATE_TEXT,
     NOT_AUTHORISED_TEXT,
@@ -301,7 +306,121 @@ def _body_speaker_card(img: Image.Image, metrics: LayoutMetrics, body: Body) -> 
     img.paste(Image.alpha_composite(img.convert("RGBA"), layer).convert("RGB"), (0, 0))
 
 
+# The card's text: the title's, the detail's and the source's sizes against
+# the body font, the gaps (reference px), and the message's colour by
+# severity (white for an informational card).
+_TITLE_SCALE = 20 / 18
+_DETAIL_SCALE = 15 / 18
+_SEVERITY_RGB = {"warning": BELL_WARNING_RGB, "critical": BELL_CRITICAL_RGB}
+_LINE_GAP = 6
+_PROGRESS_H = 6
+
+
+def _wrapped(draw, text, font, width, colour, max_lines):
+    """(line, font, colour) for *text* wrapped to *width*, at most
+    *max_lines* lines, the last cut with an ellipsis when it overflows."""
+    if not text or font is None:
+        return []
+    lines = list(_wrap_words(draw, text, font, width))
+    if len(lines) > max_lines:
+        lines = lines[:max_lines]
+        lines[-1] = _truncate_to_width(draw, lines[-1] + "…", font, width)
+    return [(ln, font, colour) for ln in lines]
+
+
+def _draw_centred_lines(img, parts, box, gap) -> None:
+    """Draw (line, font, colour) *parts* centred in *box*, top to bottom."""
+    draw = ImageDraw.Draw(img)
+    heights = [(font.size if hasattr(font, "size") else 12) + gap for _, font, _ in parts]
+    y = (box[1] + box[3]) / 2 - sum(heights) / 2
+    for (line, font, colour), h in zip(parts, heights):
+        measured = _text_size(draw, line, font)
+        if measured is not None:
+            w, th, (left, top, _, _) = measured
+            _draw_text_safe(draw, (round((box[0] + box[2]) / 2 - w / 2) - left, round(y + h / 2 - th / 2) - top),
+                            line, font, fill=colour)
+        y += h
+
+
+def _body_card(img: Image.Image, metrics: LayoutMetrics, body: Body) -> None:
+    """A warning or status card filling the panel (or down to its action
+    button): the bell in its severity's colour at the top when the card is
+    about something (it has a source), the title, the message in the
+    severity's colour and the detail in grey, a progress bar when given, and
+    the source in grey at the card's foot. The buttons are the frame's."""
+    cb = bl.card_buttons(metrics.width, metrics.height, metrics, action="a" in body.card_roles)
+    card = cb.card
+    draw_card(img, card, metrics)
+    draw = ImageDraw.Draw(img)
+    if body.source:
+        _draw_glyph(img, cb.bell, GLYPH_BELL, body.severity or "warning", None, supersample=metrics.supersample)
+        _text_centre(draw, (card[0], card[3] - bl.px(metrics, 28), card[2], card[3] - bl.px(metrics, 4)),
+                     body.source, _load_font(round(metrics.font_body * _DETAIL_SCALE)), SECONDARY_TEXT_RGB)
+    top = cb.close.rect[3] + bl.px(metrics, 4)
+    bottom = card[3] - bl.px(metrics, 30 if body.source else 8)
+    if body.percent is not None:
+        bottom -= bl.px(metrics, 36)
+    width = card[2] - card[0] - 2 * bl.px(metrics, _ROW_INSET)
+    body_font = _load_font(metrics.font_body)
+    parts = (
+        _wrapped(draw, body.title, _load_font(round(metrics.font_body * _TITLE_SCALE)), width, GLYPH_RGB, 2)
+        + _wrapped(draw, body.line, body_font, width, _SEVERITY_RGB.get(body.severity, GLYPH_RGB), 2)
+        + _wrapped(draw, body.detail, _load_font(round(metrics.font_body * _DETAIL_SCALE)), width,
+                   SECONDARY_TEXT_RGB, 2)
+    )
+    _draw_centred_lines(img, parts, (card[0], top, card[2], bottom), bl.px(metrics, _LINE_GAP))
+    if body.percent is not None:
+        _draw_progress(img, metrics, card, bottom, body.percent)
+
+
+def _draw_progress(img, metrics: LayoutMetrics, card, y_top: int, percent: int) -> None:
+    """A rounded progress bar with its percentage under it."""
+    draw = ImageDraw.Draw(img)
+    x0, x1 = card[0] + bl.px(metrics, 24), card[2] - bl.px(metrics, 24)
+    h = bl.px(metrics, _PROGRESS_H)
+    y = y_top + bl.px(metrics, 8)
+    draw.rounded_rectangle([x0, y, x1, y + h], radius=h // 2, fill=_TRACK_RGB)
+    fx = x0 + (x1 - x0) * max(0, min(100, percent)) / 100
+    if fx > x0 + h:
+        draw.rounded_rectangle([x0, y, fx, y + h], radius=h // 2, fill=GLYPH_RGB)
+    _text_centre(draw, (x0, y + h + bl.px(metrics, 4), x1, y + h + bl.px(metrics, 24)), f"{percent}%",
+                 _load_font(round(metrics.font_body * _DETAIL_SCALE)), SECONDARY_TEXT_RGB)
+
+
+def _text_centre(draw, rect, text, font, colour) -> None:
+    measured = _text_size(draw, text, font) if text and font is not None else None
+    if measured is None:
+        return
+    w, h, (left, top, _, _) = measured
+    _draw_text_safe(draw, ((rect[0] + rect[2]) // 2 - w // 2 - left, (rect[1] + rect[3]) // 2 - h // 2 - top),
+                    text, font, fill=colour)
+
+
+# The starting and restarting screens' three quiet dots: their radius, gap
+# and shades (reference px).
+_DOT_SHADES = (255, 150, 80)
+
+
+def _body_status_card(img: Image.Image, metrics: LayoutMetrics, body: Body) -> None:
+    """The starting and restarting screens: the word centred in a card
+    filling the panel, over three quiet dots."""
+    side = bl.px(metrics, 6)
+    card = (side, side, metrics.width - side, metrics.height - side)
+    draw_card(img, card, metrics)
+    draw = ImageDraw.Draw(img)
+    cx, cy = metrics.width // 2, metrics.height // 2
+    font = _load_font(round(metrics.font_body * _TITLE_SCALE))
+    _text_centre(draw, (card[0], cy - bl.px(metrics, 30), card[2], cy + bl.px(metrics, 10)), body.line, font, GLYPH_RGB)
+    r, gap = bl.px(metrics, 3), bl.px(metrics, 14)
+    for i, shade in enumerate(_DOT_SHADES):
+        x = cx + (i - 1) * gap
+        y = cy + bl.px(metrics, 21)
+        draw.ellipse([x - r, y - r, x + r, y + r], fill=(shade, shade, shade))
+
+
 _BODY_RENDERERS = {
+    BODY_CARD: _body_card,
+    BODY_STATUS_CARD: _body_status_card,
     BODY_SPEAKER_CARD: _body_speaker_card,
     BODY_LIST_CARD: _body_list_card,
     BODY_MESSAGE_CARD: _body_message_card,

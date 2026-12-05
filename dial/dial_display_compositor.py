@@ -529,7 +529,8 @@ class DialDisplayCompositor:
         as always. Never raises: a font failure leaves the dividers without
         text. metrics: see compose()."""
         return _compose_screen(
-            None, width, height, lambda w, h, m: _warning_frame(view, w, h, m),
+            None, width, height,
+            lambda w, h, m: round_frames.card_frame(view, w, h, m) if m.round_buttons else _warning_frame(view, w, h, m),
             rotate=rotate, bgr=bgr, metrics=metrics,
         )
 
@@ -569,7 +570,9 @@ class DialDisplayCompositor:
         (see BODY_CENTRED_LABEL and _body_centred_label). rotate/bgr last,
         as always."""
         return _compose_screen(
-            None, width, height, lambda w, h, m: Frame(BG_CHASSIS, body=Body(BODY_CENTRED_LABEL, line=text)),
+            None, width, height,
+            lambda w, h, m: (round_frames.status_frame(text) if m.round_buttons
+                             else Frame(BG_CHASSIS, body=Body(BODY_CENTRED_LABEL, line=text))),
             rotate=rotate, bgr=bgr, metrics=metrics,
         )
 

@@ -35,7 +35,7 @@ from __future__ import annotations
 import logging
 from typing import Callable
 
-from dial_touch_layout import BELL_ZONES, CARD_BUTTON_ZONES, TouchZone
+from dial_touch_layout import BELL_ZONES, CARD_BUTTON_ZONES, CARD_ROLE_ZONES, TouchZone
 
 
 class TouchWiring:
@@ -180,7 +180,8 @@ class TouchWiring:
         ]
         pairs += [(z, lambda zone, index: display().open_warnings()) for z in BELL_ZONES]
         pairs.append((TouchZone.IDLE_SETTINGS, lambda zone, index: display().open_info()))
-        pairs += [(z, lambda zone, index: display().card_button_tap(zone)) for z in CARD_BUTTON_ZONES]
+        pairs += [(z, lambda zone, index: display().card_button_tap(zone))
+                  for z in (*CARD_BUTTON_ZONES, *CARD_ROLE_ZONES.values())]
         pairs += [
             (TouchZone.OUTPUTS, lambda zone, index: display().open_outputs()),
             (TouchZone.OUTPUT_BACK, lambda zone, index: display().close_list()),

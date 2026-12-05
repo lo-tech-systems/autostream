@@ -15,7 +15,7 @@ REPO_ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(REPO_ROOT / "dial"))
 
 from dial_core_state import ActionResult
-from dial_touch_layout import BELL_ZONES, CARD_BUTTON_ZONES, TouchZone
+from dial_touch_layout import BELL_ZONES, CARD_BUTTON_ZONES, CARD_ROLE_ZONES, TouchZone
 from dial_touch_wiring import TouchWiring
 
 
@@ -43,7 +43,8 @@ def test_zone_table_covers_the_chains_zones():
         TouchZone.OUTPUT_UP, TouchZone.OUTPUT_DOWN, TouchZone.ARTWORK,
     }
     assert len(explicit) == 21
-    assert set(_wiring()._zone_actions) == explicit | set(BELL_ZONES) | set(CARD_BUTTON_ZONES)
+    assert set(_wiring()._zone_actions) == (
+        explicit | set(BELL_ZONES) | set(CARD_BUTTON_ZONES) | set(CARD_ROLE_ZONES.values()))
 
 
 class TestBuildTouchSourceWiring:

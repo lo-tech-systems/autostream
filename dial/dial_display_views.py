@@ -377,6 +377,11 @@ class WarningView:
     source: str = ""
     severity: str = ""
     detail: str = ""
+    # The tiers with round buttons place the buttons by role (the actions
+    # parallel to `buttons`, see dial_warning_page.role_of) and light the one
+    # under the finger by its zone (CARD_CLOSE, CARD_NEXT, CARD_ACTION).
+    actions: tuple[str, ...] = ()
+    pressed_zone: "TouchZone | None" = None
 
 
 # Background sources for _new_frame(): where a frame's base image comes
@@ -402,6 +407,8 @@ BODY_EQ_BARS = "eq_bars"                    # the EQ page's own bass/treble bar 
 BODY_LIST_CARD = "list_card"                # the round tiers' list: a title and a rounded card of rows
 BODY_MESSAGE_CARD = "message_card"          # the round tiers' hint: a title and its message in a card
 BODY_SPEAKER_CARD = "speaker_card"          # the round tiers' speaker page: title, switch row card, level bar
+BODY_CARD = "card"                          # the round tiers' warning and status card: bell, text, progress, source
+BODY_STATUS_CARD = "status_card"            # the round tiers' starting and restarting screens: a word over three dots
 BODY_IDLE_WIFI = "idle_wifi"                # the idle screen's bare Wi-Fi glyph, where its corner control is a button
 BODY_EQ_TRACKS = "eq_tracks"                # the round tiers' EQ page: captions and tracks, the steppers being buttons
 BODY_WARNING = "warning"                    # a warning page: title (+ message) row over one or more button cells, crosshair dividers
@@ -471,6 +478,7 @@ class Body:
     detail: str = ""               # BODY_WARNING: the reason under the message, drawn only where it fits whole
     chevrons: bool = False         # BODY_LIST_CARD: every row opens something further (a chevron at its right)
     pressed_index: "int | None" = None  # BODY_LIST_CARD: the row under the finger, washed inside the card
+    card_roles: str = ""           # BODY_CARD: the roles its buttons fill (close, next, action; see dial_warning_page)
 
 
 @dataclass(frozen=True)

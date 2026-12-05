@@ -54,6 +54,9 @@ SURFACE_EQ = "eq"
 SURFACE_CARD1 = "card1"
 SURFACE_CARD2 = "card2"
 SURFACE_CARD3 = "card3"
+# On the tiers with round buttons, a card's surface is the one for the roles
+# its buttons fill (see dial_warning_page.card_roles), keyed by role code.
+SURFACE_CARD_ROLES = {code: f"card_roles_{code or 'none'}" for code in ("", "c", "n", "a", "cn", "ca", "na", "cna")}
 # The "Restarting..." screen: held (so the touch side treats it as a
 # visible surface, not a reveal-on-touch one) but with an EMPTY geometry —
 # no press anywhere can arm anything until the reboot takes the panel down.

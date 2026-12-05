@@ -40,6 +40,7 @@ from dial_display_state import (
 from dial_core_state import AUTH_UNAUTHORIZED, OutputRow, paused_ids
 from dial_mdns import appliance_display_name
 from dial_touch_surfaces import (
+    SURFACE_CARD_ROLES,
     SURFACE_HELD,
     SURFACE_HIDDEN,
     SURFACE_IDLE,
@@ -54,8 +55,13 @@ from dial_layout_metrics import (
 )
 from dial_touch_layout import (
     CARD_BUTTON_ZONES,
+    CARD_ROLE_ZONES,
     TouchZone,
 )
+from dial_warning_page import action_for_role, card_roles
+
+# The role each card role zone stands for (see dial_warning_page.role_of).
+_ROLE_OF_ZONE = {zone: role for role, zone in CARD_ROLE_ZONES.items()}
 from dial_volume import (
     shown_muted,
     shown_volume,
@@ -171,10 +177,16 @@ class _TouchEntriesMixin:
         if self._screen == "repeat" and self._controls.hidden(time.monotonic()):
             return SurfaceState(SURFACE_HIDDEN, True, snap.dots_active, snap.outputs_available, False)
         if self._screen == "warnings":
-            # The card's surface is the one for its button count.
+            # The card's surface is the one for its buttons: by role on the
+            # tiers with round buttons, by count elsewhere.
             card = self._warnings_card(self._bell(snap))[1]
-            return SurfaceState(_card_surface(len(card.buttons) if card is not None else 1), False, False, False, False)
+            return SurfaceState(self._card_surface_of(card), False, False, False, False)
         policy = self._policy_of(self._screen)
+        if policy.state_attr == "_warning_screen" and self._layout_metrics().round_buttons:
+            # A status page with buttons places them by role on these tiers.
+            card = self._status_card()
+            if card is not None and card.buttons:
+                return SurfaceState(self._card_surface_of(card), False, False, False, False)
         if policy.surface is not None:
             if policy.replay_surface is not None and self._repeat_layout_shown == "replaying":
                 s = policy.replay_surface
@@ -540,33 +552,60 @@ class _TouchEntriesMixin:
         saw. A tap on a card that has closed, or whose entry has moved on,
         runs nothing. Plain writes plus a repaint signal; no lock, no I/O on
         this thread."""
-        cell = CARD_BUTTON_ZONES.index(zone)
+        role = _ROLE_OF_ZONE.get(zone)
+        cell = None if role is not None else CARD_BUTTON_ZONES.index(zone)
         if self._screen == "warnings":
             page = self._warnings_page
-            action = page.action_at(cell, self._bell()) if page is not None else None
+            bell = self._bell()
+            if page is None:
+                action = None
+            else:
+                action = page.action_for(role, bell) if role is not None else page.action_at(cell, bell)
             status_id = ""
         else:
             card = self._status_card()
-            action = card.buttons[cell][1] if card is not None and cell < len(card.buttons) else None
+            if card is None:
+                action = None
+            elif role is not None:
+                action = action_for_role(card.buttons, role)
+            else:
+                action = card.buttons[cell][1] if cell < len(card.buttons) else None
             status_id = card.status_id if card is not None else ""
-        if action == ACTION_NEXT:
-            self._warnings_next = True
-        elif action == ACTION_CLOSE:
-            # A status ends in the core; a warning is only put away here
-            # (the bell keeps counting it).
-            if status_id:
-                self._core.close_status(status_id)
-            self._screen_request = "main"
-        elif action == ACTION_RESTART:
-            # Show "Restarting..." at once, then ask for the reboot.
-            # request_reboot() does its I/O on its own short-lived thread
-            # and is rate-gated, so a second tap inside the cooldown only
-            # re-shows the screen. Never raises.
-            self._screen_request = "restarting"
-            self._core.request_dial_reboot()
-        else:
+        run = self._CARD_ACTIONS.get(action)
+        if run is None:
             return
+        run(self, status_id)
         self._overlay_signal.set()
+
+    def _card_next(self, status_id: str) -> None:
+        self._warnings_next = True
+
+    def _card_close(self, status_id: str) -> None:
+        # A status ends in the core; a warning is only put away here (the
+        # bell keeps counting it).
+        if status_id:
+            self._core.close_status(status_id)
+        self._screen_request = "main"
+
+    def _card_restart(self, status_id: str) -> None:
+        # Show "Restarting..." at once, then ask for the reboot.
+        # request_reboot() does its I/O on its own short-lived thread and is
+        # rate-gated, so a second tap inside the cooldown only re-shows the
+        # screen. Never raises.
+        self._screen_request = "restarting"
+        self._core.request_dial_reboot()
+
+    # What each card action does (see card_button_tap).
+    _CARD_ACTIONS = {ACTION_NEXT: _card_next, ACTION_CLOSE: _card_close, ACTION_RESTART: _card_restart}
+
+    def _card_surface_of(self, card) -> str:
+        """A card's touch surface: by the roles its buttons fill on the tiers
+        with round buttons, by their count elsewhere. Plain reads."""
+        if card is None:
+            return _card_surface(1)
+        if self._layout_metrics().round_buttons:
+            return SURFACE_CARD_ROLES[card_roles(card.buttons)]
+        return _card_surface(len(card.buttons))
 
     # ---- lock-free helpers: plain reads and a request write, from the touch thread ----
 

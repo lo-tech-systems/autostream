@@ -131,6 +131,7 @@ from dataclasses import dataclass
 from dial_layout_metrics import CONTENT_COMPACT, LayoutMetrics, metrics_for
 from dial_button_layout import (
     band_bell_slot,
+    card_buttons,
     eq_bass_drop,
     eq_button,
     idle_buttons,
@@ -146,6 +147,9 @@ from dial_touch_zones import (
     Rect,
     BELL_ZONES,
     CARD_BUTTON_ZONES,
+    CARD_ROLE_CODES,
+    CARD_ROLE_ZONES,
+    GEOMETRY_CARD_ROLES,
     GEOMETRY_MAIN,
     GEOMETRY_LIST,
     GEOMETRY_REPEAT,
@@ -180,6 +184,9 @@ __all__ = [
     "Rect",
     "BELL_ZONES",
     "CARD_BUTTON_ZONES",
+    "CARD_ROLE_CODES",
+    "CARD_ROLE_ZONES",
+    "GEOMETRY_CARD_ROLES",
     "GEOMETRY_MAIN",
     "GEOMETRY_LIST",
     "GEOMETRY_REPEAT",
@@ -540,6 +547,20 @@ def _eq_zone_rects(width: int, height: int, metrics: "LayoutMetrics | None" = No
     return _top_band_rects(layout, metrics) + tuple(ZoneRect(zone, square) for zone, square in steppers)
 
 
+def _card_role_zone_rects(code: str):
+    """The builder of a card's table on the tiers with round buttons, for
+    the roles in *code*: the round close top left, the round next top right
+    and the one wide action along the bottom, each lighting only its shape
+    and reaching a generous cell. The message is display-only."""
+    def build(width: int, height: int, metrics: "LayoutMetrics | None" = None) -> tuple[ZoneRect, ...]:
+        if metrics is None:
+            metrics = metrics_for(width, height)
+        cb = card_buttons(width, height, metrics, action="a" in code)
+        placed = {"c": cb.close, "n": cb.next, "a": cb.action}
+        return tuple(ZoneRect(CARD_ROLE_ZONES[r], placed[r].rect, reach=placed[r].reach) for r in code)
+    return build
+
+
 def _card_zone_rects(buttons: int):
     """The builder of a card's table for *buttons* cells: CARD_BUTTON_0..
     left to right. The message row is display-only."""
@@ -574,6 +595,7 @@ _GEOMETRY_BUILDERS = {
     GEOMETRY_CARD1: _card_zone_rects(1),
     GEOMETRY_CARD2: _card_zone_rects(2),
     GEOMETRY_CARD3: _card_zone_rects(3),
+    **{GEOMETRY_CARD_ROLES[code]: _card_role_zone_rects(code) for code in CARD_ROLE_CODES},
     GEOMETRY_ARTWORK_BELL: _artwork_bell_zone_rects,
     GEOMETRY_NONE: _none_zone_rects,
 }
