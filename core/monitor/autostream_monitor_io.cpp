@@ -736,7 +736,7 @@ InputChannel::~InputChannel()
 
 bool InputChannel::configure(const InputConfig& cfg)
 {
-    std::lock_guard<std::mutex> lock(_config_mutex);
+    std::unique_lock<std::mutex> lock(_config_mutex);
 
     if (_running.load() && _config_valid)
     {
@@ -753,6 +753,7 @@ bool InputChannel::configure(const InputConfig& cfg)
 
     _config                   = cfg;
     _config_valid             = true;
+    _timing.write(session_timing_of(cfg));
     _silence_threshold_sample.store(dbfs_to_linear_threshold(cfg.silence_threshold_dbfs),
                                     std::memory_order_relaxed);
     _immediate_interrupt.store(input_type_immediate_interrupt(cfg.input_type),
@@ -762,6 +763,7 @@ bool InputChannel::configure(const InputConfig& cfg)
     // acts on it at the next detector window, and start() reads it when it
     // resets the estimator.
     _rate_estimator.set_dynamic_rate_matching(cfg.dynamic_rate_matching);
+    lock.unlock();   // logged without the lock held
     LOG_INFO("[input%d] Configured device='%s', input_type='%s', silence_threshold=%.1f dBFS, silence_seconds=%d, start_after_ms=%d, dynamic_rate_matching=%s",
              _index, cfg.alsa_device.c_str(), cfg.input_type.c_str(),
              cfg.silence_threshold_dbfs, cfg.silence_seconds, cfg.start_after_ms,
@@ -1087,13 +1089,10 @@ void InputChannel::stop()
     _track_gap_detector.reset();
     _activity_gate.reset();
 
+    _block_silent.store(true, std::memory_order_relaxed);
     {
         std::lock_guard<std::mutex> lock(_status_mutex);
-        _status.is_silent       = true;
-        _status.is_capturing    = false;
-        _status.detected_hz     = 0.0;
         _status.negotiated_hz   = 0;
-        _status.track_change_seq = 0;
     }
 
     // Do NOT reset _id_write_pos or _id_frames_avail here.  The snapshot
@@ -1126,9 +1125,14 @@ InputChannelStatus InputChannel::get_status(bool reset_peaks) const
     // get_status() is called ~10 times/second so the cost is negligible.
     InputChannelStatus s;
     {
-        std::lock_guard<std::mutex> lock(_status_mutex);
+        std::lock_guard<std::mutex> lock(_status_mutex);   // cold fields only
         s = _status;
     }
+    // The fields the process thread updates every block, from its atomics.
+    s.is_silent        = _block_silent.load(std::memory_order_relaxed);
+    s.is_capturing     = _capturing.load(std::memory_order_relaxed);
+    s.detected_hz      = (s.negotiated_hz != 0) ? _rate_estimator.estimated_input_rate() : 0.0;
+    s.track_change_seq = _track_change_seq.load(std::memory_order_relaxed);
     // _current_peak_sample/_poll_peak_sample/_session_raw_peak_sample
     // are now linear amplitudes in [0.0, 1.0] (see compute_peak_sample()'s
     // comment), so linear_to_dbfs() -- already used for effective peak below
@@ -1577,16 +1581,11 @@ void InputChannel::process_thread_func()
         if (_capturing.load() && _src_state)
             resample_block(frames_in, peak_sample, silence_threshold_sample);
 
-        // ── Update the status snapshot ────────────────────────────────────────
-        // level_dbfs is intentionally omitted here; get_status() converts
-        // _current_peak_sample to dBFS at read time to keep log10 off this path.
-        {
-            std::lock_guard<std::mutex> lock(_status_mutex);
-            _status.is_silent       = !is_above_threshold;
-            _status.is_capturing    = _capturing.load();
-            _status.detected_hz     = _rate_estimator.estimated_input_rate();
-            _status.track_change_seq = _track_change_seq.load(std::memory_order_relaxed);
-        }
+        // ── Status ────────────────────────────────────────────────────────────
+        // get_status() composes the rest from atomics (capturing, the
+        // estimated rate, track_change_seq, the peaks), converting to dBFS at
+        // read time to keep log10 off this path.
+        _block_silent.store(!is_above_threshold, std::memory_order_relaxed);
     }
 
     // On the way out, whether stop() asked or the capture thread gave up:
@@ -1600,11 +1599,7 @@ void InputChannel::process_thread_func()
         _output_active = false;
     }
     if (_capturing.load())
-    {
         _capturing.store(false);
-        std::lock_guard<std::mutex> lock(_status_mutex);
-        _status.is_capturing = false;
-    }
 }
 
 
@@ -1747,16 +1742,13 @@ bool InputChannel::update_silence_state(float                peak_sample,
                                          ActivityStartReport& start_report)
 {
     start_report = ActivityStartReport{};
-    // The threshold arrives from update_metering(); lock here only to read
-    // silence_seconds and track_change_silence_seconds.
-    int silence_seconds;
-    int minimum_playback_seconds;
-    {
-        std::lock_guard<std::mutex> lock(_config_mutex);
-        silence_seconds              = _config.silence_seconds;
-        track_change_silence_seconds = _config.track_change_silence_seconds;
-        minimum_playback_seconds     = _config.minimum_playback_seconds;
-    }
+    // The threshold arrives from update_metering(). The timings come from
+    // configure() through _timing, without a lock: a read that catches a
+    // write in progress keeps the previous block's values.
+    _timing.read_if_changed(_timing_cache, _timing_seen);
+    const int silence_seconds          = _timing_cache.silence_seconds;
+    track_change_silence_seconds       = _timing_cache.track_change_silence_seconds;
+    const int minimum_playback_seconds = _timing_cache.minimum_playback_seconds;
 
     // The gate's running total is only meaningful against one threshold and
     // one Start after; discard it when either changes.

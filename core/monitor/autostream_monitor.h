@@ -44,6 +44,7 @@
 #include "autostream_id_tap.h"
 #include "autostream_spsc_ring.h"
 #include "autostream_recorder_queue.h"
+#include "autostream_published.h"
 #include "autostream_output_stage.h"
 #include "autostream_input_lifecycle.h"
 #include "autostream_replay_session.h"
@@ -3859,6 +3860,24 @@ private:
     mutable std::mutex _config_mutex;
     InputConfig        _config;
     bool               _config_valid            = false;
+
+    // The three timings the process thread reads every block, published by
+    // configure() (under _config_mutex) so that thread takes no lock for
+    // them. _timing_cache and _timing_seen are the process thread's own.
+    struct SessionTiming
+    {
+        int32_t silence_seconds              = 0;
+        float   track_change_silence_seconds = 0.0f;
+        int32_t minimum_playback_seconds     = 0;
+    };
+    static SessionTiming session_timing_of(const InputConfig& cfg)
+    {
+        return SessionTiming{cfg.silence_seconds, cfg.track_change_silence_seconds,
+                             cfg.minimum_playback_seconds};
+    }
+    Published<SessionTiming> _timing{session_timing_of(InputConfig{})};
+    SessionTiming            _timing_cache;
+    uint32_t                 _timing_seen = 0;
     // Last nominal rate the estimator reached on this input, and the ALSA
     // device it was learned on.  Seeds the estimator on the next start() when
     // dynamic_rate_matching is on and the device is the same, so the
@@ -4055,6 +4074,11 @@ private:
     std::atomic<bool> _running{false};
     std::atomic<bool> _allow_capture{false};
     std::atomic<bool> _capturing{false};
+
+    // Whether the last processed block counted as silent; written by the
+    // process thread each block, read by get_status() (no lock on the audio
+    // side). True while stopped.
+    std::atomic<bool> _block_silent{true};
 
     // Set true by start() before threads are spawned; cleared by stop() via
     // exchange(false).  Used instead of _running as the guard in stop() so
