@@ -164,6 +164,7 @@ void OutputStage::stop()
 void OutputStage::thread_func()
 {
     set_thread_realtime("output-stage", kRtPrioOutput);
+    set_thread_flush_denormals();
 
     const int    rate_hz      = _mixer.rate_hz();
     const size_t block_frames = _mixer.block_frames();

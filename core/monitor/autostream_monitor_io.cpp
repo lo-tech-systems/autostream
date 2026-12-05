@@ -1185,7 +1185,12 @@ unsigned InputChannel::get_id_snapshot(int16_t* out, unsigned max_frames) const
 //
 void InputChannel::capture_thread_func()
 {
-    set_thread_realtime("input-capture", kRtPrioCapture);
+    {
+        char label[16];
+        std::snprintf(label, sizeof(label), "in%d-capture", _index);
+        set_thread_realtime(label, kRtPrioCapture);
+        set_thread_flush_denormals();
+    }
 
     // Size the local read buffer to one hardware period.
     // We re-read the period size after open; it will not change during a session.
@@ -1287,7 +1292,12 @@ void InputChannel::capture_thread_func()
 //
 void InputChannel::process_thread_func()
 {
-    set_thread_realtime("input-process", kRtPrioProcess);
+    {
+        char label[16];
+        std::snprintf(label, sizeof(label), "in%d-process", _index);
+        set_thread_realtime(label, kRtPrioProcess);
+        set_thread_flush_denormals();
+    }
 
     // Pre-size processing scratch buffers (promoted from locals to members --
     // see the members' declaration comment in autostream_monitor.h for why

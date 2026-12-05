@@ -54,6 +54,13 @@ int resize_fifo_pipe(int fd)
 
 void set_thread_realtime(const char* thread_label, int priority)
 {
+    // Name the thread after its label so ps -L and /proc/<pid>/task show
+    // which is which. The kernel keeps 15 characters and glibc refuses a
+    // longer name outright, so cut it first.
+    char name[16];
+    std::snprintf(name, sizeof(name), "%s", thread_label);
+    pthread_setname_np(pthread_self(), name);
+
     struct sched_param sp{};
     sp.sched_priority = priority;
 
@@ -68,6 +75,19 @@ void set_thread_realtime(const char* thread_label, int priority)
     }
 
     LOG_INFO("[%s] real-time scheduling active (SCHED_FIFO prio %d)", thread_label, priority);
+}
+
+void set_thread_flush_denormals()
+{
+#if defined(__aarch64__)
+    // FPCR.FZ (bit 24): subnormal inputs and results become zero. A filter
+    // state decaying through the subnormal range in digital silence is
+    // otherwise handled in a slow path on Cortex-A cores.
+    uint64_t fpcr;
+    asm volatile("mrs %0, fpcr" : "=r"(fpcr));
+    fpcr |= (uint64_t{1} << 24);
+    asm volatile("msr fpcr, %0" : : "r"(fpcr));
+#endif
 }
 
 

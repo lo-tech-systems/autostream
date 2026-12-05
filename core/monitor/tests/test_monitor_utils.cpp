@@ -1239,6 +1239,48 @@ static void test_watchdog_restart_not_before()
           "T18 inside quick_death_s but past restarted_at + backoff_s: now");
 }
 
+
+// ---------------------------------------------------------------------------
+// Real-time thread helpers
+// ---------------------------------------------------------------------------
+
+// FPCR.FZ makes a subnormal product read as zero on aarch64. The operands are
+// volatile so the compiler cannot fold the product at build time. Elsewhere
+// the call is a no-op and only has to be harmless. It runs on its own thread
+// because the mode is per thread.
+static void test_flush_denormals()
+{
+    float product = 1.0f;
+    std::thread t([&product]() {
+        set_thread_flush_denormals();
+        volatile float tiny = 1e-39f;
+        volatile float half = 0.5f;
+        product = tiny * half;
+    });
+    t.join();
+#if defined(__aarch64__)
+    CHECK(product == 0.0f, "T19 aarch64: subnormal product flushed to zero");
+#else
+    CHECK(std::isfinite(product), "T19 non-aarch64: call is harmless");
+#endif
+}
+
+// The thread carries its label as a kernel name, cut to 15 characters.
+static void test_thread_names()
+{
+    char got[32] = {0};
+    char got_long[32] = {0};
+    std::thread t([&]() {
+        set_thread_realtime("in2-process", 1);
+        pthread_getname_np(pthread_self(), got, sizeof(got));
+        set_thread_realtime("a-label-longer-than-fifteen", 1);
+        pthread_getname_np(pthread_self(), got_long, sizeof(got_long));
+    });
+    t.join();
+    CHECK(std::strcmp(got, "in2-process") == 0, "T20 thread named by its label");
+    CHECK(std::strcmp(got_long, "a-label-longer-") == 0, "T20 long label cut to 15 characters");
+}
+
 // ---------------------------------------------------------------------------
 // Entry point
 // ---------------------------------------------------------------------------
@@ -1321,6 +1363,9 @@ int main()
     test_rate_suppressed_path_does_not_allocate();
 
     test_watchdog_restart_not_before();
+
+    test_flush_denormals();
+    test_thread_names();
 
     // The logging thread is a background std::thread owned by process-wide
     // state (g_logger); it must be stopped (joined) before main() returns,

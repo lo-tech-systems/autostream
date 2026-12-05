@@ -307,6 +307,13 @@ constexpr int kRtPrioOutput  = 54;
 // called in. Never fatal.
 void set_thread_realtime(const char* thread_label, int priority);
 
+// Flush subnormal floats to zero on the calling thread (FPCR.FZ on aarch64,
+// a no-op elsewhere). Each real-time audio thread calls it after
+// set_thread_realtime(), so filters decaying in digital silence never reach
+// the slow subnormal path. set_thread_realtime() also names the thread with
+// its label, cut to the kernel's 15 characters.
+void set_thread_flush_denormals();
+
 
 // =============================================================================
 // Timing
