@@ -1754,6 +1754,7 @@ class TestBtVerbDispatch:
 
     def test_bt_services_enable_dispatches(self):
         with patch("os.geteuid", return_value=0, create=True), \
+             patch.object(m, "bt_radio_refused", return_value=False), \
              patch.object(m, "bt_services_enable", return_value=True) as mock_fn:
             rc = m.main(["bt-services-enable"])
         mock_fn.assert_called_once()
@@ -1779,6 +1780,53 @@ class TestBtVerbDispatch:
             rc = m.main(["bt-onboard-off"])
         mock_fn.assert_called_once()
         assert rc == 0
+
+
+class TestBtServicesEnableRefusal:
+    """bt-services-enable refuses, changing nothing, where every Bluetooth
+    adapter the board has is a radio on the mini UART."""
+
+    def _main(self, root, enable_result=True):
+        enable = MagicMock(return_value=enable_result)
+        run = MagicMock()
+        with patch("os.geteuid", return_value=0, create=True), \
+             patch.object(m, "SYSFS_ROOT", root), \
+             patch.object(m, "run_cmd", run), \
+             patch.object(m, "bt_services_enable", enable):
+            rc = m.main(["bt-services-enable"])
+        return rc, enable, run
+
+    def test_a_board_whose_only_radio_is_on_the_mini_uart_is_refused(self, tmp_path, capsys):
+        from _hci_sysfs import MINI_UART, build_sysfs
+        root = build_sysfs(tmp_path / "sys", {"hci0": MINI_UART})
+        rc, enable, run = self._main(root)
+        assert rc == m.BT_REFUSED_EXIT == 3
+        enable.assert_not_called()
+        run.assert_not_called()
+        out, err = capsys.readouterr()
+        assert out.strip().splitlines()[-1] == "refused-mini-uart"
+        assert "bt-services-enable: refused" in err
+
+    def test_a_usb_adapter_beside_it_is_used(self, tmp_path):
+        from _hci_sysfs import MINI_UART, USB, build_sysfs
+        root = build_sysfs(tmp_path / "sys", {"hci0": MINI_UART, "hci1": USB})
+        rc, enable, _run = self._main(root)
+        assert rc == 0
+        enable.assert_called_once()
+
+    def test_a_board_with_no_adapter_may_enable(self, tmp_path):
+        rc, enable, _run = self._main(str(tmp_path / "empty"))
+        assert rc == 0
+        enable.assert_called_once()
+
+    def test_a_failed_enable_is_still_1(self, tmp_path):
+        rc, _enable, _run = self._main(str(tmp_path / "empty"), enable_result=False)
+        assert rc == 1
+
+    def test_the_root_cannot_be_moved(self):
+        assert m.SYSFS_ROOT == "/sys"
+        script = Path(__file__).parent.parent / "supervisor" / "autostream_admin"
+        assert "AUTOSTREAM_SYSFS_ROOT" not in script.read_text(encoding="utf-8")
 
 
 # ---------------------------------------------------------------------------

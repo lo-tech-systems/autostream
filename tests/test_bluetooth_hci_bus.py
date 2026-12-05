@@ -18,6 +18,9 @@ from _hci_sysfs import (  # noqa: E402
     MINI_UART, MINI_UART_LINKED, MINI_UART_PI4, PL011, USB, build_sysfs,
 )
 from autostream_bluetooth_protocol import ADAPTER_REFUSED_MINI_UART  # noqa: E402
+from conftest import load_supervisor_script  # noqa: E402
+
+admin = load_supervisor_script("autostream_admin", "admin_hci_bus")
 
 # (id, adapters, expected hci_adapters, refused, the daemon's choice)
 TABLE = [
@@ -88,3 +91,19 @@ def test_a_device_outside_devices_is_other(tmp_path):
     entry.mkdir()
     (entry / "device").symlink_to(elsewhere)
     assert facts.hci_bus("hci0", root) == "other"
+
+
+def test_the_admin_finds_each_adapters_bus(row):
+    root, buses, _refused, _choice = row
+    assert admin._hci_adapters(root) == buses
+
+
+def test_the_admin_refuses_only_when_every_adapter_is_on_the_mini_uart(row):
+    root, _buses, refused, _choice = row
+    assert admin.bt_radio_refused(root) is refused
+
+
+def test_the_copies_use_the_same_names():
+    assert admin._MINI_UART_COMPATIBLE == facts.MINI_UART_COMPATIBLE
+    assert (admin.HCI_BUS_USB, admin.HCI_BUS_MINI_UART, admin.HCI_BUS_OTHER) == (
+        facts.HCI_BUS_USB, facts.HCI_BUS_MINI_UART, facts.HCI_BUS_OTHER)

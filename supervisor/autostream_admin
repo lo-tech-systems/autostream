@@ -2307,6 +2307,97 @@ def bt_services_disable() -> bool:
 
 
 # ---------------------------------------------------------------------------
+# Bluetooth radios on the mini UART
+# ---------------------------------------------------------------------------
+#
+# A radio on the Pi's mini UART (where a power board that takes the PL011
+# leaves the onboard radio) loses too much audio to be any use, so
+# bt-services-enable refuses while every adapter the board has is one.
+# This script imports nothing from core/, so the check is a copy of the one
+# in core/autostream_bluetooth_facts.py; one table of sysfs trees in the
+# tests runs through both. The command reads the fixed root: no command
+# argument or environment variable moves it (the parameter is for the
+# tests).
+
+SYSFS_ROOT = "/sys"
+_MINI_UART_COMPATIBLE = "brcm,bcm2835-aux-uart"
+_HCI_NAME_RE = re.compile(r"hci[0-9]+")
+HCI_BUS_USB = "usb"
+HCI_BUS_MINI_UART = "mini_uart"
+HCI_BUS_OTHER = "other"
+# bt-services-enable's exit status and last line of output when it refuses.
+BT_REFUSED_EXIT = 3
+BT_REFUSED_MINI_UART = "refused-mini-uart"
+
+
+def _of_compatible(device_path: str) -> tuple:
+    """The device-tree compatible strings of the device at *device_path*,
+    or () when it has none or they cannot be read."""
+    try:
+        with open(os.path.join(device_path, "of_node", "compatible"), "rb") as f:
+            data = f.read(4096)
+    except OSError:
+        return ()
+    return tuple(part.decode("ascii", "replace") for part in data.split(b"\0") if part)
+
+
+def _hci_bus(hci_name: str, sysfs_root: str) -> Optional[str]:
+    """How the Bluetooth adapter *hci_name* (``hci0``) is attached:
+    ``HCI_BUS_USB``, ``HCI_BUS_MINI_UART`` or ``HCI_BUS_OTHER``, or None
+    when sysfs has no device for it.
+
+    ``/sys/class/bluetooth/<hci>/device`` resolves into ``/sys/devices``. A
+    path through a USB host is USB; otherwise the device or one of its
+    parents names the UART it hangs off in its device-tree compatible
+    strings. Plain file reads."""
+    link = os.path.join(sysfs_root, "class", "bluetooth", hci_name, "device")
+    devices = os.path.realpath(os.path.join(sysfs_root, "devices"))
+    try:
+        if not os.path.exists(link):
+            return None
+        path = os.path.realpath(link)
+    except OSError:
+        return None
+    if not path.startswith(devices + "/"):
+        return HCI_BUS_OTHER
+    if "/usb" in path[len(devices):].lower():
+        return HCI_BUS_USB
+    while path != devices:
+        if _MINI_UART_COMPATIBLE in _of_compatible(path):
+            return HCI_BUS_MINI_UART
+        path = os.path.dirname(path)
+    return HCI_BUS_OTHER
+
+
+def _hci_adapters(sysfs_root: str) -> dict:
+    """Every Bluetooth adapter sysfs lists, by name, with ``_hci_bus``'s
+    answer for it. Connection entries (``hci0:12``) are not adapters."""
+    try:
+        names = os.listdir(os.path.join(sysfs_root, "class", "bluetooth"))
+    except OSError:
+        return {}
+    return {name: _hci_bus(name, sysfs_root) for name in sorted(names) if _HCI_NAME_RE.fullmatch(name)}
+
+
+def bt_radio_refused(sysfs_root: Optional[str] = None) -> bool:
+    """True when the board has a Bluetooth adapter and every one is on the
+    mini UART."""
+    buses = list(_hci_adapters(sysfs_root or SYSFS_ROOT).values())
+    return bool(buses) and all(bus == HCI_BUS_MINI_UART for bus in buses)
+
+
+def _bt_services_enable(_args) -> int:
+    """bt-services-enable: refused, changing nothing, on a board whose only
+    Bluetooth radio is on the mini UART; otherwise the service set is
+    enabled and started."""
+    if bt_radio_refused():
+        log("WARN", "bt-services-enable: refused: the only Bluetooth radio is on the mini UART")
+        print(BT_REFUSED_MINI_UART, flush=True)
+        return BT_REFUSED_EXIT
+    return 0 if bt_services_enable() else 1
+
+
+# ---------------------------------------------------------------------------
 # Onboard Bluetooth radio: /boot/firmware/config.txt dtoverlay=disable-bt
 # ---------------------------------------------------------------------------
 #
@@ -2748,7 +2839,7 @@ def main(argv: list[str]) -> int:
             return _set_journald_persistent(args)
 
         if args.command == "bt-services-enable":
-            return 0 if bt_services_enable() else 1
+            return _bt_services_enable(args)
 
         if args.command == "bt-services-disable":
             return 0 if bt_services_disable() else 1
