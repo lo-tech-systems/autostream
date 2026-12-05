@@ -778,6 +778,12 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
         Plain attribute write."""
         self._get_info_rows = fn
 
+    def network_screen_shown(self) -> bool:
+        """Whether the info page (which shows the Wi-Fi link) is on screen:
+        the network poller re-reads the signal more often while it is. A
+        plain attribute read, safe from any thread."""
+        return self._screen in ("info", "info_value")
+
     @property
     def core(self) -> DialCore:
         """The appliance model this view paints."""

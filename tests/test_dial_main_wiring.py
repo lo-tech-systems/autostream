@@ -431,3 +431,36 @@ def test_the_hd_info_page_is_given_the_dials_uuid_to_show_for_an_unnamed_dial():
     mock_gather.assert_called_once_with(
         "Kitchen Dial", dm.VERSION, network=None, sd_health=None, uuid="test-uuid",
     )
+
+
+class TestNetworkScreenShown:
+    """The poller re-reads the signal more often while a screen showing the
+    link is up: the SPI info page, or any connected HD event-stream client."""
+
+    def _shown(self, *, spi=False, clients=0, display=True, hd=True):
+        import dial_main as dm
+        disp = MagicMock(spec=["network_screen_shown"]) if display else object()
+        if display:
+            disp.network_screen_shown.return_value = spi
+        hd_server = MagicMock() if hd else None
+        if hd:
+            hd_server.client_count.return_value = clients
+        return dm._network_screen_shown(disp, hd_server)()
+
+    def test_nothing_shown(self):
+        assert self._shown() is False
+
+    def test_the_spi_info_page(self):
+        assert self._shown(spi=True) is True
+
+    def test_an_hd_event_stream_client(self):
+        assert self._shown(clients=1) is True
+
+    def test_no_hd_server_and_a_screenless_display(self):
+        assert self._shown(display=False, hd=False) is False
+
+    def test_the_display_reports_the_info_page_and_its_value_view(self):
+        from types import SimpleNamespace
+        import dial_display as dd
+        for screen, shown in (("info", True), ("info_value", True), ("main", False), ("settings", False)):
+            assert dd.DialDisplay.network_screen_shown(SimpleNamespace(_screen=screen)) is shown

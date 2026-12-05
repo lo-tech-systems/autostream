@@ -1,8 +1,9 @@
 """Tests for dial_network.py — the Wi-Fi link poller and the reboot
 request. Every network call is faked (http.client.HTTPConnection, the token
-file, dial_info.wifi_status), so this suite runs anywhere."""
+file, the signal file reader), so this suite runs anywhere."""
 from __future__ import annotations
 
+import dataclasses
 import json
 import sys
 import threading
@@ -53,7 +54,9 @@ def _conn_factory(**kwargs):
 
 
 def _snapshot(state: str) -> bytes:
-    return ('{"ok": true, "device": {"state": "%s"}}' % state).encode()
+    return json.dumps({"ok": True, "device": {
+        "state": state, "primary_ifname": "wlan0", "primary_ssid": "HomeNet",
+        "configured_ssid": "HomeNet"}}).encode()
 
 
 @pytest.fixture(autouse=True)
@@ -63,6 +66,7 @@ def _reset_module_state():
     dn._shutdown_pending = False
     dn._control_pending = False
     dn._fast_poll_until = 0.0
+    dn._poll_due = False
     dn._wake_event.clear()
     yield
     dn._latest = dn.UNKNOWN_VIEW
@@ -70,7 +74,9 @@ def _reset_module_state():
     dn._shutdown_pending = False
     dn._control_pending = False
     dn._fast_poll_until = 0.0
+    dn._poll_due = False
     dn._wake_event.clear()
+    dn.set_screen_shown_source(None)
 
 
 class TestClassify:
@@ -91,17 +97,18 @@ class TestClassify:
 
 
 class TestPollOnce:
-    def _poll(self, *, token="tok", wifi=("HomeNet", SIGNAL_STRONG), **conn_kwargs):
+    def _poll(self, *, token="tok", levels=None, **conn_kwargs):
+        levels = {"wlan0": -50.0} if levels is None else levels
         token_cm = patch("builtins.open", mock_open(read_data=token + "\n")) if token is not None \
             else patch("builtins.open", side_effect=OSError("no token"))
         with token_cm, patch("dial_network.http.client.HTTPConnection", _conn_factory(**conn_kwargs)), \
-             patch("dial_network.wifi_status", return_value=wifi):
+             patch("dial_network.read_levels_dbm", return_value=levels):
             return dn.poll_once(now=100.0)
 
     def test_connected_view_carries_bars_ssid_and_signal(self):
         view = self._poll(body=_snapshot("online"))
-        assert view == dn.NetworkView(link=dn.LINK_CONNECTED, bars=3,
-                                      ssid="HomeNet", signal=SIGNAL_STRONG, updated_at=100.0)
+        assert view == dn.NetworkView(link=dn.LINK_CONNECTED, bars=3, ssid="HomeNet", signal=SIGNAL_STRONG,
+                                      updated_at=100.0, ifname="wlan0", configured_ssid="HomeNet")
         assert dn.latest() is view
         method, path, _, headers = _FakeConn.last.requests[0]
         assert (method, path) == ("GET", "/network_status")
@@ -110,15 +117,21 @@ class TestPollOnce:
         assert _FakeConn.last.closed
 
     def test_degraded_is_connected(self):
-        assert self._poll(body=_snapshot("degraded"), wifi=("Net", SIGNAL_WEAK)).bars == 1
+        assert self._poll(body=_snapshot("degraded"), levels={"wlan0": -85.0}).bars == 1
 
-    def test_down_view_skips_the_signal_probe(self):
-        with patch("dial_network.wifi_status") as ws:
+    def test_signal_is_graded_by_the_shared_thresholds(self):
+        assert self._poll(body=_snapshot("online"), levels={"wlan0": -61.0}).signal == SIGNAL_STRONG
+        assert self._poll(body=_snapshot("online"), levels={"wlan0": -62.0}).signal == SIGNAL_NORMAL
+        assert self._poll(body=_snapshot("online"), levels={"wlan0": -80.0}).signal == SIGNAL_WEAK
+
+    def test_down_view_skips_the_signal_read(self):
+        with patch("dial_network.read_levels_dbm") as levels:
             with patch("builtins.open", mock_open(read_data="tok")), \
                  patch("dial_network.http.client.HTTPConnection", _conn_factory(body=_snapshot("offline"))):
                 view = dn.poll_once(now=1.0)
-        ws.assert_not_called()
+        levels.assert_not_called()
         assert (view.link, view.bars, view.ssid, view.signal) == (dn.LINK_DOWN, 0, "", "")
+        assert view.configured_ssid == "HomeNet"
 
     def test_recovering_is_down(self):
         assert self._poll(body=_snapshot("recovering")).link == dn.LINK_DOWN
@@ -129,7 +142,6 @@ class TestPollOnce:
 
     @staticmethod
     def _setup_body(reason="explicit_reconfigure", ssid="autostream-dial_1A2B", configured=True) -> bytes:
-        import json
         return json.dumps({
             "ok": True,
             "device": {"state": "setup_mode", "wifi_configured": configured},
@@ -183,16 +195,140 @@ class TestPollOnce:
         view = self._poll(**kwargs)
         assert view.link == dn.LINK_UNKNOWN and view.bars == 0
 
-    def test_signal_probe_raising_still_yields_connected(self):
+    def test_signal_read_raising_still_yields_connected(self):
         with patch("builtins.open", mock_open(read_data="tok")), \
              patch("dial_network.http.client.HTTPConnection", _conn_factory(body=_snapshot("online"))), \
-             patch("dial_network.wifi_status", side_effect=RuntimeError("boom")):
+             patch("dial_network.read_levels_dbm", side_effect=RuntimeError("boom")):
             view = dn.poll_once(now=1.0)
-        assert (view.link, view.bars, view.ssid) == (dn.LINK_CONNECTED, 0, "")
+        assert (view.link, view.bars, view.ssid) == (dn.LINK_CONNECTED, 0, "HomeNet")
 
-    def test_blank_probe_ssid_is_empty_string(self):
-        view = self._poll(body=_snapshot("online"), wifi=("-", "-"))
-        assert (view.ssid, view.signal, view.bars) == ("", "", 0)
+    def test_snapshot_without_an_ssid_is_empty_string(self):
+        body = b'{"ok": true, "device": {"state": "online", "primary_ifname": "wlan0"}}'
+        assert self._poll(body=body).ssid == ""
+
+    def test_no_local_reading_falls_back_to_the_watchers_grade(self):
+        body = json.dumps({"ok": True, "device": {
+            "state": "online", "primary_ifname": "wlan0", "primary_ssid": "HomeNet",
+            "primary_signal": {"dbm": -70, "grade": "normal"}}}).encode()
+        view = self._poll(body=body, levels={})
+        assert (view.signal, view.bars) == (SIGNAL_NORMAL, 2)
+
+    def test_both_silent_keeps_the_last_grade_while_connected(self):
+        self._poll(body=_snapshot("online"), levels={"wlan0": -85.0})
+        view = self._poll(body=_snapshot("online"), levels={"wlan0": None})
+        assert (view.signal, view.bars) == (SIGNAL_WEAK, 1)
+
+    def test_both_silent_after_a_down_link_shows_no_bars(self):
+        self._poll(body=_snapshot("offline"))
+        view = self._poll(body=_snapshot("online"), levels={})
+        assert view.bars == 0
+
+    def test_a_poll_spawns_nothing(self):
+        with patch("subprocess.run", side_effect=AssertionError("no subprocess")), \
+             patch("subprocess.Popen", side_effect=AssertionError("no subprocess")):
+            assert self._poll(body=_snapshot("online")).link == dn.LINK_CONNECTED
+
+
+class TestRefreshSignal:
+    def _connected(self, **kw):
+        view = dn.NetworkView(link=dn.LINK_CONNECTED, bars=3, ssid="HomeNet", signal=SIGNAL_STRONG,
+                              updated_at=1.0, ifname="wlan0", configured_ssid="HomeNet")
+        dn._latest = dataclasses.replace(view, **kw)
+        return dn._latest
+
+    def test_unchanged_grade_publishes_nothing(self):
+        before = self._connected()
+        with patch("dial_network.read_levels_dbm", return_value={"wlan0": -55.0}):
+            assert dn.refresh_signal(now=2.0) is None
+        assert dn.latest() is before
+
+    def test_a_grade_change_publishes_a_new_view(self):
+        self._connected()
+        with patch("dial_network.read_levels_dbm", return_value={"wlan0": -75.0}):
+            view = dn.refresh_signal(now=2.0)
+        assert (view.signal, view.bars, view.updated_at) == (SIGNAL_NORMAL, 2, 2.0)
+        assert (view.ssid, view.configured_ssid) == ("HomeNet", "HomeNet")
+        assert dn.latest() is view
+
+    def test_no_reading_keeps_the_last_grade(self):
+        self._connected()
+        with patch("dial_network.read_levels_dbm", return_value={}):
+            assert dn.refresh_signal(now=2.0) is None
+
+    @pytest.mark.parametrize("link", [dn.LINK_DOWN, dn.LINK_IGNORED, dn.LINK_UNKNOWN])
+    def test_only_a_connected_link_is_refreshed(self, link):
+        self._connected(link=link, bars=0, signal="")
+        with patch("dial_network.read_levels_dbm") as levels:
+            assert dn.refresh_signal(now=2.0) is None
+        levels.assert_not_called()
+
+    def test_a_refresh_never_asks_the_watcher(self):
+        self._connected()
+        with patch("dial_network.http.client.HTTPConnection", side_effect=AssertionError("no request")), \
+             patch("dial_network.read_levels_dbm", return_value={"wlan0": -90.0}):
+            assert dn.refresh_signal(now=2.0).bars == 1
+
+
+class _Clock:
+    def __init__(self):
+        self.t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+
+class TestCadence:
+    """The worker's timing, run inline on a fake clock: the watcher every
+    15 s whatever is shown, the signal file every 5 s while shown."""
+
+    def _run(self, *, shown, seconds=60.0):
+        clock = _Clock()
+        polls, refreshes = [], []
+        end = clock.t + seconds
+
+        def wait(timeout):
+            clock.t += timeout
+            if clock.t >= end:
+                dn._stop_event.set()
+            return False
+
+        def poll():
+            polls.append(clock.t)
+            return dn.UNKNOWN_VIEW
+
+        def refresh(now):
+            refreshes.append(clock.t)
+
+        dn.set_screen_shown_source(lambda: shown)
+        dn._stop_event.clear()
+        try:
+            with patch("dial_network.time.monotonic", clock), \
+                 patch.object(dn._wake_event, "wait", side_effect=wait), \
+                 patch("dial_network.poll_once", side_effect=poll), \
+                 patch("dial_network.refresh_signal", side_effect=refresh):
+                dn._worker()
+        finally:
+            dn.set_screen_shown_source(None)
+            dn._stop_event.clear()
+        return [t - 1000.0 for t in polls], [t - 1000.0 for t in refreshes]
+
+    def test_watcher_polled_every_15s_when_nothing_is_shown(self):
+        polls, refreshes = self._run(shown=False)
+        assert polls == [0.0, 15.0, 30.0, 45.0]
+        assert refreshes == []
+
+    def test_watcher_still_polled_every_15s_while_shown(self):
+        polls, refreshes = self._run(shown=True)
+        assert polls == [0.0, 15.0, 30.0, 45.0]
+        assert refreshes == [5.0, 10.0, 20.0, 25.0, 35.0, 40.0, 50.0, 55.0]
+
+    def test_a_raising_shown_source_counts_as_not_shown(self):
+        dn.set_screen_shown_source(lambda: 1 / 0)
+        assert dn._screen_shown() is False
+        dn.set_screen_shown_source(None)
+        assert dn._screen_shown() is False
+
+
 
 
 class TestWorker:

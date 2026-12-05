@@ -55,7 +55,7 @@ from dial_mdns import (
     get_playing_targets,
 )
 from dial_network import latest as network_latest
-from dial_network import start_network_worker
+from dial_network import set_screen_shown_source, start_network_worker
 from dial_recovery import begin_run, end_run
 from dial_touch_wiring import build_touch_source
 from dial_screen_settings import NoOpDisplayStatusProvider
@@ -339,6 +339,19 @@ def _info_rows(cfg, http_server):
     )
 
 
+def _network_screen_shown(display, hd_server):
+    """Zero-arg callable: whether a screen showing the Wi-Fi link is up —
+    the SPI info page, or any HD page connected to the event stream (on an
+    HD kiosk that is whenever the panel is on)."""
+    spi = getattr(display, "network_screen_shown", None)
+
+    def shown() -> bool:
+        if spi is not None and spi():
+            return True
+        return hd_server is not None and hd_server.client_count() > 0
+    return shown
+
+
 def _start_hd(cfg, core, http_server):
     """Start the HD page's loopback server, its change hub and its panel, and
     return (hd_server, hd_hub, hd_panel). The server runs on every dial. A
@@ -559,6 +572,7 @@ def main() -> None:
     http_server.start()
 
     hd_server, hd_hub, hd_panel = _start_hd(cfg, core, http_server)
+    set_screen_shown_source(_network_screen_shown(display, hd_server))
 
     _wire_core(cfg, core, http_server)
 
