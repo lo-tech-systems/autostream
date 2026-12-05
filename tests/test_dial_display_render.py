@@ -2413,17 +2413,35 @@ class TestComposeOutput:
         )
         assert list(with_level.crop(caption).getdata()) != list(no_level.crop(caption).getdata())
 
-    def test_a_toggle_press_has_no_button_to_wash(self, compositor):
-        """OUTPUT_TOGGLE is a zone of the output page that has no button of
-        its own: a press reported for it must neither raise nor draw a wash
-        on one of the page's other buttons."""
+    def test_a_toggle_press_washes_the_switch_row_and_nothing_else(self, compositor):
+        """The switch row is lit like a list row: a wash over its own card,
+        and none on the page's buttons."""
         ob = self._buttons()
         unpressed = compositor.compose_output(320, 240, _output_state(), rotate=False, bgr=False, metrics=_RICH_METRICS)
         pressed = compositor.compose_output(
             320, 240, _output_state(pressed=TouchZone.OUTPUT_TOGGLE), rotate=False, bgr=False, metrics=_RICH_METRICS,
         )
+        def light(image, rect):
+            return sum(sum(p) for p in image.crop(rect).getdata())
+        assert light(pressed, ob.switch_row) > light(unpressed, ob.switch_row)
         for rect in (ob.header.close.rect, ob.down.rect, ob.up.rect):
             assert list(unpressed.crop(rect).getdata()) == list(pressed.crop(rect).getdata())
+
+    def test_the_toggle_wash_is_the_list_rows_wash(self, compositor):
+        """Same colour and strength as a pressed list row: lit over the card,
+        the row's rounded corners kept."""
+        ob = self._buttons()
+        unpressed = compositor.compose_output(320, 240, _output_state(), rotate=False, bgr=False, metrics=_RICH_METRICS)
+        pressed = compositor.compose_output(
+            320, 240, _output_state(pressed=TouchZone.OUTPUT_TOGGLE), rotate=False, bgr=False, metrics=_RICH_METRICS,
+        )
+        x0, y0, x1, y1 = ob.switch_row
+        # A point in the card's plain area, away from the label and the switch.
+        mid = ((x0 + x1) // 2, y1 - 3)
+        before, after = unpressed.getpixel(mid), pressed.getpixel(mid)
+        assert all(a >= b for a, b in zip(after, before)) and after != before
+        # The corner outside the rounded card is not washed.
+        assert pressed.getpixel((x0, y0)) == unpressed.getpixel((x0, y0))
 
     def test_never_raises_with_no_font(self, compositor):
         with patch("dial_display_text.ImageFont.truetype", side_effect=OSError("no font")), \

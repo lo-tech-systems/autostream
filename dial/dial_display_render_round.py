@@ -312,7 +312,10 @@ def _body_speaker_card(img: Image.Image, metrics: LayoutMetrics, body: Body) -> 
     ob = bl.output_buttons(metrics.width, metrics.height, metrics)
     _draw_title(img, metrics, body.title, wide=True)
     row = ob.switch_row
-    draw_card(img, row, metrics)
+    mask = draw_card(img, row, metrics)
+    if body.pressed_index == 0:
+        # The card is the one row: the same wash a list row gets.
+        _wash_row(img, row, row, mask, PRESSED_FILL_RGB, PRESSED_FILL_ALPHA)
     draw = ImageDraw.Draw(img)
     font = _load_font(metrics.font_body)
     inset = bl.px(metrics, _ROW_INSET)

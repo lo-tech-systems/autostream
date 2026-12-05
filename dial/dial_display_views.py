@@ -532,7 +532,7 @@ class Body:
     severity: str = ""             # BODY_WARNING: colours the rule under the source band
     detail: str = ""               # BODY_WARNING: the reason under the message, drawn only where it fits whole
     mark: str = ""                 # BODY_LIST_CARD: what every row carries at its right (ROW_MARK_*)
-    pressed_index: "int | None" = None  # BODY_LIST_CARD: the row under the finger, washed inside the card
+    pressed_index: "int | None" = None  # BODY_LIST_CARD: the row under the finger, washed inside the card; BODY_SPEAKER_CARD: 0, its switch row
     card_roles: str = ""           # BODY_CARD: the roles its buttons fill (close, next, action; see dial_warning_page)
     card_alpha: "int | None" = None  # BODY_LIST_CARD: over the artwork, the card's opacity (0..255); None: solid
     separators: bool = True        # BODY_LIST_CARD: the lines between rows (left out while the list slides)

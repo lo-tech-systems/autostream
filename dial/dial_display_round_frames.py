@@ -299,7 +299,7 @@ def output_frame(state: OutputViewState, width: int, height: int, metrics: Layou
     return Frame(
         background=BG_BASE if ground is not None else BG_CHASSIS,
         body=Body(BODY_SPEAKER_CARD, title=state.name, label=state.output_name, armed=state.selected,
-                  percent=state.level),
+                  percent=state.level, pressed_index=0 if state.pressed == TouchZone.OUTPUT_TOGGLE else None),
         buttons=buttons_for(specs, pressed),
     )
 
