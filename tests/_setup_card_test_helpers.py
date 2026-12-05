@@ -29,7 +29,7 @@ import _source_text
 # Each name the Setup page reads from outside, and the module it is looked up
 # in at render time.
 _SETUP_MOCK_HOMES = {
-    "get_system_hostname": "webui.browser.setup.context",
+    "get_system_hostname": "webui.browser.setup.page",
     "get_ap_ssid": "webui.browser.setup.cards_factory_reset",
     "get_app_version": "webui.system.updates",
     "_get_dial_sightings": "webui.browser.setup.cards_dials",

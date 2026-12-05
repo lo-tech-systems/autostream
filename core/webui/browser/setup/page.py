@@ -3,8 +3,8 @@
 
 Copyright (c) 2025-2026 Lo-tech Systems Limited. All rights reserved.
 
-The Setup page (/setup): the card registrations, the lazy per-card detail fetch and
-the page renderer.
+The Setup page (/setup): the per-request context builder, the card
+registrations, the lazy per-card detail fetch and the page renderer.
 
 Importing this module fills the card registry, so anything that reads the
 registry through it sees every card (the Input 3 card is registered on every
@@ -19,6 +19,7 @@ from typing import Optional
 
 from autostream_config import BLUETOOTH_INPUT_INDEX, INPUT_INDICES
 from autostream_state import MISSING_RATE_TEXTS
+from autostream_sysutils import get_system_hostname, sdcard_health_state
 from webui.assets import ICON_PADLOCK_LOCKED, ICON_PADLOCK_UNLOCKED, INFO_MODAL_HTML
 from webui import static
 from webui.common import build_page_html, build_top_banner_html
@@ -39,6 +40,59 @@ from webui import common
 from webui.system import updates
 
 
+def _setup_build_ctx(handler, state: WebUIState, auth) -> context.SetupCtx:
+    """Build the shared per-request context every card renderer reads from.
+
+    May raise (a broken/partial config, per ``_config_snapshot()``'s own
+    contract) -- callers are responsible for the "swallow and log, degrade
+    gracefully" handling send_setup_page() has always done for this.
+    """
+    parsed = common._config_snapshot(state)
+    monitor_devices = state.get_monitor_devices()
+    _bt_state = cards_bluetooth._setup_compute_bluetooth_state(state)
+    try:
+        sd_health = sdcard_health_state()
+    except Exception:
+        logging.exception("_setup_build_ctx: sdcard_health_state failed")
+        sd_health = {
+            "tool_present": False,
+            "timer_enabled": False,
+            "method": "auto",
+            "check": "none",
+            "serial": "",
+            "at": "",
+            "reason": "",
+            "card": {"manfid": None, "oemid": None, "name": "", "serial": "", "likely_supported": False},
+            "health_percent": None,
+            "last_sampled_at": None,
+        }
+    current_hostname = get_system_hostname()
+    factory_reset = cards_factory_reset._setup_factory_reset_html(auth)
+    dial_cards_html, dials_summary = cards_dials._setup_dial_cards_html()
+    return context.SetupCtx(
+        handler=handler,
+        state=state,
+        auth=auth,
+        parsed=parsed,
+        monitor_devices=monitor_devices,
+        bt_enabled=_bt_state["bt_enabled"],
+        bt_status=_bt_state["bt_status"],
+        bt_paired=_bt_state["bt_paired"],
+        bt_services_on=_bt_state["bt_services_on"],
+        bt_onboard_on=_bt_state["bt_onboard_on"],
+        bt_onboard_refused=_bt_state["bt_onboard_refused"],
+        bt_buffer_ms=_bt_state["bt_buffer_ms"],
+        bt_always_discoverable=_bt_state["bt_always_discoverable"],
+        bt_paired_row_text=_bt_state["bt_paired_row_text"],
+        bt_memory_note=_bt_state["bt_memory_note"],
+        sd_health=sd_health,
+        current_hostname=current_hostname,
+        factory_reset=factory_reset,
+        dial_cards_html=dial_cards_html,
+        dials_summary=dials_summary,
+    )
+
+
 def handle_setup_card_get(handler, state: WebUIState, auth, key: str) -> None:
     """`GET /api/setup/card/<key>` -- the lazy per-card detail fetch.
 
@@ -51,7 +105,7 @@ def handle_setup_card_get(handler, state: WebUIState, auth, key: str) -> None:
         common.send_json(handler, 404, {"ok": False, "error": "unknown_card"})
         return
     try:
-        ctx = context._setup_build_ctx(handler, state, auth)
+        ctx = _setup_build_ctx(handler, state, auth)
     except Exception:
         logging.exception("handle_setup_card_get: failed to build setup context for card %r", key)
         common.send_json(handler, 200, {"ok": False, "error": "config_error"})
@@ -110,7 +164,7 @@ def send_setup_page(
     ``GET /api/setup/card/<key>`` (``handle_setup_card_get()`` above).
     """
     try:
-        ctx = context._setup_build_ctx(handler, state, auth)
+        ctx = _setup_build_ctx(handler, state, auth)
     except Exception:
         try:
             handler.send_response(302)

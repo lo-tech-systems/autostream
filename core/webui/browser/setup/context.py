@@ -10,13 +10,10 @@ record and its list, the list rows and panel shells, and the page headers.
 from __future__ import annotations
 
 import html
-import logging
 from dataclasses import dataclass
 from typing import Callable, Optional
 
-from autostream_sysutils import get_system_hostname, sdcard_health_state
 from webui.session_state import WebUIState
-from webui import common
 
 
 # -----------------------------------------------------------------------------
@@ -24,8 +21,8 @@ from webui import common
 #
 # ``SetupCtx`` bundles the per-request state every card's summary/detail
 # renderer needs -- the same values ``send_setup_page()`` used to compute
-# as inline locals before this split. It is built once by
-# ``_setup_build_ctx()``: ``send_setup_page()`` uses it to render every
+# as inline locals before this split. It is built once per request by
+# ``page._setup_build_ctx()``: ``send_setup_page()`` uses it to render every
 # card's *summary* row (cheap: no detail-panel HTML is built), and the
 # lazy per-card fetch route (``handle_setup_card_get()``) uses a freshly
 # built one to render a single card's *detail* panel HTML on demand.
@@ -63,61 +60,6 @@ class SetupCtx:
     factory_reset: dict
     dial_cards_html: str
     dials_summary: str
-
-
-def _setup_build_ctx(handler, state: WebUIState, auth) -> SetupCtx:
-    """Build the shared per-request context every card renderer reads from.
-
-    May raise (a broken/partial config, per ``_config_snapshot()``'s own
-    contract) -- callers are responsible for the "swallow and log, degrade
-    gracefully" handling send_setup_page() has always done for this.
-    """
-    from webui.browser.setup import cards_bluetooth, cards_dials, cards_factory_reset
-
-    parsed = common._config_snapshot(state)
-    monitor_devices = state.get_monitor_devices()
-    _bt_state = cards_bluetooth._setup_compute_bluetooth_state(state)
-    try:
-        sd_health = sdcard_health_state()
-    except Exception:
-        logging.exception("_setup_build_ctx: sdcard_health_state failed")
-        sd_health = {
-            "tool_present": False,
-            "timer_enabled": False,
-            "method": "auto",
-            "check": "none",
-            "serial": "",
-            "at": "",
-            "reason": "",
-            "card": {"manfid": None, "oemid": None, "name": "", "serial": "", "likely_supported": False},
-            "health_percent": None,
-            "last_sampled_at": None,
-        }
-    current_hostname = get_system_hostname()
-    factory_reset = cards_factory_reset._setup_factory_reset_html(auth)
-    dial_cards_html, dials_summary = cards_dials._setup_dial_cards_html()
-    return SetupCtx(
-        handler=handler,
-        state=state,
-        auth=auth,
-        parsed=parsed,
-        monitor_devices=monitor_devices,
-        bt_enabled=_bt_state["bt_enabled"],
-        bt_status=_bt_state["bt_status"],
-        bt_paired=_bt_state["bt_paired"],
-        bt_services_on=_bt_state["bt_services_on"],
-        bt_onboard_on=_bt_state["bt_onboard_on"],
-        bt_onboard_refused=_bt_state["bt_onboard_refused"],
-        bt_buffer_ms=_bt_state["bt_buffer_ms"],
-        bt_always_discoverable=_bt_state["bt_always_discoverable"],
-        bt_paired_row_text=_bt_state["bt_paired_row_text"],
-        bt_memory_note=_bt_state["bt_memory_note"],
-        sd_health=sd_health,
-        current_hostname=current_hostname,
-        factory_reset=factory_reset,
-        dial_cards_html=dial_cards_html,
-        dials_summary=dials_summary,
-    )
 
 
 @dataclass(frozen=True)
