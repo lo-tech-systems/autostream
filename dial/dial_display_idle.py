@@ -81,6 +81,13 @@ class _IdleMixin:
         page = self._warnings_page.synced(bell) if self._warnings_page is not None else None
         return page, (page.card(bell) if page is not None else None)
 
+    def _screen_card(self) -> "Card | None":
+        """The card of the card screen showing other than the warnings page:
+        a settings card, else the status page's (see _status_card)."""
+        if self._screen == "settings_card":
+            return self._settings_card_shown()
+        return self._status_card()
+
     def _status_card(self) -> "Card | None":
         """The card of the status page on screen, None when there is none or
         its status has ended."""

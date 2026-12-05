@@ -1,0 +1,315 @@
+"""dial_display_settings.py — DialDisplay's settings menu and its cards, on
+the tiers with round buttons.
+
+A mixin, not a collaborator: these methods share the manager's lock and
+state by design, so they stay methods of the one DialDisplay object
+(dial_display.py), grouped here to keep each file to one concern. They
+read and write these manager fields, all set up in DialDisplay.__init__:
+
+    _core, _overlay_signal, _pressed, _screen,
+    _screen_request, _settings, _settings_card, _settings_card_request
+
+The menu ("settings") is a list screen of SETTINGS_ROWS, each a label and
+what a tap on it opens, drawn with a chevron at every row's right. The
+cards ("settings_card") are one screen whose state names a step; the table
+of steps (_CARD_STEPS) gives each step its card, as the round warning card
+draws it, and where Back goes. The software update card reads the core's
+update check at every paint, so a check that lands while it is up shows at
+once. Its buttons are card actions like any warning card's (see
+_CARD_ACTIONS in dial_display_touch_entries).
+
+The 1.8 inch and compact screens have no menu: their settings button opens
+the info page directly.
+
+Copyright (c) 2025-2026 Lo-tech Systems Limited. All rights reserved.
+"""
+from __future__ import annotations
+
+import dataclasses
+import logging
+import threading
+import time
+from typing import Callable, NamedTuple
+
+from dial_core_state import (
+    UPDATE_CHECK_AVAILABLE,
+    UPDATE_CHECK_FAILED,
+    UPDATE_CHECK_IDLE,
+    UPDATE_CHECK_UP_TO_DATE,
+    UpdateCheck,
+)
+from dial_display_state import (
+    ListScreenState,
+    SETTINGS_RESTART,
+    SETTINGS_UPDATE,
+    SETTINGS_UPDATE_CONFIRM,
+    SettingsCardState,
+    list_state_for,
+)
+from dial_display_views import ROW_MARK_CHEVRON, ListState
+from dial_settings_text import (
+    RESTART_CONFIRM_TITLE,
+    SETTINGS_INFO_TEXT,
+    SETTINGS_RESTART_TEXT,
+    SETTINGS_TITLE,
+    SETTINGS_UPDATE_TEXT,
+    UPDATE_AVAILABLE_TEXT,
+    UPDATE_CARD_TITLE,
+    UPDATE_CHECK_BUTTON_TEXT,
+    UPDATE_CONFIRM_BUTTON_TEXT,
+    UPDATE_CONFIRM_TEXT,
+    UPDATE_CONFIRM_TITLE,
+    UPDATE_STARTING_TEXT,
+    UPDATE_STATUS_TEXT,
+    UPDATE_TO_BUTTON_TEXT,
+    update_refused_line,
+    update_version_line,
+)
+from dial_warning_page import Card
+from dial_warning_text import CLOSE_TEXT, RESTART_TEXT
+from dial_warnings import ACTION_BACK, ACTION_CHECK, ACTION_RESTART, ACTION_UPDATE, ACTION_UPDATE_NOW
+
+
+# ---- the menu ---------------------------------------------------------------
+
+class SettingsRow(NamedTuple):
+    """One row of the settings menu: its label, and what a tap on it opens
+    (called with the display, on the touch thread)."""
+    label: str
+    opens: Callable
+
+
+def _open_info(display) -> None:
+    display.open_info()
+
+
+def _open_update(display) -> None:
+    # The core refuses a check while one runs or the last is recent enough
+    # to reuse; either way the card shows what it holds.
+    display._ask_for_settings_card(SETTINGS_UPDATE)
+    display._core.check_for_update()
+
+
+def _open_restart(display) -> None:
+    display._ask_for_settings_card(SETTINGS_RESTART)
+
+
+# The menu, top to bottom.
+SETTINGS_ROWS = (
+    SettingsRow(SETTINGS_INFO_TEXT, _open_info),
+    SettingsRow(SETTINGS_UPDATE_TEXT, _open_update),
+    SettingsRow(SETTINGS_RESTART_TEXT, _open_restart),
+)
+
+
+# ---- the cards --------------------------------------------------------------
+
+class _CardRequest(NamedTuple):
+    """A settings card asked for on the touch thread (or by the update
+    start's worker), for the opener to put up: the step, the note, whether
+    a start is on its way, and whether it only replaces the card already up
+    (a step on the same card) rather than opening one."""
+    step: str
+    note: str
+    starting: bool
+    in_place: bool
+
+
+# The update card's one wide button for each state of the update check, as
+# (label, action); the label may name the candidate. None while a check runs.
+_UPDATE_BUTTONS = {
+    UPDATE_CHECK_IDLE: (UPDATE_CHECK_BUTTON_TEXT, ACTION_CHECK),
+    UPDATE_CHECK_UP_TO_DATE: (UPDATE_CHECK_BUTTON_TEXT, ACTION_CHECK),
+    UPDATE_CHECK_FAILED: (UPDATE_CHECK_BUTTON_TEXT, ACTION_CHECK),
+    UPDATE_CHECK_AVAILABLE: (UPDATE_TO_BUTTON_TEXT, ACTION_UPDATE),
+}
+_BACK = (CLOSE_TEXT, ACTION_BACK)
+
+
+def _card(title: str, message: str, buttons: tuple, detail: str = "", severity: str = "") -> Card:
+    return Card(title=title, message=message, source="", percent=None, buttons=buttons, detail=detail,
+                severity=severity)
+
+
+def _update_status(check: UpdateCheck) -> str:
+    """The update card's status line for *check*."""
+    if check.state == UPDATE_CHECK_AVAILABLE:
+        return UPDATE_AVAILABLE_TEXT.format(version=check.candidate)
+    return UPDATE_STATUS_TEXT.get(check.state, "")
+
+
+def update_card(state: SettingsCardState, check: UpdateCheck) -> Card:
+    """The software update card: the status line (or the note a refused
+    start left, in the warning colour, or that a start is on its way), the
+    installed version and channel under it, the round X and one wide
+    button for what can be done next."""
+    if state.starting:
+        status, button = UPDATE_STARTING_TEXT, None
+    else:
+        status = state.note or _update_status(check)
+        button = _UPDATE_BUTTONS.get(check.state)
+    buttons = (_BACK,)
+    if button is not None:
+        buttons += ((button[0].format(version=check.candidate), button[1]),)
+    return _card(UPDATE_CARD_TITLE, status, buttons, detail=update_version_line(check.installed, check.channel),
+                 severity="warning" if state.note and not state.starting else "")
+
+
+def update_confirm_card(state: SettingsCardState, check: UpdateCheck) -> Card:
+    """The update's confirmation, on the same card."""
+    return _card(UPDATE_CONFIRM_TITLE, UPDATE_CONFIRM_TEXT, (_BACK, (UPDATE_CONFIRM_BUTTON_TEXT, ACTION_UPDATE_NOW)))
+
+
+def restart_card(state: SettingsCardState, check: UpdateCheck) -> Card:
+    """The restart's confirmation: Restart runs the warning cards' restart."""
+    return _card(RESTART_CONFIRM_TITLE, "", (_BACK, (RESTART_TEXT, ACTION_RESTART)))
+
+
+class CardStep(NamedTuple):
+    """One step of the settings cards: its card, built from the card's state
+    and the core's update check, and the step Back goes to on the same card
+    (None: back to the menu)."""
+    card: Callable
+    back: "str | None"
+
+
+_CARD_STEPS = {
+    SETTINGS_UPDATE: CardStep(update_card, None),
+    SETTINGS_UPDATE_CONFIRM: CardStep(update_confirm_card, SETTINGS_UPDATE),
+    SETTINGS_RESTART: CardStep(restart_card, None),
+}
+
+
+class _SettingsMixin:
+    # ---------------------------------------------------------------------------
+    # 11. The settings menu and its cards
+    #
+    # Thread: touch (the taps), a short-lived worker (the update start), repaint (the openers and
+    # painters, under self._lock).
+    # Owns: _settings, _settings_card, _settings_card_request
+    #
+    # The touch thread and the worker never write a screen's state: they ask for a card
+    # (_settings_card_request, a plain write) and the opener puts it up, as every other request.
+    # ---------------------------------------------------------------------------
+
+    def open_settings(self) -> None:
+        """Touch-thread entry (the idle screen's IDLE_SETTINGS tap): the
+        settings menu on the tiers with round buttons, the info page
+        elsewhere. Plain writes and a signal."""
+        if not self._settings_tier():
+            self.open_info()
+            return
+        self._screen_request = "settings"
+        self._overlay_signal.set()
+
+    def settings_row_tap(self, index: int) -> None:
+        """Touch-thread entry (a LIST_ROW tap on the settings menu): open
+        what the tapped row opens. A stale index is ignored and the menu
+        stays. Plain reads."""
+        state = self._settings
+        if state is None:
+            return
+        page_rows = self._current_page_rows(state)
+        if 0 <= index < len(page_rows):
+            page_rows[index].opens(self)
+
+    def _settings_tier(self) -> bool:
+        """Whether this panel has the settings menu: the tiers with round
+        buttons. Plain-arithmetic read, safe from any thread."""
+        return self._layout_metrics().round_buttons
+
+    def _ask_for_settings_card(self, step: str, note: str = "", starting: bool = False,
+                               in_place: bool = False) -> None:
+        """Ask for the settings card at *step*. Lock-free, like the other
+        requests."""
+        self._settings_card_request = _CardRequest(step, note, starting, in_place)
+        self._screen_request = "settings_card"
+        self._overlay_signal.set()
+
+    # ---- the cards' actions (touch thread, from card_button_tap) ----
+
+    def _settings_card_back(self) -> None:
+        """Back: a confirmation to the card it asked from, a card to the
+        menu."""
+        state = self._settings_card
+        back = _CARD_STEPS[state.step].back if state is not None else None
+        if back is None:
+            self._screen_request = "settings"
+        else:
+            self._ask_for_settings_card(back, in_place=True)
+
+    def _settings_check(self) -> None:
+        """Check for update: ask the core (which refuses while one runs or
+        the last is fresh) and drop any note the card shows."""
+        self._ask_for_settings_card(SETTINGS_UPDATE, in_place=True)
+        self._core.check_for_update()
+
+    def _settings_update_confirm(self) -> None:
+        """Update to X: ask first, on the same card."""
+        self._ask_for_settings_card(SETTINGS_UPDATE_CONFIRM, in_place=True)
+
+    def _settings_update_start(self) -> None:
+        """Update: start it on a short-lived thread (the core's start can
+        take a few seconds, never on this one), showing that it is on its
+        way meanwhile."""
+        self._ask_for_settings_card(SETTINGS_UPDATE, starting=True, in_place=True)
+        threading.Thread(target=self._run_update_start, daemon=True, name="dial-update-start").start()
+
+    # ---- worker thread (one per update start) ----
+
+    def _run_update_start(self) -> None:
+        """Start the update. Once it runs the core's Updating card takes
+        over the screen by itself; a refusal leaves its line on the card,
+        while the card is still up. Never raises."""
+        try:
+            result = self._core.start_update()
+            accepted, reason = result.accepted, result.reason or ""
+        except Exception:
+            logging.debug("dial display: update start raised", exc_info=True)
+            accepted, reason = False, ""
+        if accepted:
+            return
+        if self._screen == "settings_card" or self._screen_request == "settings_card":
+            self._ask_for_settings_card(SETTINGS_UPDATE, note=update_refused_line(reason), in_place=True)
+
+    # ---- repaint thread ----
+
+    def _open_settings_locked(self) -> bool:
+        """The menu's opener: at the top with a fresh clock. Caller holds
+        self._lock."""
+        self._settings = ListScreenState(rows=SETTINGS_ROWS, first=0, opened_at=time.monotonic())
+        self._screen = "settings"
+        return True
+
+    def _open_settings_card_locked(self) -> bool:
+        """The cards' opener: put up the card last asked for, with a fresh
+        clock. A step on the same card (in_place) is refused once that card
+        has gone. Caller holds self._lock."""
+        request, self._settings_card_request = self._settings_card_request, None
+        if request is None or (request.in_place and self._screen != "settings_card"):
+            return False
+        self._settings_card = SettingsCardState(
+            step=request.step, note=request.note, starting=request.starting, opened_at=time.monotonic(),
+        )
+        self._screen = "settings_card"
+        return True
+
+    def _settings_card_shown(self) -> "Card | None":
+        """The settings card on screen, from its state and the core's latest
+        update check; None when none is up. Plain reads."""
+        state = self._settings_card
+        if state is None:
+            return None
+        return _CARD_STEPS[state.step].card(state, self._core.snapshot().update_check)
+
+    def _build_settings_list_state_locked(self, metrics) -> ListState:
+        """The compositor's ListState for the menu: its rows by label, each
+        with a chevron, on the plain chassis as the info page is. Caller
+        holds self._lock."""
+        state = self._settings
+        list_state = list_state_for(
+            state, metrics.rows_per_page, "", lambda row: (row.label, False), pressed=self._pressed,
+            scroll_pos=self._list_scroll_pos_locked(state),
+        )
+        return dataclasses.replace(list_state, title=SETTINGS_TITLE, plain_background=True,
+                                   row_mark=ROW_MARK_CHEVRON)

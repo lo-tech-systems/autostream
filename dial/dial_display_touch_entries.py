@@ -68,7 +68,9 @@ from dial_volume import (
     shown_muted,
     shown_volume,
 )
-from dial_warnings import ACTION_CLOSE, ACTION_NEXT, ACTION_RESTART
+from dial_warnings import (
+    ACTION_BACK, ACTION_CHECK, ACTION_CLOSE, ACTION_NEXT, ACTION_RESTART, ACTION_UPDATE, ACTION_UPDATE_NOW,
+)
 from dial_display_support import _PAGE_ORDER, _HINT_OVER_DEFAULT, _card_surface
 
 
@@ -184,9 +186,10 @@ class _TouchEntriesMixin:
             card = self._warnings_card(self._bell(snap))[1]
             return SurfaceState(self._card_surface_of(card), False, False, False, False)
         policy = self._policy_of(self._screen)
-        if policy.state_attr == "_warning_screen" and self._layout_metrics().round_buttons:
-            # A status page with buttons places them by role on these tiers.
-            card = self._status_card()
+        if policy.state_attr in ("_warning_screen", "_settings_card") and self._layout_metrics().round_buttons:
+            # A status page or settings card with buttons places them by role
+            # on these tiers.
+            card = self._screen_card()
             if card is not None and card.buttons:
                 return SurfaceState(self._card_surface_of(card), False, False, False, False)
         if policy.surface is not None:
@@ -301,13 +304,16 @@ class _TouchEntriesMixin:
     def list_row_tap(self, index: int) -> None:
         """Touch-thread entry (a LIST_ROW tap): routes to whichever list screen is open: the
         appliance selector (selector_pick), the replay picker (picker_pick), the outputs list
-        (outputs_row_tap) or, on the compact tier only, the info page (info_row_tap). Off compact
-        the info page's rows have no LIST_ROW geometry, so this is a no-op there."""
+        (outputs_row_tap), the settings menu (settings_row_tap) or, on the compact tier only, the
+        info page (info_row_tap). Off compact the info page's rows have no LIST_ROW geometry, so
+        this is a no-op there."""
         if self._screen == "info":
             if self._compact_tier():
                 self.info_row_tap(index)
             return
-        if self._screen == "picker":
+        if self._screen == "settings":
+            self.settings_row_tap(index)
+        elif self._screen == "picker":
             self.picker_pick(index)
         elif self._screen == "outputs":
             self.outputs_row_tap(index)
@@ -571,7 +577,7 @@ class _TouchEntriesMixin:
                 action = page.action_for(role, bell) if role is not None else page.action_at(cell, bell)
             status_id = ""
         else:
-            card = self._status_card()
+            card = self._screen_card()
             if card is None:
                 action = None
             elif role is not None:
@@ -603,8 +609,26 @@ class _TouchEntriesMixin:
         self._screen_request = "restarting"
         self._core.request_dial_reboot()
 
+    # A settings card's own actions (dial_display_settings has what they do).
+
+    def _card_back(self, status_id: str) -> None:
+        self._settings_card_back()
+
+    def _card_check(self, status_id: str) -> None:
+        self._settings_check()
+
+    def _card_update(self, status_id: str) -> None:
+        self._settings_update_confirm()
+
+    def _card_update_now(self, status_id: str) -> None:
+        self._settings_update_start()
+
     # What each card action does (see card_button_tap).
-    _CARD_ACTIONS = {ACTION_NEXT: _card_next, ACTION_CLOSE: _card_close, ACTION_RESTART: _card_restart}
+    _CARD_ACTIONS = {
+        ACTION_NEXT: _card_next, ACTION_CLOSE: _card_close, ACTION_RESTART: _card_restart,
+        ACTION_BACK: _card_back, ACTION_CHECK: _card_check, ACTION_UPDATE: _card_update,
+        ACTION_UPDATE_NOW: _card_update_now,
+    }
 
     def _card_surface_of(self, card) -> str:
         """A card's touch surface: by the roles its buttons fill on the tiers
@@ -620,12 +644,16 @@ class _TouchEntriesMixin:
     def _back_target(self, screen: str) -> str:
         """Where a back/close from *screen* goes: the outputs list returns
         to the main page that opened it (self._outputs_return, recorded by
-        _open_outputs_locked()); every other screen to its policy row's
+        _open_outputs_locked()); the info page to the settings menu on the
+        tiers that have one; every other screen to its policy row's
         back_to. Lock-free plain reads."""
         if screen == "outputs":
             return self._outputs_return
         if screen == "pin":
             return self._pin_back_to()
+        if screen == "info" and self._settings_tier():
+            # Opened from the settings menu, which these tiers have.
+            return "settings"
         if screen == "info_value":
             view = self._info_value
             if view is not None and view.hint is not None:

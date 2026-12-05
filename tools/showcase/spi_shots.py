@@ -30,7 +30,12 @@ import dial_display_views as views  # noqa: E402
 from covers import render_cover  # noqa: E402
 from dial_display_image import load_logo  # noqa: E402
 from dial_display_profiles import get_profile, layout_context_for  # noqa: E402
-from dial_core_state import PIN_LENGTH  # noqa: E402
+from dial_core_state import PIN_LENGTH, UPDATE_CHECK_AVAILABLE, UPDATE_CHECK_CHECKING, UpdateCheck  # noqa: E402
+from dial_display_settings import (  # noqa: E402
+    SETTINGS_ROWS, restart_card, update_card, update_confirm_card)
+from dial_display_state import (  # noqa: E402
+    SETTINGS_RESTART, SETTINGS_UPDATE, SETTINGS_UPDATE_CONFIRM, SettingsCardState)
+from dial_settings_text import SETTINGS_TITLE  # noqa: E402
 from dial_layout_metrics import CONTENT_COMPACT, metrics_for  # noqa: E402
 from dial_pin_text import PIN_SPEAKER_INSTRUCTION, PIN_WRONG_NEW_TEXT  # noqa: E402
 from dial_touch_layout import list_layout_for  # noqa: E402
@@ -53,6 +58,10 @@ INFO_ROWS = (
     ("WiFi", "HomeNet"), ("Signal", "Strong"), ("IPv4", "192.168.1.42"),
     ("Dial name", "Lounge dial"), ("Firmware", "0.8.0"), ("Disk free", "21.4 GB"), ("SD health", "96%"),
 )
+
+# What the software update card reads on a showcase dial.
+_UPDATE_AVAILABLE = UpdateCheck(UPDATE_CHECK_AVAILABLE, "0.8.0", "0.8.1", "stable", 1.0)
+_UPDATE_CHECKING = UpdateCheck(UPDATE_CHECK_CHECKING, "0.8.0", "", "stable", 0.0)
 
 
 class _Cfg:
@@ -144,6 +153,23 @@ def speaker_pin(panel, digits="", line="", failed=False):
         line=line, failed=failed, ok_live=len(digits) == PIN_LENGTH)
     return panel.compositor.compose_pin(
         panel.width, panel.height, view, base=panel.artwork_base(BY_KEY["folk"]), **panel.kw())
+
+
+def settings_menu(panel):
+    """The settings menu (the round-button layouts only)."""
+    state = views.ListState(
+        rows=tuple((row.label, False) for row in SETTINGS_ROWS), title=SETTINGS_TITLE, plain_background=True,
+        row_mark=views.ROW_MARK_CHEVRON)
+    return panel.compositor.compose_list(panel.width, panel.height, state, **panel.kw())
+
+
+def settings_card(panel, build, step, check):
+    """A settings card (the round-button layouts only), as the dial builds it."""
+    card = build(SettingsCardState(step=step, note="", starting=False, opened_at=0.0), check)
+    view = views.WarningView(
+        title=card.title, message=card.message, detail=card.detail, severity=card.severity,
+        buttons=tuple(label for label, _ in card.buttons), actions=tuple(action for _, action in card.buttons))
+    return panel.compositor.compose_warning(panel.width, panel.height, view, **panel.kw())
 
 
 def equaliser(panel):
@@ -283,6 +309,12 @@ def screens(panel):
         out += [
             ("speaker-pin", speaker_pin(panel, digits="48")),
             ("speaker-pin-wrong", speaker_pin(panel, line=PIN_WRONG_NEW_TEXT, failed=True)),
+            ("settings", settings_menu(panel)),
+            ("software-update", settings_card(panel, update_card, SETTINGS_UPDATE, _UPDATE_AVAILABLE)),
+            ("software-update-checking", settings_card(panel, update_card, SETTINGS_UPDATE, _UPDATE_CHECKING)),
+            ("software-update-confirm", settings_card(
+                panel, update_confirm_card, SETTINGS_UPDATE_CONFIRM, _UPDATE_AVAILABLE)),
+            ("restart-confirm", settings_card(panel, restart_card, SETTINGS_RESTART, _UPDATE_AVAILABLE)),
         ]
     out += [
         ("repeat-enable", repeat_enable(panel)),

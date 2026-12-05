@@ -48,6 +48,8 @@ one concern:
   8. Snapshot fold and effects (dial_display_fold).
   9. Warnings, idle and sleep (dial_display_idle).
  10. The PIN keypad: the screen and the purposes it serves (dial_display_pin).
+ 11. The settings menu and its cards, on the tiers with round buttons
+     (dial_display_settings).
 
 The constants and small helpers those modules share with this one live in
 dial_display_support.
@@ -85,6 +87,7 @@ from dial_display_state import (
     OutputDetailState,
     PinScreenState,
     RestartingState,
+    SettingsCardState,
     WarningScreenState,
 )
 import dial_artwork
@@ -100,9 +103,11 @@ from dial_touch_surfaces import (
     SURFACE_PICKER,
     SURFACE_REPEAT,
     SURFACE_REPEAT_REPLAY,
+    SURFACE_CARD_ROLES,
     SURFACE_RESTARTING,
     SURFACE_PIN,
     SURFACE_SELECTOR,
+    SURFACE_SETTINGS,
 )
 from dial_touch_layout import TouchZone
 from dial_display_support import (
@@ -110,6 +115,7 @@ from dial_display_support import (
     DEFAULT_DISPLAY_REPLAY_LOGO_PATH,
     DISPLAY_IDLE_SLEEP_SECONDS,
     SELECTOR_TIMEOUT_SECONDS,
+    SETTINGS_CARD_TIMEOUT_SECONDS,
     RESTARTING_TIMEOUT_SECONDS,
     _HINT_OVER_DEFAULT,
     IDLE_KEEP,
@@ -124,6 +130,7 @@ from dial_display_loop import _RepaintLoopMixin
 from dial_display_screens import _ScreenOpenersMixin
 from dial_display_idle import _IdleMixin
 from dial_display_pin import _PinKeypadMixin
+from dial_display_settings import _SettingsMixin
 from dial_warnings import KIND_STATUS, WarningDescriptor
 
 # Names the manager's tests and tools read from this module, though its own
@@ -268,7 +275,7 @@ class _Timer(NamedTuple):
 # ---------------------------------------------------------------------------
 
 class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFoldMixin,
-                  _RepaintLoopMixin, _ScreenOpenersMixin, _IdleMixin, _PinKeypadMixin):
+                  _RepaintLoopMixin, _ScreenOpenersMixin, _IdleMixin, _PinKeypadMixin, _SettingsMixin):
     # ---------------------------------------------------------------------------
     # 1. Construction
     #
@@ -324,6 +331,10 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
         #   _pin_request, _pin_dismissed requests: plain writes from the touch thread and
         #                                the fold; the opener consumes _pin_request.
         #   _pin_shown                   repaint thread only.
+        #   _settings, _settings_card    the settings menu's and its cards' state: like the
+        #                                state attributes above.
+        #   _settings_card_request       a request: plain writes from the touch thread and the
+        #                                update start's worker; the cards' opener consumes it.
         #   _controls, _repeat_line      collaborators; their modules' tables say who
         #                                writes what.
         #   _get_info_rows               set once at startup by set_info_provider().
@@ -493,6 +504,11 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
         self._pin_request: "tuple[str, tuple[str, ...]] | None" = None
         self._pin_dismissed: "float | None" = None
         self._pin_shown = None
+        # The settings menu's state, the settings card's, and the card last
+        # asked for (see dial_display_settings).
+        self._settings: "ListScreenState | None" = None
+        self._settings_card: "SettingsCardState | None" = None
+        self._settings_card_request = None
         # The (zone, index) pressed on whichever screen shows: one channel for
         # every screen, resolved at compose time against that screen's geometry.
         # index is meaningful only for LIST_ROW.
@@ -874,6 +890,27 @@ SCREEN_POLICIES: dict[str, ScreenPolicy] = {
         inactivity_timeout_s=None, touch_extends_timeout=False,
         when_nothing_plays=IDLE_KEEP, defers_sleep=True,
         close_reveals_overlay=False, closes_on_focus_clear=True, back_to="output",
+        transient=True,
+    ),
+    # The settings menu (the tiers with round buttons), from the idle
+    # screen's settings button; its rows open the info page and the cards
+    # below.
+    "settings": ScreenPolicy(
+        state_attr="_settings", surface=(SURFACE_SETTINGS, False, False, False),
+        open=DialDisplay._open_settings_locked, paint=DialDisplay._display_list_locked, paged=True,
+        inactivity_timeout_s=SELECTOR_TIMEOUT_SECONDS, touch_extends_timeout=True,
+        when_nothing_plays=IDLE_KEEP, defers_sleep=True,
+        close_reveals_overlay=False, closes_on_focus_clear=False, back_to="main",
+    ),
+    # A settings card: software update, or a confirmation. Its X steps back
+    # (a card action, see dial_display_settings); its touch surface is the
+    # card for the roles its buttons fill (see touch_surface()).
+    "settings_card": ScreenPolicy(
+        state_attr="_settings_card", surface=(SURFACE_CARD_ROLES["c"], False, False, False),
+        open=DialDisplay._open_settings_card_locked, paint=DialDisplay._display_card_locked, paged=False,
+        inactivity_timeout_s=SETTINGS_CARD_TIMEOUT_SECONDS, touch_extends_timeout=True,
+        when_nothing_plays=IDLE_KEEP, defers_sleep=True,
+        close_reveals_overlay=False, closes_on_focus_clear=False, back_to="settings",
         transient=True,
     ),
     # The warnings card: reached from the bell, one entry at a time. Closed

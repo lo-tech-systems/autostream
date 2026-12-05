@@ -35,10 +35,10 @@ def _card_and_rows(width: int, metrics):
     return (card[0], card[1], card[2], rows[-1][3]), row_h, len(rows)
 
 
-def _strip(rows: tuple, metrics, plays: bool, width: int, row_h: int):
+def _strip(rows: tuple, metrics, mark: str, width: int, row_h: int):
     """Every row drawn top to bottom as (add, keep) uint16 arrays."""
     global _strip_memo
-    key = (rows, metrics.width, metrics.height, plays, width, row_h)
+    key = (rows, metrics.width, metrics.height, mark, width, row_h)
     memo = _strip_memo
     if memo is not None and memo[0] == key:
         return memo[1], memo[2]
@@ -49,7 +49,7 @@ def _strip(rows: tuple, metrics, plays: bool, width: int, row_h: int):
             rect = (0, i * row_h, width, (i + 1) * row_h)
             if len(row) > 1 and row[1]:
                 _over(img, rect, ROW_HIGHLIGHT_RGB, ROW_HIGHLIGHT_ALPHA)
-            _draw_row(img, metrics, rect, row, plays)
+            _draw_row(img, metrics, rect, row, mark)
         over.append(np.asarray(img, dtype=np.uint16))
     black, white = over
     add, keep = black, white - black
@@ -92,7 +92,7 @@ def scrolling_frame(state, metrics, ground, list_frame, compose) -> "Image.Image
     if len(rows) <= per:
         return None
     image, behind, mask = _static(state, metrics, ground, card, per, list_frame, compose)
-    add, keep = _strip(rows, metrics, state.row_plays, card[2] - card[0], row_h)
+    add, keep = _strip(rows, metrics, state.row_mark, card[2] - card[0], row_h)
     height = card[3] - card[1]
     offset = min(max(0, round(state.scroll.pos * row_h)), add.shape[0] - height)
     window = add[offset:offset + height] + keep[offset:offset + height] * behind // 255

@@ -40,6 +40,9 @@ SURFACE_REPEAT_REPLAY = "repeat_replay"
 # tap on a row lands in no zone; on the compact tier the rows ARE tappable,
 # opening the field's own value view below.
 SURFACE_INFO = "info"
+# The settings menu (the tiers with round buttons): held like every other
+# list surface, on the list geometry, its rows tappable.
+SURFACE_SETTINGS = "settings"
 # The compact info page's own drill-in — a tapped field's own full-screen
 # value. Held like every other list surface; its geometry (GEOMETRY_INFO_
 # VALUE) is a single whole-panel LIST_BACK entry, so any press anywhere

@@ -215,7 +215,7 @@ def list_frame(state: ListState, width: int, height: int, metrics: LayoutMetrics
     )
     return Frame(
         background=BG_BASE if ground is not None else BG_CHASSIS,
-        body=Body(BODY_LIST_CARD, rows=state.rows, title=state.title or "", plays=state.row_plays,
+        body=Body(BODY_LIST_CARD, rows=state.rows, title=state.title or "", mark=state.row_mark,
                   pressed_index=index if zone == TouchZone.LIST_ROW else None,
                   card_alpha=card_alpha if ground is not None else None),
         buttons=buttons_for(specs, zone, index),

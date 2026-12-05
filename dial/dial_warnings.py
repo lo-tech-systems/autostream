@@ -24,6 +24,14 @@ from dataclasses import dataclass
 ACTION_CLOSE = "close"
 ACTION_NEXT = "next"
 ACTION_RESTART = "restart"
+# The settings menu's cards (the tiers with round buttons). Back steps the
+# card back (a confirmation to the card it asked from, a card to the menu)
+# and is drawn as the round X; Check asks the core for an update check;
+# Update asks for confirmation; Update now starts the update.
+ACTION_BACK = "back"
+ACTION_CHECK = "check"
+ACTION_UPDATE = "update"
+ACTION_UPDATE_NOW = "update_now"
 
 # The two kinds of descriptor. A warning is a condition a person may want to
 # know about and can set aside; a status is what the dial is doing right now

@@ -31,6 +31,8 @@ from dial_display_views import (
     OutputViewState,
     OverlayState,
     PICKER_TITLE,
+    ROW_MARK_NONE,
+    ROW_MARK_PLAY,
     RepeatViewState,
     SELECTOR_TITLE,
     WarningView,
@@ -340,6 +342,8 @@ class _PaintersMixin:
             list_state = self._build_outputs_list_state_locked(metrics.width, metrics.height, metrics=metrics)
         elif self._screen == "info":
             list_state = self._build_info_list_state_locked(metrics.width, metrics.height, metrics=metrics)
+        elif self._screen == "settings":
+            list_state = self._build_settings_list_state_locked(metrics)
         else:
             screen = self._screen if self._screen in _ROW_LISTS else "selector"
             list_state = self._build_row_list_state_locked(screen, metrics.width, metrics.height, metrics=metrics)
@@ -370,7 +374,8 @@ class _PaintersMixin:
         )
         # The header's title; the replay picker's rows each open a replay.
         title = PICKER_TITLE if screen == "picker" else SELECTOR_TITLE
-        return dataclasses.replace(list_state, title=title, row_plays=screen == "picker")
+        return dataclasses.replace(list_state, title=title,
+                                   row_mark=ROW_MARK_PLAY if screen == "picker" else ROW_MARK_NONE)
 
     def _build_info_list_state_locked(self, width: int, height: int, metrics: "LayoutMetrics | None" = None) -> ListState:
         """Build the compositor's ListState for the info page's current page: read-only rows, all
@@ -461,16 +466,17 @@ class _PaintersMixin:
         self._paint_locked(self._compositor.compose_info_value, after=(view,))
 
     def _display_card_locked(self) -> None:
-        """Compose and push the card on screen (the warnings page, or a status page) on a flat
-        chassis fill (the base image is not shown). Text comes from the live bell or the status
-        descriptor and its latest reading, so a fresh reading shows on the next repaint. A card
-        whose entries have all cleared, or whose status has ended, closes the page instead.
-        Bypasses _display_locked(). Caller holds self._lock."""
+        """Compose and push the card on screen (the warnings page, a status page or a settings
+        card) on a flat chassis fill (the base image is not shown). Text comes from the live bell,
+        the status descriptor and its latest reading, or the settings card and the core's update
+        check, so a fresh reading shows on the next repaint. A card whose entries have all cleared,
+        or whose status has ended, closes the page instead. Bypasses _display_locked(). Caller
+        holds self._lock."""
         if self._screen == "warnings":
             page, card = self._warnings_card(self._bell())
             self._warnings_page = page.painted() if page is not None else None
         else:
-            card = self._status_card()
+            card = self._screen_card()
         if card is None:
             self._screen_request = self._policy_of(self._screen).back_to
             self._overlay_signal.set()

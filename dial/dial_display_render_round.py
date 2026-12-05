@@ -21,6 +21,7 @@ from PIL import Image, ImageDraw
 import dial_button_layout as bl
 from dial_display_draw import (
     GLYPH_BELL,
+    GLYPH_CHEVRON,
     GLYPH_SWITCH,
     SWITCH_ASPECT,
     _draw_glyph,
@@ -56,6 +57,8 @@ from dial_display_views import (
     NEEDS_UPDATE_TEXT,
     NOT_AUTHORISED_TEXT,
     PLAY_GLYPH,
+    ROW_MARK_CHEVRON,
+    ROW_MARK_PLAY,
     Body,
 )
 from dial_layout_metrics import LayoutMetrics
@@ -69,6 +72,12 @@ _CARD_RADIUS = 10
 _ROW_INSET = 12
 _PLAY_HALF = 7
 _DOT_R = 3
+# A row's chevron: its size, its centre's inset from the row's right, the
+# room it takes from the label, and its opacity (reference px).
+_CHEVRON_SIZE = 14
+_CHEVRON_RIGHT = 14
+_CHEVRON_ROOM = 30
+_CHEVRON_ALPHA = 0.6
 # Text a dimmed (not authorised, needs an update) row draws in.
 _DIM_ROW_RGB = (96, 96, 100)
 _UNAVAILABLE = (NOT_AUTHORISED_TEXT, NEEDS_UPDATE_TEXT)
@@ -169,10 +178,31 @@ def _draw_play_mark(img: Image.Image, cx: float, cy: float, half: int) -> None:
     img.paste(Image.alpha_composite(region, tile).convert("RGB"), (x0, y0))
 
 
-def _draw_row(img, metrics: LayoutMetrics, rect, row: tuple, play: bool) -> None:
-    """One row: the label at the left; at the right a play mark (the
-    playing appliance, or every row of a list whose rows start something
-    playing), a value in secondary grey (smaller for an unavailable
+def _play_row_mark(img, metrics: LayoutMetrics, x1: int, cy: float) -> int:
+    """The play mark at a row's right; returns where the row's text must end."""
+    _draw_play_mark(img, x1 - bl.px(metrics, 18), cy, bl.px(metrics, _PLAY_HALF))
+    return x1 - bl.px(metrics, 34)
+
+
+def _chevron_row_mark(img, metrics: LayoutMetrics, x1: int, cy: float) -> int:
+    """A quiet right chevron at a row's right (the row opens a page);
+    returns where the row's text must end."""
+    half = bl.px(metrics, _CHEVRON_SIZE) / 2
+    cx = x1 - bl.px(metrics, _CHEVRON_RIGHT)
+    _draw_glyph(img, (round(cx - half), round(cy - half), round(cx + half), round(cy + half)), GLYPH_CHEVRON,
+                "right", True, supersample=metrics.supersample, alpha=_CHEVRON_ALPHA)
+    return x1 - bl.px(metrics, _CHEVRON_ROOM)
+
+
+# What each row mark (ListState.row_mark) draws at a row's right.
+_ROW_MARKS = {ROW_MARK_PLAY: _play_row_mark, ROW_MARK_CHEVRON: _chevron_row_mark}
+
+
+def _draw_row(img, metrics: LayoutMetrics, rect, row: tuple, row_mark: str) -> None:
+    """One row: the label at the left; at the right the list's row mark (a
+    play mark on every row of a list whose rows start something playing, a
+    chevron on one whose rows open a page), the playing appliance's play
+    mark, or a value in secondary grey (smaller for an unavailable
     appliance's reason); the default speaker's dot right after its label."""
     draw = ImageDraw.Draw(img)
     font = _load_font(metrics.font_body)
@@ -185,9 +215,10 @@ def _draw_row(img, metrics: LayoutMetrics, rect, row: tuple, play: bool) -> None
     inset = bl.px(metrics, _ROW_INSET)
     right = x1 - inset
     unavailable = secondary in _UNAVAILABLE
-    if play:
-        _draw_play_mark(img, x1 - bl.px(metrics, 18), cy, bl.px(metrics, _PLAY_HALF))
-        right = x1 - bl.px(metrics, 34)
+    draw_mark = _ROW_MARKS.get(row_mark)
+    if draw_mark is not None:
+        right = draw_mark(img, metrics, x1, cy)
+        draw = ImageDraw.Draw(img)
     if secondary is PLAY_GLYPH:
         _draw_play_mark(img, x1 - bl.px(metrics, 18), cy, bl.px(metrics, _PLAY_HALF))
         draw = ImageDraw.Draw(img)
@@ -228,7 +259,7 @@ def _body_list_card(img: Image.Image, metrics: LayoutMetrics, body: Body) -> Non
         y = rows[i][1]
         draw.line([(card[0] + inset, y), (card[2] - 1, y)], fill=CARD_SEPARATOR_RGB, width=1)
     for i, row in enumerate(body.rows[:count]):
-        _draw_row(img, metrics, rows[i], row, body.plays)
+        _draw_row(img, metrics, rows[i], row, body.mark)
 
 
 def _body_message_card(img: Image.Image, metrics: LayoutMetrics, body: Body) -> None:

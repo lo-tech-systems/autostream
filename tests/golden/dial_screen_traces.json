@@ -89419,7 +89419,7 @@
       "reporting_appliance_id": null,
       "restarting_open": false,
       "screen": "info",
-      "screen_request": "main",
+      "screen_request": "settings",
       "selector": {
         "first": 0,
         "opened_at": 0.0,
@@ -89455,7 +89455,11 @@
         ]
       ],
       "idle_started": true,
-      "info": null,
+      "info": {
+        "first": 1,
+        "opened_at": 1000.0,
+        "rows": 7
+      },
       "manual_focus_id": null,
       "network": null,
       "now_playing": null,
@@ -89464,19 +89468,27 @@
       "outputs_optimistic": null,
       "page_request": 0,
       "persistent_overlay_shown": false,
-      "picker": null,
+      "picker": {
+        "first": 0,
+        "opened_at": 0.0,
+        "rows": 0
+      },
       "pressed": null,
       "repeat_appliance_id": null,
       "repeat_close_reveal": false,
       "reporting_appliance_id": null,
       "restarting_open": false,
-      "screen": "main",
+      "screen": "settings",
       "screen_request": null,
-      "selector": null,
+      "selector": {
+        "first": 0,
+        "opened_at": 0.0,
+        "rows": 0
+      },
       "showing": "logo",
       "source_artwork_url": "",
       "touch_surface": [
-        "idle",
+        "settings",
         false,
         false,
         false,

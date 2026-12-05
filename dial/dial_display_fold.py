@@ -194,8 +194,8 @@ class _SnapshotFoldMixin:
             self._screen_request = None
 
     def _follow_screen_data(self, prev, new) -> None:
-        """What a change in the core's outputs, EQ or repeat state means for the pages showing
-        them: a repaint when one is up, the outputs list clamped to the rows it still has,
+        """What a change in the core's outputs, EQ, repeat state or update check means for the
+        pages showing them: a repaint when one is up, the outputs list clamped to the rows it still has,
         and the per-output page sent back to the list when its output has gone. The repeat page
         repaints when its appliance's record changes what it draws, such as Armed after a tap,
         which the appliance confirms in a later push. Runs on the repaint thread (or whoever drives
@@ -229,6 +229,9 @@ class _SnapshotFoldMixin:
             # the keypad shows each outcome of the request it answers
             self._overlay_signal.set()
         if new.eq != prev.eq and self._eq is not None:
+            self._overlay_signal.set()
+        if new.update_check != prev.update_check and self._screen == "settings_card":
+            # The software update card shows each step of the check.
             self._overlay_signal.set()
         screen = self._repeat_screen
         if self._screen == "repeat" and screen is not None:

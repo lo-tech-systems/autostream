@@ -23,6 +23,7 @@ ALLOWED = {
     "dial_pin_guard": set(),
     "dial_admin": set(),
     "dial_update": {"dial_admin"},
+    "dial_settings_text": set(),
     "dial_eq_model": {"autostream_eq_bands", "dial_values"},
     "dial_touch_surfaces": set(),
     "dial_touch_zones": set(),
@@ -133,6 +134,7 @@ MANAGER_PARTS = {
     "dial_display_screens": {"dial_display_support"},
     "dial_display_idle": {"dial_display_support"},
     "dial_display_pin": {"dial_display_support"},
+    "dial_display_settings": {"dial_display_support"},
 }
 
 

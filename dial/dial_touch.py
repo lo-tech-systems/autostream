@@ -109,7 +109,7 @@ from dial_touch_filter import FIRST_REPEAT_S, REPEAT_INTERVAL_S, TouchEventType
 from dial_touch_surfaces import (
     SURFACE_CARD1, SURFACE_CARD2, SURFACE_CARD3, SURFACE_CARD_ROLES, SURFACE_EQ, SURFACE_HELD, SURFACE_HIDDEN, SURFACE_IDLE,
     SURFACE_INFO, SURFACE_INFO_VALUE, SURFACE_OUTPUT, SURFACE_OUTPUTS, SURFACE_PICKER, SURFACE_PIN,
-    SURFACE_REPEAT, SURFACE_REPEAT_REPLAY, SURFACE_RESTARTING, SURFACE_SELECTOR, SURFACE_UPDATE,
+    SURFACE_REPEAT, SURFACE_REPEAT_REPLAY, SURFACE_RESTARTING, SURFACE_SELECTOR, SURFACE_SETTINGS, SURFACE_UPDATE,
 )
 from dial_layout_metrics import LayoutMetrics
 from dial_touch_layout import (
@@ -213,6 +213,7 @@ _GEOMETRY_FOR_SURFACE = {
     SURFACE_OUTPUTS: GEOMETRY_LIST,
     SURFACE_OUTPUT: GEOMETRY_OUTPUT,
     SURFACE_INFO: GEOMETRY_INFO,
+    SURFACE_SETTINGS: GEOMETRY_LIST,
     SURFACE_INFO_VALUE: GEOMETRY_INFO_VALUE,
     SURFACE_EQ: GEOMETRY_EQ,
     SURFACE_CARD1: GEOMETRY_CARD1,
@@ -444,6 +445,8 @@ class TouchStateMachine:
         use the GEOMETRY_INFO table (the list table with every row entry
         removed off the compact tier; unchanged, rows tappable, on it),
         held like the selector.
+        SURFACE_SETTINGS: the settings menu; same LIST hit-test and held
+        behaviour as SURFACE_SELECTOR.
         SURFACE_INFO_VALUE: the compact info page's own drill-in; hit-tests
         use the GEOMETRY_INFO_VALUE table (a single whole-panel LIST_BACK
         entry), held like the selector.

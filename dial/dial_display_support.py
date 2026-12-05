@@ -24,6 +24,9 @@ DISPLAY_IDLE_SLEEP_SECONDS = 5 * 60
 # picker uses the same timeout; the repeat screen has none of its own — see
 # _check_secondary_timeout.
 SELECTOR_TIMEOUT_SECONDS = 18
+# A settings card waits longer: an update check can take half a minute, and
+# its outcome should still be on screen when it lands.
+SETTINGS_CARD_TIMEOUT_SECONDS = 60
 
 # The page-dots cycle order — see cycle_pages(). "main" is always available
 # (the fallback every cycle lands on); "repeat" and "eq" are skipped when

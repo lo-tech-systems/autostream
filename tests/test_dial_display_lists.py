@@ -1036,10 +1036,10 @@ class TestPickerSurvivesIdle:
 # ---------------------------------------------------------------------------
 
 class TestScreenPolicyTable:
-    def test_table_has_exactly_the_fourteen_screens(self):
+    def test_table_has_exactly_the_sixteen_screens(self):
         assert set(SCREEN_POLICIES) == {
             "main", "selector", "picker", "info", "info_value", "repeat", "eq", "outputs", "output",
-            "warnings", "restarting", "update", "update_result", "pin",
+            "warnings", "restarting", "update", "update_result", "pin", "settings", "settings_card",
         }
 
     def test_restarting_row(self):
@@ -1099,9 +1099,9 @@ class TestScreenPolicyTable:
         for policy in SCREEN_POLICIES.values():
             assert policy.back_to in SCREEN_POLICIES
 
-    def test_exactly_selector_picker_info_and_outputs_are_paged(self):
+    def test_exactly_the_lists_are_paged(self):
         paged = {name for name, policy in SCREEN_POLICIES.items() if policy.paged}
-        assert paged == {"selector", "picker", "info", "outputs"}
+        assert paged == {"selector", "picker", "info", "outputs", "settings"}
 
     def test_picker_touch_extends_timeout_is_pinned_true(self):
         # Touch activity extends every list screen's clock — the picker's

@@ -202,14 +202,21 @@ class ListState:
     title: str | None = None
     plain_background: bool = False
     # The tiers with round buttons: the header's title is `title` on every
-    # list, and row_plays marks a list whose rows each start something
-    # playing (the replay picker), drawn with the orange play mark at the
-    # right.
-    row_plays: bool = False
+    # list, and row_mark is what every row carries at its right (ROW_MARK_*):
+    # the orange play mark on a list whose rows each start something playing
+    # (the replay picker), a chevron on one whose rows each open a page (the
+    # settings menu), or nothing.
+    row_mark: str = ""
     # While the list slides after an up or down tap (the tiers whose lists
     # scroll): every row of the list and where it is drawn; None when it is
     # settled and `rows` are the ones on screen.
     scroll: "ListScrollView | None" = None
+
+
+# What every row of a round-tier list carries at its right (ListState.row_mark).
+ROW_MARK_NONE = ""
+ROW_MARK_PLAY = "play"
+ROW_MARK_CHEVRON = "chevron"
 
 
 @dataclass(frozen=True)
@@ -539,7 +546,7 @@ class Body:
     source: str = ""               # BODY_WARNING: the band above the title; non-empty fits the text to the rest of the row
     severity: str = ""             # BODY_WARNING: colours the rule under the source band
     detail: str = ""               # BODY_WARNING: the reason under the message, drawn only where it fits whole
-    plays: bool = False            # BODY_LIST_CARD: every row starts something playing (a play mark at its right)
+    mark: str = ""                 # BODY_LIST_CARD: what every row carries at its right (ROW_MARK_*)
     pressed_index: "int | None" = None  # BODY_LIST_CARD: the row under the finger, washed inside the card
     card_roles: str = ""           # BODY_CARD: the roles its buttons fill (close, next, action; see dial_warning_page)
     card_alpha: "int | None" = None  # BODY_LIST_CARD: over the artwork, the card's opacity (0..255); None: solid

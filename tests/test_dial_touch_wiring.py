@@ -350,7 +350,7 @@ class TestBuildTouchSourceWiring:
         pytest.param("BAND_BELL", None, "open_warnings", None, id="band_bell_opens_the_warnings_card"),
         pytest.param("DOTS_BELL", None, "open_warnings", None, id="dots_bell_opens_the_warnings_card"),
         pytest.param("ARTWORK_BELL", None, "open_warnings", None, id="artwork_bell_opens_the_warnings_card"),
-        pytest.param("IDLE_SETTINGS", None, "open_info", None, id="idle_wifi_opens_the_info_page"),
+        pytest.param("IDLE_SETTINGS", None, "open_settings", None, id="idle_settings_opens_the_settings"),
         pytest.param("OUTPUTS", None, "open_outputs", None, id="outputs_opens_the_outputs_list"),
         pytest.param("OUTPUT_BACK", None, "close_list", None, id="output_back_closes_the_list_screen"),
         pytest.param("OUTPUT_TOGGLE", None, "output_toggle_tap", None, id="output_toggle_taps_the_output"),

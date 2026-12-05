@@ -66,6 +66,8 @@ Every module in `dial/` is listed, in groups.
 | `dial_display_screens.py` | `DialDisplay`'s request folding and screen openers (a mixin). |
 | `dial_display_idle.py` | `DialDisplay`'s warnings, idle and sleep (a mixin). |
 | `dial_display_pin.py` | `DialDisplay`'s PIN keypad: the one keypad screen, its taps, opener, painter and timer, and the table of purposes it serves (a speaker's PIN) (a mixin). |
+| `dial_display_settings.py` | `DialDisplay`'s settings menu on the round-button screens: the table of menu rows (each a label and what it opens), the software update and restart cards as a table of steps, their openers and the update start's short-lived thread (a mixin). |
+| `dial_settings_text.py` | The words of the settings menu and its cards: the rows, the update card's lines for each state of the update check, the confirmations and the refused-start lines. Pure data. |
 | `dial_display_support.py` | The constants and small helpers the manager and its mixins share. |
 | `dial_display_state.py` | The display's own screen records (one per secondary screen) and the pure maps from core rows to list rows and hints. |
 | `dial_display_controls.py` | `ControlsReveal`: the controls windows and the reveal slide. |

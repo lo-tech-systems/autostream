@@ -27,7 +27,9 @@ from dial_display_draw import (  # noqa: E402
     GLYPH_WIFI,
     _glyph_tile,
 )
-from dial_display_views import SHAPE_CAPSULE, SHAPE_CIRCLE, Button, ButtonFace  # noqa: E402
+from dial_display_views import (  # noqa: E402
+    ROW_MARK_CHEVRON, ROW_MARK_PLAY, SHAPE_CAPSULE, SHAPE_CIRCLE, Button, ButtonFace,
+)
 from dial_layout_metrics import metrics_for  # noqa: E402
 from dial_touch_layout import layout_for  # noqa: E402
 
@@ -342,11 +344,27 @@ class TestTheRoundList:
     def test_the_replay_picker_rows_carry_the_accent_play_mark(self):
         _, _, rows = bl.list_rows(320, RICH)
         state = (("Turntable", False, "18:42"),)
-        marked = self._list(rows=state, row_plays=True)
+        marked = self._list(rows=state, row_mark=ROW_MARK_PLAY)
         plain = self._list(rows=state)
         mark = (rows[0][2] - 30, rows[0][1], rows[0][2], rows[0][3])
         assert any(r > 200 and 80 < g < 140 and b < 80 for r, g, b in marked.crop(mark).getdata())
         assert not any(r > 200 and 80 < g < 140 and b < 80 for r, g, b in plain.crop(mark).getdata())
+
+    def test_the_settings_rows_carry_a_quiet_chevron_and_no_play_mark(self):
+        _, _, rows = bl.list_rows(320, RICH)
+        state = (("Software update", False),)
+        marked = self._list(rows=state, row_mark=ROW_MARK_CHEVRON, plain_background=True)
+        plain = self._list(rows=state, plain_background=True)
+        x1 = rows[0][2]
+        mark = (x1 - 22, rows[0][1], x1 - 6, rows[0][3])
+        lit = [max(p) for p in marked.crop(mark).getdata()]
+        assert max(lit) > max(max(p) for p in plain.crop(mark).getdata()) + 60
+        # Drawn at 0.6 opacity: never the full glyph white, and never orange.
+        assert max(lit) < 235
+        assert not any(r > 200 and 80 < g < 140 and b < 80 for r, g, b in marked.crop(mark).getdata())
+        # The rest of the row is untouched by the mark.
+        rest = (rows[0][0], rows[0][1], x1 - 30, rows[0][3])
+        assert marked.crop(rest).tobytes() == plain.crop(rest).tobytes()
 
     def test_a_pressed_row_lights_inside_the_card_only(self):
         from dial_touch_layout import TouchZone

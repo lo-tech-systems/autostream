@@ -185,6 +185,25 @@ class RestartingState:
     opened_at: float
 
 
+# The settings menu's cards (the tiers with round buttons), by step: the
+# software update card, its confirmation, and the restart's confirmation.
+SETTINGS_UPDATE = "update"
+SETTINGS_UPDATE_CONFIRM = "update_confirm"
+SETTINGS_RESTART = "restart"
+
+
+@dataclass(frozen=True)
+class SettingsCardState:
+    """A settings card on screen: its step (SETTINGS_*), the line a refused
+    update start left ("" for none), whether an update start is on its way
+    (the card then offers no button), and the clock. Its text is read at
+    paint time, the update card's from the core's update check."""
+    step: str
+    note: str
+    starting: bool
+    opened_at: float
+
+
 # ---------------------------------------------------------------------------
 # List position (shared by every list screen, which move the same way over
 # different row types). A list shows rows_per_page rows from its first one.
