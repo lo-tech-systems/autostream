@@ -72,8 +72,10 @@ class FakeServer:
         self.window_start_result = None
         self.window_stop_result = None
         self.pair_result = None
-        self.configure_result = True
-        self.configured_with: int | None = None
+        self.configure_result = None
+        self.configured_with: dict | None = None
+        self.set_log_level_result = True
+        self.log_level_set: str | None = None
         self._status = {
             "adapter_present": True,
             "paired": None,
@@ -112,9 +114,13 @@ class FakeServer:
     def forget(self) -> None:
         self.forget_called = True
 
-    def configure(self, buffer_ms: int) -> bool:
-        self.configured_with = buffer_ms
+    def configure(self, changes: dict):
+        self.configured_with = changes
         return self.configure_result
+
+    def set_log_level(self, level: str) -> bool:
+        self.log_level_set = level
+        return self.set_log_level_result
 
 
 # ---------------------------------------------------------------------------
@@ -140,7 +146,40 @@ class TestDispatchStatus:
             "version": "0.5.2",
             "window_state": "idle",
             "held": None,
+            "always_discoverable": False,
+            "log_level": "info",
+            "feed": "idle",
+            "level_ms": None,
+            "target_ms": None,
+            "backlog_ms": 0,
+            "stalls": 0,
+            "underruns": 0,
+            "open_xruns": 0,
+            "capture_overruns": 0,
+            "backlog_skips": 0,
+            "stalled_for_ms": None,
+            "servo": "off",
+            "servo_ppm": 0.0,
+            "source_ppm": None,
+            "rate_shift": None,
+            "servo_disabled_reason": None,
+            "pump_error": None,
         }
+
+    def test_status_pump_and_option_fields_pass_through(self):
+        srv = FakeServer()
+        srv._status.update({
+            "always_discoverable": True, "log_level": "debug", "feed": "audio",
+            "level_ms": 201, "target_ms": 200, "stalls": 3, "underruns": 1,
+            "servo": "tracking", "servo_ppm": 41.5, "source_ppm": 40.2, "rate_shift": 99996,
+            "servo_disabled_reason": {"u": 500.0, "error_slope_frames_per_s": 4.4},
+            "pump_error": "python3-alsaaudio lacks PCM.state()",
+        })
+        r = dispatch(_req({"cmd": "status"}), srv)
+        for key, value in srv._status.items():
+            if key in r:
+                assert r[key] == value, key
+        assert r["always_discoverable"] is True and r["servo"] == "tracking"
 
     def test_status_window_state_and_held_passthrough(self):
         srv = FakeServer()
@@ -189,7 +228,7 @@ class TestDispatchStatus:
         srv = FakeServer()
         del srv._status["version"]
         r = dispatch(_req({"cmd": "status"}), srv)
-        assert r["version"] == "0.6.0"
+        assert r["version"] == "0.7.0"
 
     def test_status_adapter_blocked_passthrough(self):
         srv = FakeServer()
@@ -316,7 +355,40 @@ class TestDispatchConfigure:
         srv = FakeServer()
         r = dispatch(_req({"cmd": "configure", "buffer_ms": 300}), srv)
         assert r == {"ok": True}
-        assert srv.configured_with == 300
+        assert srv.configured_with == {"buffer_ms": 300}
+
+    def test_configure_always_discoverable_alone(self):
+        srv = FakeServer()
+        r = dispatch(_req({"cmd": "configure", "always_discoverable": True}), srv)
+        assert r == {"ok": True}
+        assert srv.configured_with == {"always_discoverable": True}
+
+    def test_configure_both_keys_together(self):
+        srv = FakeServer()
+        r = dispatch(_req({"cmd": "configure", "buffer_ms": 250,
+                           "always_discoverable": False}), srv)
+        assert r == {"ok": True}
+        assert srv.configured_with == {"buffer_ms": 250, "always_discoverable": False}
+
+    @pytest.mark.parametrize("value", [1, 0, "true", None])
+    def test_configure_rejects_a_non_bool_flag(self, value):
+        srv = FakeServer()
+        r = dispatch(_req({"cmd": "configure", "always_discoverable": value}), srv)
+        assert r == {"ok": False, "error": "invalid_always_discoverable"}
+        assert srv.configured_with is None
+
+    def test_configure_reports_the_first_bad_key(self):
+        srv = FakeServer()
+        r = dispatch(_req({"cmd": "configure", "buffer_ms": "x",
+                           "always_discoverable": 1}), srv)
+        assert r == {"ok": False, "error": "invalid_buffer_ms"}
+
+    def test_configure_server_error_string_is_passed_through(self):
+        srv = FakeServer()
+        srv.configure_result = "invalid_request"
+        r = dispatch(_req({"cmd": "configure"}), srv)
+        assert r == {"ok": False, "error": "invalid_request"}
+        assert srv.configured_with == {}
 
     def test_configure_rejects_non_int(self):
         srv = FakeServer()
@@ -331,22 +403,43 @@ class TestDispatchConfigure:
         assert r == {"ok": False, "error": "invalid_buffer_ms"}
         assert srv.configured_with is None
 
-    def test_configure_missing_buffer_ms_rejected(self):
-        r = dispatch(_req({"cmd": "configure"}), FakeServer())
-        assert r == {"ok": False, "error": "invalid_buffer_ms"}
-
     def test_configure_out_of_range_rejected_by_server(self):
         """The int/type-shape check passes; server.configure()'s own range
         validation (100..500) is what rejects it — same pinned error string
         regardless of which layer caught the problem."""
         srv = FakeServer()
-        srv.configure_result = False
+        srv.configure_result = "invalid_buffer_ms"
         r = dispatch(_req({"cmd": "configure", "buffer_ms": 9999}), srv)
         assert r == {"ok": False, "error": "invalid_buffer_ms"}
-        assert srv.configured_with == 9999  # server.configure() was still called
+        assert srv.configured_with == {"buffer_ms": 9999}  # server.configure() was still called
 
     def test_configure_unexpected_field_rejected(self):
         r = dispatch(_req({"cmd": "configure", "buffer_ms": 200, "extra": 1}), FakeServer())
+        assert r == {"ok": False, "error": "unexpected_field"}
+
+
+class TestDispatchSetLogLevel:
+    @pytest.mark.parametrize("level", ["debug", "info", "warning", "error"])
+    def test_known_levels(self, level):
+        srv = FakeServer()
+        assert dispatch(_req({"cmd": "set_log_level", "level": level}), srv) == {"ok": True}
+        assert srv.log_level_set == level
+
+    @pytest.mark.parametrize("level", ["spam", "DEBUG", "", 10, None])
+    def test_unknown_levels_are_refused(self, level):
+        srv = FakeServer()
+        r = dispatch(_req({"cmd": "set_log_level", "level": level}), srv)
+        assert r == {"ok": False, "error": "invalid_level"}
+        assert srv.log_level_set is None
+
+    def test_server_refusal(self):
+        srv = FakeServer()
+        srv.set_log_level_result = False
+        r = dispatch(_req({"cmd": "set_log_level", "level": "info"}), srv)
+        assert r == {"ok": False, "error": "invalid_level"}
+
+    def test_unexpected_field(self):
+        r = dispatch(_req({"cmd": "set_log_level", "level": "info", "x": 1}), FakeServer())
         assert r == {"ok": False, "error": "unexpected_field"}
 
 
@@ -441,6 +534,7 @@ def _make_server(tmpdir: str) -> BluetoothControlServer:
         pair=fake.pair,
         forget=fake.forget,
         configure=fake.configure,
+        set_log_level=fake.set_log_level,
         bridge=fake.bridge,
         socket_path=os.path.join(tmpdir, "bluetooth.sock"),
     )

@@ -13,6 +13,7 @@ synchronously by default, so outcomes here are straight-line calls.
 from __future__ import annotations
 
 import json
+import logging
 import re
 import sys
 from pathlib import Path
@@ -141,6 +142,7 @@ class FakePump:
         self.stopped = False
         self.negotiated_rate: int | None = None
         self.locked_out = False
+        self.pump_status = {"feed": "idle", "stalls": 0, "servo": "off", "pump_error": None}
 
     def set_active_source(self, capture_device, rate=None) -> None:
         self.sets.append(capture_device)
@@ -169,6 +171,9 @@ class FakePump:
 
     def set_buffer_ms(self, buffer_ms: int) -> None:
         self.buffer_ms_set.append(buffer_ms)
+
+    def status(self) -> dict:
+        return dict(self.pump_status)
 
     def stop(self) -> None:
         self.stopped = True
@@ -511,7 +516,8 @@ class TestLinkStateAndStatus:
         status = machine.get_status()
         assert set(status) == {
             "adapter_present", "paired", "link", "streaming", "scanning",
-            "buffer_ms", "adapter_kind", "window_state", "held",
+            "buffer_ms", "adapter_kind", "window_state", "held", "always_discoverable",
+            "log_level",
         }
         assert status["paired"] is None
         assert status["scanning"] is False
@@ -561,21 +567,21 @@ class TestBufferConfiguration:
         machine, _, _ = _make_machine(tmp_path)
         assert machine.get_buffer_ms() == svc.DEFAULT_BUFFER_MS
 
-    @pytest.mark.parametrize("value,ok", [
-        (svc.MIN_BUFFER_MS, True), (svc.MAX_BUFFER_MS, True),
-        (svc.MIN_BUFFER_MS - 1, False), (svc.MAX_BUFFER_MS + 1, False),
-        (200.0, False), ("200", False), (True, False),
+    @pytest.mark.parametrize("value,error", [
+        (svc.MIN_BUFFER_MS, None), (svc.MAX_BUFFER_MS, None),
+        (svc.MIN_BUFFER_MS - 1, "invalid_buffer_ms"), (svc.MAX_BUFFER_MS + 1, "invalid_buffer_ms"),
+        (200.0, "invalid_buffer_ms"), ("200", "invalid_buffer_ms"), (True, "invalid_buffer_ms"),
     ])
-    def test_set_buffer_ms_validation(self, tmp_path, value, ok):
+    def test_buffer_ms_validation(self, tmp_path, value, error):
         machine, _, _ = _make_machine(tmp_path)
-        assert machine.set_buffer_ms(value) is ok
+        assert machine.configure({"buffer_ms": value}) == error
 
-    def test_set_buffer_ms_persists_and_fires_callback(self, tmp_path):
+    def test_buffer_ms_persists_and_fires_callback(self, tmp_path):
         machine, _, _ = _make_machine(tmp_path)
         seen = []
         machine.set_buffer_change_callback(seen.append)
-        assert machine.set_buffer_ms(9999) is False
-        assert machine.set_buffer_ms(350) is True
+        assert machine.configure({"buffer_ms": 9999}) == "invalid_buffer_ms"
+        assert machine.configure({"buffer_ms": 350}) is None
         assert seen == [350]
         machine2, _, _ = _make_machine(tmp_path)
         assert machine2.get_buffer_ms() == 350
@@ -585,16 +591,130 @@ class TestBufferConfiguration:
         machine, _, _ = _make_machine(tmp_path)
         assert machine.get_buffer_ms() == svc.DEFAULT_BUFFER_MS
         assert machine.trusted_mac() == MAC_A
-        (tmp_path / "bluetooth.json").write_text('{"buffer_ms": 99999}', encoding="utf-8")
+        (tmp_path / "bluetooth.json").write_text(
+            '{"buffer_ms": 99999, "always_discoverable": "yes"}', encoding="utf-8")
         machine, _, _ = _make_machine(tmp_path)
         assert machine.get_buffer_ms() == svc.DEFAULT_BUFFER_MS
+        assert machine.get_status()["always_discoverable"] is False
 
     def test_buffer_ms_survives_forget(self, tmp_path):
         machine, _, _ = _make_machine(tmp_path, paired=MAC_A)
-        machine.set_buffer_ms(300)
+        machine.configure({"buffer_ms": 300})
         machine.forget()
         persisted = svc.load_persisted_state(str(tmp_path / "bluetooth.json"))
         assert persisted == {"buffer_ms": 300}
+
+
+DISCOVERABLE_REST = [
+    ("Pairable", False), ("DiscoverableTimeout", 0),
+    ("Discoverable", True), ("Connectable", True),
+]
+
+
+class TestConfigure:
+    def test_always_discoverable_alone(self, tmp_path):
+        machine, ops, _ = _make_machine(tmp_path)
+        assert machine.configure({"always_discoverable": True}) is None
+        assert machine.get_status()["always_discoverable"] is True
+        assert svc.load_persisted_state(str(tmp_path / "bluetooth.json")) == {
+            "buffer_ms": svc.DEFAULT_BUFFER_MS, "always_discoverable": True}
+
+    def test_both_keys_together_persist_once(self, tmp_path, monkeypatch):
+        machine, _, _ = _make_machine(tmp_path)
+        saves = []
+        real = svc.save_persisted_state_atomic
+        monkeypatch.setattr(svc, "save_persisted_state_atomic",
+                            lambda path, data: (saves.append(dict(data)), real(path, data)))
+        assert machine.configure({"buffer_ms": 250, "always_discoverable": True}) is None
+        assert saves == [{"buffer_ms": 250, "always_discoverable": True}]
+
+    @pytest.mark.parametrize("changes,error", [
+        ({}, "invalid_request"),
+        ({"other": 1}, "invalid_request"),
+        ({"always_discoverable": 1}, "invalid_always_discoverable"),
+        ({"always_discoverable": "true"}, "invalid_always_discoverable"),
+        ({"buffer_ms": 300, "always_discoverable": None}, "invalid_always_discoverable"),
+        ({"buffer_ms": 50, "always_discoverable": True}, "invalid_buffer_ms"),
+    ])
+    def test_invalid_requests_change_nothing(self, tmp_path, changes, error):
+        machine, ops, _ = _make_machine(tmp_path)
+        seen = []
+        machine.set_buffer_change_callback(seen.append)
+        assert machine.configure(changes) == error
+        assert machine.get_buffer_ms() == svc.DEFAULT_BUFFER_MS
+        assert machine.get_status()["always_discoverable"] is False
+        assert seen == [] and ops.adapter_writes == []
+        assert not (tmp_path / "bluetooth.json").exists()
+
+    def test_the_file_goes_when_everything_is_back_to_default(self, tmp_path):
+        machine, _, _ = _make_machine(tmp_path)
+        machine.configure({"always_discoverable": True})
+        assert (tmp_path / "bluetooth.json").exists()
+        machine.configure({"always_discoverable": False})
+        assert not (tmp_path / "bluetooth.json").exists()
+
+    def test_the_flag_survives_a_restart_and_a_forget(self, tmp_path):
+        machine, _, _ = _make_machine(tmp_path, paired=MAC_A)
+        machine.configure({"always_discoverable": True})
+        machine.forget()
+        machine2, _, _ = _make_machine(tmp_path)
+        assert machine2.get_status()["always_discoverable"] is True
+
+    def test_the_rest_mode_is_written_at_once_when_the_window_is_idle(self, tmp_path):
+        machine, ops, _ = _make_machine(tmp_path)
+        machine.configure({"always_discoverable": True})
+        assert ops.adapter_writes == DISCOVERABLE_REST
+        ops.adapter_writes.clear()
+        machine.configure({"always_discoverable": False})
+        assert ops.adapter_writes == CLOSED_WRITES
+
+    def test_the_rest_mode_waits_for_an_open_window_to_close(self, tmp_path):
+        machine, ops, _ = _make_machine(tmp_path)
+        _open(machine, ops)
+        machine.configure({"always_discoverable": True})
+        assert ops.adapter_writes == []
+        machine.window_stop()
+        assert ops.adapter_writes[:4] == DISCOVERABLE_REST
+
+    def test_a_buffer_change_alone_leaves_the_adapter_alone(self, tmp_path):
+        machine, ops, _ = _make_machine(tmp_path)
+        machine.configure({"buffer_ms": 300})
+        assert ops.adapter_writes == []
+
+    def test_attach_applies_the_persisted_rest_mode(self, tmp_path):
+        (tmp_path / "bluetooth.json").write_text(
+            json.dumps({"buffer_ms": 200, "always_discoverable": True}), encoding="utf-8")
+        machine, ops, _ = _make_machine(tmp_path)
+        machine.on_attach()
+        assert ops.adapter_writes[:5] == [("Alias", "test-appliance")] + DISCOVERABLE_REST
+
+
+class TestLogLevel:
+    @pytest.fixture(autouse=True)
+    def _restore_root_level(self):
+        root = logging.getLogger()
+        level = root.level
+        yield
+        root.setLevel(level)
+
+    @pytest.mark.parametrize("level", ["debug", "info", "warning", "error"])
+    def test_set_and_report(self, tmp_path, level):
+        machine, _, _ = _make_machine(tmp_path)
+        assert machine.set_log_level(level) is True
+        assert logging.getLogger().level == svc.LOG_LEVELS[level]
+        assert machine.get_status()["log_level"] == level
+
+    @pytest.mark.parametrize("level", ["spam", "INFO", "", None, 10])
+    def test_unknown_levels_change_nothing(self, tmp_path, level):
+        machine, _, _ = _make_machine(tmp_path)
+        logging.getLogger().setLevel(logging.WARNING)
+        assert machine.set_log_level(level) is False
+        assert machine.get_status()["log_level"] == "warning"
+
+    def test_critical_reports_as_error(self, tmp_path):
+        machine, _, _ = _make_machine(tmp_path)
+        logging.getLogger().setLevel(logging.CRITICAL)
+        assert machine.get_status()["log_level"] == "error"
 
 
 class TestPersistence:
@@ -903,14 +1023,22 @@ class TestGetStatusWrapsPumpState:
         assert set(service._get_status()) == base | {
             "pump_source_active", "loopback_held", "loopback_locked_out",
             "adapter_blocked", "version",
-        }
+        } | set(service.pump.pump_status)
+
+    def test_the_pump_snapshot_is_merged(self, tmp_path):
+        service, _ = _make_service(tmp_path)
+        service.pump.pump_status = {"feed": "stalled", "stalls": 4, "servo": "hold",
+                                    "pump_error": None}
+        status = service._get_status()
+        assert (status["feed"], status["stalls"], status["servo"]) == ("stalled", 4, "hold")
+        assert status["always_discoverable"] is False
 
     def test_pump_flags_and_version(self, tmp_path):
         service, _ = _make_service(tmp_path)
         assert service._get_status()["pump_source_active"] is False
         service.pump.locked_out = True
         assert service._get_status()["loopback_locked_out"] is True
-        assert service._get_status()["version"] == svc.BLUETOOTH_SERVICE_VERSION == "0.6.0"
+        assert service._get_status()["version"] == svc.BLUETOOTH_SERVICE_VERSION == "0.7.0"
 
 
 class TestSigtermAndStop:

@@ -79,9 +79,64 @@ def test_a_failure_is_logged_once_per_sequence_at_debug(caplog):
     assert len(records) == 1
     assert records[0].levelname == "DEBUG"
 
+def test_with_the_option_off_nothing_but_open_window_makes_the_adapter_discoverable():
+    rec = Recorder()
+    mode = _mode(rec)
+    mode.at_attach()
+    mode.close_window()
+    mode.rest()
+    assert ("Discoverable", True) not in rec.writes
+    mode.open_window(300)
+    assert ("Discoverable", True) in rec.writes
 
-def test_nothing_but_open_window_makes_the_adapter_discoverable():
-    text = (REPO_ROOT / "platform" / "bluetooth_adapter_mode.py").read_text(encoding="utf-8")
-    assert text.count('("Discoverable", True)') == 1
-    open_body = text.split("def open_window", 1)[1].split("def close_window", 1)[0]
-    assert '("Discoverable", True)' in open_body
+
+def _always(recorder, flag):
+    return mode_mod.AdapterMode(write=recorder, hostname=lambda: "test-appliance",
+                                always_discoverable=lambda: flag["on"])
+
+
+ALWAYS_REST = [
+    ("Pairable", False), ("DiscoverableTimeout", 0),
+    ("Discoverable", True), ("Connectable", True),
+]
+
+
+def test_always_discoverable_at_attach_writes_the_timeout_before_the_flag():
+    rec = Recorder()
+    assert _always(rec, {"on": True}).at_attach() is True
+    assert rec.writes == [("Alias", "test-appliance")] + ALWAYS_REST
+
+
+def test_always_discoverable_close_returns_to_discoverable_forever():
+    rec = Recorder()
+    assert _always(rec, {"on": True}).close_window() is True
+    assert rec.writes == ALWAYS_REST
+
+
+def test_rest_follows_the_option_as_it_changes():
+    rec = Recorder()
+    flag = {"on": True}
+    mode = _always(rec, flag)
+    mode.rest()
+    assert rec.writes == ALWAYS_REST
+    rec.writes.clear()
+    flag["on"] = False
+    mode.rest()
+    assert rec.writes == [("Discoverable", False), ("Pairable", False), ("Connectable", True)]
+
+
+def test_pairable_is_never_on_at_rest():
+    for on in (True, False):
+        rec = Recorder()
+        mode = _always(rec, {"on": on})
+        mode.at_attach()
+        mode.close_window()
+        mode.rest()
+        assert ("Pairable", True) not in rec.writes
+
+
+def test_open_window_is_the_same_with_the_option_on():
+    rec_on, rec_off = Recorder(), Recorder()
+    _always(rec_on, {"on": True}).open_window(300)
+    _mode(rec_off).open_window(300)
+    assert rec_on.writes == rec_off.writes

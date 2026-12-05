@@ -17,9 +17,12 @@ without a real socket, MAC validated server-side on ``pair``). The exact
 request/reply shapes below are the pinned contract the webui client
 (``core/autostream_bluetooth_client.py``, owned separately) is written
 against — do not change field names without updating that client. Status
-additionally reports the configured audio buffer (``buffer_ms``) and the
-selected adapter's bus kind (``adapter_kind``); ``configure`` sets a new
-audio buffer, range-validated server-side exactly like ``pair``'s MAC.
+additionally reports the configured audio buffer (``buffer_ms``), the
+selected adapter's bus kind (``adapter_kind``), the always-discoverable
+option, the daemon's log level and the pump's feed, servo and counter
+fields; ``configure`` sets the audio buffer and/or the always-discoverable
+option, validated server-side exactly like ``pair``'s MAC, and
+``set_log_level`` sets the daemon's log level.
 
 Pairing is one window: ``window_start`` opens it, ``window_poll`` is both
 the pairing screen's heartbeat and its list, ``pair`` is the user's tap on
@@ -78,7 +81,31 @@ _ALLOWED_KEYS: dict[str, frozenset] = {
     "window_poll":  frozenset({"cmd"}),
     "pair":         frozenset({"cmd", "mac"}),
     "forget":       frozenset({"cmd"}),
-    "configure":    frozenset({"cmd", "buffer_ms"}),
+    "configure":    frozenset({"cmd", "buffer_ms", "always_discoverable"}),
+    "set_log_level": frozenset({"cmd", "level"}),
+}
+
+LOG_LEVELS = frozenset({"debug", "info", "warning", "error"})
+
+# The pump's status fields, forwarded with these defaults when a server
+# implementation does not report them.
+_PUMP_STATUS_DEFAULTS = {
+    "feed": "idle",
+    "level_ms": None,
+    "target_ms": None,
+    "backlog_ms": 0,
+    "stalls": 0,
+    "underruns": 0,
+    "open_xruns": 0,
+    "capture_overruns": 0,
+    "backlog_skips": 0,
+    "stalled_for_ms": None,
+    "servo": "off",
+    "servo_ppm": 0.0,
+    "source_ppm": None,
+    "rate_shift": None,
+    "servo_disabled_reason": None,
+    "pump_error": None,
 }
 
 # Window machine replies -> the pinned error strings the webui maps to HTTP
@@ -96,7 +123,7 @@ _DEFAULT_BUFFER_MS = 200
 # Default surfaced when a server implementation predates the version key
 # (kept in sync with bluetooth_service.BLUETOOTH_SERVICE_VERSION; not
 # imported for the same reason as _DEFAULT_BUFFER_MS above).
-_DEFAULT_VERSION = "0.6.0"
+_DEFAULT_VERSION = "0.7.0"
 
 
 def _ok(**kwargs) -> dict:
@@ -257,7 +284,11 @@ def _handle_status(obj: dict, server: "BluetoothControlServer") -> dict:
         version=str(st.get("version") or _DEFAULT_VERSION),
         window_state=str(st.get("window_state") or "idle"),
         held=st.get("held"),
+        always_discoverable=bool(st.get("always_discoverable", False)),
+        log_level=str(st.get("log_level") or "info"),
     )
+    for key, default in _PUMP_STATUS_DEFAULTS.items():
+        reply[key] = st.get(key, default)
     # Transport-conditional fields: the daemon includes these only while an
     # A2DP transport is active (the negotiated codec name and sample rate),
     # so the wire envelope forwards them on the same terms rather than
@@ -279,14 +310,28 @@ def _handle_pair(obj: dict, server: "BluetoothControlServer") -> dict:
 
 
 def _handle_configure(obj: dict, server: "BluetoothControlServer") -> dict:
-    buffer_ms = obj.get("buffer_ms")
-    # Type-shape check here (mirrors the MAC-regex check in _handle_pair());
-    # the 100..500 range validation is delegated to server.configure() so
-    # both failure modes map to the one pinned error string.
-    if not isinstance(buffer_ms, int) or isinstance(buffer_ms, bool):
-        return _err("invalid_buffer_ms")
-    if not _call(server, server.configure, buffer_ms):
-        return _err("invalid_buffer_ms")
+    # Type-shape check of each key present here (mirrors the MAC-regex check
+    # in _handle_pair()); the range check and the empty request are the
+    # server's, so each failure maps to one pinned error string.
+    changes = {k: v for k, v in obj.items() if k != "cmd"}
+    if "buffer_ms" in changes:
+        buffer_ms = changes["buffer_ms"]
+        if not isinstance(buffer_ms, int) or isinstance(buffer_ms, bool):
+            return _err("invalid_buffer_ms")
+    if "always_discoverable" in changes and not isinstance(changes["always_discoverable"], bool):
+        return _err("invalid_always_discoverable")
+    reply = _call(server, server.configure, changes)
+    if reply is None:
+        return _ok()
+    return _err(str(reply))
+
+
+def _handle_set_log_level(obj: dict, server: "BluetoothControlServer") -> dict:
+    level = obj.get("level")
+    if not isinstance(level, str) or level not in LOG_LEVELS:
+        return _err("invalid_level")
+    if not _call(server, server.set_log_level, level):
+        return _err("invalid_level")
     return _ok()
 
 
@@ -298,6 +343,7 @@ _HANDLERS: dict[str, Callable[[dict, "BluetoothControlServer"], dict]] = {
     "pair": _handle_pair,
     "forget": _handle_forget,
     "configure": _handle_configure,
+    "set_log_level": _handle_set_log_level,
 }
 
 
@@ -315,7 +361,9 @@ class BluetoothControlServer:
     get_status: () -> dict with adapter_present, paired ({mac,name}|None),
         link, streaming, scanning, pump_source_active, buffer_ms,
         adapter_kind ("usb"|"onboard"|"unknown"|None), version (daemon
-        version string), window_state, held ({mac}|None).
+        version string), window_state, held ({mac}|None),
+        always_discoverable, log_level, and the pump's fields (see
+        _PUMP_STATUS_DEFAULTS).
     window_start: () -> None on success, else a reply code ("closing" while
         the last window is still cleaning up, "no_adapter").
     window_stop: () -> None, or "no_window".
@@ -324,11 +372,13 @@ class BluetoothControlServer:
     pair: (mac: str) -> None once the tap's op has started, else
         "no_window", "unknown_device" or "adopting".
     forget: () -> None.
-    configure: (buffer_ms: int) -> bool — True once the new audio buffer
-        (milliseconds, 100..500 inclusive) is accepted and persisted, False
-        for an out-of-range value (reported to the client as
-        {"ok":false,"error":"invalid_buffer_ms"} — this exact string is
-        pinned).
+    configure: (changes: dict) -> None once every key given (buffer_ms,
+        100..500 inclusive; always_discoverable, a bool) is accepted and
+        persisted, else the pinned error string the client receives:
+        "invalid_buffer_ms", "invalid_always_discoverable" or
+        "invalid_request" (nothing to change).
+    set_log_level: (level: str) -> bool, False for a level the daemon does
+        not know (reported as "invalid_level").
     bridge: the ``LoopBridge`` every one of the callables above is marshaled
         through -- this thread (the control-socket thread) never calls them
         directly, only via ``bridge.call_sync()``, so dbus-python and the
@@ -345,7 +395,8 @@ class BluetoothControlServer:
         window_poll: Callable[[], dict],
         pair: Callable[[str], Optional[str]],
         forget: Callable[[], None],
-        configure: Callable[[int], bool],
+        configure: Callable[[dict], Optional[str]],
+        set_log_level: Callable[[str], bool],
         bridge: "loop_mod.LoopBridge",
         socket_path: str = DEFAULT_SOCKET_PATH,
     ) -> None:
@@ -357,6 +408,7 @@ class BluetoothControlServer:
         self.pair = pair
         self.forget = forget
         self.configure = configure
+        self.set_log_level = set_log_level
         self.socket_path = socket_path
 
         self._server: Optional[_ThreadingUnixStreamServer] = None

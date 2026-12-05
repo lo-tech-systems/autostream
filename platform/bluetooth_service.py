@@ -63,7 +63,7 @@ logger = logging.getLogger(__name__)
 # BLUETOOTH_SERVICE_VERSION) -- both must be bumped together whenever this
 # daemon changes, since the client falls back to its own constant whenever
 # the daemon is unreachable to query directly.
-BLUETOOTH_SERVICE_VERSION = "0.6.0"
+BLUETOOTH_SERVICE_VERSION = "0.7.0"
 
 DEFAULT_STATE_PATH = "/var/lib/autostream/bluetooth.json"
 
@@ -80,11 +80,19 @@ LINK_CONNECTED = "connected"
 
 
 # Configurable audio buffer: nominal milliseconds,
-# persisted alongside the pairing state; the pump rounds this up to whole
-# ALSA periods at apply time (bluetooth_pump.compute_prefill_periods).
+# persisted alongside the pairing state; the pump holds this much audio
+# (bluetooth_feed.Geometry), so it is the delay the input adds.
 DEFAULT_BUFFER_MS = 200
 MIN_BUFFER_MS = 100
 MAX_BUFFER_MS = 500
+
+# The daemon's log levels, set at start from the environment and then kept
+# in line with the platform level by the core (``set_log_level``).
+LOG_LEVELS = {"debug": logging.DEBUG, "info": logging.INFO,
+              "warning": logging.WARNING, "error": logging.ERROR}
+
+# configure's keys.
+CONFIGURE_KEYS = frozenset({"buffer_ms", "always_discoverable"})
 
 
 def is_valid_buffer_ms(value: object) -> bool:
@@ -93,10 +101,18 @@ def is_valid_buffer_ms(value: object) -> bool:
         and MIN_BUFFER_MS <= value <= MAX_BUFFER_MS
 
 
+def current_log_level() -> str:
+    """The root logger's level as one of LOG_LEVELS' names."""
+    level = logging.getLogger().getEffectiveLevel()
+    for name, value in sorted(LOG_LEVELS.items(), key=lambda kv: -kv[1]):
+        if level >= value:
+            return name
+    return "debug"
+
+
 def _setup_logging() -> None:
     level_name = os.environ.get("AUTOSTREAM_BLUETOOTH_LOG_LEVEL", "info").strip().lower()
-    level = {"debug": logging.DEBUG, "info": logging.INFO,
-             "warning": logging.WARNING, "error": logging.ERROR}.get(level_name, logging.INFO)
+    level = LOG_LEVELS.get(level_name, logging.INFO)
     root = logging.getLogger()
     root.setLevel(level)
     if root.handlers:
@@ -305,6 +321,7 @@ class BluetoothStateMachine:
         self._paired_name: str = ""
         self._paired_at: Optional[float] = None
         self._buffer_ms: int = DEFAULT_BUFFER_MS
+        self._always_discoverable = False
 
         self._link_state = LINK_DISCONNECTED
 
@@ -315,7 +332,10 @@ class BluetoothStateMachine:
         paired = lambda: self._paired_mac  # noqa: E731 (read without the loop assertion)
         self.devices = devices_mod.DeviceList(paired_mac=paired)
         self.window = window_mod.WindowMachine(devices=self.devices, paired_mac=paired)
-        self.adapter_mode = mode_mod.AdapterMode(write=ops.set_adapter_property, hostname=hostname)
+        self.adapter_mode = mode_mod.AdapterMode(
+            write=ops.set_adapter_property, hostname=hostname,
+            always_discoverable=lambda: self._always_discoverable,
+        )
         self.source = pump_mod.AudioSourceMachine(audio_mac=self.devices.audio_mac)
         self._actions = {
             window_mod.ACT_ADAPTER_OPEN: self.adapter_mode.open_window,
@@ -369,12 +389,17 @@ class BluetoothStateMachine:
         # out of range — a hand-edited/corrupt value must not wedge startup).
         buffer_ms = data.get("buffer_ms")
         self._buffer_ms = buffer_ms if is_valid_buffer_ms(buffer_ms) else DEFAULT_BUFFER_MS
+        always = data.get("always_discoverable")
+        self._always_discoverable = always if isinstance(always, bool) else False
 
     def _persist(self) -> None:
-        if self._paired_mac is None and self._buffer_ms == DEFAULT_BUFFER_MS:
+        if (self._paired_mac is None and self._buffer_ms == DEFAULT_BUFFER_MS
+                and not self._always_discoverable):
             clear_persisted_state(self._state_path)
             return
         data: dict = {"buffer_ms": self._buffer_ms}
+        if self._always_discoverable:
+            data["always_discoverable"] = True
         if self._paired_mac is not None:
             data.update({
                 "paired_mac": self._paired_mac,
@@ -570,22 +595,48 @@ class BluetoothStateMachine:
             self._act_stop_discovery()
             self.adapter_mode.close_window()
 
-    # ---- audio buffer configuration ----
+    # ---- configuration (socket ``configure`` and ``set_log_level``) ----
 
     def get_buffer_ms(self) -> int:
         self._assert_on_loop()
         return self._buffer_ms
 
-    def set_buffer_ms(self, buffer_ms: object) -> bool:
-        """Validate and apply a new buffer size (socket ``configure`` cmd).
-        Returns False (no-op) for a non-integer or out-of-range value."""
+    def configure(self, changes: object) -> Optional[str]:
+        """Validate the whole request, then apply it and persist once.
+        Returns None on success, else the pinned error: invalid_request
+        (empty or unknown keys), invalid_buffer_ms, invalid_always_discoverable.
+
+        A new buffer reaches the pump on its next (re)open. A change of the
+        always-discoverable option is written to the adapter at once when
+        no pairing window is open; otherwise the window's close applies it.
+        """
         self._assert_on_loop()
-        if not is_valid_buffer_ms(buffer_ms):
-            return False
-        self._buffer_ms = buffer_ms
+        if not isinstance(changes, dict) or not changes or set(changes) - CONFIGURE_KEYS:
+            return "invalid_request"
+        if "buffer_ms" in changes and not is_valid_buffer_ms(changes["buffer_ms"]):
+            return "invalid_buffer_ms"
+        if "always_discoverable" in changes and not isinstance(changes["always_discoverable"], bool):
+            return "invalid_always_discoverable"
+        if "buffer_ms" in changes:
+            self._buffer_ms = changes["buffer_ms"]
+        if "always_discoverable" in changes:
+            self._always_discoverable = changes["always_discoverable"]
+            logger.debug("bluetooth: always discoverable %s",
+                        "on" if self._always_discoverable else "off")
         self._persist()
-        if self._on_buffer_change:
-            self._on_buffer_change(buffer_ms)
+        if "buffer_ms" in changes and self._on_buffer_change:
+            self._on_buffer_change(self._buffer_ms)
+        if "always_discoverable" in changes and self.window.state == window_mod.IDLE:
+            self.adapter_mode.rest()
+        return None
+
+    def set_log_level(self, level: object) -> bool:
+        """Set the daemon's log level (one of LOG_LEVELS); False for any
+        other value."""
+        self._assert_on_loop()
+        if not isinstance(level, str) or level not in LOG_LEVELS:
+            return False
+        logging.getLogger().setLevel(LOG_LEVELS[level])
         return True
 
     # ---- forget / single-paired-device policy ----
@@ -665,6 +716,8 @@ class BluetoothStateMachine:
             "adapter_kind": self._ops.adapter_kind if adapter_present else None,
             "window_state": self.window.state,
             "held": {"mac": held} if held else None,
+            "always_discoverable": self._always_discoverable,
+            "log_level": current_log_level(),
         }
 
 
@@ -838,6 +891,10 @@ class BluetoothService:
         status["loopback_locked_out"] = self.pump.playback_locked_out() if self.pump is not None else False
         status["adapter_blocked"] = self._adapter_blocked
         status["version"] = BLUETOOTH_SERVICE_VERSION
+        # Additive: the feed, servo and counter fields of the pump's last
+        # published snapshot (see LoopbackPump.status).
+        if self.pump is not None:
+            status.update(self.pump.status())
         transport = (self._active_transport(self.state_machine.source.live_mac)
                      or self._active_transport())
         if transport is not None:
@@ -1025,7 +1082,8 @@ class BluetoothService:
             window_poll=sm.window_poll,
             pair=sm.tap,
             forget=sm.forget,
-            configure=sm.set_buffer_ms,
+            configure=sm.configure,
+            set_log_level=sm.set_log_level,
             bridge=self.bridge,
             socket_path=self._socket_path,
         )
