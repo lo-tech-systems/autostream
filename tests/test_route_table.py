@@ -305,6 +305,7 @@ _BROWSER_POST_EXPECTED = [
     ("/api/bluetooth/services",         AuthRequirement.FULL, False, False),
     ("/api/bluetooth/onboard",          AuthRequirement.FULL, False, False),
     ("/api/bluetooth/buffer",           AuthRequirement.FULL, False, False),
+    ("/api/bluetooth/discoverable",     AuthRequirement.FULL, False, False),
     ("/api/update/apply",               AuthRequirement.FULL, False, False),
     ("/api/reboot",                     AuthRequirement.FULL, False, False),
     ("/api/factory-reset",              AuthRequirement.FULL, False, False),

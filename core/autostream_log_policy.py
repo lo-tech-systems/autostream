@@ -119,7 +119,8 @@ def set_log_level(
 
     Returns a dict with:
         ok, level, changed_by, changed_at, changed (bool),
-        applied: {autostream, monitor, owntone, nginx, wifi_watcher, journald}
+        applied: {autostream, monitor, owntone, nginx, wifi_watcher, bluetooth,
+                  journald}
     """
     # --- 1. Validate inputs (skip level check in startup mode; level comes from disk) ---
     if _startup:
@@ -223,6 +224,7 @@ def set_log_level(
         "owntone": None,
         "nginx": False,
         "wifi_watcher": None,
+        "bluetooth": None,
         "journald": None,
     }
 
@@ -280,6 +282,15 @@ def set_log_level(
     except Exception as e:
         logger.warning("set_log_level: watcher forward failed: %s", e)
         applied["wifi_watcher"] = False
+
+    # Apply to the Bluetooth daemon (None when the input is not installed);
+    # the device scan's poll reconciles it after a daemon restart.
+    try:
+        from autostream_bluetooth_client import forward_log_level_to_bluetooth
+        applied["bluetooth"] = forward_log_level_to_bluetooth(new_level)
+    except Exception as e:
+        logger.warning("set_log_level: bluetooth forward failed: %s", e)
+        applied["bluetooth"] = False
 
     # Apply journald persistence coupling to the DIAG tier. Reconciles
     # to the desired state on every apply rather than only on tier transitions:

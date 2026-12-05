@@ -332,6 +332,32 @@ def send_bluetooth_buffer_post_json(handler, json_obj) -> None:
         return
     common.send_json(handler, 200, {"ok": True, "buffer_ms": buffer_ms})
 
+
+def send_bluetooth_discoverable_post_json(handler, json_obj) -> None:
+    """POST /api/bluetooth/discoverable {"enabled": bool} -- the "Always
+    discoverable" switch, a daemon configure passthrough.
+
+    A non-bool value is a 400 ``invalid_enabled``; an unreachable or
+    refusing daemon is a 503 ``bluetooth_unavailable``.
+    """
+    if not bluetooth_installed():
+        common.send_browser_api_error(handler, 503, "bluetooth_unavailable")
+        return
+    if not isinstance(json_obj, dict):
+        common.send_browser_api_error(handler, 400, "JSON object required")
+        return
+    enabled = json_obj.get("enabled")
+    extra = set(json_obj.keys()) - {"enabled", "csrf_token"}
+    if not isinstance(enabled, bool) or extra:
+        common.send_browser_api_error(handler, 400, "invalid_enabled")
+        return
+
+    result = BluetoothClient().configure(always_discoverable=enabled)
+    if not isinstance(result, dict) or result.get("ok") is not True:
+        common.send_browser_api_error(handler, 503, "bluetooth_unavailable")
+        return
+    common.send_json(handler, 200, {"ok": True, "always_discoverable": enabled})
+
 # -----------------------------------------------------------------------------
 # Route-table adapters
 # -----------------------------------------------------------------------------
@@ -359,3 +385,7 @@ def _route_post_bluetooth_onboard(handler, state, body_str):
 
 def _route_post_bluetooth_buffer(handler, state, body_str):
     send_bluetooth_buffer_post_json(handler, common._route_post_json_obj(handler))
+
+
+def _route_post_bluetooth_discoverable(handler, state, body_str):
+    send_bluetooth_discoverable_post_json(handler, common._route_post_json_obj(handler))

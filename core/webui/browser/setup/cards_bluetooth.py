@@ -39,6 +39,17 @@ BLUETOOTH_BUFFER_MS_DEFAULT = 200
 BLUETOOTH_BUFFER_MS_MIN = 100
 BLUETOOTH_BUFFER_MS_MAX = 500
 
+BLUETOOTH_BUFFER_HELP = (
+    "This is the delay before you hear the needle drop, and how late the wireless "
+    "stream may run before there is a gap. Larger values ride out wireless glitches; "
+    "smaller values reduce the delay."
+)
+BLUETOOTH_ALWAYS_DISCOVERABLE_HELP = (
+    "Keeps the appliance visible to Bluetooth devices at all times, not only while the "
+    "pairing screen is open. Turn this on if your player only reconnects when it can see "
+    "the appliance. Pairing a new device still needs the pairing screen."
+)
+
 # Resident memory of bluetoothd, bluealsa and the autostream_bluetooth daemon
 # together, measured on a running appliance.
 BLUETOOTH_MEMORY_MIB = 40
@@ -163,6 +174,8 @@ def _setup_compute_bluetooth_state(state: WebUIState) -> dict:
             )
     except Exception:
         bt_buffer_ms = BLUETOOTH_BUFFER_MS_DEFAULT
+    bt_always_discoverable = bool(isinstance(bt_status, dict)
+                                  and bt_status.get("always_discoverable") is True)
     bt_paired_row_text = _bluetooth_paired_row_text(bt_status)
     bt_memory_note = _bluetooth_memory_note() if bt_enabled else ""
     return {
@@ -174,6 +187,7 @@ def _setup_compute_bluetooth_state(state: WebUIState) -> dict:
         "bt_onboard_on": bt_onboard_on,
         "bt_onboard_refused": bt_onboard_refused,
         "bt_buffer_ms": bt_buffer_ms,
+        "bt_always_discoverable": bt_always_discoverable,
         "bt_paired_row_text": bt_paired_row_text,
     }
 
@@ -239,7 +253,7 @@ def _setup_sdcard_health_row_html(sd_health: dict) -> str:
 def _bluetooth_rows_html(ctx: context.SetupCtx) -> str:
     """Input 3's Bluetooth rows, where a wired input has its device select:
     the adapter, the onboard radio switch, the paired device with Forget,
-    and Pair a device."""
+    the always-discoverable switch, and Pair a device."""
     bt_status = ctx.bt_status
     _bt_adapter_present = bool(bt_status and bt_status.get("adapter_present"))
     _bt_adapter_kind = str((bt_status or {}).get("adapter_kind") or "") if bt_status else ""
@@ -283,6 +297,17 @@ def _bluetooth_rows_html(ctx: context.SetupCtx) -> str:
               <p id="btPairedRow" style="margin:0 0 0.5rem;">{html.escape(ctx.bt_paired_row_text)}</p>
               <button type="button" id="btnBtForget" class="pill-btn small" style="width:100%;{_bt_forget_style}"
                 onclick="btForgetFromCard()">Forget</button>
+              <div style="display:flex;align-items:center;gap:.75rem;margin-top:.75rem;">
+                <label class="output-toggle" style="margin:0;">
+                  <input type="checkbox" id="btAlwaysDiscoverableToggle"{' checked' if ctx.bt_always_discoverable else ''}
+                    onchange="btAlwaysDiscoverableChanged(this.checked)">
+                  <span class="switch"></span>
+                </label>
+                <span>Always discoverable</span>
+              </div>
+              <div id="btAlwaysDiscoverableHelp" style="font-size:0.75rem;color:#888;margin-top:0.25rem;">
+                {html.escape(BLUETOOTH_ALWAYS_DISCOVERABLE_HELP)}
+              </div>
               <button type="button" id="btnBtPairNew" class="pill-btn small" style="width:100%;margin-top:0.5rem;"
                 onclick="openBtPairingModal()">Pair a device&hellip;</button>
             </div>"""
@@ -297,8 +322,7 @@ def _bluetooth_buffer_card_html(ctx: context.SetupCtx) -> str:
             <div class="slider-header"><span>Bluetooth Audio Buffer:</span><span id="btBufferVal">{ctx.bt_buffer_ms} ms</span></div>
             <input type="range" id="btBufferRange" min="{BLUETOOTH_BUFFER_MS_MIN}" max="{BLUETOOTH_BUFFER_MS_MAX}"
               step="10" value="{ctx.bt_buffer_ms}" oninput="btBufferInput(this.value)">
-            <div class="helptext">Larger values ride out wireless glitches; smaller values reduce the
-              delay before you hear the needle drop.</div>
+            <div class="helptext">{html.escape(BLUETOOTH_BUFFER_HELP)}</div>
           </label>
         """
     enabled = ctx.parsed.audio_enabled(BLUETOOTH_INPUT_INDEX)

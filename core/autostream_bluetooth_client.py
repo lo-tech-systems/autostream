@@ -74,7 +74,17 @@ DEFAULT_SOCKET_PATH = "/run/autostream-bluetooth/bluetooth.sock"
 # started). Kept in sync with the daemon's own copy
 # (platform/bluetooth_service.py's BLUETOOTH_SERVICE_VERSION) -- both must
 # be bumped together.
-BLUETOOTH_SERVICE_VERSION = "0.6.0"
+BLUETOOTH_SERVICE_VERSION = "0.7.0"
+
+# The platform log level mapped to the daemon's four levels.
+BLUETOOTH_LOG_LEVELS = {
+    "fatal": "error",
+    "log": "warning",
+    "warning": "warning",
+    "info": "info",
+    "debug": "debug",
+    "spam": "debug",
+}
 
 # ALSA loopback card id, fixed at install time via modprobe.d.
 BLUETOOTH_CARD_ID = "ASBT"
@@ -202,5 +212,30 @@ class BluetoothClient:
     def forget(self) -> Optional[dict]:
         return self._request({"cmd": "forget"})
 
-    def configure(self, buffer_ms: int) -> Optional[dict]:
-        return self._request({"cmd": "configure", "buffer_ms": buffer_ms})
+    def configure(self, buffer_ms: Optional[int] = None,
+                  always_discoverable: Optional[bool] = None) -> Optional[dict]:
+        """Send only the settings given (``configure(300)`` still sets the
+        buffer alone)."""
+        cmd: dict = {"cmd": "configure"}
+        if buffer_ms is not None:
+            cmd["buffer_ms"] = buffer_ms
+        if always_discoverable is not None:
+            cmd["always_discoverable"] = always_discoverable
+        return self._request(cmd)
+
+    def set_log_level(self, level: str) -> Optional[dict]:
+        return self._request({"cmd": "set_log_level", "level": level})
+
+
+def forward_log_level_to_bluetooth(platform_level: str) -> Optional[bool]:
+    """Best-effort: set the daemon's log level from the platform level.
+    None when the Bluetooth input is not installed, else whether the daemon
+    took it. Never raises."""
+    if not bluetooth_installed():
+        return None
+    level = BLUETOOTH_LOG_LEVELS.get(str(platform_level or "").strip().lower())
+    if level is None:
+        logger.warning("forward_log_level_to_bluetooth: unknown platform level %r", platform_level)
+        return False
+    reply = BluetoothClient().set_log_level(level)
+    return bool(reply and reply.get("ok"))

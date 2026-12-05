@@ -148,6 +148,22 @@ var pageData = (function () {
           });
         }
 
+        // "Always discoverable": straight to the daemon; the switch goes back
+        // if the daemon refuses. While the change is in flight the status
+        // poll leaves the switch alone.
+        var _btDiscoverablePending = false;
+        function btAlwaysDiscoverableChanged(checked) {
+          _btDiscoverablePending = true;
+          settingsTransact('/api/bluetooth/discoverable', {enabled: checked}, {
+            onSuccess: function() { _btDiscoverablePending = false; },
+            onError: function() {
+              _btDiscoverablePending = false;
+              var t = document.getElementById('btAlwaysDiscoverableToggle');
+              if (t) t.checked = !checked;
+            }
+          });
+        }
+
         var _btBufferTimer = null;
         function btBufferInput(value) {
           var lbl = document.getElementById('btBufferVal');
@@ -246,6 +262,10 @@ var pageData = (function () {
           if (pairedRow) pairedRow.textContent = (ui && ui.paired_text) || 'No device paired';
           var forgetBtn = document.getElementById('btnBtForget');
           if (forgetBtn) forgetBtn.style.display = btPaired ? '' : 'none';
+          var discoverableToggle = document.getElementById('btAlwaysDiscoverableToggle');
+          if (discoverableToggle && daemon && !_btDiscoverablePending) {
+            discoverableToggle.checked = daemon.always_discoverable === true;
+          }
 
           // Input 3's summary carries the Bluetooth device or connection state.
           if (typeof refreshInputCardSubs === 'function') refreshInputCardSubs();

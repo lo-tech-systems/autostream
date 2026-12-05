@@ -886,3 +886,39 @@ class TestInput3Card:
     def test_no_moved_note_without_a_move(self, tmp_path):
         html_out = _SetupRenderer().render(tmp_path, bt_enabled=True, audio3=self._ON)
         assert "moved_note" not in html_out
+
+
+class TestAlwaysDiscoverableAndBufferText:
+    _ON = {"enabled": True, "input_type": "turntable", "gain_db": 0}
+
+    def _render(self, tmp_path, status=None):
+        return _SetupRenderer().render(
+            tmp_path, bt_enabled=True, bt_services_on=True, bt_status=status, audio3=self._ON)
+
+    def test_the_switch_is_off_without_the_option(self, tmp_path):
+        html_out = self._render(tmp_path, {"adapter_present": True})
+        assert 'id="btAlwaysDiscoverableToggle"\n' in html_out
+        assert 'onchange="btAlwaysDiscoverableChanged(this.checked)"' in html_out
+        assert "Always discoverable" in html_out
+
+    def test_the_switch_renders_from_the_daemon_status(self, tmp_path):
+        html_out = self._render(tmp_path, {"adapter_present": True, "always_discoverable": True})
+        assert 'id="btAlwaysDiscoverableToggle" checked' in html_out
+
+    def test_the_switch_help_text(self, tmp_path):
+        html_out = self._render(tmp_path)
+        assert ("Keeps the appliance visible to Bluetooth devices at all times, not only "
+                "while the pairing screen is open.") in html_out
+        assert "Pairing a new device still needs the pairing screen." in html_out
+
+    def test_the_buffer_help_text_says_it_is_the_delay(self, tmp_path):
+        html_out = self._render(tmp_path)
+        assert ("This is the delay before you hear the needle drop, and how late the "
+                "wireless stream may run before there is a gap.") in html_out
+        assert "smaller values reduce the delay." in html_out
+
+    def test_the_js_handler_and_the_status_sync_are_present(self):
+        js = (REPO_ROOT / "nginx" / "static" / "page" / "setup_bt_card.js").read_text(encoding="utf-8")
+        assert "function btAlwaysDiscoverableChanged(checked)" in js
+        assert "settingsTransact('/api/bluetooth/discoverable', {enabled: checked}" in js
+        assert "discoverableToggle.checked = daemon.always_discoverable === true;" in js

@@ -20,6 +20,7 @@ import autostream_monitor_client as monitor_client
 import autostream_runtime as runtime
 import autostream_state
 from autostream_bluetooth_client import (
+    BLUETOOTH_LOG_LEVELS,
     BluetoothClient,
     bluetooth_installed,
     classify_loopback_hw,
@@ -176,6 +177,26 @@ def _lockout_heal_check(settings, bluetooth_status: Optional[dict],
         last_heal_reload = now
     return lockout_streak, last_heal_reload
 
+
+def _log_level_sync(settings, bluetooth_status: Optional[dict]) -> None:
+    """Keep the Bluetooth daemon's log level in line with the platform
+    level. Stateless: compares what the daemon reports with the mapped
+    platform level on every poll and sends only on a difference, so a
+    restarted daemon (back at its start-up default) is reconciled within
+    one poll. The log-level fan-out makes a user's change immediate; this
+    is the reconciliation."""
+    if not isinstance(bluetooth_status, dict):
+        return
+    reported = bluetooth_status.get("log_level")
+    if not isinstance(reported, str):
+        return
+    wanted = BLUETOOTH_LOG_LEVELS.get(settings.snapshot().general.log_level)
+    if wanted is None or wanted == reported:
+        return
+    logging.debug("Bluetooth daemon log level %s; setting %s", reported, wanted)
+    BluetoothClient().set_log_level(wanted)
+
+
 def _publish_devices(devices: list, bluetooth_status: Optional[dict]) -> None:
     """Publish the scan's result as the devices part: the list cleaned the way
     the Setup page reads it, and the Bluetooth status as fetched."""
@@ -202,8 +223,8 @@ def _device_scan_loop(life: runtime.Lifecycle, settings) -> None:
     """Background loop: refresh visible ALSA capture devices (and, when
     the Bluetooth-input subsystem is installed, the autostream_bluetooth
     daemon status) every 15 s. Each poll also runs the Bluetooth
-    rate-follow step (_rate_follow_check) and the lockout-healing step
-    (_lockout_heal_check).
+    rate-follow step (_rate_follow_check), the lockout-healing step
+    (_lockout_heal_check) and the daemon log-level sync (_log_level_sync).
     """
     last_cable_rate: Optional[int] = None
     lockout_streak = 0
@@ -238,6 +259,11 @@ def _device_scan_loop(life: runtime.Lifecycle, settings) -> None:
             )
         except Exception:
             logging.debug("bluetooth lockout-heal check failed", exc_info=True)
+
+        try:
+            _log_level_sync(settings, bluetooth_status)
+        except Exception:
+            logging.debug("bluetooth log-level sync failed", exc_info=True)
 
         _publish_devices(devices, bluetooth_status)
         time.sleep(15)

@@ -1205,6 +1205,17 @@ register(
 
 register(
     Route(
+        path="/api/bluetooth/discoverable",
+        methods=("POST",),
+        handler="webui.system.bluetooth._route_post_bluetooth_discoverable",
+        auth=AuthRequirement.FULL,
+        kind="api",
+        allow_unconfigured=False,
+    )
+)
+
+register(
+    Route(
         path="/api/sdcard-health",
         methods=("GET",),
         handler="webui.system.sdcard._route_get_sdcard_health",

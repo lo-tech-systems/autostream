@@ -489,6 +489,63 @@ class TestBluetoothBufferPost:
         assert code == 400
 
 
+
+class TestBluetoothDiscoverablePost:
+    def _post(self, body, *, installed=True, reply=None):
+        from webui.system.bluetooth import send_bluetooth_discoverable_post_json
+        handler = _make_handler()
+        with patch("webui.system.bluetooth.bluetooth_installed", return_value=installed), \
+             patch("webui.system.bluetooth.BluetoothClient") as m_cls:
+            m_cls.return_value.configure.return_value = reply
+            send_bluetooth_discoverable_post_json(handler, body)
+        code, out = _response(handler)
+        return code, out, m_cls.return_value.configure
+
+    @pytest.mark.parametrize("enabled", [True, False])
+    def test_a_bool_is_passed_to_the_daemon(self, enabled):
+        code, body, configure = self._post({"enabled": enabled}, reply={"ok": True})
+        assert code == 200
+        assert body == {"ok": True, "always_discoverable": enabled}
+        configure.assert_called_once_with(always_discoverable=enabled)
+
+    @pytest.mark.parametrize("bad", [1, 0, "true", None])
+    def test_a_non_bool_is_rejected(self, bad):
+        code, body, configure = self._post({"enabled": bad}, reply={"ok": True})
+        assert code == 400 and body["error"] == "invalid_enabled"
+        configure.assert_not_called()
+
+    def test_extra_keys_rejected(self):
+        code, _, configure = self._post({"enabled": True, "extra": 1}, reply={"ok": True})
+        assert code == 400
+        configure.assert_not_called()
+
+    def test_csrf_token_is_allowed(self):
+        code, _, _ = self._post({"enabled": True, "csrf_token": "x"}, reply={"ok": True})
+        assert code == 200
+
+    def test_daemon_absent_is_503(self):
+        code, body, _ = self._post({"enabled": True}, reply=None)
+        assert body["error"] == "bluetooth_unavailable" and body["error_status"] == 503
+
+    def test_daemon_refusal_is_503(self):
+        code, body, _ = self._post({"enabled": True},
+                                   reply={"ok": False, "error": "invalid_always_discoverable"})
+        assert body["error"] == "bluetooth_unavailable" and body["error_status"] == 503
+
+    def test_not_installed_is_unavailable(self):
+        code, body, configure = self._post({"enabled": True}, installed=False)
+        assert body["error"] == "bluetooth_unavailable" and body["error_status"] == 503
+        configure.assert_not_called()
+
+    def test_route_is_registered_behind_full_auth(self):
+        from webui import routes
+        route = next(r for r in routes.ROUTES if r.path == "/api/bluetooth/discoverable")
+        assert route.methods == ("POST",)
+        assert route.auth == routes.AuthRequirement.FULL
+        assert routes._resolve_handler(route) is \
+            webui_system_bluetooth._route_post_bluetooth_discoverable
+
+
 # ---------------------------------------------------------------------------
 # WebUIState.get_bluetooth_status -- copy isolation
 # ---------------------------------------------------------------------------

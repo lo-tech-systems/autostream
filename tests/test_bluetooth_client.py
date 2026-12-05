@@ -192,6 +192,29 @@ class TestCommandsSucceed:
         assert result == {"ok": True}
         assert json.loads(srv.received.strip()) == {"cmd": "configure", "buffer_ms": 250}
 
+    def test_configure_sends_only_the_flag(self, tmp_path):
+        srv = _server(tmp_path, {"ok": True})
+        c = BluetoothClient(srv.socket_path)
+        assert c.configure(always_discoverable=True) == {"ok": True}
+        srv.join()
+        assert json.loads(srv.received.strip()) == {"cmd": "configure",
+                                                     "always_discoverable": True}
+
+    def test_configure_sends_both_when_given(self, tmp_path):
+        srv = _server(tmp_path, {"ok": True})
+        c = BluetoothClient(srv.socket_path)
+        c.configure(buffer_ms=300, always_discoverable=False)
+        srv.join()
+        assert json.loads(srv.received.strip()) == {
+            "cmd": "configure", "buffer_ms": 300, "always_discoverable": False}
+
+    def test_set_log_level(self, tmp_path):
+        srv = _server(tmp_path, {"ok": True})
+        c = BluetoothClient(srv.socket_path)
+        assert c.set_log_level("debug") == {"ok": True}
+        srv.join()
+        assert json.loads(srv.received.strip()) == {"cmd": "set_log_level", "level": "debug"}
+
 
 # ---------------------------------------------------------------------------
 # Quiet failure paths
@@ -247,7 +270,7 @@ class TestBluetoothServiceVersionConstant:
         BLUETOOTH_SERVICE_VERSION copy -- this pins the current value so an
         accidental one-sided bump is caught here rather than only surfacing
         as a stale About-page version after the daemon is upgraded."""
-        assert BLUETOOTH_SERVICE_VERSION == "0.6.0"
+        assert BLUETOOTH_SERVICE_VERSION == "0.7.0"
 
     def test_is_a_string(self):
         assert isinstance(BLUETOOTH_SERVICE_VERSION, str)
