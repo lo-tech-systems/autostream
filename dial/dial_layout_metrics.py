@@ -150,6 +150,10 @@ class LayoutMetrics:
     halo_blur: int
     rail_w: int                  # right-rail column width (rich/large only; 0 on base)
     rail_glyph: int              # rail glyph box side, centred within its zone (0 on base)
+    # The rich and large tiers draw their controls as round and stretched
+    # buttons in a familiar mobile style (dial_display_buttons, placed by
+    # dial_button_layout) in place of dimmed bands with divided cells.
+    round_buttons: bool = False
 
 
 def metrics_for(
@@ -281,4 +285,5 @@ def metrics_for(
         icon_gap=scale_px(ICON_GAP_PX_AT_REFERENCE[0], width, height, ICON_GAP_PX_AT_REFERENCE[1]),
         halo_stroke=halo_stroke, halo_blur=halo_blur,
         rail_w=rail_w, rail_glyph=rail_glyph,
+        round_buttons=content_tier in (CONTENT_RICH, CONTENT_LARGE),
     )

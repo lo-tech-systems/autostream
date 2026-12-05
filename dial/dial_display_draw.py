@@ -91,6 +91,9 @@ __all__ = [
     "GLYPH_STOP",
     "GLYPH_BELL",
     "GLYPH_WIFI",
+    "GLYPH_MINUS",
+    "GLYPH_PLUS",
+    "GLYPH_COG",
     "_BELL_RGB",
     "_glyph_tile",
     "_draw_glyph",
@@ -117,6 +120,14 @@ __all__ = [
     "_draw_stop_glyph",
     "_draw_bell_glyph",
     "_draw_wifi_glyph",
+    "_draw_minus_tile",
+    "_draw_plus_tile",
+    "_COG_TEETH",
+    "_COG_RADIUS_FRACTION",
+    "_COG_ROOT",
+    "_COG_BODY",
+    "_COG_HOLE",
+    "_draw_cog_glyph",
     "_GLYPH_PAINTERS",
     "_tone",
     "_new_frame",
@@ -281,7 +292,10 @@ GLYPH_SPEAKER = "speaker"              # no params — the top band's volume rea
 GLYPH_RESTART = "restart"              # params: (color,) — the compact tier's Restart control
 GLYPH_STOP = "stop"                    # params: (color,) — the compact tier's Stop control
 GLYPH_BELL = "bell"                    # params: (severity, count or None) — the warning bell
-GLYPH_WIFI = "wifi"                    # params: (lit, color) — the idle screen's Wi-Fi status glyph
+GLYPH_WIFI = "wifi"                    # params: (lit, color) or (lit, color, tight) — the idle screen's Wi-Fi status glyph
+GLYPH_MINUS = "minus"                  # params: () — a round button's minus
+GLYPH_PLUS = "plus"                    # params: () — a round button's plus
+GLYPH_COG = "cog"                      # params: () — the idle screen's settings button
 
 # The bell's fill by the worst severity it holds (an informational entry
 # uses BELL_INFO_RGB).
@@ -309,7 +323,7 @@ def _glyph_tile(kind: str, params: tuple, w: int, h: int, supersample: int):
 
 def _draw_glyph(
     frame: Image.Image, rect: tuple[int, int, int, int], kind: str, *params,
-    supersample: int = _GLYPH_SUPERSAMPLE,
+    supersample: int = _GLYPH_SUPERSAMPLE, alpha: float = 1.0,
 ) -> None:
     """Draw a small glyph antialiased into *rect*: *kind* plus *params*
     identifies a memoised, downsampled tile (see _glyph_tile()), rendered at
@@ -321,14 +335,26 @@ def _draw_glyph(
     antialiasing the halo helper above applies to text. Any Pillow failure,
     including one raised while painting a tile that therefore never gets
     cached, is swallowed here: a glyph that fails to render simply does not
-    appear, never an exception.
+    appear, never an exception. *alpha* (0..1) scales the glyph's opacity
+    on top of its own antialiasing; the cached tile itself is never changed.
+    *rect* may run past the frame's edges; the glyph is clipped to them.
     """
     x0, y0, x1, y1 = rect
     w, h = x1 - x0, y1 - y0
-    if w <= 0 or h <= 0:
+    if w <= 0 or h <= 0 or alpha <= 0.0:
         return
     try:
         tile = _glyph_tile(kind, tuple(params), w, h, supersample)
+        if alpha < 1.0:
+            tile = tile.copy()
+            tile.putalpha(tile.getchannel("A").point(lambda v: round(v * alpha)))
+        cx0, cy0 = max(0, x0), max(0, y0)
+        cx1, cy1 = min(frame.width, x1), min(frame.height, y1)
+        if cx0 >= cx1 or cy0 >= cy1:
+            return
+        if (cx0, cy0, cx1, cy1) != (x0, y0, x1, y1):
+            tile = tile.crop((cx0 - x0, cy0 - y0, cx1 - x0, cy1 - y0))
+            x0, y0, rect = cx0, cy0, (cx0, cy0, cx1, cy1)
         region = frame.crop(rect).convert("RGBA")
         composited = Image.alpha_composite(region, tile).convert("RGB")
         frame.paste(composited, (x0, y0))
@@ -358,6 +384,8 @@ def _draw_chevron(draw: ImageDraw.ImageDraw, w: int, h: int, direction: str, lit
     r = min(w, h) * 0.28
     if direction == "left":
         points = [(cx + r, cy - r), (cx - r, cy), (cx + r, cy + r)]
+    elif direction == "right":
+        points = [(cx - r, cy - r), (cx + r, cy), (cx - r, cy + r)]
     elif direction == "down":
         points = [(cx - r, cy - r), (cx, cy + r), (cx + r, cy - r)]
     else:  # "up"
@@ -613,7 +641,9 @@ def _draw_bell_glyph(draw: ImageDraw.ImageDraw, w: int, h: int, severity: str, c
     _draw_label_centered(draw, tuple(round(v) for v in box), label, _load_font(max(6, round(u * 9.5))))
 
 
-def _draw_wifi_glyph(draw: ImageDraw.ImageDraw, w: int, h: int, lit: int, color=GLYPH_RGB) -> None:
+def _draw_wifi_glyph(
+    draw: ImageDraw.ImageDraw, w: int, h: int, lit: int, color=GLYPH_RGB, tight: bool = False,
+) -> None:
     """The idle screen's Wi-Fi status glyph: a dot with three arcs fanning
     upward from it. The innermost *lit* arcs (0..3) and the dot are drawn in
     *color*; the rest in the dimmed glyph shade. lit=0 dims the dot as well,
@@ -625,13 +655,24 @@ def _draw_wifi_glyph(draw: ImageDraw.ImageDraw, w: int, h: int, lit: int, color=
     that, stroke 0.062 S, dot radius 0.78 of the stroke, dot centre at
     0.56 S from the top. The arcs span 222..318 degrees in Pillow's own
     clockwise-from-3-o'clock convention, i.e. a 96 degree fan centred
-    straight up. Rendered into a (w, h) canvas — see _draw_glyph."""
+    straight up. Rendered into a (w, h) canvas — see _draw_glyph.
+
+    tight=True sizes the glyph so what it paints fills the canvas height,
+    from the top of the outer arc to the bottom of the dot, instead of
+    sitting in a square zone with room around it: a box exactly as tall as
+    a neighbouring glyph then draws a fan exactly that tall."""
     short = min(w, h)
+    if tight:
+        # The painted height is the outer arc's radius (Pillow strokes an
+        # arc inwards from its box) plus the dot's radius, about 0.38 of
+        # the square-zone short side.
+        short = h / (0.33 + 0.78 * 0.062)
     cx = w / 2
-    dot_cy = 0.56 * short
     stroke = max(2, round(short * 0.062))
     outer_r = 0.33 * short
     dot_r = round(stroke * 0.78)
+    # Tight: the outer arc's top edge on the canvas's top row.
+    dot_cy = outer_r if tight else 0.56 * short
     dim = DIMMED_GLYPH_RGB
     for i, fraction in enumerate((0.42, 0.71, 1.00)):
         r = outer_r * fraction
@@ -639,6 +680,57 @@ def _draw_wifi_glyph(draw: ImageDraw.ImageDraw, w: int, h: int, lit: int, color=
         draw.arc([cx - r, dot_cy - r, cx + r, dot_cy + r], start=222, end=318, fill=arc_color, width=stroke)
     dot_color = color if lit > 0 else dim
     draw.ellipse([cx - dot_r, dot_cy - dot_r, cx + dot_r, dot_cy + dot_r], fill=dot_color)
+
+
+def _draw_minus_tile(draw: ImageDraw.ImageDraw, w: int, h: int) -> None:
+    """A round button's minus: a horizontal bar 0.44 of the short side
+    long, with round ends. Rendered into a (w, h) canvas — see
+    _draw_glyph."""
+    s = min(w, h)
+    half, stroke = s * 0.22, max(1, round(s * 0.075))
+    cx, cy = w / 2, h / 2
+    draw.line([(cx - half, cy), (cx + half, cy)], fill=GLYPH_RGB, width=stroke)
+    for x in (cx - half, cx + half):
+        draw.ellipse([x - stroke / 2, cy - stroke / 2, x + stroke / 2, cy + stroke / 2], fill=GLYPH_RGB)
+
+
+def _draw_plus_tile(draw: ImageDraw.ImageDraw, w: int, h: int) -> None:
+    """A round button's plus: the minus bar and the same bar upright."""
+    _draw_minus_tile(draw, w, h)
+    s = min(w, h)
+    half, stroke = s * 0.22, max(1, round(s * 0.075))
+    cx, cy = w / 2, h / 2
+    draw.line([(cx, cy - half), (cx, cy + half)], fill=GLYPH_RGB, width=stroke)
+    for y in (cy - half, cy + half):
+        draw.ellipse([cx - stroke / 2, y - stroke / 2, cx + stroke / 2, y + stroke / 2], fill=GLYPH_RGB)
+
+
+# The settings cog: eight teeth on a ring with a round hole, as fractions of
+# its radius (0.30 of the short side).
+_COG_TEETH = 8
+_COG_RADIUS_FRACTION = 0.30
+_COG_ROOT = 0.78
+_COG_BODY = 0.66
+_COG_HOLE = 0.36
+
+
+def _draw_cog_glyph(draw: ImageDraw.ImageDraw, w: int, h: int) -> None:
+    """The settings cog: a toothed ring (each tooth flat-topped, a quarter
+    of its step wide) round a solid body with a round hole punched through
+    to transparent. Rendered into a (w, h) canvas — see _draw_glyph."""
+    r = min(w, h) * _COG_RADIUS_FRACTION
+    cx, cy = w / 2, h / 2
+    steps = _COG_TEETH * 4
+    points = []
+    for i in range(steps):
+        a = 2 * math.pi * i / steps
+        rad = r if i % 4 in (1, 2) else r * _COG_ROOT
+        points.append((cx + rad * math.cos(a), cy + rad * math.sin(a)))
+    draw.polygon(points, fill=GLYPH_RGB)
+    body = r * _COG_BODY
+    draw.ellipse([cx - body, cy - body, cx + body, cy + body], fill=GLYPH_RGB)
+    hole = r * _COG_HOLE
+    draw.ellipse([cx - hole, cy - hole, cx + hole, cy + hole], fill=(0, 0, 0, 0))
 
 
 # Dispatch table for _glyph_tile()'s kinded paint step — built here, after
@@ -659,6 +751,9 @@ _GLYPH_PAINTERS = {
     GLYPH_STOP: _draw_stop_glyph,
     GLYPH_BELL: _draw_bell_glyph,
     GLYPH_WIFI: _draw_wifi_glyph,
+    GLYPH_MINUS: _draw_minus_tile,
+    GLYPH_PLUS: _draw_plus_tile,
+    GLYPH_COG: _draw_cog_glyph,
 }
 
 

@@ -187,6 +187,9 @@ class TestPlayGlyphTile:
 
     def test_every_glyph_kind_has_a_registered_painter(self):
         from dial_display_draw import (
+            GLYPH_COG,
+            GLYPH_MINUS,
+            GLYPH_PLUS,
             GLYPH_SWITCH,
             GLYPH_MUTE,
             GLYPH_PAGE_DOTS,
@@ -199,6 +202,7 @@ class TestPlayGlyphTile:
         assert set(_GLYPH_PAINTERS) == {
             GLYPH_CHEVRON, GLYPH_TWO_DOTS, GLYPH_PAGE_DOTS, GLYPH_SWITCH, GLYPH_PLAY, GLYPH_CROSS, GLYPH_MUTE,
             GLYPH_PAUSE, GLYPH_SPEAKER, GLYPH_RESTART, GLYPH_STOP, GLYPH_BELL, GLYPH_WIFI,
+            GLYPH_MINUS, GLYPH_PLUS, GLYPH_COG,
         }
 
     def test_tile_has_opaque_pixels_in_the_left_half_and_empty_corners(self):

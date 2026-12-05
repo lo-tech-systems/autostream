@@ -26,6 +26,7 @@ ALLOWED = {
     "dial_touch_surfaces": set(),
     "dial_touch_zones": set(),
     "dial_touch_layout_compact": {"dial_layout_metrics", "dial_touch_zones"},
+    "dial_button_layout": {"dial_layout_metrics", "dial_touch_zones"},
     "dial_display_backend": {"dial_display_profiles"},
     "dial_display_palette": set(),
     "dial_layout_metrics": set(),
@@ -89,13 +90,14 @@ DISPLAY_LAYER_IMPORTS = {
     "dial_display_text": {"dial_display_palette"},
     "dial_display_draw": {"dial_display_palette", "dial_display_views", "dial_display_text"},
     "dial_display_reveal": {"dial_display_views", "dial_display_draw"},
+    "dial_display_buttons": {"dial_display_palette", "dial_display_views", "dial_display_draw"},
     "dial_display_render_cards": {"dial_display_palette", "dial_display_views", "dial_display_draw"},
     "dial_display_render": {
         "dial_display_palette", "dial_display_views", "dial_display_draw", "dial_display_render_cards",
     },
     "dial_display_compositor": {
         "dial_display_palette", "dial_display_views", "dial_display_draw", "dial_display_reveal",
-        "dial_display_render", "dial_display_image",
+        "dial_display_render", "dial_display_image", "dial_display_buttons",
     },
 }
 

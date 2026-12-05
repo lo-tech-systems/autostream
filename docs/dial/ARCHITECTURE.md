@@ -72,6 +72,7 @@ Every module in `dial/` is listed, in groups.
 | `dial_display_render_cards.py` | The card renderers: the warning and status card, and the centred one-line screens. |
 | `dial_display_draw.py` | Drawing primitives: glyph tiles and their painters, washes and the frame finish. Re-exports the text primitives. |
 | `dial_display_text.py` | Text primitives: fonts, text fitting, halos and labels. |
+| `dial_display_buttons.py` | The rich and large tiers' round and stretched buttons, in a familiar mobile style: the one place they are drawn, and where a screen's buttons meet the pressed zone. |
 | `dial_display_reveal.py` | The artwork-tap reveal frames. |
 | `dial_display_windows.py` | Change-region planning: which rectangles to write for a new frame. |
 | `dial_display_image.py` | Image policy: logo, artwork decode and fit, resampling, default panel size. |
@@ -91,6 +92,7 @@ Every module in `dial/` is listed, in groups.
 | `dial_touch_layout.py` | Touch-zone geometry and the layout builders. Pure. Re-exports the next two. |
 | `dial_touch_zones.py` | The touch zones, geometry names, the zone table entry and the split rule. Pure. |
 | `dial_touch_layout_compact.py` | The compact tier's own layouts: the 2x2 grid, the replay picker and the info drill-in. Pure. |
+| `dial_button_layout.py` | Where the rich and large tiers' buttons sit: the drawn rect and touch reach of each, the one source of their geometry. Pure. |
 | `dial_layout_metrics.py` | Physical scaling: the scale rule and `LayoutMetrics`. |
 | `dial_touch_surfaces.py` | The surface names and the five-field surface state the display reports. |
 | `dial_touch_wiring.py` | `TouchWiring`: what a touch does at the dial (reveal, wake, zone taps, volume and mute). The touch source calls core actions through the view's taps. |

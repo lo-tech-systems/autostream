@@ -472,6 +472,51 @@ class Footer:
     armed: bool = False            # FOOTER_TOGGLE: the switch is on
 
 
+# Button shapes (see Button): a circle, or a stretched button with two half
+# circles joined by a straight run (a capsule).
+SHAPE_CIRCLE = "circle"
+SHAPE_CAPSULE = "capsule"
+
+
+@dataclass(frozen=True)
+class ButtonFace:
+    """One thing drawn on a button: a glyph (a GLYPH_* kind from
+    dial_display_draw with its params) or a line of text, centred on the
+    button or, for a stretched button with several faces, on its own
+    centre_x. lit=False draws it faded, for a direction or action that is
+    not available right now. alpha scales its opacity (the idle bell's slow
+    pulse)."""
+
+    glyph: "str | None" = None
+    params: tuple = ()
+    text: str = ""
+    centre_x: "float | None" = None
+    lit: bool = True
+    alpha: float = 1.0
+    size: "int | None" = None      # the glyph box side or text height in px; None: the button's default
+
+
+@dataclass(frozen=True)
+class Button:
+    """A round or stretched button (or a readout drawn the same way, with no
+    touch zone), in compose-space. rect is the drawn shape's bounding box;
+    the touch zone that acts for it (often larger) is the layout's business.
+    pressed lights the whole button, pressed_span (x0, x1) only that
+    segment of a stretched one. dividers are the x positions of thin lines
+    between a stretched button's segments. alert fills the glass red (0..1,
+    the mute/pause alert). opacity fades the whole button, faces included
+    (a speaker's volume controls while it is off)."""
+
+    shape: str
+    rect: Rect
+    faces: tuple[ButtonFace, ...] = ()
+    pressed: bool = False
+    pressed_span: "tuple[int, int] | None" = None
+    dividers: tuple[int, ...] = ()
+    alert: float = 0.0
+    opacity: float = 1.0
+
+
 @dataclass(frozen=True)
 class Frame:
     """One screen's full content, independent of panel size — everything
@@ -493,6 +538,10 @@ class Frame:
     header: Header | None = None
     body: Body = Body()
     footer: Footer = Footer()
+    # The rich and large tiers' round and stretched buttons, drawn over the
+    # body and under the footer (see dial_display_buttons). A button draws
+    # its own press, so a frame lists no pressed rect for one.
+    buttons: tuple[Button, ...] = ()
 
 
 def format_mmss(seconds: float) -> str:

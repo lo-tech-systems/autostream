@@ -1,0 +1,296 @@
+"""dial_button_layout.py -- where the rich and large tiers' round and
+stretched buttons sit: the one source of their geometry.
+
+Pure arithmetic like the rest of the touch geometry. Each function returns,
+for one screen, the drawn rect of every button and the larger rect a finger
+may land in (its reach), so the compositor draws exactly what the touch
+tables (dial_touch_layout) hit-test, and only the drawn shape ever lights.
+Every size scales from the tier's band height: unit(metrics) is one pixel
+on a 320x240 panel (band 48 px) and grows with the band on larger layouts.
+
+Copyright (c) 2025-2026 Lo-tech Systems Limited. All rights reserved.
+"""
+from __future__ import annotations
+
+from typing import NamedTuple
+
+from dial_layout_metrics import CONTENT_COMPACT, LayoutMetrics
+from dial_touch_zones import Rect, _split
+
+# The reference band height every number below is drawn at (320x240).
+_REFERENCE_BAND_PX = 48
+
+
+def unit(metrics: LayoutMetrics) -> float:
+    """One reference pixel at this tier's scale."""
+    return metrics.band_h / _REFERENCE_BAND_PX
+
+
+def px(metrics: LayoutMetrics, value: float) -> int:
+    """*value* reference pixels at this tier's scale, rounded."""
+    return round(value * unit(metrics))
+
+
+def button_d(metrics: LayoutMetrics) -> int:
+    """A round button's diameter: two pixels short of the band, so the
+    button and its trace sit inside the band the reveal slide moves."""
+    return metrics.band_h - 2
+
+
+def circle(cx: float, cy: float, d: int) -> Rect:
+    """The bounding box of a *d*-wide circle centred on (cx, cy)."""
+    x0, y0 = round(cx - d / 2), round(cy - d / 2)
+    return (x0, y0, x0 + d, y0 + d)
+
+
+def _grown(rect: Rect, minimum: "int | None") -> Rect:
+    """*rect* grown evenly about its centre to at least *minimum* each way
+    (the touch floor), never shrunk."""
+    if not minimum:
+        return rect
+    x0, y0, x1, y1 = rect
+    gx = max(0, minimum - (x1 - x0))
+    gy = max(0, minimum - (y1 - y0))
+    return (x0 - gx // 2, y0 - gy // 2, x1 + gx - gx // 2, y1 + gy - gy // 2)
+
+
+def _inside(rect: Rect, width: int, height: int) -> Rect:
+    """*rect* moved (not shrunk) so it lies inside the panel, as far as it
+    fits."""
+    x0, y0, x1, y1 = rect
+    dx = -x0 if x0 < 0 else min(0, width - x1)
+    dy = -y0 if y0 < 0 else min(0, height - y1)
+    return (x0 + dx, y0 + dy, x1 + dx, y1 + dy)
+
+
+class Placed(NamedTuple):
+    """One button: the drawn rect and the rect a touch lands in."""
+    rect: Rect
+    reach: Rect
+
+
+# ---- playing screen ---------------------------------------------------------
+
+def playing_buttons(width: int, height: int, metrics: LayoutMetrics) -> tuple[Placed, Placed, Placed]:
+    """Mute (or pause), minus and plus, left to right in even thirds of
+    the bottom band, each centred in its third and reaching the whole third
+    (less the usual dead-zone gaps between them)."""
+    d = button_d(metrics)
+    band_y0 = height - metrics.band_h
+    cy = band_y0 + metrics.band_h / 2
+    thirds = _split(width, metrics.margin, [1, 1, 1])
+    out = []
+    for (a, b), cx in zip(thirds, (width / 6, width / 2, 5 * width / 6)):
+        out.append(Placed(circle(cx, cy, d), (a, band_y0, b, height)))
+    return tuple(out)
+
+
+def timer_readout(width: int, metrics: LayoutMetrics) -> Rect:
+    """The replay timer's readout under the top band, at the right."""
+    x1, y0 = width - px(metrics, 6), metrics.band_h + px(metrics, 6)
+    return (x1 - px(metrics, 132), y0, x1, y0 + px(metrics, 34))
+
+
+# ---- idle screen ------------------------------------------------------------
+
+# The compact panels' idle button diameter by panel short side (1.44in
+# 128x128 and 1.3in 240x240); any other compact size scales from the
+# smaller one's proportion.
+_COMPACT_IDLE_D = {128: 34, 240: 64}
+_COMPACT_IDLE_FRACTION = 34 / 128
+# The Wi-Fi fan's height as a fraction of the button diameter (the bell's
+# painted height inside a button).
+WIFI_HEIGHT_FRACTION = 27 / 46
+
+
+class IdleButtons(NamedTuple):
+    corner: Placed      # the top-left button: the settings cog, or the bell while there is a warning
+    wifi: Rect          # the bare Wi-Fi glyph's box, top right, on the same centre line
+
+
+def idle_buttons(width: int, height: int, metrics: LayoutMetrics) -> IdleButtons:
+    """The idle screen's top-left button and the Wi-Fi glyph box opposite.
+    On the compact tier the button is sized for the panel (34 px at 128,
+    64 px at 240); elsewhere it is the tier's round button."""
+    if metrics.content_tier == CONTENT_COMPACT:
+        short = min(width, height)
+        d = _COMPACT_IDLE_D.get(short, round(short * _COMPACT_IDLE_FRACTION))
+        inset = max(2, round(d * 4 / 46))
+    else:
+        d = button_d(metrics)
+        inset = px(metrics, 4)
+    c = inset + d / 2
+    rect = circle(c, c, d)
+    reach = _inside(_grown(rect, metrics.touch_min_px), width, height)
+    wifi_h = round(d * WIFI_HEIGHT_FRACTION)
+    wifi_w = round(wifi_h * 1.3)
+    wx = width - inset - d / 2
+    wifi = (round(wx - wifi_w / 2), round(c - wifi_h / 2), round(wx - wifi_w / 2) + wifi_w, round(c - wifi_h / 2) + wifi_h)
+    return IdleButtons(Placed(rect, reach), wifi)
+
+
+# ---- list screens (and the hint and speaker detail headers) -----------------
+
+LIST_ROWS_PER_PAGE = 4
+
+
+class ListHeader(NamedTuple):
+    close: Placed       # round close button, top left
+    title: Rect         # the title's text box, between close and the up/down button
+    updown: Rect        # the stretched up/down button, top right
+    up: Placed          # its left half (previous page)
+    down: Placed        # its right half (next page)
+    divider_x: int
+    up_cx: float        # the up chevron's centre
+    down_cx: float
+    card_top: int       # where the content card starts below the header
+
+
+def list_header(width: int, metrics: LayoutMetrics) -> ListHeader:
+    """The header the rich-tier lists, hints and speaker detail share: a
+    40 px round close button, the title beside it and a 116 x 40 stretched
+    up/down button at the right, its chevrons 6 px in from the end-cap
+    centres. Each control reaches the full header height."""
+    inset, d = px(metrics, 4), px(metrics, 40)
+    close = circle(inset + d / 2, inset + d / 2, d)
+    header_h = inset + d + px(metrics, 4)
+    x1 = width - inset
+    x0 = x1 - px(metrics, 116)
+    updown = (x0, inset, x1, inset + d)
+    mid = (x0 + x1) // 2
+    r = d / 2
+    return ListHeader(
+        close=Placed(close, (0, 0, close[2] + px(metrics, 6), header_h)),
+        title=(close[2] + px(metrics, 10), inset, x0 - px(metrics, 6), inset + d),
+        updown=updown,
+        up=Placed((x0, inset, mid, inset + d), (x0 - px(metrics, 6), 0, mid, header_h)),
+        down=Placed((mid, inset, x1, inset + d), (mid, 0, width, header_h)),
+        divider_x=mid,
+        up_cx=x0 + r + px(metrics, 6),
+        down_cx=x1 - r - px(metrics, 6),
+        card_top=inset + d + px(metrics, 8),
+    )
+
+
+def list_rows(width: int, metrics: LayoutMetrics) -> tuple[Rect, Rect, tuple[Rect, ...]]:
+    """The list card under the header and its rows: (card, row_h box, rows),
+    LIST_ROWS_PER_PAGE rows of 44 px inside a card inset 6 px from the
+    panel's sides."""
+    header = list_header(width, metrics)
+    x0, x1 = px(metrics, 6), width - px(metrics, 6)
+    row_h = px(metrics, 44)
+    top = header.card_top
+    rows = tuple((x0, top + i * row_h, x1, top + (i + 1) * row_h) for i in range(LIST_ROWS_PER_PAGE))
+    return (x0, top, x1, top + LIST_ROWS_PER_PAGE * row_h), row_h, rows
+
+
+# ---- speaker detail ---------------------------------------------------------
+
+class OutputButtons(NamedTuple):
+    header: ListHeader
+    switch_row: Rect     # the one-row card holding the speaker's name and its switch
+    down: Placed
+    up: Placed
+    track: tuple[int, int, int]   # (x0, x1, y): the level bar between the buttons
+    caption: Rect        # "Volume" and the level above the track
+
+
+def output_buttons(width: int, height: int, metrics: LayoutMetrics) -> OutputButtons:
+    """The speaker detail page: the list header, the switch row card under
+    it, and the volume row near the bottom: round minus and plus at the
+    panel's sides with the level bar between them and its caption above."""
+    header = list_header(width, metrics)
+    x0, x1 = px(metrics, 6), width - px(metrics, 6)
+    row = (x0, header.card_top, x1, header.card_top + px(metrics, 44))
+    d = button_d(metrics)
+    cy = height - px(metrics, 62)
+    left, right = x0 + d / 2, x1 - d / 2
+    down = circle(left, cy, d)
+    up = circle(right, cy, d)
+    t0, t1 = down[2] + px(metrics, 12), up[0] - px(metrics, 12)
+    caption = (t0, round(cy) - px(metrics, 34), t1, round(cy) - px(metrics, 10))
+    reach_top = row[3] + px(metrics, 4)
+    return OutputButtons(
+        header=header, switch_row=row,
+        down=Placed(down, (0, reach_top, width // 2 - metrics.margin, height)),
+        up=Placed(up, (width // 2 + metrics.margin, reach_top, width, height)),
+        track=(t0, t1, round(cy)), caption=caption,
+    )
+
+
+# ---- repeat and replaying ---------------------------------------------------
+
+def repeat_capsule(width: int, height: int, metrics: LayoutMetrics) -> Placed:
+    """The repeat page's one stretched button ("Repeat Play" and its
+    switch), centred in the bottom band; it reaches the whole band."""
+    d = button_d(metrics)
+    w = px(metrics, 196)
+    cy = height - metrics.band_h / 2
+    x0, y0 = round(width / 2 - w / 2), round(cy - d / 2)
+    return Placed((x0, y0, x0 + w, y0 + d), (0, height - metrics.band_h, width, height))
+
+
+class ReplayingButtons(NamedTuple):
+    restart: Placed
+    stop: Placed
+    readout: Rect        # the time, in a stretched readout between them
+
+
+def replaying_buttons(width: int, height: int, metrics: LayoutMetrics) -> ReplayingButtons:
+    """Restart and Stop just outside the bottom band's outer thirds' centres
+    (10 px further out), with the time's readout filling the space between
+    them less a 16 px gap either side. Restart and Stop reach the outer
+    thirds of the band."""
+    d = button_d(metrics)
+    band_y0 = height - metrics.band_h
+    cy = band_y0 + metrics.band_h / 2
+    out = px(metrics, 10)
+    restart = circle(width / 6 - out, cy, d)
+    stop = circle(5 * width / 6 + out, cy, d)
+    gap = px(metrics, 16)
+    readout = (restart[2] + gap, stop[1], stop[0] - gap, stop[3])
+    thirds = _split(width, metrics.margin, [1, 1, 1])
+    return ReplayingButtons(
+        restart=Placed(restart, (thirds[0][0], band_y0, thirds[0][1], height)),
+        stop=Placed(stop, (thirds[2][0], band_y0, thirds[2][1], height)),
+        readout=readout,
+    )
+
+
+# ---- warning and status cards -----------------------------------------------
+
+class CardButtons(NamedTuple):
+    card: Rect
+    close: Placed
+    next: Placed
+    bell: Rect           # the severity bell's box, centred at the top of the card
+    action: "Placed | None"
+
+
+def card_buttons(width: int, height: int, metrics: LayoutMetrics, *, action: bool) -> CardButtons:
+    """A warning or status card filling the panel (or down to its one wide
+    action button): a 40 px round close at the card's top left and a
+    matching next button at its top right, the bell centred between them,
+    and, when *action*, a wide stretched button along the bottom."""
+    inset = px(metrics, 6)
+    d = button_d(metrics)
+    act = None
+    bottom = height - inset
+    if action:
+        a = (inset, height - px(metrics, 4) - d, width - inset, height - px(metrics, 4))
+        act = Placed(a, (0, a[1] - px(metrics, 4), width, height))
+        bottom = a[1] - px(metrics, 10)
+    small = px(metrics, 40)
+    c = inset + px(metrics, 4) + small / 2
+    close = circle(c, c, small)
+    nxt = circle(width - c, c, small)
+    reach_h = close[3] + px(metrics, 8)
+    side = px(metrics, 28)
+    bell = (round(width / 2 - side / 2), px(metrics, 16), round(width / 2 - side / 2) + side, px(metrics, 16) + side)
+    return CardButtons(
+        card=(inset, inset, width - inset, bottom),
+        close=Placed(close, (0, 0, width // 3, reach_h)),
+        next=Placed(nxt, (width - width // 3, 0, width, reach_h)),
+        bell=bell,
+        action=act,
+    )

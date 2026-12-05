@@ -95,3 +95,33 @@ TRANSITION_RGB = (32, 32, 32)
 # Matches the web UI dark-theme --color-bg and the logo asset's own
 # background, so letterbox padding is seamless.
 LOGO_BACKGROUND_RGB = (14, 40, 65)
+
+# The round buttons and stretched (capsule) buttons of the rich and large
+# tiers, in a familiar mobile style (see dial_display_buttons): see-through
+# grey glass with a soft shade (light at the top fading out by the middle,
+# dark growing to the bottom), a thin ring brighter at the top and bottom
+# than at the sides, and a half-pixel black trace just outside it. A press
+# lights the glass and flips the shade; the mute/pause alert fills it red.
+BUTTON_FILL_RGBA = (110, 110, 118, 150)
+BUTTON_PRESSED_FILL_RGBA = (200, 200, 206, 190)
+BUTTON_SHADE_TOP_ALPHA = 46
+BUTTON_SHADE_BOTTOM_ALPHA = 70
+BUTTON_RING_ALPHA = 90
+BUTTON_TRACE_RGB = (0, 0, 0)
+BUTTON_ALERT_ALPHA_HIGH = 215
+# A face (glyph or text) drawn for a direction or action that is not
+# available right now: this fraction of its normal opacity.
+BUTTON_UNLIT_ALPHA = 0.35
+# A thin line between the segments of a stretched button with two faces.
+BUTTON_DIVIDER_RGBA = (255, 255, 255, 70)
+
+# The rounded cards the rich-tier lists, warnings and status screens sit
+# in, their row separators, and the quieter grey of secondary text (values,
+# sources, details).
+CARD_RGB = (30, 30, 33)
+CARD_SEPARATOR_RGB = (58, 58, 62)
+SECONDARY_TEXT_RGB = (150, 150, 156)
+
+# The logo's own orange, used sparingly as an accent: the playing
+# appliance's play mark and the default speaker's dot.
+ACCENT_RGB = (236, 112, 44)

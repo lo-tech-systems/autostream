@@ -69,6 +69,7 @@ from dial_display_draw import (
     _load_font,
     _new_frame,
 )
+from dial_display_buttons import draw_button
 import dial_display_reveal
 from dial_display_reveal import (
     RevealLayers,
@@ -698,6 +699,8 @@ def _compose_frame(
     if frame.header is not None:
         _draw_header(img, layout, frame.header, metrics)
     _BODY_RENDERERS[frame.body.kind](img, metrics, frame.body)
+    for button in frame.buttons:
+        draw_button(img, button, metrics)
     _FOOTER_RENDERERS[frame.footer.kind](img, layout, metrics, frame.footer)
     return _finish(img, rotate, bgr)
 

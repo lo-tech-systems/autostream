@@ -1,0 +1,215 @@
+"""The round and stretched buttons (dial_display_buttons) and where they sit
+(dial_button_layout).
+
+Copyright (c) 2025-2026 Lo-tech Systems Limited. All rights reserved.
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+Image = pytest.importorskip("PIL.Image", reason="Pillow not installed")
+
+REPO_ROOT = Path(__file__).parent.parent
+for _p in (str(REPO_ROOT / "dial"), str(REPO_ROOT / "core")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+import dial_button_layout as bl  # noqa: E402
+from dial_display_buttons import ButtonSpec, buttons_for, draw_button  # noqa: E402
+from dial_display_draw import (  # noqa: E402
+    GLYPH_COG,
+    GLYPH_MINUS,
+    GLYPH_PLUS,
+    GLYPH_WIFI,
+    _glyph_tile,
+)
+from dial_display_views import SHAPE_CAPSULE, SHAPE_CIRCLE, Button, ButtonFace  # noqa: E402
+from dial_layout_metrics import metrics_for  # noqa: E402
+from dial_touch_layout import layout_for  # noqa: E402
+
+RICH = metrics_for(320, 240, 0.1778)
+LARGE = metrics_for(640, 480, 0.127)
+COMPACT_128 = metrics_for(128, 128, 0.2021)
+COMPACT_240 = metrics_for(240, 240, 0.0973)
+
+
+def _render(button: Button, base_rgb=(0, 0, 0), size=(120, 80), metrics=RICH) -> np.ndarray:
+    img = Image.new("RGB", size, base_rgb)
+    draw_button(img, button, metrics)
+    return np.asarray(img, dtype=np.int32)
+
+
+def _circle(faces=(ButtonFace(glyph=GLYPH_PLUS),), **kw) -> Button:
+    return Button(SHAPE_CIRCLE, (30, 10, 76, 56), faces=faces, **kw)
+
+
+def _capsule(**kw) -> Button:
+    return Button(SHAPE_CAPSULE, (4, 20, 116, 60), dividers=(60,), **kw)
+
+
+class TestTheButtonIsAlphaOver:
+    """Drawn over black and over white, a button separates into the light
+    it adds and how much of the base shows through; over any other base it
+    must then be exactly add + keep * base (the reveal slide's and the alert
+    pulse's contract), within LANCZOS rounding."""
+
+    @pytest.mark.parametrize("button", [
+        _circle(), _circle(pressed=True), _circle(alert=1.0), _circle(opacity=0.35),
+        _capsule(), _capsule(pressed_span=(4, 60)),
+    ])
+    def test_any_base_is_add_plus_keep(self, button):
+        black = _render(button, (0, 0, 0))
+        white = _render(button, (255, 255, 255))
+        keep = white - black
+        for base in ((40, 90, 160), (200, 30, 10), (128, 128, 128)):
+            got = _render(button, base)
+            want = black + keep * np.array(base) / 255
+            assert np.max(np.abs(got - want)) <= 2
+
+
+class TestTheShape:
+    def test_it_draws_inside_its_rect_plus_the_trace(self):
+        b = _circle(faces=())
+        drawn = np.argwhere(np.any(_render(b, (128, 128, 128)) != 128, axis=2))
+        (y0, x0), (y1, x1) = drawn.min(axis=0), drawn.max(axis=0)
+        assert x0 >= b.rect[0] - 1 and y0 >= b.rect[1] - 1
+        assert x1 <= b.rect[2] and y1 <= b.rect[3]
+
+    def test_the_corners_outside_the_circle_stay_untouched(self):
+        img = _render(_circle(faces=()), (128, 128, 128))
+        x0, y0 = 30, 10
+        assert tuple(img[y0 + 1, x0 + 1]) == (128, 128, 128)
+
+    def test_a_press_brightens_the_glass(self):
+        plain = _render(_circle(faces=()), (0, 0, 0))
+        pressed = _render(_circle(faces=(), pressed=True), (0, 0, 0))
+        assert pressed[33, 53].sum() > plain[33, 53].sum()
+
+    def test_a_pressed_span_lights_only_that_segment(self):
+        plain = _render(_capsule(), (0, 0, 0))
+        half = _render(_capsule(pressed_span=(4, 60)), (0, 0, 0))
+        assert half[40, 30].sum() > plain[40, 30].sum()
+        assert np.array_equal(half[:, 64:], plain[:, 64:])
+
+    def test_the_alert_fills_the_glass_red(self):
+        px = _render(_circle(faces=(), alert=1.0), (0, 0, 0))[33, 53]
+        assert px[0] > 2 * px[1] and px[0] > 2 * px[2]
+
+    def test_the_alert_blends_linearly_between_its_ends(self):
+        # Linear up to the tile's 8-bit alpha and LANCZOS rounding; the pulse
+        # itself blends its two ends and never draws a middle level.
+        lo = _render(_circle(alert=0.0), (60, 60, 60))
+        hi = _render(_circle(alert=1.0), (60, 60, 60))
+        mid = _render(_circle(alert=0.5), (60, 60, 60))
+        assert np.max(np.abs(mid - (lo + hi) / 2)) <= 4
+
+    def test_opacity_zero_draws_nothing(self):
+        assert np.all(_render(_circle(opacity=0.0), (90, 90, 90)) == 90)
+
+    def test_an_unlit_face_is_fainter_than_a_lit_one(self):
+        lit = _render(_circle(faces=(ButtonFace(glyph=GLYPH_PLUS),)), (0, 0, 0))
+        unlit = _render(_circle(faces=(ButtonFace(glyph=GLYPH_PLUS, lit=False),)), (0, 0, 0))
+        assert lit[33, 53].sum() > unlit[33, 53].sum()
+
+    def test_a_button_running_off_the_panel_is_clipped_not_raised(self):
+        img = Image.new("RGB", (40, 40), (0, 0, 0))
+        draw_button(img, Button(SHAPE_CIRCLE, (-10, -10, 36, 36), faces=(ButtonFace(text="A"),)), RICH)
+        assert img.size == (40, 40)
+
+
+class TestPressedButtons:
+    def test_the_matching_spec_is_pressed(self):
+        specs = (ButtonSpec(_circle(), zone="mute"), ButtonSpec(_circle(), zone="up"))
+        a, b = buttons_for(specs, "up")
+        assert not a.pressed and b.pressed
+
+    def test_a_segment_press_lights_only_its_span(self):
+        spec = ButtonSpec(_capsule(), segments=(("list_up", None, (4, 60)), ("list_down", None, (60, 116))))
+        (b,) = buttons_for((spec,), "list_down")
+        assert b.pressed_span == (60, 116) and not b.pressed
+
+    def test_nothing_pressed_leaves_every_button_as_given(self):
+        specs = (ButtonSpec(_circle(), zone="mute"),)
+        assert buttons_for(specs, None) == (specs[0].button,)
+
+
+class TestTheNewGlyphs:
+    @pytest.mark.parametrize("kind", [GLYPH_MINUS, GLYPH_PLUS, GLYPH_COG])
+    def test_it_paints_inside_its_box(self, kind):
+        alpha = np.asarray(_glyph_tile(kind, (), 40, 40, 4).getchannel("A"))
+        assert alpha.max() > 200
+        assert alpha[0, :].max() == alpha[-1, :].max() == alpha[:, 0].max() == alpha[:, -1].max() == 0
+
+    def test_the_cog_has_a_hole(self):
+        alpha = np.asarray(_glyph_tile(GLYPH_COG, (), 40, 40, 4).getchannel("A"))
+        assert alpha[20, 20] == 0 and alpha[20, 20 + 7] > 200
+
+    def test_a_tight_wifi_fills_its_box_height(self):
+        alpha = np.asarray(_glyph_tile(GLYPH_WIFI, (3, (255, 255, 255), True), 35, 27, 4).getchannel("A"))
+        rows = np.where(alpha.max(axis=1) > 40)[0]
+        assert rows.min() <= 1 and rows.max() >= 25
+
+
+class TestTheLayout:
+    @pytest.mark.parametrize("metrics", [RICH, LARGE])
+    def test_the_playing_buttons_and_their_trace_sit_inside_the_bottom_band(self, metrics):
+        w, h = metrics.width, metrics.height
+        band = layout_for(w, h, metrics=metrics).bottom_band
+        for placed in bl.playing_buttons(w, h, metrics):
+            x0, y0, x1, y1 = placed.rect
+            assert y0 - 1 >= band[1] and y1 + 1 <= band[3]
+            assert placed.reach[0] <= x0 and placed.reach[2] >= x1
+
+    def test_the_playing_buttons_are_46_px_in_even_thirds_on_320x240(self):
+        rects = [p.rect for p in bl.playing_buttons(320, 240, RICH)]
+        assert [r[2] - r[0] for r in rects] == [46, 46, 46]
+        assert [round((r[0] + r[2]) / 2) for r in rects] == [53, 160, 267]
+
+    @pytest.mark.parametrize("metrics,d", [(COMPACT_128, 34), (COMPACT_240, 64), (RICH, 46)])
+    def test_the_idle_corner_button_is_sized_for_the_panel(self, metrics, d):
+        idle = bl.idle_buttons(metrics.width, metrics.height, metrics)
+        assert idle.corner.rect[2] - idle.corner.rect[0] == d
+        reach = idle.corner.reach
+        assert reach[2] - reach[0] >= (metrics.touch_min_px or 0)
+
+    def test_the_wifi_box_shares_the_corner_buttons_centre_line(self):
+        idle = bl.idle_buttons(320, 240, RICH)
+        r, wbox = idle.corner.rect, idle.wifi
+        assert abs((r[1] + r[3]) / 2 - (wbox[1] + wbox[3]) / 2) <= 1
+        assert wbox[3] - wbox[1] == 27 and wbox[2] <= 320
+
+    def test_four_list_rows_fit_under_the_header(self):
+        card, row_h, rows = bl.list_rows(320, RICH)
+        assert len(rows) == 4 and row_h == 44 and card[3] <= 240
+        assert rows[0][1] == bl.list_header(320, RICH).card_top
+
+    def test_the_up_down_button_is_116_wide_and_split_in_two(self):
+        header = bl.list_header(320, RICH)
+        x0, _, x1, _ = header.updown
+        assert x1 - x0 == 116 and header.up.rect[2] == header.down.rect[0] == header.divider_x
+        assert header.up_cx == x0 + 20 + 6 and header.down_cx == x1 - 20 - 6
+
+    def test_the_replaying_readout_leaves_16_px_either_side(self):
+        rb = bl.replaying_buttons(320, 240, RICH)
+        assert rb.readout[0] - rb.restart.rect[2] == 16 and rb.stop.rect[0] - rb.readout[2] == 16
+
+    @pytest.mark.parametrize("action", [False, True])
+    def test_a_card_fits_the_panel(self, action):
+        cb = bl.card_buttons(320, 240, RICH, action=action)
+        assert cb.card[3] <= 240 and (cb.action is None) == (not action)
+        if action:
+            assert cb.card[3] < cb.action.rect[1] and cb.action.rect[3] <= 240
+
+    def test_the_speaker_page_volume_row_sits_inside_the_panel(self):
+        ob = bl.output_buttons(320, 240, RICH)
+        assert ob.down.rect[0] >= 0 and ob.up.rect[2] <= 320 and ob.up.rect[3] <= 240
+        assert ob.track[0] < ob.track[1]
+
+    def test_the_repeat_capsule_is_196_wide_in_the_bottom_band(self):
+        placed = bl.repeat_capsule(320, 240, RICH)
+        x0, y0, x1, y1 = placed.rect
+        assert x1 - x0 == 196 and y0 >= 240 - 48 and y1 <= 240
