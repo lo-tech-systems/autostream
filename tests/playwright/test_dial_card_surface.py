@@ -71,7 +71,11 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         n = int(self.headers.get("Content-Length", "0"))
-        _POSTS.append(json.loads(self.rfile.read(n) or b"{}"))
+        posted = json.loads(self.rfile.read(n) or b"{}")
+        _POSTS.append(posted)
+        # Answer as the dial does: the settings it holds now, a null left as
+        # it was (the dial would pick the default).
+        _SETTINGS["screen"].update({k: v for k, v in posted.get("screen", {}).items() if v is not None})
         self._send(json.dumps(_SETTINGS).encode(), "application/json")
 
     def log_message(self, *_a) -> None:

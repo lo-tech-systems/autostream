@@ -791,10 +791,10 @@ HD = stub.REPO_ROOT / "dial" / "hd"
 
 # The HD page's modules -> the most non-blank lines each may have.
 HD_CEILINGS = {
-    "hd.js": 90,
+    "hd.js": 95,
     # The keypad's words and rules now come with the dial's PIN prompt; the
     # sentences for a refused update start and a dial that did not answer.
-    "hd-tables.js": 175,
+    "hd-tables.js": 180,
     "hd-dom.js": 75,
     # The pull-down's software question and update start.
     "hd-state.js": 152,
@@ -813,8 +813,8 @@ HD_CEILINGS = {
     # card that pages through a bell's warnings; one feature, so one module.
     "hd-bell.js": 70,
     # The pull-down's Software update and Restart rows and their cards; one
-    # feature, so one module.
-    "hd-software.js": 95,
+    # feature, so one module; its Wi-Fi setup row and card with them.
+    "hd-software.js": 140,
 }
 
 
@@ -833,7 +833,7 @@ def test_every_hd_page_module_has_a_ceiling():
 HD_PY_CEILINGS = {
     # The PIN prompt block the keypad card reads, and the update check block
     "dial_hd_state.py": 350,
-    "dial_hd_actions.py": 145,
+    "dial_hd_actions.py": 170,
     # Blocking actions answered from a worker thread, shared with the intents.
     "dial_hd_server.py": 720,
     "dial_hd_session.py": 143,
