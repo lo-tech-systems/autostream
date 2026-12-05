@@ -304,7 +304,7 @@ class TestGetStatusWrapsPumpState:
         base = set(service.state_machine.get_status())
         assert set(service._get_status()) == base | {
             "pump_source_active", "loopback_held", "loopback_locked_out",
-            "adapter_blocked", "version",
+            "adapter_blocked", "adapter_refused", "version",
         } | set(service.pump.pump_status)
 
     def test_the_pump_snapshot_is_merged(self, tmp_path):
@@ -458,6 +458,10 @@ class _AttachClient:
         self.adapter_kind = None
         self.owner = ":1.5"
         self.no_adapter = 0       # attempts left that find no adapter
+        self.unusable = 0         # attempts left that find only a mini-UART radio
+        self.powered_unusable: list = []
+        self.power_off_faults = 0  # attempts left whose power-off is refused
+        self.refused_offs: list = []
         self.power_faults = 0     # attempts left whose power-on is refused
         self.held = False
         self.steps: list = []
@@ -499,10 +503,28 @@ class _AttachClient:
 
     def find_adapter_async(self, on_found, on_error) -> None:
         result = ()
-        if self.no_adapter:
+        if self.unusable:
+            self.unusable -= 1
+            result = bluez_mod.BluezAdapterUnusable(
+                proto_mod.ADAPTER_REFUSED_MINI_UART,
+                "Only the built-in radio on the mini UART was found")
+        elif self.no_adapter:
             self.no_adapter -= 1
             result = bluez_mod.BluezUnavailable("No BlueZ adapter found")
         self._step("find", on_found, on_error, result)
+
+    def unusable_powered(self) -> list:
+        return list(self.powered_unusable)
+
+    def power_off_async(self, path, on_done, on_error) -> None:
+        result = ()
+        if self.power_off_faults:
+            self.power_off_faults -= 1
+            result = RuntimeError("org.bluez.Error.Failed")
+        self._step("power_off", on_done, on_error, result)
+
+    def power_off_refused(self, path, error) -> None:
+        self.refused_offs.append((path, error))
 
     def power_on_async(self, on_success, on_error) -> None:
         result = ()
@@ -551,6 +573,7 @@ class _AttachClient:
 
 
 ATTACH_STEPS = ["owner", "find", "power", "register", "default"]
+HCI0 = "/org/bluez/hci0"
 ATTACH_WRITES = [("Alias", "test-appliance"), ("Discoverable", False),
                  ("Pairable", False), ("Connectable", True)]
 
@@ -655,6 +678,58 @@ class TestAdapterAttach:
         service._attach.begin()
         assert service._attach.state == attach_mod.ATTACH_ABSENT
         assert _adapter(service) == (False, False)
+
+    def test_a_mini_uart_radio_alone_is_refused_powered_off_and_nothing_attaches(
+            self, tmp_path, monkeypatch, caplog):
+        service, created = _bare_service(tmp_path, monkeypatch, unusable=1, powered_unusable=[HCI0])
+        with caplog.at_level("WARNING", logger="root"):
+            service._attach.begin()
+        client = created[0]
+        assert client.steps == ["owner", "find", "power_off"]
+        assert service._attach.state == attach_mod.ATTACH_ABSENT
+        status = service._get_status()
+        assert status["adapter_present"] is False
+        assert status["adapter_blocked"] is False
+        assert status["adapter_refused"] == "mini_uart"
+        assert any("BlueZ adapter not available yet (Only the built-in radio on the mini UART was found)"
+                   in r.getMessage() for r in caplog.records)
+
+    def test_a_refused_power_off_still_ends_refused(self, tmp_path, monkeypatch):
+        service, created = _bare_service(
+            tmp_path, monkeypatch, unusable=1, powered_unusable=[HCI0], power_off_faults=1)
+        service._attach.begin()
+        client = created[0]
+        assert client.steps == ["owner", "find", "power_off"]
+        status = service._get_status()
+        assert (status["adapter_present"], status["adapter_blocked"]) == (False, False)
+        assert status["adapter_refused"] == "mini_uart"
+        assert len(client.refused_offs) == 1
+
+    def test_a_radio_powered_back_on_is_powered_off_again_when_announced(
+            self, tmp_path, monkeypatch):
+        service, created = _bare_service(tmp_path, monkeypatch, unusable=2, powered_unusable=[HCI0])
+        service._attach.begin()
+        client = created[0]
+        client.announce()
+        assert client.steps == ["owner", "find", "power_off"] * 2
+        assert service._attach.state == attach_mod.ATTACH_ABSENT
+        assert service._get_status()["adapter_refused"] == "mini_uart"
+
+    def test_a_radio_already_off_is_not_written(self, tmp_path, monkeypatch):
+        service, created = _bare_service(tmp_path, monkeypatch, unusable=1)
+        service._attach.begin()
+        assert created[0].steps == ["owner", "find"]
+
+    def test_a_usb_adapter_plugged_in_later_attaches_at_once(self, tmp_path, monkeypatch):
+        service, created = _bare_service(tmp_path, monkeypatch, unusable=1)
+        service._attach.begin()
+        client = created[0]
+        client.announce()
+        assert client.steps == ["owner", "find"] + ATTACH_STEPS
+        assert service._attach.state == attach_mod.ATTACH_ATTACHED
+        status = service._get_status()
+        assert status["adapter_present"] is True
+        assert status["adapter_refused"] is None
 
     def test_commands_are_answered_while_the_adapter_attaches(self, tmp_path, monkeypatch):
         service, created = _bare_service(tmp_path, monkeypatch, held=True)

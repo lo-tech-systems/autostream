@@ -18,6 +18,7 @@ from _hci_sysfs import (  # noqa: E402
     MINI_UART, MINI_UART_LINKED, MINI_UART_PI4, PL011, USB, build_sysfs,
 )
 from autostream_bluetooth_protocol import ADAPTER_REFUSED_MINI_UART  # noqa: E402
+import bluetooth_bluez as bluez  # noqa: E402
 from conftest import load_supervisor_script  # noqa: E402
 
 admin = load_supervisor_script("autostream_admin", "admin_hci_bus")
@@ -103,7 +104,24 @@ def test_the_admin_refuses_only_when_every_adapter_is_on_the_mini_uart(row):
     assert admin.bt_radio_refused(root) is refused
 
 
+def test_the_daemon_finds_each_adapters_bus(row):
+    root, buses, _refused, _choice = row
+    for name, bus in buses.items():
+        assert bluez.hci_bus(name, root) == bus
+
+
+def test_the_daemon_never_chooses_the_mini_uart(row):
+    root, buses, _refused, choice = row
+    # The daemon's paths come from BlueZ: one per adapter name, in table order.
+    paths = ["/org/bluez/" + name for name in buses]
+    assert bluez.choose_adapter_path(paths, root) == choice
+
+
 def test_the_copies_use_the_same_names():
     assert admin._MINI_UART_COMPATIBLE == facts.MINI_UART_COMPATIBLE
     assert (admin.HCI_BUS_USB, admin.HCI_BUS_MINI_UART, admin.HCI_BUS_OTHER) == (
         facts.HCI_BUS_USB, facts.HCI_BUS_MINI_UART, facts.HCI_BUS_OTHER)
+    assert (bluez.MINI_UART_COMPATIBLE, bluez.HCI_BUS_USB, bluez.HCI_BUS_MINI_UART,
+            bluez.HCI_BUS_OTHER) == (
+        facts.MINI_UART_COMPATIBLE, facts.HCI_BUS_USB, facts.HCI_BUS_MINI_UART,
+        facts.HCI_BUS_OTHER)

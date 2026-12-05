@@ -1,7 +1,8 @@
-"""Tests for platform/bluetooth_bluez.py's pure, dbus-free helpers —
-adapter bus classification / USB-over-onboard preference.
+"""Tests for platform/bluetooth_bluez.py's pure, dbus-free helpers --
+adapter bus classification / USB-over-onboard preference, and the radios on
+the mini UART the daemon leaves alone.
 
-Only the pure module-level functions are exercised here: no dbus/gi
+The adapter checks read fake sysfs trees (tests/_hci_sysfs.py); no dbus/gi
 dependency, so this file runs on any Python (dev machines, the WSL test
 runner) exactly like the rest of this module's helpers.
 """
@@ -13,87 +14,94 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).parent.parent
-for _p in (REPO_ROOT / "platform",):
+for _p in (REPO_ROOT / "platform", REPO_ROOT / "tests"):
     _s = str(_p)
     if _s not in sys.path:
         sys.path.insert(0, _s)
 
 import bluetooth_bluez as bluez_mod  # noqa: E402
+import bluetooth_protocol as proto_mod  # noqa: E402
+from _hci_sysfs import MINI_UART, PL011, USB, build_sysfs  # noqa: E402
 
 USB_HCI0 = "/org/bluez/hci0"
 
 
-def _reader(mapping: dict):
-    """An injectable sysfs_reader stand-in: hci name -> resolved path (or
-    None, mimicking an absent /sys entry)."""
-    def _read(hci_name: str):
-        return mapping.get(hci_name)
-    return _read
+@pytest.fixture(autouse=True)
+def _no_host_sysfs(monkeypatch):
+    monkeypatch.setattr(bluez_mod, "_DEFAULT_SYSFS_ROOT", "/nonexistent/autostream-test-sysfs")
+
+
+def _tree(tmp_path, adapters: dict) -> str:
+    return build_sysfs(tmp_path / "sys", adapters)
 
 
 class TestAdapterKindForPath:
-    def test_usb_path_classified_as_usb(self):
-        reader = _reader({"hci0": "/sys/devices/pci0000:00/.../usb3/3-1/3-1:1.0/bluetooth/hci0"})
-        assert bluez_mod.adapter_kind_for_path(USB_HCI0, reader) == "usb"
+    def test_usb_path_classified_as_usb(self, tmp_path):
+        root = _tree(tmp_path, {"hci0": USB})
+        assert bluez_mod.adapter_kind_for_path(USB_HCI0, root) == "usb"
 
-    def test_platform_path_classified_as_onboard(self):
-        reader = _reader({"hci0": "/sys/devices/platform/soc/fe201000.serial/bluetooth/hci0"})
-        assert bluez_mod.adapter_kind_for_path(USB_HCI0, reader) == "onboard"
+    def test_platform_path_classified_as_onboard(self, tmp_path):
+        root = _tree(tmp_path, {"hci0": PL011})
+        assert bluez_mod.adapter_kind_for_path(USB_HCI0, root) == "onboard"
 
-    def test_missing_sysfs_entry_classified_as_unknown(self):
-        reader = _reader({})  # hci0 absent from the mapping -> None
-        assert bluez_mod.adapter_kind_for_path(USB_HCI0, reader) == "unknown"
+    def test_mini_uart_classified_as_onboard(self, tmp_path):
+        root = _tree(tmp_path, {"hci0": MINI_UART})
+        assert bluez_mod.adapter_kind_for_path(USB_HCI0, root) == "onboard"
 
-    def test_reader_exception_classified_as_unknown(self):
-        def _raising_reader(hci_name: str):
-            raise OSError("no such file")
-        assert bluez_mod.adapter_kind_for_path(USB_HCI0, _raising_reader) == "unknown"
+    def test_missing_sysfs_entry_classified_as_unknown(self, tmp_path):
+        root = _tree(tmp_path, {})
+        assert bluez_mod.adapter_kind_for_path(USB_HCI0, root) == "unknown"
 
-    def test_uppercase_usb_in_path_still_matched(self):
-        reader = _reader({"hci0": "/sys/devices/USB3/3-1/bluetooth/hci0"})
-        assert bluez_mod.adapter_kind_for_path(USB_HCI0, reader) == "usb"
+    def test_a_missing_root_is_unknown(self, tmp_path):
+        assert bluez_mod.adapter_kind_for_path(USB_HCI0, str(tmp_path / "absent")) == "unknown"
 
-    def test_default_reader_used_when_none_given(self):
-        """No sysfs_reader supplied -> falls back to the real /sys reader,
-        which returns None (path won't exist in a test environment) ->
-        unknown, never raises."""
+    def test_uppercase_usb_in_path_still_matched(self, tmp_path):
+        root = _tree(tmp_path, {"hci0": ("platform/USB3/3-1/3-1:1.0", {}, False)})
+        assert bluez_mod.adapter_kind_for_path(USB_HCI0, root) == "usb"
+
+    def test_default_root_used_when_none_given(self):
+        """No root supplied -> the module's default root, which has no such
+        adapter in a test environment -> unknown, never raises."""
         assert bluez_mod.adapter_kind_for_path("/org/bluez/hci99") == "unknown"
 
 
 class TestChooseAdapterPath:
-    def test_prefers_usb_over_onboard(self):
-        reader = _reader({
-            "hci0": "/sys/devices/platform/soc/fe201000.serial/bluetooth/hci0",
-            "hci1": "/sys/devices/pci0000:00/.../usb3/3-1/bluetooth/hci1",
-        })
-        chosen = bluez_mod.choose_adapter_path(["/org/bluez/hci0", "/org/bluez/hci1"], reader)
+    def test_prefers_usb_over_onboard(self, tmp_path):
+        root = _tree(tmp_path, {"hci0": PL011, "hci1": USB})
+        chosen = bluez_mod.choose_adapter_path(["/org/bluez/hci0", "/org/bluez/hci1"], root)
         assert chosen == "/org/bluez/hci1"
 
-    def test_prefers_usb_regardless_of_list_order(self):
-        reader = _reader({
-            "hci0": "/sys/devices/pci0000:00/.../usb3/3-1/bluetooth/hci0",
-            "hci1": "/sys/devices/platform/soc/fe201000.serial/bluetooth/hci1",
-        })
-        chosen = bluez_mod.choose_adapter_path(["/org/bluez/hci1", "/org/bluez/hci0"], reader)
+    def test_prefers_usb_regardless_of_list_order(self, tmp_path):
+        root = _tree(tmp_path, {"hci0": USB, "hci1": PL011})
+        chosen = bluez_mod.choose_adapter_path(["/org/bluez/hci1", "/org/bluez/hci0"], root)
         assert chosen == "/org/bluez/hci0"
 
-    def test_single_onboard_adapter_falls_back_to_it(self):
-        reader = _reader({"hci0": "/sys/devices/platform/soc/fe201000.serial/bluetooth/hci0"})
-        chosen = bluez_mod.choose_adapter_path(["/org/bluez/hci0"], reader)
+    def test_single_onboard_adapter_falls_back_to_it(self, tmp_path):
+        root = _tree(tmp_path, {"hci0": PL011})
+        chosen = bluez_mod.choose_adapter_path(["/org/bluez/hci0"], root)
         assert chosen == "/org/bluez/hci0"
 
-    def test_single_usb_adapter_returned(self):
-        reader = _reader({"hci0": "/sys/devices/pci0000:00/.../usb3/3-1/bluetooth/hci0"})
-        chosen = bluez_mod.choose_adapter_path(["/org/bluez/hci0"], reader)
+    def test_single_usb_adapter_returned(self, tmp_path):
+        root = _tree(tmp_path, {"hci0": USB})
+        chosen = bluez_mod.choose_adapter_path(["/org/bluez/hci0"], root)
         assert chosen == "/org/bluez/hci0"
 
-    def test_no_adapters_returns_none(self):
-        assert bluez_mod.choose_adapter_path([], _reader({})) is None
+    def test_no_adapters_returns_none(self, tmp_path):
+        assert bluez_mod.choose_adapter_path([], _tree(tmp_path, {})) is None
 
-    def test_two_unknown_kind_adapters_falls_back_to_first(self):
-        reader = _reader({})  # neither resolves -> both "unknown"
-        chosen = bluez_mod.choose_adapter_path(["/org/bluez/hci0", "/org/bluez/hci1"], reader)
+    def test_two_unknown_kind_adapters_falls_back_to_first(self, tmp_path):
+        root = _tree(tmp_path, {})  # neither resolves -> both "unknown"
+        chosen = bluez_mod.choose_adapter_path(["/org/bluez/hci0", "/org/bluez/hci1"], root)
         assert chosen == "/org/bluez/hci0"
+
+    def test_a_single_mini_uart_adapter_is_never_chosen(self, tmp_path):
+        root = _tree(tmp_path, {"hci0": MINI_UART})
+        assert bluez_mod.choose_adapter_path(["/org/bluez/hci0"], root) is None
+
+    def test_a_pl011_adapter_is_chosen_over_a_mini_uart_one(self, tmp_path):
+        root = _tree(tmp_path, {"hci0": MINI_UART, "hci1": PL011})
+        chosen = bluez_mod.choose_adapter_path(["/org/bluez/hci0", "/org/bluez/hci1"], root)
+        assert chosen == "/org/bluez/hci1"
 
 
 class _Bus:
@@ -182,27 +190,34 @@ class TestBluezNameOnTheBus:
         assert client._bus.objects == [(":1.5", "/org/bluez/hci0")]
 
 
+class _BusBool(int):
+    """The bus's boolean as ``_plain`` leaves it: an int subclass."""
+
+
 class TestFindingTheAdapter:
     OBJECTS = {
         "/org/bluez/hci0": {bluez_mod.ADAPTER_IFACE: {}},
         "/org/bluez/hci1": {bluez_mod.ADAPTER_IFACE: {}},
     }
-    READER = staticmethod(_reader({
-        "hci0": "/sys/devices/platform/soc/fe201000.serial/bluetooth/hci0",
-        "hci1": "/sys/devices/pci0000:00/.../usb3/3-1/bluetooth/hci1",
-    }))
 
-    def _client(self):
-        client = bluez_mod.BluezClient(sysfs_reader=self.READER)
+    def _client(self, tmp_path, adapters=None):
+        root = _tree(tmp_path, adapters if adapters is not None else {"hci0": PL011, "hci1": USB})
+        client = bluez_mod.BluezClient(sysfs_root=root)
         manager = _FakeAsyncObjectManager()
         client._object_manager = lambda: manager
         return client, manager
 
+    def _find(self, client, manager, objects):
+        found, errors = [], []
+        client.find_adapter_async(lambda: found.append(True), errors.append)
+        manager.calls["GetManagedObjects"]["reply_handler"](objects)
+        return found, errors
+
     def test_adapter_kind_none_before_an_adapter_is_in_use(self):
         assert bluez_mod.BluezClient().adapter_kind is None
 
-    def test_a_usb_adapter_is_found_but_in_use_only_when_used(self, caplog):
-        client, manager = self._client()
+    def test_a_usb_adapter_is_found_but_in_use_only_when_used(self, tmp_path, caplog):
+        client, manager = self._client(tmp_path)
         found, errors = [], []
         client.find_adapter_async(lambda: found.append(True), errors.append)
         with caplog.at_level("INFO"):
@@ -215,14 +230,65 @@ class TestFindingTheAdapter:
         assert client.adapter_present is True and client.adapter_kind == "usb"
         assert client._adapter_path == "/org/bluez/hci1" and client._found_path is None
 
-    def test_no_adapter_is_unavailable(self):
-        client, manager = self._client()
+    def test_no_adapter_is_unavailable(self, tmp_path):
+        client, manager = self._client(tmp_path)
         found, errors = [], []
         client.find_adapter_async(lambda: found.append(True), errors.append)
         manager.calls["GetManagedObjects"]["reply_handler"]({})
         assert found == []
         assert isinstance(errors[0], bluez_mod.BluezUnavailable)
         assert str(errors[0]) == "No BlueZ adapter found"
+
+    def test_only_a_mini_uart_radio_is_unusable(self, tmp_path):
+        client, manager = self._client(tmp_path, {"hci0": MINI_UART})
+        found, errors = self._find(client, manager, {"/org/bluez/hci0": {bluez_mod.ADAPTER_IFACE: {}}})
+        assert found == []
+        assert isinstance(errors[0], bluez_mod.BluezAdapterUnusable)
+        assert isinstance(errors[0], bluez_mod.BluezUnavailable)
+        assert errors[0].reason == "mini_uart"
+        assert str(errors[0]) == "Only the built-in radio on the mini UART was found"
+        assert client._found_path is None
+
+    def test_a_usb_adapter_beside_a_mini_uart_radio_is_used(self, tmp_path, caplog):
+        client, manager = self._client(tmp_path, {"hci0": MINI_UART, "hci1": USB})
+        with caplog.at_level("INFO"):
+            found, errors = self._find(client, manager, self.OBJECTS)
+        assert found == [True] and errors == []
+        assert "Using BlueZ adapter at /org/bluez/hci1 (kind=usb)" in [
+            r.getMessage() for r in caplog.records]
+
+    def test_the_find_notes_powered_radios_on_the_mini_uart(self, tmp_path):
+        client, manager = self._client(tmp_path, {"hci0": MINI_UART, "hci1": USB})
+        objects = {
+            "/org/bluez/hci0": {bluez_mod.ADAPTER_IFACE: {"Powered": True}},
+            "/org/bluez/hci1": {bluez_mod.ADAPTER_IFACE: {"Powered": False}},
+        }
+        found, _errors = self._find(client, manager, objects)
+        assert found == [True]
+        assert client.unusable_powered() == ["/org/bluez/hci0"]
+
+    def test_a_mini_uart_radio_already_off_is_not_noted(self, tmp_path):
+        client, manager = self._client(tmp_path, {"hci0": MINI_UART})
+        _found, errors = self._find(
+            client, manager, {"/org/bluez/hci0": {bluez_mod.ADAPTER_IFACE: {"Powered": False}}})
+        assert isinstance(errors[0], bluez_mod.BluezAdapterUnusable)
+        assert client.unusable_powered() == []
+
+    def test_a_powered_mini_uart_radio_alone_is_noted(self, tmp_path):
+        client, manager = self._client(tmp_path, {"hci0": MINI_UART})
+        _found, errors = self._find(
+            client, manager, {"/org/bluez/hci0": {bluez_mod.ADAPTER_IFACE: {"Powered": True}}})
+        assert isinstance(errors[0], bluez_mod.BluezAdapterUnusable)
+        assert client.unusable_powered() == ["/org/bluez/hci0"]
+
+    def test_a_powered_flag_as_the_bus_sends_it_is_noted(self, tmp_path):
+        client, manager = self._client(tmp_path, {"hci0": MINI_UART})
+        self._find(client, manager,
+                   {"/org/bluez/hci0": {bluez_mod.ADAPTER_IFACE: {"Powered": _BusBool(1)}}})
+        assert client.unusable_powered() == ["/org/bluez/hci0"]
+        self._find(client, manager,
+                   {"/org/bluez/hci0": {bluez_mod.ADAPTER_IFACE: {"Powered": _BusBool(0)}}})
+        assert client.unusable_powered() == []
 
     def test_power_on_sets_powered_on_the_found_adapter(self):
         client = bluez_mod.BluezClient()
@@ -874,6 +940,140 @@ class TestAsyncAdapterCalls:
         assert call["timeout"] == client._call_timeout
         call["reply_handler"](objects)
         assert seen == [{"devices": {MAC_A: True}, "transports": []}]
+
+
+class TestPoweringOffTheMiniUartRadio:
+    def _client(self):
+        client = bluez_mod.BluezClient()
+        props, paths = _FakeAsyncPropsIface(), []
+        client._props_iface = lambda path: (paths.append(path), props)[1]
+        return client, props, paths
+
+    def test_power_off_sets_powered_off(self, caplog):
+        client, props, paths = self._client()
+        done, errors = [], []
+        client.power_off_async("/org/bluez/hci0", lambda: done.append(True), errors.append)
+        assert paths == ["/org/bluez/hci0"]
+        call = props.calls["Set"]
+        assert (call["iface"], call["prop"], call["value"]) == (
+            bluez_mod.ADAPTER_IFACE, "Powered", False)
+        assert call["timeout"] == bluez_mod.DEFAULT_CALL_TIMEOUT
+        with caplog.at_level("INFO"):
+            call["reply_handler"]()
+        assert done == [True]
+        assert "Powered off BlueZ adapter /org/bluez/hci0, a radio on the mini UART" in [
+            r.getMessage() for r in caplog.records if r.levelname == "INFO"]
+
+    def test_a_refused_power_off_warns_once_until_one_succeeds(self, caplog):
+        client, props, _paths = self._client()
+        path = "/org/bluez/hci0"
+        with caplog.at_level("DEBUG"):
+            client.power_off_refused(path, RuntimeError("x"))
+            client.power_off_refused(path, RuntimeError("x"))
+        warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+        debugs = [r for r in caplog.records if r.levelname == "DEBUG"
+                  and "still not powered off" in r.getMessage()]
+        assert [r.getMessage() for r in warnings] == [
+            "Could not power off BlueZ adapter /org/bluez/hci0, a radio on the mini UART: x"]
+        assert len(debugs) == 1
+        client.power_off_async(path, lambda: None, lambda e: None)
+        props.calls["Set"]["reply_handler"]()
+        with caplog.at_level("DEBUG"):
+            client.power_off_refused(path, RuntimeError("x"))
+        assert len([r for r in caplog.records if r.levelname == "WARNING"]) == 2
+
+    def test_each_adapter_is_warned_about_on_its_own(self, caplog):
+        client, _props, _paths = self._client()
+        with caplog.at_level("DEBUG"):
+            client.power_off_refused("/org/bluez/hci0", RuntimeError("x"))
+            client.power_off_refused("/org/bluez/hci2", RuntimeError("x"))
+        assert len([r for r in caplog.records if r.levelname == "WARNING"]) == 2
+
+
+DEV0 = "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF"
+DEV1 = "/org/bluez/hci1/dev_11_22_33_44_55_66"
+
+
+class TestMiniUartSignals:
+    """Devices and streams of a radio on the mini UART are left alone."""
+
+    def _client(self, tmp_path):
+        root = _tree(tmp_path, {"hci0": MINI_UART, "hci1": USB})
+        client = bluez_mod.BluezClient(sysfs_root=root)
+        rec = _SignalRecorder()
+        rec.subscribe_into(client)
+        return client, rec
+
+    @staticmethod
+    def _device_props(mac):
+        return {bluez_mod.DEVICE_IFACE: {
+            "Address": mac, "UUIDs": [next(iter(bluez_mod.AUDIO_CAPABLE_UUIDS))]}}
+
+    def test_a_stream_on_the_mini_uart_radio_is_not_heard(self, tmp_path):
+        client, rec = self._client(tmp_path)
+        client._handle_interfaces_added(DEV0 + "/sep1/fd0", {
+            bluez_mod.MEDIA_TRANSPORT_IFACE: {"Device": DEV0}})
+        assert rec.transports == []
+        client._handle_interfaces_added(DEV1 + "/sep1/fd0", {
+            bluez_mod.MEDIA_TRANSPORT_IFACE: {"Device": DEV1}})
+        assert len(rec.transports) == 1
+
+    def test_device_signals_on_the_mini_uart_radio_are_not_heard(self, tmp_path):
+        client, rec = self._client(tmp_path)
+        t0, t1 = DEV0 + "/sep1/fd0", DEV1 + "/sep1/fd0"
+        client._handle_interfaces_added(DEV0, self._device_props("AA:BB:CC:DD:EE:FF"))
+        client._handle_props_changed(bluez_mod.DEVICE_IFACE, {"Connected": True}, [], path=DEV0)
+        client._handle_props_changed(bluez_mod.MEDIA_TRANSPORT_IFACE, {"State": "active"}, [], path=t0)
+        client._handle_interfaces_removed(t0, [bluez_mod.MEDIA_TRANSPORT_IFACE])
+        client._handle_interfaces_removed(DEV0, [bluez_mod.DEVICE_IFACE])
+        assert (rec.found, rec.props, rec.transports, rec.removed) == ([], [], [], [])
+        client._handle_interfaces_added(DEV1, self._device_props("11:22:33:44:55:66"))
+        client._handle_props_changed(bluez_mod.DEVICE_IFACE, {"Connected": True}, [], path=DEV1)
+        client._handle_props_changed(bluez_mod.MEDIA_TRANSPORT_IFACE, {"State": "active"}, [], path=t1)
+        client._handle_interfaces_removed(t1, [bluez_mod.MEDIA_TRANSPORT_IFACE])
+        client._handle_interfaces_removed(DEV1, [bluez_mod.DEVICE_IFACE])
+        assert len(rec.found) == 1 and len(rec.props) == 1
+        assert len(rec.transports) == 2 and rec.removed == ["11:22:33:44:55:66"]
+
+    def test_an_adapter_added_is_always_heard(self, tmp_path):
+        client, rec = self._client(tmp_path)
+        client._handle_interfaces_added("/org/bluez/hci0", {bluez_mod.ADAPTER_IFACE: {}})
+        assert rec.added == [True]
+
+    def test_the_bus_is_read_once_per_adapter_until_one_is_added(self, tmp_path, monkeypatch):
+        client, _rec = self._client(tmp_path)
+        calls, real = [], bluez_mod.hci_bus
+        monkeypatch.setattr(bluez_mod, "hci_bus",
+                            lambda name, root=None: (calls.append(name), real(name, root))[1])
+        for _ in range(2):
+            client._handle_props_changed(bluez_mod.DEVICE_IFACE, {"Connected": True}, [], path=DEV0)
+        assert calls == ["hci0"]
+        client._handle_interfaces_added("/org/bluez/hci0", {bluez_mod.ADAPTER_IFACE: {}})
+        client._handle_props_changed(bluez_mod.DEVICE_IFACE, {"Connected": True}, [], path=DEV0)
+        assert calls == ["hci0", "hci0"]
+
+    def test_the_startup_snapshot_leaves_the_mini_uart_radio_out(self, tmp_path):
+        client, _rec = self._client(tmp_path)
+        manager = _FakeAsyncObjectManager()
+        client._object_manager = lambda: manager
+        objects = {
+            DEV0: {bluez_mod.DEVICE_IFACE: {"Address": "AA:BB:CC:DD:EE:FF", "Connected": True}},
+            DEV0 + "/sep1/fd0": {bluez_mod.MEDIA_TRANSPORT_IFACE: {
+                "Device": DEV0, "Codec": 0, "Configuration": [0x11]}},
+            DEV1: {bluez_mod.DEVICE_IFACE: {"Address": "11:22:33:44:55:66", "Connected": True}},
+        }
+        seen: list = []
+        client.find_existing_state_async(seen.append, lambda e: seen.append("err"))
+        manager.calls["GetManagedObjects"]["reply_handler"](objects)
+        assert seen == [{"devices": {"11:22:33:44:55:66": True}, "transports": []}]
+
+    def test_the_mini_uart_radios_own_removal_still_drops_its_devices(self, tmp_path):
+        client, rec = self._client(tmp_path)
+        client._handle_props_changed(bluez_mod.DEVICE_IFACE, {"Connected": True}, [], path=DEV0)
+        assert client._hci_buses
+        client._handle_interfaces_removed("/org/bluez/hci0", [bluez_mod.ADAPTER_IFACE])
+        assert client._hci_buses == {}
+        assert rec.removed == []
 
 
 class TestSessionCallsAreAsynchronous:

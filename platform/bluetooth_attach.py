@@ -12,7 +12,9 @@ bluetoothd left the bus). BLOCKED: the last attempt reached BlueZ but a
 step was refused (an rfkill block, an error from bluetoothd). Both are
 retried from the daemon's 1 s tick every ADAPTER_RETRY_INTERVAL_SECONDS,
 on the first tick after a loss, and at once when BlueZ announces an
-adapter. ATTACHING: one attempt is in flight; nothing starts another.
+adapter. An attempt that finds only adapters it may not use (radios on
+the mini UART) ends ABSENT, with the reason its error carries, for the
+status's ``adapter_refused``. ATTACHING: one attempt is in flight; nothing starts another.
 ATTACHED: an adapter is in use.
 
 The service runs an attempt (``bluetooth_commands.AttachAdapterOp``, every
@@ -23,7 +25,7 @@ Threads: the daemon's GLib loop thread only. The tick, BlueZ's signals and
 the attempt's replies all arrive there. Owns the attach state and the
 retry time; no thread or timer of its own (the service's tick drives the
 retry). Entry points: ``begin``, ``tick``, ``lost``, ``adapter_added``,
-``blocked``, and the result callback each attempt is given.
+``blocked``, ``refused``, and the result callback each attempt is given.
 """
 from __future__ import annotations
 
@@ -99,6 +101,8 @@ class AttachMachine:
         self._attempt: Optional[_Attempt] = None
         # When the tick last started an attempt; None: at the next tick.
         self._last_retry: Optional[float] = None
+        # Why the last finished attempt found no adapter it may use, or None.
+        self._refused_reason: Optional[str] = None
         self._recovery = loop_mod.RecoveryLog("BlueZ adapter attach")
 
     # ---- entry points ----
@@ -137,6 +141,12 @@ class AttachMachine:
             return self._attempt.came_from == ATTACH_BLOCKED
         return self.state == ATTACH_BLOCKED
 
+    def refused(self) -> Optional[str]:
+        """The status's ``adapter_refused``: the reason the last finished
+        attempt found no adapter it may use (its error's ``reason``), or
+        None. An attempt in flight keeps the last answer."""
+        return self._refused_reason
+
     # ---- the table ----
 
     def _handle(self, event: str, error: Optional[Exception] = None) -> None:
@@ -164,6 +174,7 @@ class AttachMachine:
 
     def _attached(self, _error) -> None:
         self._attempt = None
+        self._refused_reason = None
         self.state = ATTACH_ATTACHED
         self._on_attached()
         self._recovery.ok(self._clock())
@@ -171,6 +182,7 @@ class AttachMachine:
 
     def _unavailable(self, error) -> None:
         self._attempt = None
+        self._refused_reason = getattr(error, "reason", None)
         self.state = ATTACH_ABSENT
         self._recovery.fail(self._clock())
         logger.warning(
@@ -180,6 +192,7 @@ class AttachMachine:
 
     def _refused(self, error) -> None:
         self._attempt = None
+        self._refused_reason = None
         self.state = ATTACH_BLOCKED
         self._recovery.fail(self._clock())
         logger.warning(

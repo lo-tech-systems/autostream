@@ -258,6 +258,61 @@ class TestBlockedAnswer:
         assert rig.machine.blocked() is False
 
 
+class _Unusable(RuntimeError):
+    """An attempt's error for adapters it may not use."""
+    reason = "mini_uart"
+
+
+class TestRefusedAnswer:
+    def test_refused_after_an_attempt_finds_only_unusable_adapters(self):
+        rig = _Rig()
+        rig.machine.begin()
+        rig.end(cmd_mod.ATTACH_UNAVAILABLE, _Unusable())
+        assert rig.machine.state == ABSENT
+        assert rig.machine.refused() == "mini_uart"
+        assert rig.machine.blocked() is False
+
+    def test_a_retry_keeps_the_answer_until_it_ends(self):
+        rig = _Rig()
+        rig.machine.begin()
+        rig.end(cmd_mod.ATTACH_UNAVAILABLE, _Unusable())
+        rig.now += INTERVAL
+        rig.machine.tick()
+        assert rig.machine.state == ATTACHING
+        assert rig.machine.refused() == "mini_uart"
+        rig.end(cmd_mod.ATTACH_OK)
+        assert rig.machine.refused() is None
+
+    def test_no_adapter_at_all_is_not_refused(self):
+        rig = _Rig()
+        rig.machine.begin()
+        rig.end(cmd_mod.ATTACH_UNAVAILABLE, RuntimeError("none"))
+        assert rig.machine.refused() is None
+
+    def test_a_blocked_attempt_clears_the_refusal(self):
+        rig = _Rig()
+        rig.machine.begin()
+        rig.end(cmd_mod.ATTACH_UNAVAILABLE, _Unusable())
+        rig.now += INTERVAL
+        rig.machine.tick()
+        rig.end(cmd_mod.ATTACH_FAULT, RuntimeError("rfkill"))
+        assert rig.machine.refused() is None
+        assert rig.machine.blocked() is True
+
+    def test_an_unusable_radio_is_retried_on_the_usual_interval_and_when_one_is_added(self):
+        rig = _Rig()
+        rig.machine.begin()
+        rig.end(cmd_mod.ATTACH_UNAVAILABLE, _Unusable())
+        rig.machine.tick()
+        assert len(rig.attempts) == 2
+        rig.end(cmd_mod.ATTACH_UNAVAILABLE, _Unusable())
+        rig.now += INTERVAL - 1
+        rig.machine.tick()
+        assert len(rig.attempts) == 2
+        rig.machine.adapter_added()
+        assert len(rig.attempts) == 3
+
+
 def test_the_failure_and_recovery_lines(caplog):
     rig = _Rig()
     with caplog.at_level("INFO"):

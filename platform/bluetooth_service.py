@@ -202,6 +202,8 @@ class BluetoothService:
         without guessing — and ``adapter_present`` alone cannot distinguish
         "no adapter" from "adapter found but could not be powered on"; the
         additive ``adapter_blocked`` key carries that distinction.
+        ``adapter_refused`` says why no adapter is in use when BlueZ has only
+        radios the daemon may not use.
 
         ``codec``/``sample_rate`` are additive and present only while a
         transport is active: the codec name and sample rate decoded from the
@@ -223,6 +225,7 @@ class BluetoothService:
         # renegotiation when the lockout persists.
         status["loopback_locked_out"] = self.pump.playback_locked_out() if self.pump is not None else False
         status["adapter_blocked"] = self._attach.blocked()
+        status["adapter_refused"] = self._attach.refused()
         status["version"] = proto_mod.BLUETOOTH_SERVICE_VERSION
         # Additive: the feed, servo and counter fields of the pump's last
         # published snapshot (see LoopbackPump.status).

@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from typing import Callable, Optional
 
 import bluetooth_protocol as proto_mod
@@ -283,65 +284,109 @@ def _converting(convert: Callable, on_result: Callable, on_error: Callable) -> C
 
 
 # ---------------------------------------------------------------------------
-# Adapter bus classification: when both a USB
-# adapter and the onboard radio are present, prefer the USB one. Pure/
-# injectable helpers so the preference logic is testable without a D-Bus
-# connection or a real /sys tree.
+# How an adapter is attached, from sysfs: a USB adapter is preferred, and a
+# radio on the mini UART is never used. The same check is in
+# core/autostream_bluetooth_facts.py and supervisor/autostream_admin; one
+# table of sysfs trees in the tests runs through every copy.
 # ---------------------------------------------------------------------------
 
 ADAPTER_KIND_USB = "usb"
 ADAPTER_KIND_ONBOARD = "onboard"
 ADAPTER_KIND_UNKNOWN = "unknown"
 
+_DEFAULT_SYSFS_ROOT = "/sys"
+MINI_UART_COMPATIBLE = "brcm,bcm2835-aux-uart"
+HCI_BUS_USB = "usb"
+HCI_BUS_MINI_UART = "mini_uart"
+HCI_BUS_OTHER = "other"
+_HCI_NAME_RE = re.compile(r"hci[0-9]+")
 
-def _default_sysfs_device_realpath(hci_name: str) -> Optional[str]:
-    """Resolve ``/sys/class/bluetooth/<hci_name>/device`` (a symlink into the
-    bus subtree, e.g. .../usb3/3-1/... for a USB dongle, .../platform/...
-    for an onboard radio). Returns ``None`` when the path does not exist
-    (adapter already gone, or a non-Linux/test environment)."""
-    path = f"/sys/class/bluetooth/{hci_name}/device"
-    if not os.path.exists(path):
-        return None
+
+def _of_compatible(device_path: str) -> tuple:
+    """The device-tree compatible strings of the device at *device_path*,
+    or () when it has none or they cannot be read."""
     try:
-        return os.path.realpath(path)
+        with open(os.path.join(device_path, "of_node", "compatible"), "rb") as f:
+            data = f.read(4096)
+    except OSError:
+        return ()
+    return tuple(part.decode("ascii", "replace") for part in data.split(b"\0") if part)
+
+
+def hci_bus(hci_name: str, sysfs_root: Optional[str] = None) -> Optional[str]:
+    """How the Bluetooth adapter *hci_name* (``hci0``) is attached:
+    ``HCI_BUS_USB``, ``HCI_BUS_MINI_UART`` or ``HCI_BUS_OTHER``, or None
+    when sysfs has no device for it.
+
+    ``/sys/class/bluetooth/<hci>/device`` resolves into ``/sys/devices``. A
+    path through a USB host is USB; otherwise the device or one of its
+    parents names the UART it hangs off in its device-tree compatible
+    strings. Plain file reads, no privilege. *sysfs_root* is for tests.
+    """
+    root = sysfs_root or _DEFAULT_SYSFS_ROOT
+    link = os.path.join(root, "class", "bluetooth", hci_name, "device")
+    devices = os.path.realpath(os.path.join(root, "devices"))
+    try:
+        if not os.path.exists(link):
+            return None
+        path = os.path.realpath(link)
     except OSError:
         return None
+    if not path.startswith(devices + "/"):
+        return HCI_BUS_OTHER
+    if "/usb" in path[len(devices):].lower():
+        return HCI_BUS_USB
+    while path != devices:
+        if MINI_UART_COMPATIBLE in _of_compatible(path):
+            return HCI_BUS_MINI_UART
+        path = os.path.dirname(path)
+    return HCI_BUS_OTHER
 
 
-def adapter_kind_for_path(
-    adapter_path: str, sysfs_reader: Optional[Callable[[str], Optional[str]]] = None
-) -> str:
-    """Classify a BlueZ adapter object path (e.g. ``/org/bluez/hci0``) as
-    ``"usb"``, ``"onboard"``, or ``"unknown"``, by resolving its sysfs device
-    symlink. *sysfs_reader* is injectable for tests; defaults to reading the
-    real ``/sys/class/bluetooth`` tree."""
-    hci_name = adapter_path.rsplit("/", 1)[-1]
-    reader = sysfs_reader or _default_sysfs_device_realpath
-    try:
-        resolved = reader(hci_name)
-    except Exception:
+def _hci_of(path: str) -> Optional[str]:
+    """The adapter name in a BlueZ object path (``/org/bluez/hci0/dev_..``
+    -> ``hci0``), or None for a path outside any adapter."""
+    parts = path.split("/")
+    if len(parts) >= 4 and parts[1:3] == ["org", "bluez"] and _HCI_NAME_RE.fullmatch(parts[3]):
+        return parts[3]
+    return None
+
+
+def adapter_kind_for_path(adapter_path: str, sysfs_root: Optional[str] = None) -> str:
+    """Classify a BlueZ adapter object path (``/org/bluez/hci0``) as
+    ``"usb"``, ``"onboard"`` or ``"unknown"`` (no sysfs device)."""
+    bus = hci_bus(adapter_path.rsplit("/", 1)[-1], sysfs_root)
+    if bus is None:
         return ADAPTER_KIND_UNKNOWN
-    if not resolved:
-        return ADAPTER_KIND_UNKNOWN
-    return ADAPTER_KIND_USB if "usb" in resolved.lower() else ADAPTER_KIND_ONBOARD
+    return ADAPTER_KIND_USB if bus == HCI_BUS_USB else ADAPTER_KIND_ONBOARD
 
 
-def choose_adapter_path(
-    adapter_paths: list, sysfs_reader: Optional[Callable[[str], Optional[str]]] = None
-) -> Optional[str]:
-    """Pick which of *adapter_paths* to use: a USB adapter over an onboard
-    one when both are present, else whichever (single adapter, or none)."""
-    if not adapter_paths:
-        return None
+def choose_adapter_path(adapter_paths: list, sysfs_root: Optional[str] = None) -> Optional[str]:
+    """Pick which of *adapter_paths* to use: a USB adapter first, else the
+    first other one; never a radio on the mini UART. None when none may be
+    used."""
+    usable = []
     for path in adapter_paths:
-        if adapter_kind_for_path(path, sysfs_reader) == ADAPTER_KIND_USB:
+        bus = hci_bus(path.rsplit("/", 1)[-1], sysfs_root)
+        if bus == HCI_BUS_USB:
             return path
-    return adapter_paths[0]
+        if bus != HCI_BUS_MINI_UART:
+            usable.append(path)
+    return usable[0] if usable else None
 
 
 class BluezUnavailable(RuntimeError):
     """Raised when python3-dbus / python3-gi are not importable, or no
     BlueZ adapter can be found."""
+
+
+class BluezAdapterUnusable(BluezUnavailable):
+    """BlueZ has adapters but none may be used: each is a radio on the mini
+    UART. ``reason`` is the status's adapter_refused code."""
+
+    def __init__(self, reason: str, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
 
 
 def _import_dbus():
@@ -403,10 +448,10 @@ class BluezClient:
     def __init__(
         self,
         call_timeout: float = DEFAULT_CALL_TIMEOUT,
-        sysfs_reader: Optional[Callable[[str], Optional[str]]] = None,
+        sysfs_root: Optional[str] = None,
     ) -> None:
         self._call_timeout = call_timeout
-        self._sysfs_reader = sysfs_reader
+        self._sysfs_root = sysfs_root
         self._dbus = None
         self._bus = None
         self._adapter_path: Optional[str] = None
@@ -416,6 +461,14 @@ class BluezClient:
         self._owner = ""
         self._found_path: Optional[str] = None
         self._found_kind: Optional[str] = None
+        # How each adapter seen in a signal is attached, read from sysfs once
+        # per adapter, and again after BlueZ adds or removes one.
+        self._hci_buses: dict = {}
+        # The radios on the mini UART the last find saw powered, for the
+        # attempt to power off, and those whose power-off was refused and
+        # already warned about.
+        self._unusable_powered: list = []
+        self._power_off_refused: set = set()
 
         self._on_device_found: Optional[Callable[[dict], None]] = None
         self._on_props_changed: Optional[Callable[[str, dict], None]] = None
@@ -462,6 +515,16 @@ class BluezClient:
         if not self._owner:
             raise BluezUnavailable("BlueZ is not running")
         return self._bus.get_object(self._owner, path)
+
+    def _skipped(self, path: str) -> bool:
+        """Whether *path* is a radio on the mini UART or an object below
+        one: its devices and streams are left alone."""
+        hci = _hci_of(path)
+        if hci is None:
+            return False
+        if hci not in self._hci_buses:
+            self._hci_buses[hci] = hci_bus(hci, self._sysfs_root)
+        return self._hci_buses[hci] == HCI_BUS_MINI_UART
 
     @property
     def adapter_present(self) -> bool:
@@ -522,10 +585,13 @@ class BluezClient:
         self, on_found: Callable[[], None], on_error: Callable[[Exception], None],
     ) -> None:
         """Async GetManagedObjects, then the adapter to use (a USB one over
-        the onboard radio), kept as found until ``use_found_adapter`` puts
-        it in use. No adapter is ``BluezUnavailable`` through *on_error*."""
+        the onboard radio, never a radio on the mini UART), kept as found
+        until ``use_found_adapter`` puts it in use. No adapter that may be
+        used is ``BluezUnavailable`` through *on_error*
+        (``BluezAdapterUnusable`` when BlueZ has only mini-UART radios)."""
         self._found_path = None
         self._found_kind = None
+        self._unusable_powered = []
         self._object_manager().GetManagedObjects(
             dbus_interface=OBJECT_MANAGER_IFACE,
             reply_handler=_converting(self._choose_adapter, lambda _none: on_found(), on_error),
@@ -534,12 +600,25 @@ class BluezClient:
         )
 
     def _choose_adapter(self, objects: dict) -> None:
-        paths = [str(path) for path, ifaces in objects.items() if ADAPTER_IFACE in ifaces]
-        chosen = choose_adapter_path(paths, self._sysfs_reader)
+        adapters = {
+            str(path): _plain(ifaces[ADAPTER_IFACE])
+            for path, ifaces in objects.items() if ADAPTER_IFACE in ifaces
+        }
+        paths = list(adapters)
+        self._hci_buses = {}
+        self._unusable_powered = [
+            path for path in paths
+            if self._skipped(path) and bool(adapters[path].get("Powered"))
+        ]
+        chosen = choose_adapter_path(paths, self._sysfs_root)
         if chosen is None:
+            if any(self._skipped(path) for path in paths):
+                raise BluezAdapterUnusable(
+                    proto_mod.ADAPTER_REFUSED_MINI_UART,
+                    "Only the built-in radio on the mini UART was found")
             raise BluezUnavailable("No BlueZ adapter found")
         self._found_path = chosen
-        self._found_kind = adapter_kind_for_path(chosen, self._sysfs_reader)
+        self._found_kind = adapter_kind_for_path(chosen, self._sysfs_root)
         logger.info("Using BlueZ adapter at %s (kind=%s)", chosen, self._found_kind)
 
     def power_on_async(
@@ -554,6 +633,38 @@ class BluezClient:
             reply_handler=lambda: on_success(), error_handler=on_error,
             timeout=self._call_timeout,
         )
+
+    def unusable_powered(self) -> list:
+        """The radios on the mini UART that the last find saw powered on,
+        for the attempt to power off."""
+        return list(self._unusable_powered)
+
+    def power_off_async(
+        self, path: str, on_done: Callable[[], None], on_error: Callable[[Exception], None],
+    ) -> None:
+        """Async Powered=False on the adapter at *path*, a radio on the
+        mini UART, so nothing can connect through it."""
+        def _off() -> None:
+            self._power_off_refused.discard(path)
+            logger.info("Powered off BlueZ adapter %s, a radio on the mini UART", path)
+            on_done()
+
+        self._props_iface(path).Set(
+            ADAPTER_IFACE, "Powered", False,
+            reply_handler=_off, error_handler=on_error,
+            timeout=self._call_timeout,
+        )
+
+    def power_off_refused(self, path: str, error: Exception) -> None:
+        """A refused power-off of a radio on the mini UART: a warning the
+        first time for that adapter, until a power-off of it succeeds; a
+        debug line after that, as the retry asks again every interval."""
+        if path in self._power_off_refused:
+            logger.debug("BlueZ adapter %s on the mini UART still not powered off: %s", path, error)
+            return
+        self._power_off_refused.add(path)
+        logger.warning("Could not power off BlueZ adapter %s, a radio on the mini UART: %s",
+                       path, error)
 
     def register_agent_async(
         self, path: str, capability: str, on_success: Callable[[], None],
@@ -840,13 +951,21 @@ class BluezClient:
         """Async snapshot of the device and transport objects already there
         (see ``existing_state``), for startup and adapter (re)attach: BlueZ
         signals only changes, so a restart mid-stream would otherwise never
-        see the connected device or its transport."""
+        see the connected device or its transport. Objects of a radio on the
+        mini UART are left out."""
         self._object_manager().GetManagedObjects(
             dbus_interface=OBJECT_MANAGER_IFACE,
-            reply_handler=_converting(self.existing_state, on_result, on_error),
+            reply_handler=_converting(
+                lambda objects: self.existing_state(self._usable_objects(objects)),
+                on_result, on_error),
             error_handler=on_error,
             timeout=self._call_timeout,
         )
+
+    def _usable_objects(self, objects: dict) -> dict:
+        """A GetManagedObjects reply without the objects of radios on the
+        mini UART."""
+        return {path: ifaces for path, ifaces in objects.items() if not self._skipped(str(path))}
 
     @staticmethod
     def existing_state(objects: dict) -> dict:
@@ -903,7 +1022,8 @@ class BluezClient:
         and ``on_adapter_lost()`` when the adapter in use or the one being
         attached disappears (a dongle pulled, or bluetoothd left the bus),
         after which ``adapter_present`` is False; ``on_adapter_added()`` when
-        BlueZ announces an adapter (an object gains ``Adapter1``).
+        BlueZ announces an adapter (an object gains ``Adapter1``). Device and
+        transport signals of a radio on the mini UART are dropped.
         """
         self._on_device_found = on_device_found
         self._on_props_changed = on_props_changed
@@ -934,8 +1054,12 @@ class BluezClient:
 
     def _handle_interfaces_added(self, path, interfaces) -> None:
         path = str(path)
-        if ADAPTER_IFACE in interfaces and self._on_adapter_added:
-            self._on_adapter_added()
+        if ADAPTER_IFACE in interfaces:
+            self._hci_buses = {}
+            if self._on_adapter_added:
+                self._on_adapter_added()
+        if self._skipped(path):
+            return
         if DEVICE_IFACE in interfaces and self._on_device_found:
             props = _plain(interfaces[DEVICE_IFACE])
             device = parse_device_props(path, props)
@@ -947,9 +1071,12 @@ class BluezClient:
 
     def _handle_interfaces_removed(self, path, interfaces) -> None:
         path = str(path)
-        if MEDIA_TRANSPORT_IFACE in interfaces and self._on_transport:
+        skipped = self._skipped(path)
+        if ADAPTER_IFACE in interfaces:
+            self._hci_buses = {}
+        if not skipped and MEDIA_TRANSPORT_IFACE in interfaces and self._on_transport:
             self._on_transport(path, _mac_in_path(path), TRANSPORT_REMOVED, None, None)
-        if DEVICE_IFACE in interfaces and self._on_device_removed:
+        if not skipped and DEVICE_IFACE in interfaces and self._on_device_removed:
             mac = mac_from_path(path)
             if mac:
                 self._on_device_removed(mac)
@@ -959,6 +1086,8 @@ class BluezClient:
 
     def _handle_props_changed(self, interface, changed, invalidated, path=None) -> None:
         path = str(path)
+        if self._skipped(path):
+            return
         if interface == DEVICE_IFACE and self._on_props_changed:
             self._on_props_changed(mac_from_path(path) or "", _plain(changed))
         elif interface == MEDIA_TRANSPORT_IFACE and self._on_transport and "State" in changed:

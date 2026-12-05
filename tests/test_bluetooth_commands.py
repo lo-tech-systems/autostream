@@ -623,6 +623,17 @@ class _AttachClient:
 
     def __init__(self) -> None:
         self.steps: list = []
+        self.powered_unusable: list = []
+        self.refused_offs: list = []
+
+    def unusable_powered(self):
+        return list(self.powered_unusable)
+
+    def power_off_async(self, path, on_done, on_error):
+        self.steps.append(("power_off", (path,), on_done, on_error))
+
+    def power_off_refused(self, path, error):
+        self.refused_offs.append((path, error))
 
     def bluez_owner_async(self, on_owner, on_error):
         self.steps.append(("owner", (), on_owner, on_error))
@@ -667,6 +678,11 @@ def _to_step(client, step):
             client.answer(":1.5")
         else:
             client.answer()
+
+
+UNUSABLE = bluez_mod.BluezAdapterUnusable(
+    "mini_uart", "Only the built-in radio on the mini UART was found")
+HCI0, HCI2 = "/org/bluez/hci0", "/org/bluez/hci2"
 
 
 class TestAttachAdapterOp:
@@ -752,6 +768,88 @@ class TestAttachAdapterOp:
         results = _attach(client)
         client.answer(":1.5")
         assert [r[0] for r in results] == [cmd_mod.ATTACH_UNAVAILABLE]
+
+    def test_an_unusable_radio_is_powered_off_then_the_attempt_is_unavailable(self):
+        client = _AttachClient()
+        client.powered_unusable = [HCI0]
+        results = _attach(client)
+        client.answer(":1.5")
+        client.fail(UNUSABLE)
+        assert client.steps[-1][:2] == ("power_off", (HCI0,))
+        assert results == []
+        client.answer()
+        assert results == [(cmd_mod.ATTACH_UNAVAILABLE, UNUSABLE)]
+
+    def test_a_refused_power_off_is_noted_and_the_attempt_carries_on(self):
+        client = _AttachClient()
+        client.powered_unusable = [HCI0]
+        results = _attach(client)
+        client.answer(":1.5")
+        client.fail(UNUSABLE)
+        error = RuntimeError("org.bluez.Error.Busy")
+        client.fail(error)
+        assert client.refused_offs == [(HCI0, error)]
+        assert results == [(cmd_mod.ATTACH_UNAVAILABLE, UNUSABLE)]
+
+    def test_a_radio_already_off_is_left_alone(self):
+        client = _AttachClient()
+        results = _attach(client)
+        client.answer(":1.5")
+        client.fail(UNUSABLE)
+        assert "power_off" not in client.names()
+        assert results == [(cmd_mod.ATTACH_UNAVAILABLE, UNUSABLE)]
+
+    def test_a_radio_beside_a_usb_adapter_is_powered_off_first(self):
+        client = _AttachClient()
+        client.powered_unusable = [HCI0]
+        results = _attach(client)
+        client.answer(":1.5")
+        while results == []:
+            client.answer()
+        assert client.names() == ["owner", "find", "power_off", "power", "register", "default"]
+        assert results == [(cmd_mod.ATTACH_OK, None)]
+
+    def test_two_radios_are_powered_off_one_after_the_other(self):
+        client = _AttachClient()
+        client.powered_unusable = [HCI0, HCI2]
+        results = _attach(client)
+        client.answer(":1.5")
+        client.fail(UNUSABLE)
+        assert client.names().count("power_off") == 1
+        assert client.steps[-1][:2] == ("power_off", (HCI0,))
+        client.answer()
+        assert client.names().count("power_off") == 2
+        assert client.steps[-1][:2] == ("power_off", (HCI2,))
+        assert results == []
+        client.answer()
+        assert results == [(cmd_mod.ATTACH_UNAVAILABLE, UNUSABLE)]
+
+    def test_a_power_off_that_raises_at_once_is_noted(self):
+        class Raising(_AttachClient):
+            def power_off_async(self, path, on_done, on_error):
+                raise RuntimeError("boom")
+
+        client = Raising()
+        client.powered_unusable = [HCI0]
+        results = _attach(client)
+        client.answer(":1.5")
+        client.fail(UNUSABLE)
+        assert [path for path, _error in client.refused_offs] == [HCI0]
+        assert str(client.refused_offs[0][1]) == "boom"
+        assert results == [(cmd_mod.ATTACH_UNAVAILABLE, UNUSABLE)]
+
+    def test_a_stale_op_stops_before_the_next_power_off(self):
+        client = _AttachClient()
+        client.powered_unusable = [HCI0, HCI2]
+        stale = [False]
+        results = _attach(client, stale=lambda: stale[0])
+        client.answer(":1.5")
+        client.fail(UNUSABLE)
+        assert client.names().count("power_off") == 1
+        stale[0] = True
+        client.answer()
+        assert client.names().count("power_off") == 1
+        assert results == []
 
     def test_stale_before_start_asks_nothing(self):
         client = _AttachClient()

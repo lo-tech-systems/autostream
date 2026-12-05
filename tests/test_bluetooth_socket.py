@@ -84,7 +84,8 @@ class FakeServer:
             "adapter_present": True, "paired": None, "link": "disconnected",
             "streaming": False, "scanning": False, "pump_source_active": False,
             "loopback_held": False, "loopback_locked_out": False, "buffer_ms": 200,
-            "adapter_kind": "usb", "adapter_blocked": False, "version": "0.5.2",
+            "adapter_kind": "usb", "adapter_blocked": False, "adapter_refused": None,
+            "version": "0.5.2",
             "window_state": "idle", "held": None, "always_discoverable": False,
             "log_level": "info", **proto_mod.FEED_IDLE_STATUS,
             "servo": "off", "servo_ppm": 0.0, "source_ppm": None, "servo_drain_ms": 0,
@@ -144,6 +145,7 @@ class TestDispatchStatus:
             "buffer_ms": 200,
             "adapter_kind": "usb",
             "adapter_blocked": False,
+            "adapter_refused": None,
             "version": "0.5.2",
             "window_state": "idle",
             "held": None,
@@ -244,6 +246,12 @@ class TestDispatchStatus:
         srv._status["adapter_blocked"] = True
         r = dispatch(_req({"cmd": "status"}), srv)
         assert r["adapter_blocked"] is True
+
+    def test_status_adapter_refused_passthrough(self):
+        srv = FakeServer()
+        srv._status["adapter_refused"] = "mini_uart"
+        r = dispatch(_req({"cmd": "status"}), srv)
+        assert r["adapter_refused"] == "mini_uart"
 
     def test_status_reflects_buffer_ms_and_adapter_kind(self):
         srv = FakeServer()

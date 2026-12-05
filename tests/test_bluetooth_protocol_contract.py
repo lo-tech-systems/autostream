@@ -127,3 +127,9 @@ def test_the_daemon_answers_before_the_client_gives_up():
 
 def test_busy_is_on_the_wire():
     assert DAEMON.ERR_BUSY == "busy"
+
+
+def test_the_refusal_reason_is_on_the_wire():
+    assert DAEMON.ADAPTER_REFUSED_MINI_UART == "mini_uart"
+    keys = DAEMON.STATUS_KEYS
+    assert keys[keys.index("adapter_blocked") + 1] == "adapter_refused"

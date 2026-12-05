@@ -468,15 +468,18 @@ ATTACH_FAULT = "fault"              # bluetoothd or the adapter refused a step
 class AttachAdapterOp:
     """Attach a BlueZ adapter: ask the bus daemon who owns BlueZ's name
     [-> ask it to start bluetoothd -> ask again] -> find the adapter ->
-    power it on -> register the pairing agent -> make it the default ->
-    report, as ``on_result(outcome, error)``.
+    power off each radio on the mini UART that is powered -> power it on ->
+    register the pairing agent -> make it the default -> report, as
+    ``on_result(outcome, error)``.
 
     Every step is one asynchronous call answered on the loop, so the loop
     never waits for the bus daemon or for bluetoothd. The outcome is
     ATTACH_OK; ATTACH_UNAVAILABLE when a step failed with
-    ``BluezUnavailable`` (no adapter found); else ATTACH_FAULT, whatever
+    ``BluezUnavailable`` (no adapter found, or none it may use, after
+    powering such radios off); else ATTACH_FAULT, whatever
     refused (bluetoothd not starting, the adapter not powering on, the
     agent refused). bluetoothd is asked to start at most once per op. A
+    refused power-off is noted by the client and the attempt carries on. A
     stale op stops where it is, silently, and its late answers do nothing.
     """
 
@@ -494,6 +497,9 @@ class AttachAdapterOp:
         self._on_result = on_result
         self._is_stale = is_stale
         self._asked_to_start = False
+        # The radios still to power off, and the step after them.
+        self._off: list = []
+        self._then: Optional[Callable[[], None]] = None
 
     def start(self) -> None:
         if self._is_stale():
@@ -530,13 +536,49 @@ class AttachAdapterOp:
 
     def _find(self) -> None:
         try:
-            self._client.find_adapter_async(self._on_found, self._on_step_error)
+            self._client.find_adapter_async(self._on_found, self._on_find_error)
         except Exception as e:
-            self._on_step_error(e)
+            self._on_find_error(e)
 
     def _on_found(self) -> None:
         if self._is_stale():
             return
+        self._power_off_unusable(self._power_on)
+
+    def _on_find_error(self, error: Exception) -> None:
+        """Only radios on the mini UART: power them off, then report."""
+        if self._is_stale():
+            return
+        if isinstance(error, bluez_mod.BluezAdapterUnusable):
+            self._power_off_unusable(lambda: self._on_step_error(error))
+        else:
+            self._on_step_error(error)
+
+    def _power_off_unusable(self, then: Callable[[], None]) -> None:
+        self._off = self._client.unusable_powered()
+        self._then = then
+        self._power_off_next()
+
+    def _power_off_next(self) -> None:
+        if self._is_stale():
+            return
+        if not self._off:
+            self._then()
+            return
+        path = self._off.pop(0)
+        try:
+            self._client.power_off_async(
+                path, self._power_off_next, lambda e: self._power_off_failed(path, e))
+        except Exception as e:
+            self._power_off_failed(path, e)
+
+    def _power_off_failed(self, path: str, error: Exception) -> None:
+        if self._is_stale():
+            return
+        self._client.power_off_refused(path, error)
+        self._power_off_next()
+
+    def _power_on(self) -> None:
         try:
             self._client.power_on_async(self._on_powered, self._on_step_error)
         except Exception as e:

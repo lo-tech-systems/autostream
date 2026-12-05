@@ -121,8 +121,8 @@ PUMP_STATUS_KEYS = (
 STATUS_KEYS = (
     "adapter_present", "paired", "link", "streaming", "scanning",
     "pump_source_active", "loopback_held", "loopback_locked_out", "buffer_ms",
-    "adapter_kind", "adapter_blocked", "version", "window_state", "held",
-    "always_discoverable", "log_level",
+    "adapter_kind", "adapter_blocked", "adapter_refused", "version", "window_state",
+    "held", "always_discoverable", "log_level",
 ) + PUMP_STATUS_KEYS
 
 # After those, only while an A2DP transport is active: its codec and sample rate.
