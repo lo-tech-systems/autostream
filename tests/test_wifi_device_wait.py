@@ -71,12 +71,12 @@ class _Scenario:
             self.connects.append(self.clock.t)
 
         def _wait(timeout):
-            # No control action arrives in these scenarios: the wait times out.
+            # Nothing wakes the loop in these scenarios: the wait times out.
             self._sleep(timeout)
             return False
 
         with patch("time.monotonic", self.clock), patch("time.sleep", self._sleep), \
-             patch.object(w.control_action_event, "wait", side_effect=_wait), \
+             patch.object(w.loop_wake, "wait", side_effect=_wait), \
              patch.object(w.LOOP_CTX, "wifi_radio_state", self._radio if self.use_radio else None), \
              patch.object(w.LOOP_CTX, "connect_to_configured_wifi", side_effect=_connect):
             w._sleep_monitor_interval()

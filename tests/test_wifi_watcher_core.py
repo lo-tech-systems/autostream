@@ -1288,65 +1288,32 @@ class _Clock:
         self.t += seconds
 
 
-class TestQuickControlActionBetweenPasses:
-    """A non-disruptive control action queued during the inter-pass sleep is
-    applied straight away; the pass cadence is unchanged."""
+class TestSleepBetweenTicks:
+    """The sleep between ticks ends early when loop_wake is set (a queued
+    control action, a posted worker result) and applies nothing itself: the
+    woken tick consumes the action or applies the result."""
 
     def _sleep_with(self, watcher, clock, wait):
         with patch("time.monotonic", clock), patch("time.sleep", clock.sleep), \
-             patch.object(watcher.control_action_event, "wait", side_effect=wait), \
+             patch.object(watcher.loop_wake, "wait", side_effect=wait), \
              patch.object(watcher.LOOP_CTX, "publish_network_status") as publish, \
              patch.object(watcher.LOOP_CTX, "process_control_action") as process:
-            watcher._sleep_monitor_interval()
-        return publish, process
+            woken = watcher._sleep_monitor_interval()
+        return woken, publish, process
 
-    def test_a_quick_action_is_applied_early_and_the_interval_still_runs_out(self, watcher):
+    def test_a_wake_ends_the_sleep_early(self, watcher):
         clock = _Clock()
         start = clock.t
-        calls = []
 
         def wait(timeout):
-            calls.append(timeout)
-            if len(calls) == 1:
-                clock.sleep(2.0)
-                with watcher.state_lock:
-                    watcher.CONTROL_STATE.pending_control_action = "set_wifi_txpower"
-                    watcher.CONTROL_STATE.pending_control_params = {"level": "high"}
-                watcher.control_action_event.set()
-                return True
-            clock.sleep(timeout)
-            return False
+            clock.sleep(2.0)
+            return True
 
-        publish, process = self._sleep_with(watcher, clock, wait)
-        process.assert_called_once_with("set_wifi_txpower", {"level": "high"})
-        publish.assert_called_once_with()
-        assert not watcher.control_action_event.is_set()
-        assert clock.t == pytest.approx(start + watcher.NETWORK_MONITOR_INTERVAL)
-        assert calls[1] == pytest.approx(watcher.NETWORK_MONITOR_INTERVAL - 2.0)
-
-    def test_a_disruptive_action_waits_for_the_next_pass(self, watcher):
-        clock = _Clock()
-        start = clock.t
-        with watcher.state_lock:
-            watcher.CONTROL_STATE.pending_control_action = "start_setup"
-        watcher.control_action_event.set()
-        wait = MagicMock(side_effect=AssertionError("must not wait on a set event"))
-        publish, process = self._sleep_with(watcher, clock, wait)
+        woken, publish, process = self._sleep_with(watcher, clock, wait)
+        assert woken is True
+        assert clock.t == pytest.approx(start + 2.0)
         process.assert_not_called()
         publish.assert_not_called()
-        assert watcher.CONTROL_STATE.pending_control_action == "start_setup"
-        assert clock.t == pytest.approx(start + watcher.NETWORK_MONITOR_INTERVAL)
-        watcher.control_action_event.clear()
-
-    def test_a_set_event_with_nothing_queued_does_not_spin(self, watcher):
-        clock = _Clock()
-        start = clock.t
-        watcher.control_action_event.set()
-        wait = MagicMock(side_effect=AssertionError("must not wait on a set event"))
-        publish, process = self._sleep_with(watcher, clock, wait)
-        process.assert_not_called()
-        assert clock.t == pytest.approx(start + watcher.NETWORK_MONITOR_INTERVAL)
-        watcher.control_action_event.clear()
 
     def test_nothing_queued_sleeps_the_whole_interval(self, watcher):
         clock = _Clock()
@@ -1356,10 +1323,33 @@ class TestQuickControlActionBetweenPasses:
             clock.sleep(timeout)
             return False
 
-        publish, process = self._sleep_with(watcher, clock, wait)
+        woken, publish, process = self._sleep_with(watcher, clock, wait)
+        assert woken is False
         process.assert_not_called()
         publish.assert_not_called()
         assert clock.t == pytest.approx(start + watcher.NETWORK_MONITOR_INTERVAL)
+
+    def test_queueing_any_control_action_wakes_the_loop(self, watcher):
+        watcher.loop_wake.clear()
+        with watcher.state_lock:
+            watcher.wifi_web._queue_control_action(watcher.WEB_CTX, "start_setup")
+        assert watcher.loop_wake.is_set()
+        assert watcher.control_action_event.is_set()
+        with watcher.state_lock:
+            watcher.CONTROL_STATE.pending_control_action = ""
+        watcher.control_action_event.clear()
+        watcher.loop_wake.clear()
+
+    def test_a_posted_worker_result_wakes_the_loop(self, watcher):
+        watcher.loop_wake.clear()
+        result = watcher.wifi_activation.ActivationResult(
+            epoch=1, ok=True, ifname="wlan0", job=MagicMock())
+        watcher.wifi_activation._post_activation_result(result)
+        assert watcher.loop_wake.is_set()
+        watcher.wifi_activation.drain_activation_result()
+        watcher.loop_wake.clear()
+
+
 
 
 class TestSetRoamingManagement:

@@ -27,8 +27,11 @@ from dataclasses import dataclass
 from typing import Callable, NamedTuple, Optional
 
 import autostream_wifi_network as wifi_net
+import autostream_wifi_signal as wifi_signal
 
 logger = logging.getLogger(__name__)
+
+_WIFI_KINDS = ("builtin_wifi", "usb_wifi")
 
 # Module-level latch so the schema-initialised line is logged once.
 _status_schema_logged = False
@@ -70,6 +73,9 @@ class StatusContext:
     is_wifi_configured: Optional[Callable] = None
     # () -> the SSID of the committed network profile, or "".
     configured_ssid: Optional[Callable] = None
+    # () -> {ifname: dBm or None} from /proc/net/wireless; None publishes no
+    # signal readings.
+    read_signal_levels: Optional[Callable] = None
 
 
 def _effective_log_level_name(ctx) -> str:
@@ -264,6 +270,7 @@ def build_network_status_snapshot(ctx, adapters: Optional[list] = None,
         addresses = wifi_net.list_interface_addresses()
     now_wall = time.time()
     now_monotonic = time.monotonic()
+    levels = _signal_levels(ctx)
 
     with ctx.state_lock:
         active_ifname = ctx.STATE.active_client_ifname
@@ -386,6 +393,9 @@ def build_network_status_snapshot(ctx, adapters: Optional[list] = None,
                 "nm_state": a.state,
                 "ipv4": v4,
                 "ipv6": v6,
+                # dBm from /proc/net/wireless; null with no reading (no row,
+                # a driver reporting a raw quality unit, not wireless).
+                "signal_dbm": levels.get(a.ifname),
                 "gateway": {
                     "ipv4": gw_ipv4,
                     "ipv4_reachable": gw_reachable,
@@ -477,7 +487,7 @@ def build_network_status_snapshot(ctx, adapters: Optional[list] = None,
         if primary_ifname else {"address": "", "prefixlen": None, "netmask": "", "gateway": ""}
     )
     primary_ssid = ""
-    if primary_kind in ("builtin_wifi", "usb_wifi"):
+    if primary_kind in _WIFI_KINDS:
         # The SSID of the profile active on the primary (not the committed
         # one, so this stays truthful in the transient active != committed
         # window), from the pass's device list and the profile cache.  Works
@@ -532,10 +542,18 @@ def build_network_status_snapshot(ctx, adapters: Optional[list] = None,
     # diagnostic/test builds reflect the current STATE.mode.
     with ctx.state_lock:
         mode_value = ctx.STATE.mode.value
+        monitor_phase = ctx.SNAPSHOT_STATE.monitor_phase
 
     return {
         "schema_version": wifi_net.NETWORK_STATUS_SCHEMA_VERSION,
         "updated_at": now_wall,
+        # How fresh the facts are: a full pass checked them at
+        # last_full_pass_at; a cheap tick may republish the signal since.
+        "monitor": {
+            "last_full_pass_at": now_wall,
+            "last_tick": "full",
+            "phase": monitor_phase,
+        },
         "device": {
             "state": device_state,
             "mode": mode_value,
@@ -553,6 +571,9 @@ def build_network_status_snapshot(ctx, adapters: Optional[list] = None,
             "wifi_configured": bool(wifi_configured),
             # The SSID of the saved (committed) network, joined or not.
             "configured_ssid": configured_ssid,
+            # The primary Wi-Fi interface's signal, graded as the dial grades it.
+            "primary_signal": _primary_signal(
+                levels, primary_ifname if primary_kind in _WIFI_KINDS else "", "", now_wall),
         },
         "hotspot": {
             "active": bool(hotspot_ifname),
@@ -623,6 +644,7 @@ def publish_network_status(ctx, adapters: Optional[list] = None,
         with ctx.state_lock:
             ctx.SNAPSHOT_STATE.network_status_snapshot = snapshot
             ctx.SNAPSHOT_STATE.network_status_updated_at = snapshot.get("updated_at")
+            ctx.SNAPSHOT_STATE.last_full_pass_wall = snapshot["monitor"]["last_full_pass_at"]
         if not _status_schema_logged:
             _status_schema_logged = True
             logger.info("Network status snapshot schema v%d initialised in memory",
@@ -631,3 +653,99 @@ def publish_network_status(ctx, adapters: Optional[list] = None,
             logger.debug("Published network status snapshot")
     except Exception as e:
         logger.warning("Network status snapshot publish failed: %s", e)
+
+
+# ---- Signal readings and cheap-tick republishing ----
+#
+# A full pass publishes a whole new snapshot.  Between full passes the loop
+# may republish only the signal fields; it never mutates a published
+# snapshot (/network_status serialises the reference outside the lock), so
+# every republish builds new dicts for the parts it changes and shares the
+# rest by reference.
+
+def _signal_levels(ctx) -> dict:
+    """{ifname: dBm or None} from the context's reader, {} without one."""
+    if ctx.read_signal_levels is None:
+        return {}
+    try:
+        return ctx.read_signal_levels() or {}
+    except Exception:
+        return {}
+
+
+def _primary_signal(levels: dict, ifname: str, band: str, read_at: float) -> dict:
+    """The ``device.primary_signal`` block for the primary Wi-Fi *ifname*
+    ("" when the primary is not Wi-Fi)."""
+    dbm = levels.get(ifname) if ifname else None
+    return {
+        "dbm": dbm,
+        "grade": wifi_signal.grade_from_dbm(dbm) if dbm is not None else "",
+        "band": band if ifname else "",
+        "read_at": read_at,
+    }
+
+
+def _quantised(dbm) -> Optional[tuple]:
+    """A reading as compared for republishing: its grade and nearest 5 dB, so
+    a decibel or two of jitter does not republish every tick."""
+    if dbm is None:
+        return None
+    return wifi_signal.grade_from_dbm(dbm), int(round(dbm / 5.0)) * 5
+
+
+def publish_signal_refresh(ctx, levels: dict) -> bool:
+    """Republish the signal fields from *levels* when a quantised reading moved.
+
+    Compares each published adapter's ``facts.signal_dbm`` and the primary's
+    reading with *levels*; when none moved by a grade or 5 dB, nothing is
+    published.  Otherwise publishes a copy of the current snapshot whose
+    ``device``, ``adapters``, each adapter's ``facts`` and the ``monitor``
+    block are new dicts with the readings replaced, ``updated_at`` set and
+    ``monitor.last_tick`` "cheap"; everything else is shared, and nothing
+    already published is written to.  Before the first full pass this does
+    nothing.  Returns True when it published.
+    """
+    with ctx.state_lock:
+        snap = ctx.SNAPSHOT_STATE.network_status_snapshot
+    if not snap or "monitor" not in snap:
+        return False
+    adapters = snap.get("adapters") or []
+    moved = any(_quantised(rec.get("facts", {}).get("signal_dbm")) != _quantised(levels.get(rec.get("ifname")))
+                for rec in adapters)
+    if not moved:
+        return False
+    now_wall = time.time()
+    device = dict(snap["device"])
+    old_primary = device.get("primary_signal") or {}
+    primary_ifname = device.get("primary_ifname", "") if device.get("primary_kind") in _WIFI_KINDS else ""
+    device["primary_signal"] = _primary_signal(levels, primary_ifname, old_primary.get("band", ""), now_wall)
+    new_adapters = []
+    for rec in adapters:
+        rec = dict(rec)
+        rec["facts"] = dict(rec.get("facts", {}))
+        rec["facts"]["signal_dbm"] = levels.get(rec.get("ifname"))
+        new_adapters.append(rec)
+    monitor = dict(snap["monitor"])
+    monitor["last_tick"] = "cheap"
+    fresh = dict(snap)
+    fresh.update(device=device, adapters=new_adapters, monitor=monitor, updated_at=now_wall)
+    with ctx.state_lock:
+        if ctx.SNAPSHOT_STATE.network_status_snapshot is not snap:
+            return False   # a full pass published meanwhile; it is newer
+        ctx.SNAPSHOT_STATE.network_status_snapshot = fresh
+        ctx.SNAPSHOT_STATE.network_status_updated_at = now_wall
+    logger.debug("Republished Wi-Fi signal readings")
+    return True
+
+
+def publish_monitor_phase(ctx, phase: str) -> None:
+    """Record the monitor loop's cadence *phase* and, when a snapshot is
+    published, republish it with the new phase (copy-on-write, as above)."""
+    with ctx.state_lock:
+        ctx.SNAPSHOT_STATE.monitor_phase = phase
+        snap = ctx.SNAPSHOT_STATE.network_status_snapshot
+        if not snap or "monitor" not in snap or snap["monitor"].get("phase") == phase:
+            return
+        fresh = dict(snap)
+        fresh["monitor"] = dict(snap["monitor"], phase=phase)
+        ctx.SNAPSHOT_STATE.network_status_snapshot = fresh

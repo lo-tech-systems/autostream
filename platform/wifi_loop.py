@@ -109,10 +109,14 @@ class PreFactsContext:
     ``avahi_ok`` (``not setup_mode and not apply_in_progress``) is read in the same
     top-of-pass state_lock block as ``boot_time`` so the avahi/mDNS handlers gate on
     it without re-reading STATE (which would change the lock/read timing).
+    ``fingerprint`` is the tick's kernel fingerprint (a
+    ``wifi_fingerprint.Fingerprint``), or None when the watcher runs without
+    the change detector.
     """
     now: float
     boot_time: float
     avahi_ok: bool
+    fingerprint: object = None
 
 
 @dataclass(frozen=True)
@@ -292,9 +296,21 @@ def step_avahi_hostname(ctx: LoopContext, pre: "PreFactsContext", loop_state: "L
 
 
 def step_mdns_reannounce(ctx: LoopContext, pre: "PreFactsContext") -> "Verdict":
-    """Debounced mDNS host-record re-announce (skipped during setup/apply)."""
-    if pre.avahi_ok:
+    """Debounced mDNS host-record re-announce (skipped during setup/apply).
+
+    The published address set comes from the tick's fingerprint on every
+    tick, full or cheap, so the set cannot differ between the two kinds; a
+    tick whose fingerprint failed skips the check rather than switch source.
+    Without the change detector the address table is read, as it always
+    was.
+    """
+    if not pre.avahi_ok:
+        return ctx.Verdict.CONTINUE
+    fp = pre.fingerprint
+    if fp is None:
         ctx.maybe_reannounce_mdns(pre.now)
+    elif not fp.failed:
+        ctx.maybe_reannounce_mdns(pre.now, fp.addresses())
     return ctx.Verdict.CONTINUE
 
 

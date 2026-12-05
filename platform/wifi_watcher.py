@@ -27,7 +27,9 @@ handlers), ``wifi_activation`` (off-thread worker), ``wifi_recovery``
 fallback/adoption/BSSID roam), ``wifi_config`` (configured-network reconnect,
 first-boot import), ``wifi_status`` (status snapshot), ``wifi_mdns`` (avahi
 repair/re-announce), ``wifi_hotspot`` (AP controller), ``wifi_nm`` (bounded
-nmcli client), ``wifi_web`` (Flask surface). ``build_contexts()``, called
+nmcli client), ``wifi_fingerprint`` (kernel change detector and gateway
+nudge), ``wifi_cadence`` (pure full-or-cheap tick cadence), ``wifi_web``
+(Flask surface). ``build_contexts()``, called
 once at import time, constructs every context in dependency order and binds
 it to a module global of the same name (``LOOP_CTX``, ``ACTIVATION_CTX``,
 ...).
@@ -72,7 +74,7 @@ import autostream_wifi_network as wifi_net
 from wifi_state import (
     NetworkMonitorState, RollbackSnapshot, HotspotSession,
     ApplyState, ControlState, LogLevelState, MdnsState, SnapshotState,
-    AdoptionState, state_lock,
+    AdoptionState, state_lock, loop_wake,
 )
 
 # The watcher is deployed beside its split sibling modules (wifi_status.py,
@@ -135,8 +137,15 @@ import wifi_linkstats
 # Transmit power of the built-in radio (apply on change, read back for status).
 import wifi_txpower
 
-# Kernel-side facts that cost no subprocess: the gateway neighbour nudge.
+# Kernel-side facts that cost no subprocess: the network fingerprint and the
+# gateway neighbour nudge.
 import wifi_fingerprint
+
+# The pure full-or-cheap tick cadence.
+import wifi_cadence
+
+# Wi-Fi signal level from /proc/net/wireless and its shared grading.
+import autostream_wifi_signal as wifi_signal
 
 
 _DIAL_MODE = os.environ.get('APP_DIAL_MODE', '') == '1'
@@ -1548,14 +1557,18 @@ class Facts:
     health_memo: object = field(default_factory=_make_health_memo)
 
 
-def gather_facts() -> "Facts":
+def gather_facts(fingerprint=None) -> "Facts":
     """Gather the single immutable Facts snapshot for one monitor pass.
 
     The sole caller of discover_adapters/is_wired_connected/any_wired_path_healthy/
     resolve_active_client/list_interface_addresses for the pass.  Downstream
     decisions read the returned Facts rather than re-querying these helpers.
+    *fingerprint*, the tick's kernel reading, lends discovery the ifindexes
+    it has already read.
     """
-    adapters = wifi_net.discover_adapters()
+    ifindexes = fingerprint.ifindexes() if fingerprint is not None and not fingerprint.failed else {}
+    adapters = (wifi_net.discover_adapters(ifindexes=ifindexes) if ifindexes
+                else wifi_net.discover_adapters())
     return Facts(
         wifi_configured=is_wifi_configured(),
         adapters=adapters,
@@ -1679,78 +1692,236 @@ def _make_playing_status_memo():
     return memo
 
 
-def _sleep_or_finish_monitor_pass(run_once: bool) -> bool:
-    """Sleep between monitor passes, or signal one-pass tests to return."""
-    if run_once:
-        return True
-    _sleep_monitor_interval()
-    return False
+def _sleep_monitor_interval() -> bool:
+    """Sleep NETWORK_MONITOR_INTERVAL, or until ``loop_wake`` is set.
 
-
-def _sleep_monitor_interval() -> None:
-    """Sleep NETWORK_MONITOR_INTERVAL; while a fast reconnect phase is running,
-    wake every DEVICE_WAIT_POLL_INTERVAL to look at the Wi-Fi device state.
-
-    A non-disruptive control action (a WebUI preference change, say) queued
-    during the sleep is applied straight away and the status snapshot
-    republished, so the WebUI can confirm the change within a second or two
-    instead of waiting for the next pass.
-
-    The pass cadence is unchanged (the whole interval is still slept, and the
-    passes, with their debounce counters, run at the same rate); the extra wake-ups
-    only reconnect sooner when the device becomes available and apply quick
-    control actions sooner.
+    Returns True when the sleep was cut short by ``loop_wake`` (a control
+    action was queued, or the activation worker posted a result), so the
+    next tick runs within a second instead of up to an interval later; the
+    woken tick itself consumes the action or applies the result.  While a
+    fast reconnect phase runs, the wait is sliced to look at the Wi-Fi device
+    state every DEVICE_WAIT_POLL_INTERVAL.
     """
     deadline = time.monotonic() + NETWORK_MONITOR_INTERVAL
     while True:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            return
+            return False
         with state_lock:
             waiting = STATE.device_wait_until is not None
         slice_ = min(remaining, wifi_policy.DEVICE_WAIT_POLL_INTERVAL) if waiting else remaining
-        if _wait_for_quick_control_action(slice_):
-            _apply_quick_control_action()
-            continue
+        if loop_wake.wait(slice_):
+            return True
         if waiting:
             wifi_loop.poll_device_wait(LOOP_CTX, time.monotonic())
 
 
-def _quick_control_action_pending() -> Optional[bool]:
-    """True when a non-disruptive control action is queued, False when a
-    disruptive one is (it waits for the next pass), None when nothing is."""
-    if not control_action_event.is_set():
+# ** MONITOR CADENCE **
+#
+# Every tick reads a cheap kernel fingerprint (wifi_fingerprint) and nudges
+# each gateway neighbour; the pure cadence (wifi_cadence) decides from that
+# and the busy/health facts below whether the tick runs the full
+# NetworkManager-backed pass or stays cheap.  NetworkManager remains the
+# authority for every decision; the fingerprint only decides when to ask.
+
+
+@dataclass
+class MonitorTickState:
+    """The monitor loop's state across ticks (cadence phase, last fingerprint,
+    trackers).  One per loop; tests drive several ticks through one."""
+    reader: Optional[object] = None
+    phase: "wifi_cadence.Phase" = wifi_cadence.Phase.BOOT
+    stable_count: int = 0
+    last_fp: Optional[object] = None
+    last_full_pass_at: Optional[float] = None
+    fail_streak: int = 0
+    healthy_since: Optional[float] = None
+    overdue_logged_at: Optional[float] = None
+    last_changes: str = ""
+    known_ifnames: tuple = ()
+    survey_eligible: bool = False
+    woken: bool = False
+
+
+def _make_fingerprint_reader() -> Optional[object]:
+    """The kernel change detector, or None (every tick then runs the full
+    pass, exactly as before the detector existed)."""
+    try:
+        return wifi_fingerprint.FingerprintReader()
+    except Exception as e:
+        logger.warning("Network change detector unavailable (%s); every monitor tick "
+                       "runs the full check", e)
         return None
+
+
+def new_monitor_tick_state() -> "MonitorTickState":
+    return MonitorTickState(reader=_make_fingerprint_reader())
+
+
+def _busy_reason(now: float) -> str:
+    """Why a transition is in progress (the first that holds), or ""."""
     with state_lock:
-        action = CONTROL_STATE.pending_control_action
-    if not action:
-        return None
-    return action in _NON_DISRUPTIVE_ACTIONS
+        changed_at = STATE.active_client_changed_at
+        checks = (
+            ("activation in flight", STATE.transitioning),
+            ("reconnect episode", STATE.reconnect_episode is not None),
+            ("hotspot active", STATE.setup_mode or STATE.hotspot is not None),
+            ("credentials being applied", APPLY_STATE.apply_in_progress),
+            ("waiting for the Wi-Fi device", STATE.device_wait_until is not None),
+            ("connectivity lost", STATE.conn_down_start is not None),
+            ("connectivity check failing", STATE.conn_unhealthy_checks > 0),
+            ("adapter recovery", RECOVERY_STATE.dead_adapter_checks > 0
+             or bool(RECOVERY_STATE.dead_adapter_ifname)),
+            ("active adapter changed", changed_at is not None
+             and now - changed_at < HANDOVER_SETTLE_SECONDS),
+            ("reboot pending", STATE.conn_reboot_retry_after == float("inf")),
+        )
+    return next((name for name, on in checks if on), "")
 
 
-def _wait_for_quick_control_action(timeout: float) -> bool:
-    """Sleep up to *timeout*; return True early when a non-disruptive control
-    action is queued.  A queued disruptive action does not cut the sleep short."""
-    pending = _quick_control_action_pending()
-    if pending:
-        return True
-    if pending is False or control_action_event.is_set():
-        # A disruptive action, or a set event with nothing queued: no early
-        # wake, and no spinning on an event that stays set.
-        time.sleep(timeout)
-        return False
-    if control_action_event.wait(timeout):
-        return bool(_quick_control_action_pending())
-    return False
+def _last_pass_healthy() -> bool:
+    with state_lock:
+        return bool(STATE.connectivity_ok)
 
 
-def _apply_quick_control_action() -> None:
-    """Apply the queued non-disruptive control action between passes and
-    republish the status snapshot.  The step itself never consumes a
-    disruptive action here: _wait_for_quick_control_action only returns True
-    for a non-disruptive one, and both run on this thread."""
-    wifi_loop.step_control_action(LOOP_CTX, None)
-    LOOP_CTX.publish_network_status()
+def _read_fingerprint(ts: "MonitorTickState", now: float) -> "tuple[Optional[object], bool]":
+    """Read this tick's fingerprint and nudge every gateway neighbour.
+
+    Returns (fingerprint or None without a detector, changed since the last
+    tick).  Logs one warning once DETECTOR_FAIL_WARN readings in a row have
+    failed, and one line when readings work again.
+    """
+    if ts.reader is None:
+        return None, False
+    fp = ts.reader.read(ts.known_ifnames)
+    was_warned = ts.fail_streak >= wifi_cadence.DETECTOR_FAIL_WARN
+    ts.fail_streak, warn = wifi_cadence.detector_fail_step(ts.fail_streak, fp.failed)
+    if warn:
+        logger.warning("Network change detector unreadable for %d ticks (%s); "
+                       "running the full check every tick", ts.fail_streak, fp.reason)
+    elif was_warned and not fp.failed:
+        logger.info("Network change detector readable again")
+    changed = ts.last_fp is not None and fp != ts.last_fp
+    if changed:
+        ts.last_changes = wifi_fingerprint.describe_diff(wifi_fingerprint.diff(ts.last_fp, fp))
+    ts.last_fp = fp
+    if not fp.failed:
+        for ifname, gateway in fp.gateways().items():
+            wifi_fingerprint.nudge_gateway(ifname, gateway, wait=False)
+    return fp, changed
+
+
+def _cadence_inputs(ts: "MonitorTickState", now: float, fp, changed: bool,
+                    control_queued: bool, woken: bool) -> "wifi_cadence.CadenceInputs":
+    with state_lock:
+        last_survey = ADOPTION_STATE.last_bssid_survey_at
+        adoption_pending = ADOPTION_STATE.pending_usb_adoption_mac is not None
+        last_adoption_scan = ADOPTION_STATE.last_adoption_scan
+    return wifi_cadence.CadenceInputs(
+        fingerprint_changed=changed,
+        fingerprint_failed=fp is None or fp.failed,
+        busy=bool(_busy_reason(now)),
+        healthy=_last_pass_healthy(),
+        control_queued=control_queued,
+        woken=woken,
+        job_due=wifi_cadence.job_due(
+            now, survey_eligible=ts.survey_eligible, last_survey_at=last_survey,
+            survey_interval=BSSID_SURVEY_INTERVAL, adoption_pending=adoption_pending,
+            last_adoption_scan=last_adoption_scan, adoption_interval=ADOPTION_SCAN_INTERVAL),
+        heartbeat_due=wifi_cadence.heartbeat_due(now, ts.last_full_pass_at),
+        debug_logging=logger.isEnabledFor(logging.DEBUG),
+    )
+
+
+def _set_phase(ts: "MonitorTickState", phase: "wifi_cadence.Phase", count: int, now: float) -> None:
+    """Move the cadence to *phase* and log the move (info only into BUSY or
+    BOOT and back to QUIET, each at most once a minute; SETTLING at debug)."""
+    old = ts.phase
+    ts.phase, ts.stable_count = phase, count
+    if phase is old:
+        return
+    Phase = wifi_cadence.Phase
+    if phase in (Phase.BUSY, Phase.BOOT):
+        reason = _busy_reason(now) or ("connectivity unhealthy" if not _last_pass_healthy() else "")
+        log_throttled(f"cadence_{phase.value}", f"Monitor cadence -> {phase.value}: {reason or 'unsettled'}",
+                      interval=60, level=logging.INFO, now=now)
+    elif phase is Phase.QUIET:
+        log_throttled("cadence_quiet",
+                      f"Monitor cadence -> quiet: full pass every {wifi_cadence.HEARTBEAT_INTERVAL} s "
+                      f"unless something changes", interval=60, level=logging.INFO, now=now)
+    else:
+        logger.debug("Monitor cadence -> %s", phase.value)
+    wifi_status.publish_monitor_phase(STATUS_CTX, phase.value)
+
+
+def _run_full_pass(ts: "MonitorTickState", pre, phases, fp) -> None:
+    """The full pass: facts and phase B inside the per-pass read cache."""
+    with wifi_net.pass_cache() as cache:
+        if fp is not None and not fp.failed and fp.routes is not None:
+            # The tick has parsed the route table already; the pass reuses it.
+            cache.values[("routes",)] = dict(fp.routes)
+        facts = _run_phase_b(pre, phases[1], phases[2], fp)
+    logger.debug("Full pass: %s, cache hits %d",
+                 ", ".join(f"{k} {v}" for k, v in sorted(cache.spawns.items())) or "no reads",
+                 cache.hits)
+    if facts is not None:
+        ts.known_ifnames = tuple(a.ifname for a in facts.adapters)
+        active = facts.active_client
+        with state_lock:
+            managed = ADOPTION_STATE.roaming_managed
+            healthy = STATE.connectivity_ok
+        ts.survey_eligible = bool(managed and active is not None and active.is_usb and healthy)
+
+
+def _monitor_tick(ts: "MonitorTickState", phases) -> None:
+    """One monitor tick: fingerprint, phase A, then the full pass or a cheap
+    signal refresh, as the cadence decides."""
+    now = time.monotonic()
+    woken, ts.woken = ts.woken, False
+    loop_wake.clear()
+    control_queued = control_action_event.is_set()
+    fp, changed = _read_fingerprint(ts, now)
+    with state_lock:
+        boot_time = STATE.boot_time or now
+        avahi_ok = not STATE.setup_mode and not APPLY_STATE.apply_in_progress
+    pre = wifi_loop.PreFactsContext(now=now, boot_time=boot_time, avahi_ok=avahi_ok,
+                                    fingerprint=fp)
+    if run_steps(phases[0], pre) is Verdict.OWN_PASS:
+        # A disruptive control action or a reconnect-episode step owned the
+        # tick; the transition it started keeps the following ticks full.
+        return
+
+    inputs = _cadence_inputs(ts, now, fp, changed, control_queued, woken)
+    decision = wifi_cadence.decide(ts.phase, ts.stable_count, inputs)
+    if not decision.run_full and wifi_cadence.heartbeat_overrun(now, ts.last_full_pass_at):
+        log_throttled("cadence_overrun", "Monitor cadence: no full pass for over "
+                      f"{2 * wifi_cadence.HEARTBEAT_INTERVAL} s; running one",
+                      interval=3600, level=logging.WARNING, now=now)
+        decision = wifi_cadence.Decision(True, "heartbeat overrun")
+    if fp is None:
+        decision = wifi_cadence.Decision(True, "no change detector")
+
+    if decision.run_full:
+        detail = f": {ts.last_changes}" if changed else ""
+        logger.debug("tick: full (%s%s)", decision.reason, detail)
+        _run_full_pass(ts, pre, phases, fp)
+        ts.last_full_pass_at = now
+        outcome = wifi_cadence.PassOutcome(healthy=_last_pass_healthy(),
+                                           busy=bool(_busy_reason(now)),
+                                           fingerprint_changed=changed)
+        _set_phase(ts, *wifi_cadence.after_full_pass(ts.phase, ts.stable_count, outcome), now)
+    else:
+        since = now - (ts.last_full_pass_at or now)
+        logger.debug("tick: cheap (quiet, %.0f s of %d s to heartbeat)",
+                     since, wifi_cadence.HEARTBEAT_INTERVAL)
+        wifi_status.publish_signal_refresh(STATUS_CTX, wifi_signal.read_levels_dbm())
+
+    ts.healthy_since, ts.overdue_logged_at, overdue = wifi_cadence.quiet_overdue_step(
+        ts.healthy_since, ts.overdue_logged_at, now, ts.phase, _last_pass_healthy())
+    if overdue:
+        logger.info("Monitor cadence has not gone quiet in %d s while healthy; last change: %s",
+                    wifi_cadence.QUIET_OVERDUE, ts.last_changes or "none seen")
+
 
 
 def request_guarded_reboot(now: float, reason: str, *, domain: str, target=None) -> bool:
@@ -1836,8 +2007,14 @@ def run_steps(steps, ctx) -> "Verdict":
     return Verdict.CONTINUE
 
 
-def network_monitor_loop(run_once: bool = False):
+def network_monitor_loop(run_once: bool = False, tick_state: "Optional[MonitorTickState]" = None):
     """Background loop to check network state and enforce the narrative rules.
+
+    Ticks every NETWORK_MONITOR_INTERVAL (sooner when woken); each tick reads
+    the kernel fingerprint and runs phase A, then the full pass or a cheap
+    signal refresh as the cadence decides (see _monitor_tick).  *run_once*
+    runs one tick and returns; *tick_state* carries the cadence across calls
+    (a fresh one starts in BOOT, whose ticks are always full).
 
     Summary of behaviour:
       - If wired ethernet is usable (carrier plus valid IPv4): never enter
@@ -1862,6 +2039,10 @@ def network_monitor_loop(run_once: bool = False):
             monitoring. Setup/AP mode suspends this timer; leaving AP rebases it.
     """
     logger.info("Starting network monitor loop")
+    logger.info("Monitor cadence: a tick every %d s; full check every tick until settled "
+                "(%d stable passes), then every %d s unless something changes",
+                NETWORK_MONITOR_INTERVAL, wifi_cadence.STABLE_PASSES,
+                wifi_cadence.HEARTBEAT_INTERVAL)
 
     # Record boot time on first entry
     with state_lock:
@@ -1870,14 +2051,27 @@ def network_monitor_loop(run_once: bool = False):
         if STATE.last_active_path_seen is None:
             STATE.last_active_path_seen = STATE.boot_time
 
-    loop_state = wifi_loop.LoopState()  # persists across passes (last_avahi_check)
+    ts = tick_state if tick_state is not None else new_monitor_tick_state()
+    phases = _monitor_phase_lists(wifi_loop.LoopState())
+    while True:
+        _monitor_tick(ts, phases)
+        if run_once:
+            return
+        ts.woken = _sleep_monitor_interval()
 
-    # Ordered handler lists.  Built once.  step_avahi_hostname also needs the
-    # cross-pass loop_state; it is bound with functools.partial so run_steps keeps
-    # a single uniform step(ctx) calling convention.
+
+def _monitor_phase_lists(loop_state) -> tuple:
+    """The ordered handler lists (phase A, B-early, B-late), built once per loop.
+
+    step_avahi_hostname also needs the cross-pass *loop_state*; it is bound with
+    functools.partial so run_steps keeps a single uniform step(ctx) calling
+    convention.  Phase A applies a finished worker result before the
+    reconnect-episode step, so the episode submits its next target on the
+    same tick the previous one's result arrives.
+    """
     phase_a = [
-        partial(wifi_adoption.step_reconnect_episode, ADOPTION_CTX),
         partial(wifi_activation.step_apply_activation_result, ACTIVATION_CTX),
+        partial(wifi_adoption.step_reconnect_episode, ADOPTION_CTX),
         partial(wifi_loop.step_avahi_hostname, LOOP_CTX, loop_state=loop_state),
         partial(wifi_loop.step_mdns_reannounce, LOOP_CTX),
         partial(wifi_loop.step_revert_log_level, LOOP_CTX),
@@ -1902,39 +2096,28 @@ def network_monitor_loop(run_once: bool = False):
         partial(wifi_loop.step_connection_reliability, LOOP_CTX),
         partial(wifi_loop.step_catchall_reboot, LOOP_CTX),
     ]
-
-    while True:
-        now = time.monotonic()
-        with state_lock:
-            boot_time = STATE.boot_time or now
-            avahi_ok = not STATE.setup_mode and not APPLY_STATE.apply_in_progress
-        pre = wifi_loop.PreFactsContext(now=now, boot_time=boot_time, avahi_ok=avahi_ok)
-        if run_steps(phase_a, pre) is Verdict.OWN_PASS:
-            if _sleep_or_finish_monitor_pass(run_once):
-                return
-            continue
-
-        # The facts and phase B run inside the per-pass read cache: a repeated
-        # read in the pass is answered once, and any write disables it.
-        with wifi_net.pass_cache():
-            _run_phase_b(pre, phase_b_early, phase_b_late)
-        if _sleep_or_finish_monitor_pass(run_once):
-            return
+    return phase_a, phase_b_early, phase_b_late
 
 
-def _run_phase_b(pre, phase_b_early, phase_b_late) -> None:
-    """Gather the pass's facts and run phase B (B-early, health, B-late)."""
+def _run_phase_b(pre, phase_b_early, phase_b_late, fingerprint=None) -> "Facts":
+    """Gather the pass's facts and run phase B (B-early, health, B-late).
+
+    Returns the pass's Facts.
+    """
     # Single immutable per-tick snapshot: one discover_adapters /
     # wired probe / address enumeration per pass; playback via the per-pass memo.
-    fctx = wifi_loop.FactsContext(pre, gather_facts(), _make_playing_status_memo())
+    fctx = wifi_loop.FactsContext(pre, gather_facts(fingerprint), _make_playing_status_memo())
     if run_steps(phase_b_early, fctx) is Verdict.OWN_PASS:
-        return
+        return fctx.facts
     # Named phase boundary between B-early and B-late (never owns the pass).
     hctx = wifi_loop.finalize_active_client_and_health(LOOP_CTX, fctx)
     # Final phase: run_steps still short-circuits internally on the first
     # OWN_PASS (so the trailing CONTINUE handlers do not run after an owning
     # handler).
     run_steps(phase_b_late, hctx)
+    return fctx.facts
+
+
 
 # ** MULTI-ADAPTER FAILURE, FALLBACK, AND RUNTIME USB ADOPTION **
 #
@@ -2233,6 +2416,7 @@ def build_contexts() -> None:
         _adapter_recovery_facts=partial(wifi_recovery.adapter_recovery_facts, RECOVERY_CTX),
         reported_txpower_dbm=RADIO_POWER.reported_dbm,
         configured_ssid=lambda: configured_network_ssid(),
+        read_signal_levels=lambda: wifi_signal.read_levels_dbm(),
     )
 
     # The avahi/mDNS block (hostname-drift repair + address-set re-announce
@@ -2280,6 +2464,7 @@ def build_contexts() -> None:
         get_configured_network_state=get_configured_network_state,
         submit_apply_credentials=submit_apply_credentials,
         scan_all_networks=scan_all_networks,
+        loop_wake=loop_wake,
     )
     app = wifi_web.build_app(WEB_CTX)
 

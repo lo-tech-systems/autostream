@@ -157,7 +157,15 @@ def _current_mdns_address_set(ctx: MdnsContext) -> frozenset:
     return frozenset(pairs)
 
 
-def maybe_reannounce_mdns(ctx: MdnsContext, now: float) -> None:
+def mdns_address_set_from(addresses: dict) -> frozenset:
+    """The (ifname, ipv4) set for an ``ifname -> primary IPv4`` map (the
+    monitor loop's kernel fingerprint), keeping usable unicast addresses only."""
+    return frozenset((ifname, ip) for ifname, ip in addresses.items()
+                     if ifname != "lo" and wifi_net.is_usable_unicast_ipv4(ip))
+
+
+def maybe_reannounce_mdns(ctx: MdnsContext, now: float,
+                          addresses: Optional[dict] = None) -> None:
     """Re-announce avahi host records when the published address set changes.
 
     Detects passive network-path changes (e.g. a USB Wi-Fi dongle removed while
@@ -168,8 +176,12 @@ def maybe_reannounce_mdns(ctx: MdnsContext, now: float) -> None:
     and re-announces its host address records (with the mDNS cache-flush bit) for
     the surviving interfaces only.  The first observation each boot only
     establishes a baseline; it never re-announces.
+
+    *addresses* is the monitor loop's per-interface primary IPv4 map, the one
+    source it uses on every tick; without it the address table is read.
     """
-    current = _current_mdns_address_set(ctx)
+    current = (mdns_address_set_from(addresses) if addresses is not None
+               else _current_mdns_address_set(ctx))
     fire = False
     with ctx.state_lock:
         previous = ctx.MDNS_STATE.mdns_address_set

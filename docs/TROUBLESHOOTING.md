@@ -591,8 +591,8 @@ echo 1 | sudo tee /sys/bus/usb/devices/1-1.5/authorized
 ```
 
 The watcher performs exactly these actions automatically; the manual steps are
-only needed if you want to force recovery without waiting for the next monitor
-pass.
+only needed if you want to force recovery without waiting for the next full
+monitor pass.
 
 #### Runtime network status
 
@@ -600,8 +600,13 @@ The watcher keeps its derived network state in memory and exposes it via its
 loopback/token-protected `GET /network_status` endpoint (`schema_version: 1`).
 It carries top-level `ok: true`, `device.state`, `connectivity`, per-adapter
 `facts`/`health`/`policy`, the active hotspot, and the effective logging level,
-plus `updated_at` (wall-clock). Before the first monitor snapshot is published,
-the endpoint returns an explicit stale payload with `device.state: unknown`.
+plus `updated_at` (wall-clock, the last publish of any kind). The `monitor`
+block says how fresh the facts are: `last_full_pass_at` (wall-clock) is when
+the watcher last checked them with NetworkManager, `last_tick` is `full` or
+`cheap` (a cheap tick republishes only the Wi-Fi signal), and `phase` is the
+monitor cadence (`boot`, `busy`, `settling` or `quiet`). Before the first
+monitor snapshot is published, the endpoint returns an explicit stale payload
+with `device.state: unknown`.
 
 The `device` object reports the active network path:
 
@@ -614,6 +619,11 @@ The `device` object reports the active network path:
   valid primary path, `address`, `netmask`, and `gateway` are empty strings and
   `prefixlen` is `null`.
 * `primary_ipv6`: the active global IPv6 address when known.
+* `primary_ssid`: the SSID of the profile active on a Wi-Fi primary.
+* `configured_ssid`: the SSID of the saved network, joined or not.
+* `primary_signal`: the Wi-Fi primary's signal: `dbm` (from
+  `/proc/net/wireless`, `null` when the driver gives no reading), `grade`
+  (`strong`, `normal` or `weak`), `band` and `read_at`.
 
 The `connectivity` object distinguishes physical Ethernet carrier from a usable
 wired path:

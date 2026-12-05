@@ -34,6 +34,7 @@ from typing import Callable, Optional
 import autostream_wifi_network as wifi_net
 import wifi_policy
 import wifi_recovery
+from wifi_state import loop_wake
 
 PIN_IMPLICATE_SIGNAL = 50  # scan signal at/above which a failed pinned activation implicates the adapter
 
@@ -491,11 +492,13 @@ def submit_activation_job(ctx: ActivationContext, job: "ActivationJob") -> bool:
 
 
 def _post_activation_result(result: "ActivationResult") -> None:
-    """Worker -> loop hand-off: store the result and signal the loop."""
+    """Worker -> loop hand-off: store the result and signal the loop, waking
+    it so the result is applied at the next tick rather than a sleep later."""
     global _activation_result_slot
     with _activation_result_lock:
         _activation_result_slot = result
     activation_result_event.set()
+    loop_wake.set()
 
 
 def drain_activation_result() -> "Optional[ActivationResult]":

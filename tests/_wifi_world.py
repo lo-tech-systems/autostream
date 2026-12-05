@@ -69,9 +69,27 @@ class FakeNetWorld:
     # False: NetworkManager does not list the adapter at all (unplugged, or
     # mid-reset).
     present: bool = True
+    link_down: bool = False
+    levels: dict = field(default_factory=lambda: {"wlan0": -56.0})
     calls: Counter = field(default_factory=Counter)
     log: list = field(default_factory=list)
     nudges: list = field(default_factory=list)
+
+    def fingerprint(self, fpmod):
+        """The kernel fingerprint this world would read (a wifi_fingerprint
+        module is passed in, as the watcher loaded it)."""
+        if not self.present:
+            return fpmod.Fingerprint(interfaces=(), routes={})
+        neigh = ""
+        if self.gateway and self.ipv4:
+            neigh = "absent" if not self.neigh_state else (
+                "ok" if self.arp().get((self.gateway, self.ifname)) else "bad")
+        facts = fpmod.InterfaceFacts(
+            ifname=self.ifname, ifindex=str(self.ifindex), mac=self.mac,
+            operstate="dormant" if self.link_down else "up",
+            carrier="0" if self.link_down else "1",
+            ipv4=self.ipv4, gateway=self.gateway if self.ipv4 else "", neigh=neigh)
+        return fpmod.Fingerprint(interfaces=(facts,), routes=self.routes())
 
     # ---- kernel tables (as autostream_wifi_network parses them) ----
 
@@ -156,7 +174,7 @@ class FakeNetWorld:
                                         "state": [self.neigh_state]}]))
 
 
-def world_patches(watcher, world, stack: ExitStack, *, now: float = 100_000.0) -> None:
+def world_patches(watcher, world, stack: ExitStack, *, now: float = 100_000.0, clock=None) -> None:
     """Enter the patches that run real monitor passes against *world*.
 
     Every subprocess the watcher's read primitives issue goes to *world*;
@@ -167,8 +185,10 @@ def world_patches(watcher, world, stack: ExitStack, *, now: float = 100_000.0) -
     net = watcher.wifi_net
     stack.enter_context(patch.object(net, "run_cmd", world))
     stack.enter_context(patch.object(watcher.wifi_nm, "run_cmd", world))
-    stack.enter_context(patch("time.monotonic", return_value=now))
-    stack.enter_context(patch.object(net, "read_link_down", return_value=False))
+    stack.enter_context(patch("time.monotonic", clock) if clock is not None
+                        else patch("time.monotonic", return_value=now))
+    stack.enter_context(patch.object(net, "read_link_down", lambda ifname, sys_root=None: world.link_down))
+    stack.enter_context(patch.object(watcher.wifi_signal, "read_levels_dbm", lambda path=None: dict(world.levels)))
     stack.enter_context(patch.object(net, "read_operstate", return_value="up"))
     stack.enter_context(patch.object(net, "_sys_read_mac", return_value=""))
     stack.enter_context(patch.object(net, "_sys_path_is_usb", return_value=False))
@@ -193,7 +213,7 @@ def world_patches(watcher, world, stack: ExitStack, *, now: float = 100_000.0) -
                                      lambda ifname, now: None))
     with watcher.state_lock:
         watcher.STATE.boot_time = 0.0
-        watcher.STATE.last_active_path_seen = now
+        watcher.STATE.last_active_path_seen = clock() if clock is not None else now
         watcher.STATE.been_online_this_boot = True
         watcher.STATE.connectivity_ok = True
         watcher.STATE.active_client_ifname = world.ifname

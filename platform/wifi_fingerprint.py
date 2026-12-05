@@ -159,10 +159,10 @@ class FingerprintReader:
     """Reads ``Fingerprint``s; holds the one datagram socket the address
     ioctl uses for the life of the watcher."""
 
-    def __init__(self, sys_root: str = SYS_CLASS_NET,
+    def __init__(self, sys_root: Optional[str] = None,
                  state_path: Optional[str] = None,
                  ioctl: Optional[Callable] = None) -> None:
-        self._sys_root = sys_root
+        self._sys_root = sys_root or SYS_CLASS_NET
         self._state_path = state_path or wifi_net.NETWORK_STATE_PATH
         self._ioctl = ioctl or fcntl.ioctl
         self._sock: Optional[socket.socket] = None

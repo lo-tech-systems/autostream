@@ -197,6 +197,11 @@ def _reset_wifi_network_caches(monkeypatch, tmp_path):
         m.clear_long_lived_caches()
         monkeypatch.setattr(m, "PROC_NET_ROUTE", str(route))
         monkeypatch.setattr(m, "PROC_NET_ARP", str(arp))
+    fp = _mod("wifi_fingerprint")
+    if fp is not None and hasattr(fp, "SYS_CLASS_NET"):
+        empty = tmp_path / "sys-class-net"
+        empty.mkdir()
+        monkeypatch.setattr(fp, "SYS_CLASS_NET", str(empty))
     yield
     m = _mod("autostream_wifi_network")
     if m is not None and hasattr(m, "clear_long_lived_caches"):

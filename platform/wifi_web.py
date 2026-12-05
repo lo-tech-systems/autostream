@@ -71,6 +71,20 @@ class WebContext:
     get_configured_network_state: Callable
     submit_apply_credentials: Callable
     scan_all_networks: Callable
+    # Set with control_action_event whenever an action is queued, so the
+    # monitor loop wakes and runs it within a second; None leaves the loop to
+    # find it at its next tick.
+    loop_wake: Optional[object] = None
+
+
+def _queue_control_action(ctx: WebContext, action: str, params: Optional[dict] = None) -> None:
+    """Queue *action* for the monitor loop and wake it.  Caller holds state_lock."""
+    ctx.CONTROL_STATE.pending_control_action = action
+    if params is not None:
+        ctx.CONTROL_STATE.pending_control_params = params
+    ctx.control_action_event.set()
+    if ctx.loop_wake is not None:
+        ctx.loop_wake.set()
 
 
 # Per-boot control token.  Generated at startup; the normal Web
@@ -862,8 +876,7 @@ def build_app(ctx) -> Flask:
                 return jsonify({"ok": False, "error": "apply_in_progress"}), 409
             if ctx.CONTROL_STATE.pending_control_action or ctx.CONTROL_STATE.control_in_progress:
                 return jsonify({"ok": False, "error": "busy"}), 409
-            ctx.CONTROL_STATE.pending_control_action = "reconnect_saved"
-            ctx.control_action_event.set()
+            _queue_control_action(ctx, "reconnect_saved")
         ctx.logger.info("Captive-page reconnect_saved queued")
         return jsonify({"ok": True, "queued": True})
 
@@ -1046,9 +1059,7 @@ def build_app(ctx) -> Flask:
         with ctx.state_lock:
             if ctx.CONTROL_STATE.pending_control_action or ctx.CONTROL_STATE.control_in_progress:
                 return jsonify({"ok": False, "error": "busy"}), 409
-            ctx.CONTROL_STATE.pending_control_action = action
-            ctx.CONTROL_STATE.pending_control_params = params
-            ctx.control_action_event.set()
+            _queue_control_action(ctx, action, params)
 
         ctx.logger.info("Queued network control action: %s", action)
         return jsonify({"ok": True, "queued": True, "action": action})
@@ -1081,9 +1092,7 @@ def build_app(ctx) -> Flask:
         with ctx.state_lock:
             if ctx.CONTROL_STATE.pending_control_action or ctx.CONTROL_STATE.control_in_progress:
                 return jsonify({"ok": False, "error": "busy"}), 409
-            ctx.CONTROL_STATE.pending_control_action = "manual_ap"
-            ctx.CONTROL_STATE.pending_control_params = {"reason": reason}
-            ctx.control_action_event.set()
+            _queue_control_action(ctx, "manual_ap", {"reason": reason})
 
         ctx.logger.info("AP mode requested via /request_ap_mode (reason='%s')", reason or "UserRequest")
         return jsonify({"ok": True, "queued": True, "action": "manual_ap"})

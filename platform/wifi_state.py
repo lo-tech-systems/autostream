@@ -89,9 +89,17 @@ class MdnsState:
 
 @dataclass
 class SnapshotState:
-    """The published runtime network-status snapshot."""
+    """The published runtime network-status snapshot.
+
+    ``monitor_phase`` is the monitor loop's cadence phase (boot / busy /
+    settling / quiet) and ``last_full_pass_wall`` the wall-clock time of the
+    last full NetworkManager-backed pass; both are published in the
+    snapshot's ``monitor`` block.
+    """
     network_status_snapshot: Optional[dict] = None
     network_status_updated_at: Optional[float] = None
+    monitor_phase: str = "boot"
+    last_full_pass_wall: Optional[float] = None
 
 
 @dataclass
@@ -237,3 +245,8 @@ class NetworkMonitorState:
 
 # Synchronisation primitive for every fragment above.
 state_lock = threading.Lock()
+
+# Cuts the monitor loop's sleep short: set once whenever a control action is
+# queued (any action) and whenever the activation worker posts a result, and
+# cleared by the loop at the top of every tick.
+loop_wake = threading.Event()

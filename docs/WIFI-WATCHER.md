@@ -35,7 +35,10 @@ startup:
 | `platform/wifi_mdns.py` | Avahi hostname repair and mDNS host-record re-announce debounce. |
 | `platform/wifi_nm.py` | The bounded `nmcli` client. |
 | `platform/wifi_hotspot.py` | AP start/stop/rebuild/clear-stale controller; start/stop own the `/tmp/apmode` flag sequencing around AP bring-up/teardown. |
-| `core/autostream_wifi_network.py` | Shared facts and command-construction primitives: network state, adapter discovery, `nmcli`/`ip` parsing, scans, dnsmasq config rendering. |
+| `platform/wifi_fingerprint.py` | The kernel fingerprint of the network (no subprocess) and the gateway neighbour nudge. |
+| `platform/wifi_cadence.py` | Pure cadence: whether a tick runs the full pass or stays cheap, and the BOOT / BUSY / SETTLING / QUIET phase. |
+| `core/autostream_wifi_network.py` | Shared facts and command-construction primitives: network state, adapter discovery, `nmcli`/`ip` parsing, the kernel route and ARP tables, the per-pass and long-lived read caches, scans, dnsmasq config rendering. |
+| `core/autostream_wifi_signal.py` | Wi-Fi signal from `/proc/net/wireless`, the shared Weak / Normal / Strong grading (also used by the dial), and band helpers. |
 
 ## Persistent network state
 
@@ -64,9 +67,22 @@ Wired health is broader: carrier plus any usable non-link-local unicast IPv4
 address. A carrier-only cable is reported but does not count as a usable path.
 
 A *soft* Wi-Fi failure (carrier up but gateway/IPv4 not yet ready, or an
-NM-disconnected-but-still-present USB) must persist **2 passes** before the path
-is declared down; *hard* failures (nothing configured, NO-CARRIER, no client and
-no present USB) condemn immediately. Slow to condemn, quick to forgive.
+NM-disconnected-but-still-present USB) must persist **2 full passes** before
+the path is declared down; *hard* failures (nothing configured, NO-CARRIER, no
+client and no present USB) condemn immediately. Slow to condemn, quick to
+forgive. Every pass-counted debounce counts full passes only (see Monitor
+cadence below).
+
+The gateway check reads the interface's own default route from
+`/proc/net/route` and the gateway's neighbour row from `/proc/net/arp`, so it
+spawns nothing. Before reading, it nudges the neighbour: one empty UDP datagram
+to the gateway's discard port, bound to the interface, which makes the kernel
+resolve or revalidate the entry exactly as a priming `ping` would. The row is
+read at once, after 20 ms and then every 100 ms for up to one second, so a
+fresh association is judged in the same check and a dead gateway costs one
+second. Within one full pass the verdict is kept per interface, so only the
+first check waits. If the datagram cannot be sent (mid-transition, interface
+gone) the table is read as it stands and the failure is logged once at debug.
 
 Each `/network_status` adapter record also publishes `last_activation_failure`
 (`{reason, rc, age_seconds}`, or `null` when the adapter's last activation
@@ -79,6 +95,21 @@ and `policy.*` fields rather than from IP presence alone, so an adapter with
 no IP address shows why (association failure, recovery in progress,
 quarantined, held back, backing off, connecting) instead of a bare
 "Disconnected".
+
+**Freshness and signal fields.** All additive to schema v1. `monitor`
+(`last_full_pass_at`, wall-clock; `last_tick`, `full` or `cheap`; `phase`)
+says when the facts were last checked with NetworkManager; `updated_at` is the
+last publish of any kind. `device.primary_signal` (`dbm`, `grade`, `band`,
+`read_at`) is the primary Wi-Fi interface's signal from `/proc/net/wireless`,
+graded `strong` at -61 dBm or more, `normal` at -79 dBm or more, else `weak`
+(NetworkManager's own conversion of the 65 and 35 percent thresholds, shared
+with the dial); `dbm` is `null` when the driver gives no reading. Each adapter
+record carries `facts.signal_dbm`. Full passes publish them; a cheap tick
+republishes only these readings, and only when one moved by a grade or 5 dB,
+as a new snapshot object (a published snapshot is never modified).
+`device.primary_ssid` is the SSID of the profile active on the primary and
+`device.configured_ssid` that of the saved network, both read through the
+profile cache.
 
 ## Startup sequence
 
@@ -121,8 +152,83 @@ set active client, clear timers/ledgers, leave setup mode, disconnect a previous
 client when needed, and trigger Avahi verification.
 
 Reconnect-to-saved and explicit-reconfigure rollback use a reconnect episode:
-one target adapter is tried per monitor pass, and the episode advances only after
-the worker result is applied.
+one target adapter is tried per monitor tick, and the episode advances only after
+the worker result is applied. A posted worker result wakes the loop, and the
+tick applies the result before the episode step, so the next target is
+submitted within a second of the previous one finishing.
+
+## Monitor cadence
+
+The loop ticks every 15 s. Every tick reads a cheap **fingerprint** of the
+network from kernel files, without spawning anything: for each wireless or
+wired-named interface (and any adapter NetworkManager listed at the last full
+pass) its ifindex, MAC, operstate, carrier, primary IPv4 address, default
+gateway and the gateway's neighbour state, plus the modification time of
+`/etc/autostream-network.json`. It also nudges each gateway neighbour, so a
+dead router shows as a failed neighbour within a tick or two. The fingerprint
+never says "healthy"; it only says "different from last tick".
+NetworkManager stays the authority for every decision: the fingerprint only
+decides when to ask it.
+
+A tick runs the **full pass** (the NetworkManager-backed facts and every
+policy step) or stays **cheap**, according to the cadence phase:
+
+| Phase | Meaning | Ticks |
+|---|---|---|
+| BOOT | No full pass has been healthy yet this boot | every tick full |
+| BUSY | A transition is in progress (activation, reconnect episode, hotspot, credential apply, device wait, a connectivity episode or debounce, adapter recovery, a recent active-adapter change, a pending reboot) or the last full pass was unhealthy | every tick full |
+| SETTLING | Healthy after a change | every tick full, until 3 healthy fingerprint-stable passes |
+| QUIET | Steady state | full only on a trigger, otherwise cheap |
+
+In QUIET a tick runs the full pass when the fingerprint changed or could not
+be read, a control action is queued, the loop was woken, a time-gated job is
+due (a BSSID survey whose preconditions held at the last full pass, or the
+re-scan of a USB adoption candidate that has been scanned before), the log
+level is `debug`, or 60 s have passed since the last full pass (the
+heartbeat). Three full passes after any change are enough for every
+pass-counted debounce to complete. A cheap tick never changes the phase; it
+only republishes the Wi-Fi signal when it moved (see below). Playback is not
+in the fingerprint, so the playback gates (Ethernet wins, adoption, roam) are
+re-evaluated on full passes, at least every 60 s.
+
+**Fail safe.** A fingerprint that cannot be read runs the full pass (three
+failures in a row log one warning). A full pass is forced if more than 120 s
+have passed without one. If the change detector cannot be created at all,
+every tick is a full pass, as before it existed.
+
+**Wake sources.** The sleep between ticks ends early when any control action
+is queued (disruptive or not) or the activation worker posts a result. The
+woken tick consumes the action (or applies the result) and, for a
+non-disruptive action, runs a full pass that publishes the change, so the
+WebUI can confirm it within a second or two. A disruptive action (`start_setup`,
+`reconnect_saved`, `manual_ap`) owns its tick and needs no extra wait; one left
+queued while a transition is in flight does not wake the loop again, and is
+consumed on the first tick after the transition.
+
+**Read caches.** Inside a full pass each repeated read is answered once:
+`nmcli device status`, the `ip -j addr` table, the route table and each
+interface's gateway verdict. The loop's local-IPv4 check is derived from the
+pass's device row and kernel addresses. The cache serves only the loop thread,
+and any NetworkManager write or USB sysfs reset (from any thread) disables it
+for the rest of the pass, so a validator polling after a write sees each
+change. Across passes, each adapter's permanent MAC, product and vendor are
+kept by interface name and kernel ifindex (only a complete answer, for at
+most an hour), and each saved profile's mode and SSID for 10 minutes (dropped
+on every profile write the watcher makes). A healthy steady-state full pass
+costs about three spawns.
+
+**mDNS address set.** The mDNS re-announce compares the per-interface primary
+IPv4 addresses from the fingerprint, on every tick kind, so the set cannot
+alternate between tick kinds. It covers the fingerprint's interfaces and their
+primary addresses only: a secondary address appearing or vanishing no longer
+triggers a re-announce.
+
+**Logging.** At `info` the cadence logs only entering BUSY or BOOT (with the
+reason) and returning to QUIET, each at most once a minute, plus one line at
+startup and one line (at most hourly) if the device stays healthy for
+10 minutes without reaching QUIET, naming the last fingerprint change. At
+`debug` each tick logs one line (`tick: cheap (...)` or `tick: full (...)`,
+with the changed fields), and each full pass its read counts.
 
 ## Reconnect timing
 
@@ -342,16 +448,13 @@ genuinely dead handover still condemns within the usual debounce window.
 reset until re-enabled - persisted across restarts), `enable_adapter`, and
 `clear_adapter` (clear an adapter's fault ledgers after replacement).
 
-**Quick control actions between passes**: a non-disruptive action
+**Control actions wake the loop**: any queued action wakes the sleep and is
+consumed by the next tick (see Monitor cadence). A non-disruptive action
 (`set_log_level`, the manual adapter actions, `set_roaming_management`,
-`set_wifi_txpower`) queued while the loop sleeps between passes wakes the
-sleep, is applied straight away and the status snapshot is republished, so
-the WebUI can confirm the change within a second or two. The rest of the
-interval is then slept as usual, so the pass cadence and its debounce counts
-do not change. Disruptive actions (`start_setup`, `reconnect_saved`,
-`manual_ap`) still wait for the next pass. The Setup page shows "Applying..."
-for a transmit power change until the status reports the new level, and
-reports a failure if that has not happened within 15 seconds.
+`set_wifi_txpower`) is applied and the status snapshot republished by that
+tick's full pass. The Setup page shows "Applying..." for a transmit power
+change until the status reports the new level, and reports a failure if that
+has not happened within 15 seconds.
 
 **Guarded reboot domains** - every request passes one shared guard (a persistent
 cross-boot cap of **3 reboots per 24 h** plus an in-process throttle):
@@ -364,7 +467,9 @@ cross-boot cap of **3 reboots per 24 h** plus an in-process throttle):
 
 | Timer | Value |
 |---|---|
-| Monitor loop interval | 15 s |
+| Monitor loop tick | 15 s |
+| Full pass while quiet (heartbeat) | 60 s |
+| Stable full passes before going quiet | 3 |
 | Boot AP grace (offline → boot-window AP entry) | 60 s |
 | Boot automatic-AP-entry cutoff | 15 min |
 | Hotspot session lifetime | 30 min |
