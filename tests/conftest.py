@@ -296,6 +296,14 @@ def _no_dial_factory_pin(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_host_bluetooth_sysfs(monkeypatch):
+    """Keep the test machine's own Bluetooth adapters out of the checks
+    that read sysfs: none unless a test points the root at a fake tree."""
+    monkeypatch.setenv("AUTOSTREAM_SYSFS_ROOT", "/nonexistent/autostream-test-sysfs")
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _reset_runtime():
     """Return the process-wide runtime state (monitor list, playback tracker,
     identification service and gate, stop and reload events) to its start-up

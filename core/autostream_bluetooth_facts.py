@@ -5,8 +5,9 @@ Copyright (c) 2025-2026 Lo-tech Systems Limited. All rights reserved.
 Unprivileged, non-socket fact-checks for the optional Bluetooth-input
 subsystem: whether the unit is installed at all, whether it is
 enabled/running, whether the onboard radio (as opposed to a USB
-adapter) is in use, and whether this board may use the onboard radio at
-all.
+adapter) is in use, how each Bluetooth adapter is attached (USB, the
+mini UART or otherwise), and whether this board may use the onboard
+radio at all.
 
 These are plain filesystem and text-scan reads, not socket I/O to the
 ``autostream_bluetooth`` peer daemon, so they live here rather than in
@@ -18,7 +19,10 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from typing import Optional
+
+from autostream_bluetooth_protocol import ADAPTER_REFUSED_MINI_UART
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +41,16 @@ _MINIUART_BT_OVERLAY = "dtoverlay=miniuart-bt"
 # reports it: a power board that takes the PL011 UART leaves the radio on
 # the mini UART. The card's texts turn a reason into its sentence.
 ONBOARD_REFUSED_POWER_BOARD = "power_board"
+
+_DEFAULT_SYSFS_ROOT = "/sys"
+# The device-tree compatible string of the Pi's mini UART (the "aux" UART).
+# A radio behind it loses too much audio to be any use.
+MINI_UART_COMPATIBLE = "brcm,bcm2835-aux-uart"
+# How an adapter is attached, as hci_bus reports it.
+HCI_BUS_USB = "usb"
+HCI_BUS_MINI_UART = "mini_uart"
+HCI_BUS_OTHER = "other"
+_HCI_NAME_RE = re.compile(r"hci[0-9]+")
 
 
 def bluetooth_installed(unit_path: Optional[str] = None) -> bool:
@@ -147,4 +161,79 @@ def onboard_radio_refused(
         entry = line.strip()
         if entry == _MINIUART_BT_OVERLAY or entry.startswith(_MINIUART_BT_OVERLAY + ","):
             return ONBOARD_REFUSED_POWER_BOARD
+    return None
+
+
+def _sysfs_root(sysfs_root: Optional[str]) -> str:
+    return (
+        sysfs_root
+        or os.environ.get("AUTOSTREAM_SYSFS_ROOT", "").strip()
+        or _DEFAULT_SYSFS_ROOT
+    )
+
+
+def _of_compatible(device_path: str) -> tuple:
+    """The device-tree compatible strings of the device at *device_path*,
+    or () when it has none or they cannot be read."""
+    try:
+        with open(os.path.join(device_path, "of_node", "compatible"), "rb") as f:
+            data = f.read(4096)
+    except OSError:
+        return ()
+    return tuple(part.decode("ascii", "replace") for part in data.split(b"\0") if part)
+
+
+def hci_bus(hci_name: str, sysfs_root: Optional[str] = None) -> Optional[str]:
+    """How the Bluetooth adapter *hci_name* (``hci0``) is attached:
+    ``HCI_BUS_USB``, ``HCI_BUS_MINI_UART`` or ``HCI_BUS_OTHER``, or None
+    when sysfs has no device for it.
+
+    ``/sys/class/bluetooth/<hci>/device`` resolves into ``/sys/devices``. A
+    path through a USB host is USB; otherwise the device or one of its
+    parents names the UART it hangs off in its device-tree compatible
+    strings. Plain file reads, no privilege. The root is overridable via
+    ``AUTOSTREAM_SYSFS_ROOT`` (or ``sysfs_root``, for tests).
+    """
+    root = _sysfs_root(sysfs_root)
+    link = os.path.join(root, "class", "bluetooth", hci_name, "device")
+    devices = os.path.realpath(os.path.join(root, "devices"))
+    try:
+        if not os.path.exists(link):
+            return None
+        path = os.path.realpath(link)
+    except OSError:
+        return None
+    if not path.startswith(devices + "/"):
+        return HCI_BUS_OTHER
+    if "/usb" in path[len(devices):].lower():
+        return HCI_BUS_USB
+    while path != devices:
+        if MINI_UART_COMPATIBLE in _of_compatible(path):
+            return HCI_BUS_MINI_UART
+        path = os.path.dirname(path)
+    return HCI_BUS_OTHER
+
+
+def hci_adapters(sysfs_root: Optional[str] = None) -> dict:
+    """Every Bluetooth adapter sysfs lists, by name, with ``hci_bus``'s
+    answer for it. Connection entries (``hci0:12``) are not adapters."""
+    root = _sysfs_root(sysfs_root)
+    try:
+        names = os.listdir(os.path.join(root, "class", "bluetooth"))
+    except OSError:
+        return {}
+    return {name: hci_bus(name, root) for name in sorted(names) if _HCI_NAME_RE.fullmatch(name)}
+
+
+def bluetooth_radio_refused(sysfs_root: Optional[str] = None) -> Optional[str]:
+    """Why Bluetooth input may not be turned on, as a reason code
+    (``ADAPTER_REFUSED_MINI_UART``), or None when it may.
+
+    Refused when the board has an adapter and every one is on the mini
+    UART: none of them can carry audio. With no adapter at all it may be
+    turned on, so a USB adapter can be plugged in afterwards.
+    """
+    buses = list(hci_adapters(sysfs_root).values())
+    if buses and all(bus == HCI_BUS_MINI_UART for bus in buses):
+        return ADAPTER_REFUSED_MINI_UART
     return None

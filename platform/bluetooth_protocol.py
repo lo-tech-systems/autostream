@@ -150,3 +150,7 @@ REASON_LIMIT = "limit"
 REASON_NO_HEARTBEAT = "no_heartbeat"
 REASON_ADAPTER_LOST = "adapter_lost"
 REASON_FORGET = "forget"
+
+# Why no adapter is in use although BlueZ has one: the status's
+# adapter_refused. The only adapter is a radio on the mini UART.
+ADAPTER_REFUSED_MINI_UART = "mini_uart"
