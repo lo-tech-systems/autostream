@@ -33,6 +33,13 @@ in ``autostream_bluetooth_facts.py`` and the presentation strings in
 
 The wire contract (socket path, commands, version, log level names) is in
 ``autostream_bluetooth_protocol.py``.
+
+Threads: none of its own. Each call runs on its caller's thread with its
+own connection, and nothing is shared between calls, so any thread may
+call it: web UI request threads, the background status loop, startup and
+the log-level policy. Owns no state beyond the socket path. Entry points:
+``BluetoothClient``'s methods, ``forward_log_level_to_bluetooth``,
+``classify_loopback_hw`` and ``get_bluetooth_socket_path``.
 """
 
 from __future__ import annotations
