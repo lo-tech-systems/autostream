@@ -526,7 +526,7 @@ def step_publish_state(ctx: LoopContext, hctx: "HealthContext") -> "Verdict":
     # Publish the runtime status snapshot served by /network_status.  Pass the
     # per-tick addresses so the status builder does not re-enumerate.
     ctx.publish_network_status(facts.adapters, facts.wired_connected, facts.wired_ok,
-                               facts.addresses, facts.health_memo)
+                               facts.addresses, facts.health_memo, facts.wifi_configured)
     return ctx.Verdict.CONTINUE
 
 

@@ -343,6 +343,39 @@ class TestBuildNetworkStatusSnapshot:
         assert snap["connectivity"]["no_active_path_age_seconds"] is None
         assert snap["connectivity"]["no_active_path_reboot_remaining_seconds"] is None
 
+    def _setup_snapshot(self, watcher, **kwargs):
+        with patch.object(watcher.wifi_net, "list_interface_addresses", return_value={}),              patch.object(watcher.STATUS_CTX, "resolve_hotspot_adapter", return_value=None):
+            return watcher.wifi_status.build_network_status_snapshot(
+                watcher.STATUS_CTX, [], wired_connected=False, wired_ok=False, **kwargs)
+
+    def test_setup_snapshot_names_the_hotspot_and_its_purpose(self, watcher):
+        watcher.STATE.setup_mode = True
+        watcher.STATE.hotspot = watcher.HotspotSession(
+            purpose=watcher.wifi_policy.HotspotPurpose.EXPLICIT_RECONFIGURE,
+            entered_at=0.0, ssid="autostream-dial_1A2B")
+        snap = self._setup_snapshot(watcher, wifi_configured=True)
+        assert snap["hotspot"]["ssid"] == "autostream-dial_1A2B"
+        assert snap["hotspot"]["reason"] == "explicit_reconfigure"
+
+    def test_hotspot_ssid_is_empty_outside_setup_and_before_it_is_up(self, watcher):
+        assert self._setup_snapshot(watcher)["hotspot"]["ssid"] == ""
+        watcher.STATE.setup_mode = True
+        watcher.STATE.hotspot = watcher.HotspotSession(
+            purpose=watcher.wifi_policy.HotspotPurpose.FIRST_RUN, entered_at=0.0)
+        assert self._setup_snapshot(watcher)["hotspot"]["ssid"] == ""
+
+    def test_wifi_configured_uses_the_pass_fact_when_given(self, watcher):
+        with patch.object(watcher.STATUS_CTX, "is_wifi_configured") as lookup:
+            assert self._setup_snapshot(watcher, wifi_configured=True)["device"]["wifi_configured"] is True
+            assert self._setup_snapshot(watcher, wifi_configured=False)["device"]["wifi_configured"] is False
+        lookup.assert_not_called()
+
+    def test_wifi_configured_falls_back_to_a_lookup_between_passes(self, watcher):
+        with patch.object(watcher.STATUS_CTX, "is_wifi_configured", return_value=True):
+            assert self._setup_snapshot(watcher)["device"]["wifi_configured"] is True
+        with patch.object(watcher.STATUS_CTX, "is_wifi_configured", return_value=False):
+            assert self._setup_snapshot(watcher)["device"]["wifi_configured"] is False
+
     def test_connectivity_timer_age_and_remaining(self, watcher):
         watcher.STATE.last_active_path_seen = 1000.0
         with patch.object(watcher.wifi_net, "list_interface_addresses", return_value={}), \

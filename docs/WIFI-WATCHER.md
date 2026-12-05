@@ -172,6 +172,14 @@ which suppresses the probe/modal for the rest of the session). The 15-minute
 probe grace for user-initiated sessions still applies before any probe or modal;
 headless recovery (no station) is unchanged.
 
+**Setup fields in `/network_status`.** While a hotspot is up, the snapshot
+names it so a client with a screen can tell the user what to connect to:
+`hotspot.ssid` is the advertised name (empty outside setup, and until the
+hotspot has actually come up), alongside `hotspot.reason` (the purpose in the
+table above). `device.wifi_configured` is true when a Wi-Fi network is saved;
+it is taken from the same pass's facts and distinguishes a first-run device
+from one that has a network to return to. Both fields are additive.
+
 ## Recovery decision tree
 
 **Recovery ladder** (one pure classifier, used identically at boot-entry, on USB

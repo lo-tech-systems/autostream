@@ -39,6 +39,7 @@ class HotspotSession:
     purpose: object
     entered_at: float
     rollback: Optional[RollbackSnapshot] = None   # only EXPLICIT_RECONFIGURE
+    ssid: str = ""                                # the hotspot's name, once it is up
 
 
 @dataclass

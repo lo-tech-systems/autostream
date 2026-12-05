@@ -65,6 +65,9 @@ class StatusContext:
     _adapter_recovery_facts: Callable
     # (ifname, now) -> the transmit power the radio reports in dBm, or None.
     reported_txpower_dbm: Optional[Callable] = None
+    # () -> whether a Wi-Fi network is saved; used only when the caller has no
+    # per-pass fact to hand (a publish between passes).
+    is_wifi_configured: Optional[Callable] = None
 
 
 def _effective_log_level_name(ctx) -> str:
@@ -235,13 +238,15 @@ def build_network_status_snapshot(ctx, adapters: Optional[list] = None,
                                   wired_connected: Optional[bool] = None,
                                   wired_ok: Optional[bool] = None,
                                   addresses: Optional[dict] = None,
-                                  health_fn=None) -> dict:
+                                  health_fn=None,
+                                  wifi_configured: Optional[bool] = None) -> dict:
     """Build the schema_version:1 runtime network-status snapshot.
 
     Uses the watcher's facts and the dead-PHY recovery ledger.  All derived
     meaning is computed here (platform policy); core only supplies facts.  When
     *addresses* is supplied (the per-tick Facts snapshot) it is reused
-    rather than re-enumerated via ``ip``.
+    rather than re-enumerated via ``ip``.  *wifi_configured* is the same pass's
+    fact that a Wi-Fi network is saved; when absent it is looked up.
     """
     if adapters is None:
         try:
@@ -494,6 +499,7 @@ def build_network_status_snapshot(ctx, adapters: Optional[list] = None,
         device_state = "offline"
 
     hotspot_reason = ""
+    hotspot_ssid = ""
     hotspot_clients = None
     with ctx.state_lock:
         saved_ssid_visible = bool(ctx.STATE.saved_ssid_visible)
@@ -502,6 +508,7 @@ def build_network_status_snapshot(ctx, adapters: Optional[list] = None,
         with ctx.state_lock:
             session = ctx.STATE.hotspot
         hotspot_reason = session.purpose.value if session else ""
+        hotspot_ssid = session.ssid if session else ""
         if hotspot_ifname:
             hotspot_clients = ctx.hotspot_station_count(hotspot_ifname)
 
@@ -511,6 +518,10 @@ def build_network_status_snapshot(ctx, adapters: Optional[list] = None,
     else:
         no_active_age = max(0.0, now_monotonic - last_active_path_seen)
         no_active_remaining = max(0.0, ctx.NO_ACTIVE_PATH_REBOOT_AFTER - no_active_age)
+
+    if wifi_configured is None:
+        lookup = ctx.is_wifi_configured
+        wifi_configured = bool(lookup()) if lookup else False
 
     # Publish the authoritative STATE.mode the loop applies from the pure
     # next_mode() classifier each pass (set just before publish).  Standalone
@@ -534,11 +545,15 @@ def build_network_status_snapshot(ctx, adapters: Optional[list] = None,
             "primary_ipv4": primary_ipv4,
             "primary_ipv4_info": primary_ipv4_info,
             "primary_ipv6": primary_ipv6,
+            # Whether a Wi-Fi network is saved on the device.
+            "wifi_configured": bool(wifi_configured),
         },
         "hotspot": {
             "active": bool(hotspot_ifname),
             "ifname": hotspot_ifname,
             "reason": hotspot_reason,
+            # The hotspot's advertised name; empty until it is up.
+            "ssid": hotspot_ssid,
             "clients": hotspot_clients,
             "saved_ssid_visible": saved_ssid_visible,
             "saved_ssid": saved_ssid,
@@ -591,12 +606,13 @@ def publish_network_status(ctx, adapters: Optional[list] = None,
                            wired_connected: Optional[bool] = None,
                            wired_ok: Optional[bool] = None,
                            addresses: Optional[dict] = None,
-                           health_fn=None) -> None:
+                           health_fn=None,
+                           wifi_configured: Optional[bool] = None) -> None:
     """Build and publish the latest runtime status snapshot in memory."""
     global _status_schema_logged
     try:
         snapshot = build_network_status_snapshot(
-            ctx, adapters, wired_connected, wired_ok, addresses, health_fn)
+            ctx, adapters, wired_connected, wired_ok, addresses, health_fn, wifi_configured)
         snapshot["ok"] = True
         with ctx.state_lock:
             ctx.SNAPSHOT_STATE.network_status_snapshot = snapshot

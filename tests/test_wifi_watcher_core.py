@@ -534,6 +534,41 @@ class TestStartApModeNmcliFailure:
         assert watcher.STATE.hotspot is not None
         systemctl.assert_called_once()
 
+    def test_success_records_the_hotspot_name_on_the_session(self, watcher):
+        watcher.STATE.setup_mode = True
+        watcher.STATE.hotspot = watcher.HotspotSession(
+            purpose=watcher.wifi_policy.HotspotPurpose.FIRST_RUN, entered_at=0.0)
+        with ExitStack() as stack:
+            for p in self._patch_common(watcher):
+                stack.enter_context(p)
+            stack.enter_context(patch.object(watcher.nm, "delete_connection"))
+            stack.enter_context(patch.object(
+                watcher.nm, "add_ap_connection", return_value=MagicMock(returncode=0)))
+            stack.enter_context(patch.object(watcher, "_write_dnsmasq_runtime", return_value=True))
+            stack.enter_context(patch.object(
+                watcher.nm, "activate_ap", return_value=MagicMock(returncode=0)))
+            stack.enter_context(patch.object(watcher, "run_cmd"))
+            watcher.start_ap_mode()
+        assert watcher.STATE.hotspot.ssid == "autostream_0000"
+
+    def test_failed_activation_leaves_no_name_behind(self, watcher):
+        watcher.STATE.setup_mode = True
+        watcher.STATE.hotspot = watcher.HotspotSession(
+            purpose=watcher.wifi_policy.HotspotPurpose.FIRST_RUN, entered_at=0.0)
+        with ExitStack() as stack:
+            for p in self._patch_common(watcher):
+                stack.enter_context(p)
+            stack.enter_context(patch.object(watcher.nm, "delete_connection"))
+            stack.enter_context(patch.object(
+                watcher.nm, "add_ap_connection", return_value=MagicMock(returncode=0)))
+            stack.enter_context(patch.object(watcher, "_write_dnsmasq_runtime", return_value=True))
+            stack.enter_context(patch.object(
+                watcher.nm, "activate_ap",
+                return_value=MagicMock(returncode=1, stderr="failed")))
+            stack.enter_context(patch.object(watcher, "run_cmd"))
+            watcher.start_ap_mode()
+        assert watcher.STATE.hotspot is None
+
     def test_hotspot_controller_flag_not_set_on_nmcli_failure(self, watcher):
         # End-to-end with the real start_ap_mode: HotspotController.start's
         # existing "flag only if still in setup" check now actually reflects

@@ -1164,6 +1164,13 @@ def start_ap_mode() -> None:
                 STATE.hotspot = None
             return
 
+        # Record the name the hotspot is advertising so the status snapshot can
+        # tell a client what to connect to (the session may have been dropped
+        # by a concurrent leave, in which case there is nothing to annotate).
+        with state_lock:
+            if STATE.hotspot is not None:
+                STATE.hotspot.ssid = ssid
+
         if dnsmasq_ready:
             run_cmd(["systemctl", "start", DNSMASQ_SERVICE], timeout=NMCLI_QUICK_TIMEOUT)
         else:
@@ -2200,6 +2207,7 @@ def build_contexts() -> None:
         is_gateway_reachable=is_gateway_reachable,
         resolve_hotspot_adapter=resolve_hotspot_adapter,
         hotspot_station_count=hotspot_station_count,
+        is_wifi_configured=is_wifi_configured,
         _adapter_recovery_facts=partial(wifi_recovery.adapter_recovery_facts, RECOVERY_CTX),
         reported_txpower_dbm=RADIO_POWER.reported_dbm,
     )
