@@ -2462,9 +2462,63 @@ static void test_u19_sustain_tracker_custom_threshold()
 // Entry point
 // ---------------------------------------------------------------------------
 
+
+// ---------------------------------------------------------------------------
+// try_append: a one-chunk fixed arena that fills says so, writing nothing
+// ---------------------------------------------------------------------------
+
+static void test_a_full_single_chunk_arena_refuses_whole_blocks()
+{
+    const size_t kChunk = 16;
+    RepeatBuffer buf(kChunk);
+    CHECK(buf.preallocate_one_more_chunk(), "full: one chunk preallocated");
+
+    auto first = make_pattern(10);
+    CHECK(buf.try_append(first.data(), first.size()) == RepeatBuffer::AppendResult::Ok,
+          "full: a block that fits is kept");
+
+    auto exact = make_pattern(6);
+    CHECK(buf.try_append(exact.data(), exact.size()) == RepeatBuffer::AppendResult::Ok,
+          "full: an exact fit is kept");
+    CHECK(buf.total_bytes() == 16, "full: the chunk is now full");
+
+    auto more = make_pattern(1);
+    CHECK(buf.try_append(more.data(), more.size()) == RepeatBuffer::AppendResult::Full,
+          "full: one byte over is refused");
+    CHECK(!buf.append(more.data(), more.size()), "full: append() reports it too");
+    CHECK(buf.total_bytes() == 16, "full: nothing was written");
+
+    std::vector<uint8_t> out(32);
+    RepeatBuffer::Reader reader(buf);
+    size_t n = reader.next(out.data(), out.size());
+    bool same = n == 16;
+    for (size_t i = 0; same && i < 10; ++i)
+        same = out[i] == first[i];
+    for (size_t i = 0; same && i < 6; ++i)
+        same = out[10 + i] == exact[i];
+    CHECK(same, "full: the content is what was kept, unchanged");
+
+    RepeatBuffer partial(kChunk);
+    CHECK(partial.preallocate_one_more_chunk(), "full: second arena");
+    auto twelve = make_pattern(12);
+    partial.try_append(twelve.data(), twelve.size());
+    auto eight = make_pattern(8);
+    CHECK(partial.try_append(eight.data(), eight.size()) == RepeatBuffer::AppendResult::Full,
+          "full: a block larger than the room left is refused whole, not part-written");
+    CHECK(partial.total_bytes() == 12, "full: and nothing of it was written");
+
+    RepeatBuffer two(kChunk);
+    two.preallocate_one_more_chunk();
+    two.preallocate_one_more_chunk();
+    auto big = make_pattern(40);
+    CHECK(two.try_append(big.data(), big.size()) == RepeatBuffer::AppendResult::Ok,
+          "full: an arena of two chunks wraps as before");
+}
+
 int main()
 {
     test_u1_append_rollover();
+    test_a_full_single_chunk_arena_refuses_whole_blocks();
     test_u2_drop_oldest_chunk();
     test_u3_truncate_tail();
     test_u4_reader_sequential();

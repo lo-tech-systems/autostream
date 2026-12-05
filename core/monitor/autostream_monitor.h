@@ -1640,6 +1640,8 @@ struct RepeatStatus
         bool        truncated_head   = false;
         int         origin_input     = 0;
         uint64_t    dropped_frames   = 0;
+        bool        full             = false;   // a one-chunk arena filled; the rest is not kept
+        uint64_t    full_dropped_bytes = 0;    // encoded bytes not kept since it filled
         std::string unavailable_reason;   // empty = none
     } recording;
 
@@ -2866,6 +2868,10 @@ private:
     // pointer move, not an allocation or a /proc read -- so there is nothing
     // left on this path that needs to happen outside the lock). Caller has
     // already verified _state == Recording && _encoder.
+    // Appends encoded bytes to the buffer; false when they were not kept
+    // (a full one-chunk arena, counted, or a failed allocation).
+    bool append_encoded_locked(const uint8_t* data, size_t n);
+
     void encode_and_append_locked(const float* interleaved, int frames,
                                    bool above_threshold);
 
@@ -3126,6 +3132,12 @@ private:
     // state, which an input stop can move on while the session winds down.
     bool         _replay_live            = false;
     uint64_t     _dropped_frames_baseline = 0;
+
+    // This recording filled a one-chunk arena (RepeatBuffer::try_append()
+    // returned Full): what came after is not kept, and is counted here.
+    // Reset at each session start.
+    bool         _arena_full          = false;
+    uint64_t     _full_dropped_bytes  = 0;
     std::vector<uint8_t> _encode_scratch;
 
     // ── Fixed arena ─────────────────────

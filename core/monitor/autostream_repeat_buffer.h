@@ -129,15 +129,25 @@ public:
     // pre-emptively to stay above the free-RAM floor -- was orchestrated by
     // the impure RepeatController; the fixed-arena model
     // replaces that per-append policy with the up-front build loop instead.
-    bool append(const uint8_t* data, size_t len)
+    enum class AppendResult { Ok, Full, AllocFailed };
+
+    // As append(), saying why it did not. Full: a fixed-capacity arena of a
+    // single chunk with no spare has no room for all of `len`, and nothing
+    // was written (one chunk cannot be recycled into itself, so it cannot
+    // wrap; a part-written block would leave half an encoded frame).
+    AppendResult try_append(const uint8_t* data, size_t len)
     {
+        if (_fixed_capacity && _spare_storage.empty() && _chunks.size() == 1
+            && len > _chunks.back().capacity - _chunks.back().used)
+            return AppendResult::Full;
+
         size_t written = 0;
         while (written < len)
         {
             if (_chunks.empty() || _chunks.back().used == _chunks.back().capacity)
             {
                 if (!allocate_chunk())
-                    return false;
+                    return AppendResult::AllocFailed;
             }
             Chunk& c = _chunks.back();
             size_t space = c.capacity - c.used;
@@ -147,7 +157,12 @@ public:
             _total_bytes += n;
             written += n;
         }
-        return true;
+        return AppendResult::Ok;
+    }
+
+    bool append(const uint8_t* data, size_t len)
+    {
+        return try_append(data, len) == AppendResult::Ok;
     }
 
     // Allocates one chunk's worth of raw storage, WITHOUT touching this (or

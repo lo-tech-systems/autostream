@@ -1349,6 +1349,8 @@ std::string AudioMonitor::api_get_status()
             << "\"truncated_head\":"  << (rs.recording.truncated_head ? "true" : "false") << ","
             << "\"origin_input\":"    << rs.recording.origin_input               << ","
             << "\"dropped_frames\":"  << rs.recording.dropped_frames             << ","
+            << "\"full\":"            << (rs.recording.full ? "true" : "false")   << ","
+            << "\"full_dropped_bytes\":" << rs.recording.full_dropped_bytes       << ","
             << "\"unavailable_reason\":"
             << (rs.recording.unavailable_reason.empty()
                     ? std::string("null")

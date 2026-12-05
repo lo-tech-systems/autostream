@@ -1352,6 +1352,8 @@ void RepeatController::perform_pending_start()
     }
     _encoder = std::move(encoder);
     _dropped_frames_baseline = _recorder.dropped_frames();
+    _arena_full         = false;
+    _full_dropped_bytes = 0;
 
     // Pending -> Recording decision (PendingStartSucceeded cell).
     // _origin_input_fast is already correct (set at Pending-entry) and
@@ -1933,11 +1935,7 @@ void RepeatController::notify_capture_stopped(int input_index)
         size_t n = _encoder->flush(tail);
         if (n > 0)
         {
-            if (!_buffer.append(tail.data(), n))
-            {
-                _buffer.drop_oldest_chunk();
-                _buffer.append(tail.data(), n);
-            }
+            append_encoded_locked(tail.data(), n);
             // The flush tail is trailing data, never "loud" by definition --
             // account it the same way as a silent block for trim purposes.
             _trim.on_block_appended(false, n);
@@ -2272,6 +2270,38 @@ void RepeatController::release_retired_arena()
     }
 }
 
+bool RepeatController::append_encoded_locked(const uint8_t* data, size_t n)
+{
+    switch (_buffer.try_append(data, n))
+    {
+        case RepeatBuffer::AppendResult::Ok:
+            return true;
+
+        case RepeatBuffer::AppendResult::Full:
+            // A one-chunk arena cannot wrap: keep what it holds, count the
+            // rest, and say so once.
+            if (!_arena_full)
+            {
+                _arena_full = true;
+                LOG_WARN("[repeat] recording arena is full (a single chunk); the rest of this "
+                         "recording is not kept");
+            }
+            _full_dropped_bytes += n;
+            return false;
+
+        case RepeatBuffer::AppendResult::AllocFailed:
+            break;
+    }
+    // Hard allocation failure: effectively unreachable once an arena is
+    // built (allocate_chunk() then only draws from the spare pool or
+    // recycles, never calling new), but kept as a belt-and-braces fallback
+    // for the legacy (non-arena) path -- shed one more chunk and retry once
+    // (RepeatBuffer never frees the last remaining chunk, so this always
+    // terminates).
+    _buffer.drop_oldest_chunk();
+    return _buffer.append(data, n);
+}
+
 void RepeatController::encode_and_append_locked(const float* interleaved, int frames,
                                                   bool above_threshold)
 {
@@ -2292,18 +2322,8 @@ void RepeatController::encode_and_append_locked(const float* interleaved, int fr
     // append paths below feed it to _tail_marker after their own append.
     double block_seconds = static_cast<double>(frames) / static_cast<double>(_sample_rate_hz);
 
-    if (!_buffer.append(_encode_scratch.data(), n))
-    {
-        // Hard allocation failure: effectively unreachable once an arena is
-        // built (append()'s allocate_chunk() then only draws from the spare
-        // pool or recycles, never calling new -- see that function's own
-        // comment), but kept as a two-line belt-and-braces fallback for the
-        // legacy (non-arena) path -- shed one more chunk and retry once
-        // (RepeatBuffer::append() never frees the last remaining chunk, so
-        // this always terminates).
-        _buffer.drop_oldest_chunk();
-        _buffer.append(_encode_scratch.data(), n);
-    }
+    if (!append_encoded_locked(_encode_scratch.data(), n))
+        return;
     _trim.on_block_appended(above_threshold, n);
     _tail_marker.on_block_committed(above_threshold, block_seconds, _buffer.total_bytes());
 }
@@ -2508,6 +2528,8 @@ RepeatStatus RepeatController::get_status() const
     s.recording.truncated_head = _buffer.truncated_head();
     s.recording.origin_input   = _origin_input;
     s.recording.unavailable_reason = _unavailable_reason;
+    s.recording.full               = _arena_full;
+    s.recording.full_dropped_bytes = _full_dropped_bytes;
 
     uint64_t dropped_total = _recorder.dropped_frames();
     s.recording.dropped_frames = (dropped_total >= _dropped_frames_baseline)
