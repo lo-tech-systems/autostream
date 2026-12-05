@@ -48,7 +48,8 @@ from dial_touch_layout import (
     GEOMETRY_PIN, PIN_DELETE_KEY, PIN_KEY_ZONES, PIN_KEYS, PIN_OK_KEY, TouchZone, hit_test, zone_rects_for,
 )
 from dial_touch_surfaces import SURFACE_PIN
-from dial_warnings import ACTION_DONE
+from dial_warning_text import CLOSE_TEXT
+from dial_warnings import ACTION_BACK, ACTION_DONE
 
 RICH = metrics_for(320, 240, 0.1778)
 LARGE = metrics_for(640, 480, 0.127)
@@ -622,7 +623,7 @@ class TestDialPinSteps:
         assert display._screen == "settings_card" and display._pin is None
         card = display._settings_card_shown()
         assert card.title == DIAL_PIN_CHANGED_TEXT
-        assert card.buttons == ((DIAL_PIN_DONE_TEXT, ACTION_DONE),)
+        assert card.buttons == ((CLOSE_TEXT, ACTION_BACK), (DIAL_PIN_DONE_TEXT, ACTION_DONE))
         display.card_button_tap(TouchZone.CARD_ACTION)
         _fold(display)
         assert display._screen == "settings"
@@ -643,7 +644,7 @@ class TestDialPinSteps:
         _fold(display)
         card = display._settings_card_shown()
         assert (card.title, card.detail) == (DIAL_PIN_SAVE_FAILED_TEXT, DIAL_PIN_SAVE_FAILED_DETAIL)
-        assert card.buttons == ((DIAL_PIN_DONE_TEXT, ACTION_DONE),)
+        assert card.buttons == ((CLOSE_TEXT, ACTION_BACK), (DIAL_PIN_DONE_TEXT, ACTION_DONE))
 
     def test_every_transition_lands_on_a_step_of_the_change_purpose(self):
         steps = dpin._PIN_PURPOSES[dds.PIN_DIAL_CHANGE].steps

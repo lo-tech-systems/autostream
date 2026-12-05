@@ -48,8 +48,9 @@ PIN_SILENT_ERRORS = frozenset({"pin_required", "rate_limited"})
 # The dial's own PIN, set or changed on the small screen's keypad: the titles,
 # the instruction for each step, the lines under the boxes, and what shows for
 # a moment before it closes.
-DIAL_PIN_SET_TITLE = "Set PIN"
-DIAL_PIN_CHANGE_TITLE = "Change PIN"
+# One short title for setting and changing alike: the keypad card is narrow.
+DIAL_PIN_SET_TITLE = "PIN"
+DIAL_PIN_CHANGE_TITLE = "PIN"
 DIAL_PIN_CURRENT_INSTRUCTION = "Enter the current PIN"
 DIAL_PIN_NEW_INSTRUCTION = "Enter a new PIN"
 DIAL_PIN_CONFIRM_INSTRUCTION = "Enter it again"

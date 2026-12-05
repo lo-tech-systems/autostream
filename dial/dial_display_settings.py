@@ -185,9 +185,10 @@ def restart_card(state: SettingsCardState, check: UpdateCheck) -> Card:
 
 def _pin_result(title: str, detail: str = "", severity: str = "") -> Callable:
     """The card that ends setting or changing the dial's PIN: what came of
-    it, and one wide Done back to the menu."""
+    it, the round X as every settings card has, and one wide Done; both go
+    back to the menu."""
     def card(state: SettingsCardState, check: UpdateCheck) -> Card:
-        return _card(title, "", ((DIAL_PIN_DONE_TEXT, ACTION_DONE),), detail=detail, severity=severity)
+        return _card(title, "", (_BACK, (DIAL_PIN_DONE_TEXT, ACTION_DONE)), detail=detail, severity=severity)
     return card
 
 
