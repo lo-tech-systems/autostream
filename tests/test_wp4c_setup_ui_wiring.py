@@ -167,7 +167,7 @@ class TestAudioControlsCardHtml:
 
 
 class TestHissReductionControls:
-    """The Hiss reduction card under the gain and equaliser card, on every
+    """The Dynamic Noise Reduction card under the gain and equaliser card, on every
     input: an Enable switch and a Low / Medium / High dropdown."""
 
     def _card(self, input_index: int = 1, **kw) -> str:
@@ -180,7 +180,7 @@ class TestHissReductionControls:
     def test_every_input_has_the_switch_and_dropdown(self, index):
         html = self._card(index)
         assert f'id="audio{index}_hiss_card"' in html
-        assert "<strong>Hiss reduction</strong>" in html
+        assert "<strong>Dynamic Noise Reduction</strong>" in html
         assert f'id="audio{index}_hiss_reduction"' in html
         assert f"settingsSaveField('audio{index}.hiss_reduction', this.checked)" in html
         assert f"syncHissEnabled({index}, this.checked)" in html
@@ -221,8 +221,8 @@ class TestHissReductionControls:
         assert hiss_level_value(stored) == value
         assert f'<option value="{value}" selected>' in self._card(1, strength=stored)
 
-    def test_the_help_text_names_the_levels(self):
-        assert "choose High" in self._card(1) and "choose Low" in self._card(1)
+    def test_the_help_text_says_what_it_is_for(self):
+        assert "Reduces background hiss, for example from tape sources." in self._card(1)
 
     def test_the_gain_and_equaliser_card_no_longer_holds_the_hiss_controls(self):
         from webui.browser.setup.cards_inputs import _audio_controls_card_html

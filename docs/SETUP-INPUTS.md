@@ -29,7 +29,7 @@ A few behaviours worth knowing:
 
 ### Input type
 
-The **Input type** dropdown offers **Turntable**, **CD** and **Line**. Pick the one that matches what is plugged in. A cassette deck is a Line source, and has its own [Hiss reduction](#hiss-reduction) if its hiss bothers you.
+The **Input type** dropdown offers **Turntable**, **CD** and **Line**. Pick the one that matches what is plugged in. A cassette deck is a Line source, and has its own [Dynamic Noise Reduction](#dynamic-noise-reduction) if its hiss bothers you.
 
 Analogue turntables will need a preamp - see [Turntable connects but the signal is too quiet](TROUBLESHOOTING.md#turntable-connects-but-the-signal-is-too-quiet).
 
@@ -54,7 +54,7 @@ The **Sensitivity** slider sets the level an input has to reach before autostrea
 
 Choosing Turntable moves the slider to -45 dB, and choosing CD or Line moves it to -60 dB, but only when the preset changes. Switching between Turntable and either of the others resets it; switching between CD and Line keeps a value you have set. Turntables pick up background noise, which is why their preset is higher.
 
-Below the slider, the **Level** readout shows the input's current peak level in dB, refreshed about once a second while the card is open. It reads **no level** when there is nothing to show, and adds **(above threshold)** when the level is at or above the slider's value, meaning it would count as sound. The level is measured before Gain and Equaliser, so those settings don't move it. Changes to the slider are applied at once and never interrupt playback.
+Below the slider, the **Current Level** readout shows the input's current peak level in dB, refreshed about once a second while the card is open. It reads **no level** when there is nothing to show, and adds **(above threshold)** when the level is at or above the slider's value, meaning it would count as sound. The level is measured before Gain and Equaliser, so those settings don't move it. Changes to the slider are applied at once and never interrupt playback.
 
 Under the Level readout and [Start after](#start-after), a **Sample rate** line shows the rate the input is running at, for example **Sample rate: 48 kHz**, and it updates as you watch. It reads **checking** for a moment while autostream works the rate out, and **not running** when the input is not running. If autostream has moved to a different rate than the one the device was opened at, it adds that in brackets, for example **Sample rate: 44.1 kHz (device opened at 48 kHz)**. While Dynamic Rate Matching is off and the source is sending a different rate, it reads, for example, **Sample rate: 48 kHz (source is sending 44.1 kHz)**.
 
@@ -78,7 +78,7 @@ To see what is starting playback, set **Log Level** to Debug on the **Logs** pag
 
 Some optical (S/PDIF) USB adapters send audio at the sample rate of whatever is plugged into them, whatever rate autostream asked for. A CD player sends 44.1 kHz and a DVD player sends 48 kHz. When the two don't agree, the music plays at the wrong speed and pitch. A CD heard through an adapter that autostream opened at 48 kHz plays about 8 percent slow, and sounds low.
 
-The **Dynamic Rate Matching** switch fixes that. It is the last item on each input's card, under the **Level** readout, and it is on by default. An appliance updated from an earlier release has it on too, unless you turned the switch off yourself. With it on, autostream finds out what rate the source is really sending, within about half a second of the audio arriving, and follows it. If the source changes rate later, for example when you swap a CD for a DVD, autostream follows that too.
+The **Dynamic Rate Matching** switch fixes that. It is the last item on each input's card, under the **Current Level** readout, and it is on by default. An appliance updated from an earlier release has it on too, unless you turned the switch off yourself. With it on, autostream finds out what rate the source is really sending, within about half a second of the audio arriving, and follows it. If the source changes rate later, for example when you swap a CD for a DVD, autostream follows that too.
 
 You will usually find out you need it from the [Home page](HOME-PAGE.md). While an input is delivering a different rate than autostream expects and the switch is off, a banner reads **Sample Rate Mismatch: Please enable Dynamic Rate Matching**. Tap it to open that input's card on this page. The note under the switch then says which rate is arriving, for example "This input is delivering 44.1 kHz but the device was opened at 48 kHz." Turn the switch on, and the banner goes away once autostream has settled on the new rate.
 
@@ -90,22 +90,22 @@ A few things worth knowing:
 * It recognises sources at 32, 44.1 and 48 kHz. A source at any other rate is not corrected, and if you have **Display input detail** on, the input's card on the Home page shows **Acquiring** for as long as it does.
 * If you connect a CD player through an optical adapter, also set the input's **Input type** to CD. See [Input type](#input-type).
 
-### Gain, Equaliser and Hiss reduction
+### Gain, Equaliser and Dynamic Noise Reduction
 
 Once an input is enabled, two more cards appear underneath it. The first has:
 
 * **Gain**: a slider from -10 dB to +10 dB, adjusting this input's level before it reaches the shared output stage.
 * **Equaliser**: three bands, **40Hz**, **Bass**, and **Treble**, each adjustable from -10 dB to +10 dB.
 
-The second is the **Hiss reduction** card, described below.
+The second is the **Dynamic Noise Reduction** card, described below.
 
 These apply to this input only (as opposed to the output equaliser, which affects everything downstream regardless of source). For guidance on setting gain and EQ without causing clipping, see [Equaliser](EQUALISER.md).
 
-#### Hiss reduction
+#### Dynamic Noise Reduction
 
-**Hiss reduction** quietens the steady background hiss of a cassette deck or another noisy source. Hiss is only easy to hear when the music has little treble of its own, so autostream softens the treble when it finds little treble in the music and leaves it alone when there is plenty. A drum hit or a cymbal opens the treble straight away, and in a quiet passage or a pause it closes over about a twentieth of a second, so the hiss is shut out before you hear it. Switched off, it does nothing at all to the sound.
+**Dynamic Noise Reduction** quietens the steady background hiss of a cassette deck or another noisy source. Hiss is only easy to hear when the music has little treble of its own, so autostream softens the treble when it finds little treble in the music and leaves it alone when there is plenty. A drum hit or a cymbal opens the treble straight away, and in a quiet passage or a pause it closes over about a twentieth of a second, so the hiss is shut out before you hear it. Switched off, it does nothing at all to the sound.
 
-The card, titled **Hiss reduction**, sits directly under the Gain and Equaliser card. It has an **Enable** switch and a **Strength** dropdown with three choices: **Low**, **Medium** and **High**. The dropdown is greyed out while the switch is off. Low is close to transparent on music and takes only part of the hiss out of a pause. High takes the treble down hard in a pause and starts doing so on quieter music, and may dull a quiet passage. Medium is the default. If hiss still comes through in quiet passages, choose High. If voices or cymbals sound dull, choose Low.
+The card, titled **Dynamic Noise Reduction**, sits directly under the Gain and Equaliser card. It has an **Enable** switch and a **Strength** dropdown with three choices: **Low**, **Medium** and **High**. The dropdown is greyed out while the switch is off. Low is close to transparent on music and takes only part of the hiss out of a pause. High takes the treble down hard in a pause and starts doing so on quieter music, and may dull a quiet passage. Medium is the default. If hiss still comes through in quiet passages, choose High. If voices or cymbals sound dull, choose Low.
 
 A few things worth knowing:
 
@@ -185,7 +185,7 @@ The screen only accepts devices while it's open and visible, and for at most fiv
 
 ### Input type and the other settings
 
-A paired device plays on Input 3; pairing doesn't change any other input. If your Bluetooth source is a record player, set Input 3's **Input type** to Turntable, which also turns on [service tracking](SERVICE.md) for it. A CD player uses **CD**, and a tape deck or cassette player uses **Line**. autostream doesn't set this for you. Sensitivity, Start after, Dynamic Rate Matching, Gain, Equaliser and Hiss reduction work exactly as they do on Input 1 and Input 2.
+A paired device plays on Input 3; pairing doesn't change any other input. If your Bluetooth source is a record player, set Input 3's **Input type** to Turntable, which also turns on [service tracking](SERVICE.md) for it. A CD player uses **CD**, and a tape deck or cassette player uses **Line**. autostream doesn't set this for you. Sensitivity, Start after, Dynamic Rate Matching, Gain, Equaliser and Dynamic Noise Reduction work exactly as they do on Input 1 and Input 2.
 
 Only one Bluetooth device can be paired at a time. Pairing a different one later forgets the previous device and replaces it.
 
