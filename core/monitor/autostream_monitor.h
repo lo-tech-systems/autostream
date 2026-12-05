@@ -488,6 +488,7 @@ private:
     double _detect_start_time;      // detector window start (monotonic seconds)
     long   _detect_frames;          // frames delivered in the current detector window
     bool   _detect_tainted;         // an ALSA xrun fell inside the current detector window
+    bool   _servo_tainted = false;  // ... inside the current servo window: it is discarded
     int    _run_class;              // class of the current run: a standard rate or the nominal; 0 = none
     int    _run_count;              // consecutive plausible windows in _run_class, saturates at DETECT_AGREE_WINDOWS
     bool   _rate_matching_applied;  // the flag value the capture thread last acted on

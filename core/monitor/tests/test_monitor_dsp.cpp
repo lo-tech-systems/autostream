@@ -261,6 +261,44 @@ static void test_rate_estimator_feed_updates_after_full_window()
     CHECK(est.mismatch_rate() == 0, "an honest device reports no mismatch");
 }
 
+// An xrun inside a servo window loses frames the window would count, so the
+// window is discarded: the estimate neither moves nor ramps on it.
+static void test_rate_servo_discards_a_window_with_capture_loss()
+{
+    RateEstimator est;
+    est.reset(48000, 48000);
+    const int block = 1024;
+    double t = 0.0;
+    est.feed(block, t);   // primes the windows
+
+    auto run = [&](double seconds)
+    {
+        const int n = static_cast<int>(seconds * 48000.0 / block);
+        for (int i = 0; i < n; ++i)
+        {
+            t += static_cast<double>(block) / 48000.0;
+            est.feed(block, t);
+        }
+    };
+
+    run(1.2);   // the first (1 s) window closes at the true rate
+    const double settled = est.estimated_input_rate();
+    CHECK_CLOSE(settled, 48000.0, 1.0, "servo loss: settled at the true rate");
+
+    // A 50 ms hole (2.5% of a 2 s window) inside the next window, with the
+    // xrun reported. Untreated it would pull the estimate about 2.5% low.
+    run(0.5);
+    t += 0.050;
+    est.mark_capture_loss();
+    run(2.0);
+    CHECK_CLOSE(est.estimated_input_rate(), settled, 1e-9,
+                "servo loss: the tainted window is not blended");
+
+    run(4.0);
+    CHECK_CLOSE(est.estimated_input_rate(), 48000.0, 1.0,
+                "servo loss: the next clean windows measure the true rate");
+}
+
 
 // ---------------------------------------------------------------------------
 // RateEstimator: rate detector
@@ -2051,6 +2089,7 @@ int main()
     test_rate_estimator_initial_ratio();
     test_rate_estimator_initial_estimated_rate();
     test_rate_estimator_feed_updates_after_full_window();
+    test_rate_servo_discards_a_window_with_capture_loss();
 
     // RateEstimator rate detector
     test_step_to_44100_on_48000_with_matching_on();

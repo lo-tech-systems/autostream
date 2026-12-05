@@ -446,6 +446,7 @@ void RateEstimator::reset(int negotiated_rate, int output_rate, int seed_rate, i
     _detect_start_time = 0.0;
     _detect_frames     = 0;
     _detect_tainted    = false;
+    _servo_tainted     = false;
     clear_run();
     _rate_matching_applied = _rate_matching_enabled.load(std::memory_order_relaxed);
     _mismatch_warned       = false;
@@ -522,6 +523,17 @@ void RateEstimator::update_servo_window(double wall_time)
     if (elapsed < current_window)
         return;
 
+    // Frames were lost to an xrun in this window: its count is short by an
+    // unknown amount, so it measures nothing. Start the next window without
+    // blending it or advancing the ramp.
+    if (_servo_tainted)
+    {
+        _servo_tainted      = false;
+        _window_start_time  = wall_time;
+        _window_frame_count = 0;
+        return;
+    }
+
     // We have a full window of data.  Compute the measured rate and blend
     // it into the running IIR-smoothed estimate.
     double measured_rate = static_cast<double>(_window_frame_count) / elapsed;
@@ -552,6 +564,7 @@ void RateEstimator::update_servo_window(double wall_time)
 
 void RateEstimator::restart_servo(double now)
 {
+    _servo_tainted      = false;
     _adjustment_count   = 0;
     _window_start_time  = now;
     _window_frame_count = 0;
@@ -574,6 +587,7 @@ void RateEstimator::set_dynamic_rate_matching(bool on)
 void RateEstimator::mark_capture_loss()
 {
     _detect_tainted = true;
+    _servo_tainted  = true;
 }
 
 void RateEstimator::close_detector_window(double now)
