@@ -21,6 +21,7 @@ import time
 from typing import Optional
 
 import autostream_watcher_client as watcher_client
+import autostream_wifi_signal as wifi_signal
 
 from webui import common
 
@@ -290,6 +291,27 @@ def _network_warning_fields(adapter: dict) -> dict:
     }
 
 
+_WIFI_PRIMARY_KINDS = ("usb_wifi", "builtin_wifi")
+
+
+def _network_signal_line(device: dict, primary_kind: str) -> str:
+    """``Signal: Strong (-56 dBm, 2.4 GHz)`` for a Wi-Fi primary, the band left
+    out when unknown; "" for Ethernet or when the adapter gives no reading."""
+    if primary_kind not in _WIFI_PRIMARY_KINDS:
+        return ""
+    signal = device.get("primary_signal")
+    if not isinstance(signal, dict):
+        return ""
+    dbm = signal.get("dbm")
+    if not isinstance(dbm, (int, float)) or isinstance(dbm, bool):
+        return ""
+    word = wifi_signal.word_for_grade(str(signal.get("grade") or "")) or \
+        wifi_signal.word_for_grade(wifi_signal.grade_from_dbm(dbm))
+    band = str(signal.get("band") or "").strip()
+    detail = f"{dbm:.0f} dBm, {band}" if band else f"{dbm:.0f} dBm"
+    return f"Signal: {word} ({detail})"
+
+
 def build_network_card_presentation(status: dict) -> dict:
     """Return Network-card presentation fields derived from watcher schema v1."""
     device = status.get("device") if isinstance(status.get("device"), dict) else {}
@@ -315,6 +337,7 @@ def build_network_card_presentation(status: dict) -> dict:
         "display": display,
         "detail": _network_ip_detail(device) if primary_kind else "",
         "interface_lines": _network_interface_lines(status),
+        "signal_line": _network_signal_line(device, primary_kind),
         "warning": "",
         "warning_severity": "",
         "support_detail": "",

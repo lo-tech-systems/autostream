@@ -13,6 +13,8 @@
           if (addressEl) addressEl.style.display = 'none';
           if (warningEl) warningEl.style.display = 'none';
           if (supportEl) supportEl.style.display = 'none';
+          var signalEl = document.getElementById('networkSignal');
+          if (signalEl) signalEl.style.display = 'none';
         }
         // Success-path DOM apply, shared by the manual one-shot refresh
         // (refreshNetworkAdapterInfo(), used by direct call sites) and the
@@ -40,6 +42,17 @@
               adapterEl.style.display = '';
             } else {
               adapterEl.style.display = 'none';
+            }
+          }
+          var signalEl = document.getElementById('networkSignal');
+          if (signalEl) {
+            // The Wi-Fi signal, graded as the dial grades it; hidden for
+            // Ethernet and when the adapter gives no reading.
+            if (j.signal_line) {
+              signalEl.textContent = j.signal_line;
+              signalEl.style.display = '';
+            } else {
+              signalEl.style.display = 'none';
             }
           }
           if (addressEl) {

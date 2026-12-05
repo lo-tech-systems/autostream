@@ -988,6 +988,7 @@ class TestPerTickFactsSnapshot:
         "ip route": 0,     # /proc/net/route
         "ip neigh": 0,     # /proc/net/arp after the gateway nudge
         "ping": 0,
+        "iw link": 1,      # the band of the primary's association
     }
     COLD_EXTRA = {
         "nmcli mode": 1,

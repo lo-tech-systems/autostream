@@ -560,6 +560,17 @@ RADIO_POWER = wifi_txpower.BuiltinRadioPower(
 )
 
 
+def wifi_link_band(ifname: str) -> str:
+    """The band *ifname* is associated on ("2.4 GHz", "5 GHz", "6 GHz"), or ""
+    when unknown: one ``iw dev <ifname> link``, bounded at 3 s."""
+    if not ifname or _IW is None:
+        return ""
+    r = run_cmd([_IW, "dev", ifname, "link"], timeout=3, warn_on_failure=False)
+    if r.returncode != 0:
+        return ""
+    return wifi_signal.band_from_mhz(wifi_signal.parse_iw_link_freq(r.stdout))
+
+
 def hotspot_station_count(ifname: str) -> Optional[int]:
     """Number of stations associated to the AP on *ifname*, or None if unknown.
 
@@ -2417,6 +2428,7 @@ def build_contexts() -> None:
         reported_txpower_dbm=RADIO_POWER.reported_dbm,
         configured_ssid=lambda: configured_network_ssid(),
         read_signal_levels=lambda: wifi_signal.read_levels_dbm(),
+        read_band=lambda ifname: wifi_link_band(ifname),
     )
 
     # The avahi/mDNS block (hostname-drift repair + address-set re-announce

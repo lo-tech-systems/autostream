@@ -103,7 +103,11 @@ last publish of any kind. `device.primary_signal` (`dbm`, `grade`, `band`,
 `read_at`) is the primary Wi-Fi interface's signal from `/proc/net/wireless`,
 graded `strong` at -61 dBm or more, `normal` at -79 dBm or more, else `weak`
 (NetworkManager's own conversion of the 65 and 35 percent thresholds, shared
-with the dial); `dbm` is `null` when the driver gives no reading. Each adapter
+with the dial); `dbm` is `null` when the driver gives no reading. `band`
+(`2.4 GHz`, `5 GHz`, `6 GHz` or empty) comes from one `iw dev <ifname> link`
+per full pass. The Setup page's Network card shows the reading as, for
+example, `Signal: Strong (-56 dBm, 2.4 GHz)`, and hides the line for Ethernet
+or when there is no reading. Each adapter
 record carries `facts.signal_dbm`. Full passes publish them; a cheap tick
 republishes only these readings, and only when one moved by a grade or 5 dB,
 as a new snapshot object (a published snapshot is never modified).

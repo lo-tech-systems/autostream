@@ -132,6 +132,40 @@ def _no_ip_adapter(*, kind: str = "builtin_wifi", ifname: str = "wlan2",
 # build_network_card_presentation()
 # ---------------------------------------------------------------------------
 
+class TestNetworkCardSignalLine:
+    SIG = {"dbm": -56.0, "grade": "strong", "band": "2.4 GHz", "read_at": 1.0}
+
+    def test_wifi_signal_with_band(self):
+        s = _with_device(_ok_status(), primary_signal=dict(self.SIG))
+        assert build_network_card_presentation(s)["signal_line"] == "Signal: Strong (-56 dBm, 2.4 GHz)"
+
+    def test_band_left_out_when_unknown(self):
+        s = _with_device(_ok_status(), primary_signal=dict(self.SIG, band="", dbm=-70.4, grade="normal"))
+        assert build_network_card_presentation(s)["signal_line"] == "Signal: Normal (-70 dBm)"
+
+    def test_no_line_without_a_reading(self):
+        s = _with_device(_ok_status(), primary_signal=dict(self.SIG, dbm=None, grade=""))
+        assert build_network_card_presentation(s)["signal_line"] == ""
+
+    def test_no_line_for_an_older_watcher(self):
+        assert build_network_card_presentation(_ok_status())["signal_line"] == ""
+
+    def test_no_line_for_ethernet(self):
+        s = _with_device(_ok_status(), primary_kind="ethernet", primary_ifname="eth0",
+                         primary_signal=dict(self.SIG))
+        assert build_network_card_presentation(s)["signal_line"] == ""
+
+    def test_word_from_the_reading_when_the_grade_is_missing(self):
+        s = _with_device(_ok_status(), primary_kind="usb_wifi",
+                         primary_signal={"dbm": -85, "band": "5 GHz"})
+        assert build_network_card_presentation(s)["signal_line"] == "Signal: Weak (-85 dBm, 5 GHz)"
+
+    def test_page_has_the_signal_element_and_fills_it(self):
+        src = _source_text.page_source("setup")
+        assert 'id="networkSignal"' in src
+        assert "j.signal_line" in src
+
+
 class TestBuildNetworkCardPresentation:
     def test_ethernet(self):
         s = _with_device(_ok_status(), primary_kind="ethernet", primary_ifname="eth0", primary_ssid="")

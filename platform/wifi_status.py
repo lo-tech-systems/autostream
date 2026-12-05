@@ -76,6 +76,9 @@ class StatusContext:
     # () -> {ifname: dBm or None} from /proc/net/wireless; None publishes no
     # signal readings.
     read_signal_levels: Optional[Callable] = None
+    # (ifname) -> "2.4 GHz" | "5 GHz" | "6 GHz" | "" for the primary Wi-Fi
+    # interface's association, read once per full pass; None publishes "".
+    read_band: Optional[Callable] = None
 
 
 def _effective_log_level_name(ctx) -> str:
@@ -487,6 +490,7 @@ def build_network_status_snapshot(ctx, adapters: Optional[list] = None,
         if primary_ifname else {"address": "", "prefixlen": None, "netmask": "", "gateway": ""}
     )
     primary_ssid = ""
+    wifi_primary = primary_ifname if primary_kind in _WIFI_KINDS else ""
     if primary_kind in _WIFI_KINDS:
         # The SSID of the profile active on the primary (not the committed
         # one, so this stays truthful in the transient active != committed
@@ -573,7 +577,7 @@ def build_network_status_snapshot(ctx, adapters: Optional[list] = None,
             "configured_ssid": configured_ssid,
             # The primary Wi-Fi interface's signal, graded as the dial grades it.
             "primary_signal": _primary_signal(
-                levels, primary_ifname if primary_kind in _WIFI_KINDS else "", "", now_wall),
+                levels, wifi_primary, _band(ctx, wifi_primary), now_wall),
         },
         "hotspot": {
             "active": bool(hotspot_ifname),
@@ -671,6 +675,16 @@ def _signal_levels(ctx) -> dict:
         return ctx.read_signal_levels() or {}
     except Exception:
         return {}
+
+
+def _band(ctx, ifname: str) -> str:
+    """The band *ifname* is associated on, "" when unknown or not Wi-Fi."""
+    if not ifname or ctx.read_band is None:
+        return ""
+    try:
+        return ctx.read_band(ifname) or ""
+    except Exception:
+        return ""
 
 
 def _primary_signal(levels: dict, ifname: str, band: str, read_at: float) -> dict:

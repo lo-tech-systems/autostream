@@ -70,6 +70,7 @@ class FakeNetWorld:
     # mid-reset).
     present: bool = True
     link_down: bool = False
+    freq: int = 2437
     levels: dict = field(default_factory=lambda: {"wlan0": -56.0})
     calls: Counter = field(default_factory=Counter)
     log: list = field(default_factory=list)
@@ -146,6 +147,14 @@ class FakeNetWorld:
     def _nmcli_wifi_list(self, argv):
         return _done(argv, f"*:{self.ssid}\n:Neighbour\n")
 
+    # ---- iw ----
+
+    def _iw_link(self, argv):
+        if not (self.present and self.nm_state == "connected") or self.link_down:
+            return _done(argv, "Not connected.\n")
+        return _done(argv, f"Connected to 00:11:22:33:44:66 (on {self.ifname})\n"
+                           f"\tSSID: {self.ssid}\n\tfreq: {self.freq}\n\tsignal: -56 dBm\n")
+
     # ---- ip ----
 
     def _ip_addr(self, argv):
@@ -185,6 +194,8 @@ def world_patches(watcher, world, stack: ExitStack, *, now: float = 100_000.0, c
     net = watcher.wifi_net
     stack.enter_context(patch.object(net, "run_cmd", world))
     stack.enter_context(patch.object(watcher.wifi_nm, "run_cmd", world))
+    stack.enter_context(patch.object(watcher, "run_cmd", world))
+    stack.enter_context(patch.object(watcher, "_IW", "/usr/sbin/iw"))
     stack.enter_context(patch("time.monotonic", clock) if clock is not None
                         else patch("time.monotonic", return_value=now))
     stack.enter_context(patch.object(net, "read_link_down", lambda ifname, sys_root=None: world.link_down))

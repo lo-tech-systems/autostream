@@ -309,8 +309,20 @@ class TestSignalRefresh:
     def test_full_pass_publishes_signal(self, drive):
         drive.tick()
         sig = drive.snapshot["device"]["primary_signal"]
-        assert (sig["dbm"], sig["grade"]) == (-56.0, "strong")
+        assert (sig["dbm"], sig["grade"], sig["band"]) == (-56.0, "strong", "2.4 GHz")
         assert drive.snapshot["monitor"]["last_tick"] == "full"
+
+    def test_band_read_once_per_full_pass_and_never_on_cheap_ticks(self, drive):
+        drive.to_quiet()
+        assert drive.world.calls["iw link"] == 4
+        drive.world.freq = 5180
+        drive.world.levels = {"wlan0": -70.0}
+        drive.tick()                                         # cheap, signal moved
+        assert drive.world.calls["iw link"] == 4
+        assert drive.snapshot["device"]["primary_signal"]["band"] == "2.4 GHz"
+        drive.tick(); drive.tick(); drive.tick()             # the heartbeat reads it again
+        assert drive.world.calls["iw link"] == 5
+        assert drive.snapshot["device"]["primary_signal"]["band"] == "5 GHz"
 
 
 class TestJobDue:
