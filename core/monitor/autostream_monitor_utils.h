@@ -304,8 +304,21 @@ constexpr int kRtPrioOutput  = 54;
 // CAP_SYS_NICE (granted via the systemd unit's LimitRTPRIO); on any other
 // host this simply fails and the thread carries on at normal priority.
 // thread_label is used only in the log line, to identify which thread
-// called in. Never fatal.
-void set_thread_realtime(const char* thread_label, int priority);
+// called in. Never fatal. Returns whether it took, and counts it either way
+// (realtime_status()).
+bool set_thread_realtime(const char* thread_label, int priority);
+
+// What get_status reports as "realtime": threads that asked for real-time
+// scheduling and got it, those that were refused (both since the daemon
+// started), and whether mlockall() succeeded.
+struct RealtimeStatus
+{
+    uint64_t threads        = 0;
+    uint64_t threads_failed = 0;
+    bool     memory_locked  = false;
+};
+RealtimeStatus realtime_status();
+void           record_memory_locked(bool locked);
 
 // Flush subnormal floats to zero on the calling thread (FPCR.FZ on aarch64,
 // a no-op elsewhere). Each real-time audio thread calls it after

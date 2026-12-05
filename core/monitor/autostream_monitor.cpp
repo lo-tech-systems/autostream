@@ -1216,6 +1216,14 @@ std::string AudioMonitor::api_get_status(bool reset_peaks, bool vu_history)
             << "\"live_cushion_takes\":"    << ot.live_cushion_takes    << ","
             << "\"live_wake_late_max_us\":" << ot.live_wake_late_max_us << ","
             << "\"prefill_dropped_bytes\":" << ot.prefill_dropped_bytes << "}";
+
+        // Whether the real-time setup took: the coordinator warns when a
+        // thread was refused SCHED_FIFO or memory is not locked.
+        RealtimeStatus rt = realtime_status();
+        oss << ",\"realtime\":{"
+            << "\"threads\":"        << rt.threads        << ","
+            << "\"threads_failed\":" << rt.threads_failed << ","
+            << "\"memory_locked\":"  << (rt.memory_locked ? "true" : "false") << "}";
     }
 
     {
@@ -2324,6 +2332,7 @@ int main(int argc, char* argv[])
 #ifdef MCL_ONFAULT
     if (mlockall(MCL_CURRENT | MCL_FUTURE | MCL_ONFAULT) == 0)
     {
+        record_memory_locked(true);
         LOG_INFO("[monitor] Process memory locked (mlockall MCL_CURRENT|MCL_FUTURE|MCL_ONFAULT)");
     }
     else

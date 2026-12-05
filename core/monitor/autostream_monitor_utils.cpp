@@ -52,7 +52,28 @@ int resize_fifo_pipe(int fd)
 // Thread scheduling
 // =============================================================================
 
-void set_thread_realtime(const char* thread_label, int priority)
+namespace
+{
+    std::atomic<uint64_t> g_rt_threads_ok{0};
+    std::atomic<uint64_t> g_rt_threads_failed{0};
+    std::atomic<bool>     g_memory_locked{false};
+}
+
+RealtimeStatus realtime_status()
+{
+    RealtimeStatus s;
+    s.threads        = g_rt_threads_ok.load(std::memory_order_relaxed);
+    s.threads_failed = g_rt_threads_failed.load(std::memory_order_relaxed);
+    s.memory_locked  = g_memory_locked.load(std::memory_order_relaxed);
+    return s;
+}
+
+void record_memory_locked(bool locked)
+{
+    g_memory_locked.store(locked, std::memory_order_relaxed);
+}
+
+bool set_thread_realtime(const char* thread_label, int priority)
 {
     // Name the thread after its label so ps -L and /proc/<pid>/task show
     // which is which. The kernel keeps 15 characters and glibc refuses a
@@ -71,10 +92,13 @@ void set_thread_realtime(const char* thread_label, int priority)
         // not set errno.
         LOG_WARN("[%s] could not set SCHED_FIFO prio %d: %s; continuing at normal priority",
                  thread_label, priority, strerror(rc));
-        return;
+        g_rt_threads_failed.fetch_add(1, std::memory_order_relaxed);
+        return false;
     }
 
     LOG_INFO("[%s] real-time scheduling active (SCHED_FIFO prio %d)", thread_label, priority);
+    g_rt_threads_ok.fetch_add(1, std::memory_order_relaxed);
+    return true;
 }
 
 void set_thread_flush_denormals()

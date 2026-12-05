@@ -1276,15 +1276,29 @@ static void test_thread_names()
 {
     char got[32] = {0};
     char got_long[32] = {0};
+    const RealtimeStatus before = realtime_status();
+    int took = 0;
     std::thread t([&]() {
-        set_thread_realtime("in2-process", 1);
+        took += set_thread_realtime("in2-process", 1) ? 1 : 0;
         pthread_getname_np(pthread_self(), got, sizeof(got));
-        set_thread_realtime("a-label-longer-than-fifteen", 1);
+        took += set_thread_realtime("a-label-longer-than-fifteen", 1) ? 1 : 0;
         pthread_getname_np(pthread_self(), got_long, sizeof(got_long));
     });
     t.join();
     CHECK(std::strcmp(got, "in2-process") == 0, "T20 thread named by its label");
     CHECK(std::strcmp(got_long, "a-label-longer-") == 0, "T20 long label cut to 15 characters");
+
+    // Each call is counted as taken or refused (unprivileged, both refused).
+    const RealtimeStatus after = realtime_status();
+    CHECK(after.threads - before.threads == static_cast<uint64_t>(took),
+          "T20 a granted call is counted");
+    CHECK(after.threads_failed - before.threads_failed == static_cast<uint64_t>(2 - took),
+          "T20 a refused call is counted");
+
+    record_memory_locked(true);
+    CHECK(realtime_status().memory_locked, "T20 memory locked recorded");
+    record_memory_locked(false);
+    CHECK(!realtime_status().memory_locked, "T20 and cleared");
 }
 
 // ---------------------------------------------------------------------------
