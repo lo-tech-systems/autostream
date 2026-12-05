@@ -29,13 +29,17 @@ from autostream_bluetooth_client import (
     BLUETOOTH_PLAYBACK_DEVICE,
     BLUETOOTH_SERVICE_VERSION,
     BluetoothClient,
-    bluetooth_input_fragment_text,
-    bluetooth_installed,
-    bluetooth_onboard_enabled,
-    bluetooth_paired_row_text,
-    bluetooth_services_enabled,
     classify_loopback_hw,
     get_bluetooth_socket_path,
+)
+from autostream_bluetooth_facts import (
+    bluetooth_installed,
+    bluetooth_onboard_enabled,
+    bluetooth_services_enabled,
+)
+from autostream_bluetooth_presentation import (
+    bluetooth_input_fragment_text,
+    bluetooth_paired_row_text,
 )
 
 pytestmark = pytest.mark.skipif(
@@ -462,12 +466,12 @@ class TestOnboardRadioRefused:
         from autostream_bluetooth_facts import onboard_radio_refused
         assert onboard_radio_refused(str(tmp_path / "absent.txt")) is None
 
-    def test_env_var_override_and_client_re_export(self, tmp_path, monkeypatch):
-        import autostream_bluetooth_client as client_mod
+    def test_env_var_override(self, tmp_path, monkeypatch):
+        from autostream_bluetooth_facts import onboard_radio_refused
         cfg = tmp_path / "config.txt"
         cfg.write_text("dtoverlay=miniuart-bt\n", encoding="utf-8")
         monkeypatch.setenv("AUTOSTREAM_BOOT_CONFIG_PATH", str(cfg))
-        assert client_mod.onboard_radio_refused() is not None
+        assert onboard_radio_refused() is not None
 
 class TestClassifyLoopbackHw:
     def test_playback_side(self):

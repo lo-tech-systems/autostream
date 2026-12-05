@@ -27,16 +27,9 @@ constants:
   - ``classify_loopback_hw()`` -- which side a device string is, so neither
     can be listed or saved as a wired input's device.
 
-The unprivileged fact-checks (``bluetooth_installed()`` /
-``bluetooth_services_enabled()`` / ``bluetooth_onboard_enabled()``) and the
-presentation-string builders (``bluetooth_paired_row_text()`` /
-``bluetooth_input_fragment_text()``) that used to live in this module have moved
-to ``autostream_bluetooth_facts.py`` and
-``autostream_bluetooth_presentation.py`` respectively -- unprivileged reads
-and pure string formatting are not socket-adapter I/O. They are
-re-imported and re-exported here so existing
-``from autostream_bluetooth_client import ...`` call sites keep working
-unchanged.
+The unprivileged fact-checks (``bluetooth_installed()`` and the rest) live
+in ``autostream_bluetooth_facts.py`` and the presentation strings in
+``autostream_bluetooth_presentation.py``; callers import them from there.
 """
 
 from __future__ import annotations
@@ -47,17 +40,7 @@ import os
 import socket
 from typing import Optional
 
-from autostream_bluetooth_facts import (  # noqa: F401 -- re-exported for existing importers
-    bluetooth_installed,
-    bluetooth_onboard_enabled,
-    bluetooth_services_enabled,
-    onboard_radio_refused,
-    read_boot_config,
-)
-from autostream_bluetooth_presentation import (  # noqa: F401 -- re-exported for existing importers
-    bluetooth_input_fragment_text,
-    bluetooth_paired_row_text,
-)
+from autostream_bluetooth_facts import bluetooth_installed
 
 logger = logging.getLogger(__name__)
 

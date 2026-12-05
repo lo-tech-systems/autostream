@@ -12,6 +12,17 @@ from __future__ import annotations
 import html
 from typing import Optional
 
+from autostream_bluetooth_facts import (
+    bluetooth_installed,
+    bluetooth_onboard_enabled,
+    bluetooth_services_enabled,
+    onboard_radio_refused,
+    read_boot_config,
+)
+from autostream_bluetooth_presentation import (
+    bluetooth_input_fragment_text,
+    bluetooth_paired_row_text,
+)
 from autostream_config import BLUETOOTH_INPUT_INDEX
 from autostream_sysutils import SDCARD_HEALTH_METHODS, get_effective_memory_info
 from webui.common import settings_card_html
@@ -31,8 +42,8 @@ from webui.browser.setup import context
 #                        enable); the onboard switch needs it.
 #   - onboard_enabled:   the onboard radio (vs. a USB adapter) is in use.
 #
-# All three lookups are defensive (getattr + try/except) so this page keeps
-# rendering identically wherever the helper module is absent.
+# Each lookup is guarded: if a check raises, the page renders its safe
+# default (not installed, off, no reason) instead of failing.
 # -----------------------------------------------------------------------------
 
 BLUETOOTH_BUFFER_MS_DEFAULT = 300
@@ -64,11 +75,7 @@ BLUETOOTH_LOW_MEMORY_TOTAL_MIB = 600
 def _bluetooth_installed() -> bool:
     """Whether the optional Bluetooth-input subsystem is installed."""
     try:
-        from autostream_bluetooth_client import bluetooth_installed as _real_check
-    except ImportError:
-        return False
-    try:
-        return bool(_real_check())
+        return bool(bluetooth_installed())
     except Exception:
         return False
 
@@ -76,11 +83,7 @@ def _bluetooth_installed() -> bool:
 def _bluetooth_services_enabled() -> bool:
     """Whether the Bluetooth-input systemd unit is enabled/running."""
     try:
-        from autostream_bluetooth_client import bluetooth_services_enabled as _real_check
-    except ImportError:
-        return False
-    try:
-        return bool(_real_check())
+        return bool(bluetooth_services_enabled())
     except Exception:
         return False
 
@@ -88,11 +91,7 @@ def _bluetooth_services_enabled() -> bool:
 def _bluetooth_onboard_enabled(config_text: Optional[str] = None) -> bool:
     """Whether the onboard Bluetooth radio (vs. a USB adapter) is in use."""
     try:
-        from autostream_bluetooth_client import bluetooth_onboard_enabled as _real_check
-    except ImportError:
-        return False
-    try:
-        return bool(_real_check(config_text=config_text))
+        return bool(bluetooth_onboard_enabled(config_text=config_text))
     except Exception:
         return False
 
@@ -116,11 +115,7 @@ def _bluetooth_status_from_state(state: WebUIState) -> Optional[dict]:
 def _bluetooth_paired_row_text(bt_status: Optional[dict]) -> str:
     """Card 'Paired' row text -- delegates to the single shared implementation."""
     try:
-        from autostream_bluetooth_client import bluetooth_paired_row_text as _real
-    except ImportError:
-        return "No device paired"
-    try:
-        return _real(bt_status)
+        return bluetooth_paired_row_text(bt_status)
     except Exception:
         return "No device paired"
 
@@ -128,11 +123,7 @@ def _bluetooth_paired_row_text(bt_status: Optional[dict]) -> str:
 def _bluetooth_input_fragment_text(bt_status: Optional[dict]) -> str:
     """Input-card Bluetooth fragment text -- delegates to the single shared implementation."""
     try:
-        from autostream_bluetooth_client import bluetooth_input_fragment_text as _real
-    except ImportError:
-        return "Not Connected"
-    try:
-        return _real(bt_status)
+        return bluetooth_input_fragment_text(bt_status)
     except Exception:
         return "Not Connected"
 
@@ -140,11 +131,7 @@ def _bluetooth_input_fragment_text(bt_status: Optional[dict]) -> str:
 def _bluetooth_onboard_refused(config_text: Optional[str] = None) -> Optional[str]:
     """Why the onboard radio may not be enabled on this board, or None."""
     try:
-        from autostream_bluetooth_client import onboard_radio_refused as _real_check
-    except ImportError:
-        return None
-    try:
-        return _real_check(config_text=config_text)
+        return onboard_radio_refused(config_text=config_text)
     except Exception:
         return None
 
@@ -152,11 +139,7 @@ def _bluetooth_onboard_refused(config_text: Optional[str] = None) -> Optional[st
 def _bluetooth_boot_config() -> Optional[str]:
     """The boot config's text for the two onboard checks, or None."""
     try:
-        from autostream_bluetooth_client import read_boot_config as _real_read
-    except ImportError:
-        return None
-    try:
-        return _real_read()
+        return read_boot_config()
     except Exception:
         return None
 

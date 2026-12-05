@@ -19,7 +19,8 @@ import autostream_monitor_client as monitor_client
 import autostream_monitor_control as monitor_control
 import autostream_playback_tracking as playback_tracking
 import autostream_runtime as runtime
-from autostream_bluetooth_client import BluetoothClient, bluetooth_installed, bluetooth_services_enabled
+from autostream_bluetooth_client import BluetoothClient
+from autostream_bluetooth_facts import bluetooth_installed, bluetooth_services_enabled
 from autostream_config import (
     AUDIO_PATH_DEFAULT,
     BLUETOOTH_INPUT_INDEX,

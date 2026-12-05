@@ -8,11 +8,10 @@ enabled/running, whether the onboard radio (as opposed to a USB
 adapter) is in use, and whether this board may use the onboard radio at
 all.
 
-Split out of ``core/autostream_bluetooth_client.py``, which re-exports
-these names for existing importers. These three functions are plain
-filesystem and text-scan reads, not socket I/O to the
-``autostream_bluetooth`` peer daemon, so they belong next to the other
-unprivileged fact-checks rather than inside the socket-adapter module.
+These are plain filesystem and text-scan reads, not socket I/O to the
+``autostream_bluetooth`` peer daemon, so they live here rather than in
+the socket client. Callers, the web layer included, import them from
+this module.
 """
 
 from __future__ import annotations

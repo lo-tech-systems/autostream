@@ -19,15 +19,17 @@ import logging
 import re
 
 
-from autostream_bluetooth_client import (
-    BluetoothClient,
-    bluetooth_input_fragment_text,
+from autostream_bluetooth_client import BluetoothClient
+from autostream_bluetooth_facts import (
     bluetooth_installed,
     bluetooth_onboard_enabled,
-    bluetooth_paired_row_text,
     bluetooth_services_enabled,
     onboard_radio_refused,
     read_boot_config,
+)
+from autostream_bluetooth_presentation import (
+    bluetooth_input_fragment_text,
+    bluetooth_paired_row_text,
 )
 from autostream_config import BLUETOOTH_INPUT_INDEX, audio_section_name
 from autostream_intents import Intent, submit

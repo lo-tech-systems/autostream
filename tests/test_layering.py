@@ -93,7 +93,16 @@ ALLOWED_FOR_WEBUI: dict[str, frozenset[str]] = {
     "autostream_system_stats": frozenset({
         "is_high_performance_pi", "get_cpu_busy_percent", "get_cpu_temperature_c",
     }),
-    "autostream_bluetooth_client": frozenset({"*"}),
+    "autostream_bluetooth_client": frozenset({"BluetoothClient", "BLUETOOTH_SERVICE_VERSION"}),
+    # The Bluetooth input's file and boot-config checks and its row texts:
+    # file reads and pure formatting, no daemon I/O.
+    "autostream_bluetooth_facts": frozenset({
+        "bluetooth_installed", "bluetooth_services_enabled",
+        "bluetooth_onboard_enabled", "onboard_radio_refused", "read_boot_config",
+    }),
+    "autostream_bluetooth_presentation": frozenset({
+        "bluetooth_paired_row_text", "bluetooth_input_fragment_text",
+    }),
     "autostream_logging": frozenset({"*"}),
     "autostream_eq_bands": frozenset({"OUTPUT_PEQ_BANDS"}),
     # Setting keys and their bounds, and two pure mappings: constants and

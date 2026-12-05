@@ -22,9 +22,9 @@ import autostream_state
 from autostream_bluetooth_client import (
     BLUETOOTH_LOG_LEVELS,
     BluetoothClient,
-    bluetooth_installed,
     classify_loopback_hw,
 )
+from autostream_bluetooth_facts import bluetooth_installed
 from autostream_intents import Intent, Origin, submit
 
 _OWNER = "autostream_services"

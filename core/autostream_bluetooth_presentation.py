@@ -6,11 +6,10 @@ Presentation-string builders for input 3's Bluetooth rows and summary.
 Pure string formatting over a status dict -- no I/O, no dependency on the
 socket client itself.
 
-Split out of ``core/autostream_bluetooth_client.py``, which re-exports
-these names for existing importers. These are the single source of truth
-for input 3's presentation strings, shared between the Setup page's server
-render, the status JSON API's ``ui`` payload, and the JS poll that
-refreshes the card in place.
+These are the single source of truth for input 3's presentation strings,
+shared between the Setup page's server render, the status JSON API's
+``ui`` payload, and the JS poll that refreshes the card in place.
+Callers import them from this module, not through the socket client.
 """
 
 from __future__ import annotations

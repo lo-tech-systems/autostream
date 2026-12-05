@@ -941,3 +941,18 @@ class TestBootConfigReadOnce:
         assert [c.args[0] for c in m_open.call_args_list].count(str(cfg)) == 1
         assert result["bt_onboard_on"] is False
         assert result["bt_onboard_refused"] == ONBOARD_RADIO_REFUSED_REASON
+
+
+@pytest.mark.parametrize("check,wrapper,args,default", [
+    ("bluetooth_installed", "_bluetooth_installed", (), False),
+    ("bluetooth_services_enabled", "_bluetooth_services_enabled", (), False),
+    ("bluetooth_onboard_enabled", "_bluetooth_onboard_enabled", ("",), False),
+    ("bluetooth_paired_row_text", "_bluetooth_paired_row_text", (None,), "No device paired"),
+    ("bluetooth_input_fragment_text", "_bluetooth_input_fragment_text", (None,), "Not Connected"),
+    ("onboard_radio_refused", "_bluetooth_onboard_refused", ("",), None),
+    ("read_boot_config", "_bluetooth_boot_config", (), None),
+])
+def test_a_check_that_raises_gives_the_safe_default(check, wrapper, args, default):
+    import webui.browser.setup.cards_bluetooth as cards
+    with patch.object(cards, check, side_effect=RuntimeError("boom")):
+        assert getattr(cards, wrapper)(*args) == default

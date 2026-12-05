@@ -20,7 +20,7 @@ from typing import Optional
 
 from webui import static
 from autostream_settings import SettingsView
-from autostream_bluetooth_client import bluetooth_installed
+from autostream_bluetooth_facts import bluetooth_installed
 from autostream_config import (
     BLUETOOTH_INPUT_INDEX,
     DEFAULT_AIRPLAY_MODE,

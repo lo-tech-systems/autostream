@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 import subprocess
 
-from autostream_bluetooth_client import bluetooth_installed, bluetooth_services_enabled
+from autostream_bluetooth_facts import bluetooth_installed, bluetooth_services_enabled
 
 _log = logging.getLogger(__name__)
 
