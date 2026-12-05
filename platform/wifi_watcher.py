@@ -1752,6 +1752,47 @@ class MonitorTickState:
     known_ifnames: tuple = ()
     survey_eligible: bool = False
     woken: bool = False
+    # Per adapter: (monotonic time, rx bytes, tx bytes) at the last tick,
+    # for the debug traffic line.
+    traffic: dict = field(default_factory=dict)
+
+
+def read_interface_bytes(names, path: str = "/proc/net/dev") -> dict:
+    """{name: (rx bytes, tx bytes)} for those of *names* in *path*."""
+    out = {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()[2:]
+    except OSError:
+        return out
+    for line in lines:
+        name, _, rest = line.partition(":")
+        name = name.strip()
+        fields = rest.split()
+        if name in names and len(fields) >= 9:
+            try:
+                out[name] = (int(fields[0]), int(fields[8]))
+            except ValueError:
+                pass
+    return out
+
+
+def _log_wifi_traffic(ts: "MonitorTickState", now: float) -> None:
+    """At debug only, each Wi-Fi adapter's transmit and receive rates since
+    the previous tick: for reading beside other logs (Bluetooth shares the
+    onboard radio), never an input to any decision."""
+    if not logger.isEnabledFor(logging.DEBUG) or not ts.known_ifnames:
+        ts.traffic = {}
+        return
+    counters = read_interface_bytes(ts.known_ifnames)
+    for name, (rx, tx) in counters.items():
+        prev = ts.traffic.get(name)
+        if prev is None or now <= prev[0] or rx < prev[1] or tx < prev[2]:
+            continue
+        dt = now - prev[0]
+        logger.debug("traffic %s: tx %.1f kB/s rx %.1f kB/s over %.0f s",
+                     name, (tx - prev[2]) / 1000.0 / dt, (rx - prev[1]) / 1000.0 / dt, dt)
+    ts.traffic = {name: (now, rx, tx) for name, (rx, tx) in counters.items()}
 
 
 def _make_fingerprint_reader() -> Optional[object]:
@@ -1888,6 +1929,7 @@ def _monitor_tick(ts: "MonitorTickState", phases) -> None:
     """One monitor tick: fingerprint, phase A, then the full pass or a cheap
     signal refresh, as the cadence decides."""
     now = time.monotonic()
+    _log_wifi_traffic(ts, now)
     woken, ts.woken = ts.woken, False
     loop_wake.clear()
     control_queued = control_action_event.is_set()
