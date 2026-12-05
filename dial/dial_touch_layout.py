@@ -153,6 +153,9 @@ from dial_touch_zones import (
     CARD_BUTTON_ZONES,
     CARD_ROLE_CODES,
     CARD_ROLE_ZONES,
+    ROLE_ACTION,
+    ROLE_CLOSE,
+    ROLE_NEXT,
     GEOMETRY_CARD_ROLES,
     GEOMETRY_MAIN,
     GEOMETRY_LIST,
@@ -489,8 +492,8 @@ def _card_role_zone_rects(code: str):
     and the one wide action along the bottom, each lighting only its shape
     and reaching a generous cell. The message is display-only."""
     def build(width: int, height: int, metrics: "LayoutMetrics") -> tuple[ZoneRect, ...]:
-        cb = card_buttons(width, height, metrics, action="a" in code)
-        placed = {"c": cb.close, "n": cb.next, "a": cb.action}
+        cb = card_buttons(width, height, metrics, action=ROLE_ACTION in code)
+        placed = {ROLE_CLOSE: cb.close, ROLE_NEXT: cb.next, ROLE_ACTION: cb.action}
         return tuple(ZoneRect(CARD_ROLE_ZONES[r], placed[r].rect, reach=placed[r].reach) for r in code)
     return build
 

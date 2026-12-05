@@ -180,7 +180,10 @@ GEOMETRY_CARD3 = "card3"
 # On the tiers with round buttons a card's table is chosen by the roles its
 # buttons fill instead (close, next, action: see CARD_ROLE_ZONES), keyed by
 # the role code ("" for a card with no buttons).
-CARD_ROLE_CODES = ("", "c", "n", "a", "cn", "ca", "na", "cna")
+ROLE_CLOSE = "c"
+ROLE_NEXT = "n"
+ROLE_ACTION = "a"
+CARD_ROLE_CODES = ("", ROLE_CLOSE, ROLE_NEXT, ROLE_ACTION, "cn", "ca", "na", "cna")
 GEOMETRY_CARD_ROLES = {code: f"card_roles_{code or 'none'}" for code in CARD_ROLE_CODES}
 # The resting artwork's corner bell: one entry, the idle screen's own corner
 # square. Hit-tested alone, ahead of the reveal-on-touch rule, while the

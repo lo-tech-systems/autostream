@@ -61,6 +61,34 @@ def button_d(metrics: LayoutMetrics) -> int:
     return metrics.band_h - 2
 
 
+def card_side(metrics: LayoutMetrics) -> int:
+    """The gap between a card and the panel's side edge: 6 px."""
+    return px(metrics, 6)
+
+
+def corner_inset(metrics: LayoutMetrics) -> int:
+    """How far in from the panel's corner the close button and the round
+    idle button sit, and the inset of a warning card, whose own corner the
+    close button shares: 4 px."""
+    return px(metrics, 4)
+
+
+def row_height(metrics: LayoutMetrics) -> int:
+    """A list row's, and the speaker page's switch row's, height: 44 px."""
+    return px(metrics, 44)
+
+
+def switch_height(metrics: LayoutMetrics) -> int:
+    """The on/off switch's height wherever one is drawn: 24 px."""
+    return px(metrics, 24)
+
+
+def panel_card(width: int, height: int, inset: int, top: "int | None" = None) -> Rect:
+    """A card filling the panel, *inset* in from every edge (or from *top*
+    down)."""
+    return (inset, inset if top is None else top, width - inset, height - inset)
+
+
 def circle(cx: float, cy: float, d: int) -> Rect:
     """The bounding box of a *d*-wide circle centred on (cx, cy)."""
     x0, y0 = round(cx - d / 2), round(cy - d / 2)
@@ -111,7 +139,7 @@ def playing_buttons(width: int, height: int, metrics: LayoutMetrics) -> tuple[Pl
 
 def timer_readout(width: int, metrics: LayoutMetrics) -> Rect:
     """The replay timer's readout under the top band, at the right."""
-    x1, y0 = width - px(metrics, 6), metrics.band_h + px(metrics, 6)
+    x1, y0 = width - card_side(metrics), metrics.band_h + card_side(metrics)
     return (x1 - span(metrics, 132), y0, x1, y0 + px(metrics, 34))
 
 
@@ -156,7 +184,7 @@ def idle_buttons(width: int, height: int, metrics: LayoutMetrics) -> IdleButtons
         inset = max(2, round(d * 4 / 46))
     else:
         d = button_d(metrics)
-        inset = px(metrics, 4)
+        inset = corner_inset(metrics)
     c = inset + d / 2
     rect = circle(c, c, d)
     reach = _inside(_grown(rect, metrics.touch_min_px), width, height)
@@ -185,8 +213,14 @@ def close_circle(metrics: LayoutMetrics) -> Rect:
     """The round close button's circle, top left: the one place and size
     every round screen (lists, hints, speaker detail, PIN keypad, cards)
     draws it, a 40 px circle 4 px in from the panel's corner."""
-    inset, d = px(metrics, 4), px(metrics, 40)
+    inset, d = corner_inset(metrics), px(metrics, 40)
     return circle(inset + d / 2, inset + d / 2, d)
+
+
+def close_placed(metrics: LayoutMetrics, right: int, height: int) -> Placed:
+    """The close button with its reach: the panel's corner out to *right*
+    and down to *height*."""
+    return Placed(close_circle(metrics), (0, 0, right, height))
 
 
 def next_circle(width: int, metrics: LayoutMetrics) -> Rect:
@@ -202,7 +236,7 @@ def list_header(width: int, metrics: LayoutMetrics) -> ListHeader:
     up/down button at the right (its width and the title's gaps are spans),
     its chevrons 6 px in from the end-cap centres. Each control reaches the
     full header height."""
-    inset, d = px(metrics, 4), px(metrics, 40)
+    inset, d = corner_inset(metrics), px(metrics, 40)
     close = close_circle(metrics)
     header_h = inset + d + px(metrics, 4)
     x1 = width - inset
@@ -211,7 +245,7 @@ def list_header(width: int, metrics: LayoutMetrics) -> ListHeader:
     mid = (x0 + x1) // 2
     r = d / 2
     return ListHeader(
-        close=Placed(close, (0, 0, close[2] + px(metrics, 6), header_h)),
+        close=close_placed(metrics, close[2] + px(metrics, 6), header_h),
         title=(close[2] + span(metrics, 10), inset, x0 - span(metrics, 6), inset + d),
         updown=updown,
         up=Placed((x0, inset, mid, inset + d), (x0 - px(metrics, 6), 0, mid, header_h)),
@@ -228,8 +262,8 @@ def list_rows(width: int, metrics: LayoutMetrics) -> tuple[Rect, Rect, tuple[Rec
     metrics.rows_per_page rows of 44 px (reference) inside a card inset 6 px
     from the panel's sides."""
     header = list_header(width, metrics)
-    x0, x1 = px(metrics, 6), width - px(metrics, 6)
-    row_h = px(metrics, 44)
+    x0, x1 = card_side(metrics), width - card_side(metrics)
+    row_h = row_height(metrics)
     top = header.card_top
     count = metrics.rows_per_page
     rows = tuple((x0, top + i * row_h, x1, top + (i + 1) * row_h) for i in range(count))
@@ -252,8 +286,8 @@ def output_buttons(width: int, height: int, metrics: LayoutMetrics) -> OutputBut
     it, and the volume row near the bottom: round minus and plus at the
     panel's sides with the level bar between them and its caption above."""
     header = list_header(width, metrics)
-    x0, x1 = px(metrics, 6), width - px(metrics, 6)
-    row = (x0, header.card_top, x1, header.card_top + px(metrics, 44))
+    x0, x1 = card_side(metrics), width - card_side(metrics)
+    row = (x0, header.card_top, x1, header.card_top + row_height(metrics))
     d = button_d(metrics)
     cy = height - px(metrics, 62)
     left, right = x0 + d / 2, x1 - d / 2
@@ -277,7 +311,7 @@ def repeat_capsule(width: int, height: int, metrics: LayoutMetrics) -> Placed:
     switch), centred in the bottom band; it reaches the whole band. Its
     width follows the label's text (see text_unit), kept inside the panel."""
     d = button_d(metrics)
-    w = min(round(196 * text_unit(metrics)), width - 2 * px(metrics, 6))
+    w = min(round(196 * text_unit(metrics)), width - 2 * card_side(metrics))
     cy = height - metrics.band_h / 2
     x0, y0 = round(width / 2 - w / 2), round(cy - d / 2)
     return Placed((x0, y0, x0 + w, y0 + d), (0, height - metrics.band_h, width, height))
@@ -349,7 +383,7 @@ def card_buttons(width: int, height: int, metrics: LayoutMetrics, *, action: boo
     the card's top left and a matching next button at its top right, the
     bell centred between them, and, when *action*, a wide stretched button
     along the bottom inside the card."""
-    inset = px(metrics, 4)
+    inset = corner_inset(metrics)
     d = button_d(metrics)
     act = None
     bottom = height - inset
@@ -365,8 +399,8 @@ def card_buttons(width: int, height: int, metrics: LayoutMetrics, *, action: boo
     side = px(metrics, 28)
     bell = (round(width / 2 - side / 2), px(metrics, 16), round(width / 2 - side / 2) + side, px(metrics, 16) + side)
     return CardButtons(
-        card=(inset, inset, width - inset, bottom),
-        close=Placed(close, (0, 0, width // 3, reach_h)),
+        card=panel_card(width, height, inset),
+        close=close_placed(metrics, width // 3, reach_h),
         next=Placed(nxt, (width - width // 3, 0, width, reach_h)),
         bell=bell,
         action=act,
@@ -414,7 +448,7 @@ def keypad_buttons(width: int, height: int, metrics: LayoutMetrics) -> Keypad:
     button), each reaching its whole cell, the cells meeting halfway between
     the keys and running to the panel's edges and the card."""
     d = button_d(metrics)
-    side = px(metrics, 6)
+    side = card_side(metrics)
     card = (side, side, px(metrics, _KEYPAD_CARD_RIGHT), height - side)
     close = list_header(width, metrics).close
     cols = tuple(width - px(metrics, _KEYPAD_RIGHT_CX + _KEYPAD_COL_PITCH * (2 - c)) for c in range(3))

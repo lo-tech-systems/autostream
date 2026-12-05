@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
+from dial_touch_zones import ROLE_ACTION, ROLE_CLOSE, ROLE_NEXT
 from dial_warning_bell import Bell
 from dial_warning_text import BUTTON_TEXT
 from dial_warnings import ACTION_BACK, ACTION_CLOSE, ACTION_NEXT, WarningDescriptor
@@ -130,9 +131,6 @@ class WarningsPageState:
 # rather than in a row of cells: close (a round X top left), next (a round
 # chevron top right) and an action (one wide button along the bottom). A
 # settings card's Back is drawn where Close is.
-ROLE_CLOSE = "c"
-ROLE_NEXT = "n"
-ROLE_ACTION = "a"
 _ROLE_OF = {ACTION_CLOSE: ROLE_CLOSE, ACTION_BACK: ROLE_CLOSE, ACTION_NEXT: ROLE_NEXT}
 
 

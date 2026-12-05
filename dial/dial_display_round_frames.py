@@ -69,8 +69,10 @@ from dial_display_views import (
 )
 from dial_layout_metrics import LayoutMetrics
 from dial_touch_layout import eq_layout_for, idle_layout_for
-from dial_warning_page import ROLE_ACTION, ROLE_CLOSE, ROLE_NEXT, role_of
-from dial_touch_zones import PIN_DELETE_KEY, PIN_KEY_ZONES, PIN_OK_KEY, Rect, TouchZone
+from dial_warning_page import card_roles, role_of
+from dial_touch_zones import (
+    PIN_DELETE_KEY, PIN_KEY_ZONES, PIN_OK_KEY, ROLE_ACTION, ROLE_CLOSE, ROLE_NEXT, Rect, TouchZone,
+)
 
 # The alert's see-through end, as a fraction of the solid red glass: the
 # same share of solid the compact tier's alert wash has at its low end.
@@ -349,9 +351,8 @@ def pin_frame(view: PinViewState, width: int, height: int, metrics: LayoutMetric
 
 _REPEAT_ZONES = (TouchZone.REPEAT_PLAY, TouchZone.REPEAT_START, TouchZone.REPEAT_STOP)
 # The repeat page's stretched button: the label's inset from its left end,
-# and the switch's height and inset from its right end (reference px).
+# and the switch's inset from its right end (reference px).
 _REPEAT_LABEL_INSET = 20
-_REPEAT_SWITCH_H = 24
 _REPEAT_SWITCH_INSET = 16
 # Restart's and Stop's glyph boxes as a share of their buttons.
 _TRANSPORT_FRACTION = 0.8
@@ -377,7 +378,7 @@ def repeat_frame(state: RepeatViewState, width: int, height: int, metrics: Layou
         )
     else:
         capsule = bl.repeat_capsule(width, height, metrics).rect
-        sw_h = bl.px(metrics, _REPEAT_SWITCH_H)
+        sw_h = bl.switch_height(metrics)
         sw_w = sw_h * SWITCH_ASPECT
         specs = (ButtonSpec(Button(SHAPE_CAPSULE, capsule, faces=(
             ButtonFace(text="Repeat Play", centre_x=capsule[0] + bl.px(metrics, _REPEAT_LABEL_INSET), align_left=True),
@@ -401,7 +402,7 @@ def card_frame(view: WarningView, width: int, height: int, metrics: LayoutMetric
     in its severity's colour between them, the text, and one wide button
     along the bottom only for a real action (Restart). A card with no
     buttons (an update in progress) has none."""
-    roles = "".join(sorted({role_of(a) for a in view.actions}, key="cna".index))
+    roles = card_roles(zip(view.buttons, view.actions))
     cb = bl.card_buttons(width, height, metrics, action=ROLE_ACTION in roles)
     side = cb.close.rect[3] - cb.close.rect[1]
     specs = []

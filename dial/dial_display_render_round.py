@@ -70,6 +70,7 @@ from dial_display_views import (
     Body,
 )
 from dial_layout_metrics import LayoutMetrics
+from dial_touch_zones import ROLE_ACTION
 
 _SS = 4
 # The card's opacity over its ground and its corner radius (reference px).
@@ -142,7 +143,7 @@ def _draw_title(img: Image.Image, metrics: LayoutMetrics, title: str, *, wide: b
     draw = ImageDraw.Draw(img)
     box = bl.list_header(metrics.width, metrics).title
     if wide:
-        box = (box[0], box[1], metrics.width - bl.px(metrics, 6), box[3])
+        box = (box[0], box[1], metrics.width - bl.card_side(metrics), box[3])
     for candidate in (font, _load_font(metrics.font_body)):
         measured = _text_size(draw, title, candidate) if candidate is not None else None
         if measured is not None and measured[0] <= box[2] - box[0]:
@@ -256,8 +257,7 @@ def _body_message_card(img: Image.Image, metrics: LayoutMetrics, body: Body) -> 
     rest of the panel."""
     _draw_title(img, metrics, body.title, wide=True)
     top = bl.list_header(metrics.width, metrics).card_top
-    side = bl.px(metrics, 6)
-    card = (side, top, metrics.width - side, metrics.height - side)
+    card = bl.panel_card(metrics.width, metrics.height, bl.card_side(metrics), top)
     draw_card(img, card, metrics)
     font = _load_font(metrics.font_body)
     if not body.line or font is None:
@@ -290,7 +290,7 @@ def _body_speaker_card(img: Image.Image, metrics: LayoutMetrics, body: Body) -> 
     draw = ImageDraw.Draw(img)
     font = _load_font(metrics.font_body)
     inset = bl.px(metrics, _ROW_INSET)
-    sw_h = bl.px(metrics, 24)
+    sw_h = bl.switch_height(metrics)
     sw_w = round(sw_h * SWITCH_ASPECT)
     cy = (row[1] + row[3]) // 2
     sw = (row[2] - inset - sw_w, cy - sw_h // 2, row[2] - inset, cy - sw_h // 2 + sw_h)
@@ -421,7 +421,7 @@ def _body_card(img: Image.Image, metrics: LayoutMetrics, body: Body) -> None:
     the source in grey at the card's foot. The text gives way (detail, then
     the message's second line, then smaller sizes) when it is taller than
     the room between the buttons and the foot. The buttons are the frame's."""
-    cb = bl.card_buttons(metrics.width, metrics.height, metrics, action="a" in body.card_roles)
+    cb = bl.card_buttons(metrics.width, metrics.height, metrics, action=ROLE_ACTION in body.card_roles)
     card = cb.card
     draw_card(img, card, metrics)
     draw = ImageDraw.Draw(img)
@@ -472,8 +472,7 @@ _BUSY_DOTS_BELOW = 16
 def _body_status_card(img: Image.Image, metrics: LayoutMetrics, body: Body) -> None:
     """The starting and restarting screens: the word centred in a card
     filling the panel, over three quiet dots."""
-    side = bl.px(metrics, 6)
-    card = (side, side, metrics.width - side, metrics.height - side)
+    card = bl.panel_card(metrics.width, metrics.height, bl.card_side(metrics))
     draw_card(img, card, metrics)
     draw = ImageDraw.Draw(img)
     cx, cy = metrics.width // 2, metrics.height // 2
