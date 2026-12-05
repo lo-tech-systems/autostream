@@ -115,6 +115,40 @@ def test_control_protocol_source_consistency(tmp_path):
 
 
 # ---------------------------------------------------------------------------
+# test_hiss_reducer — header-only HissReducer; no ALSA or libsamplerate needed
+# ---------------------------------------------------------------------------
+
+@SKIP_NO_GPP
+def test_hiss_reducer(tmp_path):
+    """HissReducer bypass, response, detector, timing, parity and rates."""
+    exe = tmp_path / "test_hiss_reducer"
+    build = subprocess.run(
+        [
+            "g++", "-std=c++17", "-O2",
+            "-I", str(MONITOR_DIR),
+            str(TEST_DIR / "test_hiss_reducer.cpp"),
+            "-o", str(exe),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert build.returncode == 0, (
+        f"test_hiss_reducer build failed:\n{build.stderr}"
+    )
+
+    run = subprocess.run(
+        [str(exe)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert run.returncode == 0, (
+        f"test_hiss_reducer failed:\n{run.stdout}\n{run.stderr}"
+    )
+
+
+# ---------------------------------------------------------------------------
 # test_monitor_utils — requires libsamplerate0-dev (autostream_monitor_utils.h
 # includes <samplerate.h>); links only against libpthread otherwise.
 # ---------------------------------------------------------------------------

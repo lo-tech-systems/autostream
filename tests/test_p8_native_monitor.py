@@ -819,6 +819,20 @@ class TestCppDcBlocker:
 
 @linux_only
 @gpp_available
+class TestCppHissReducer:
+    """Compile and run test_hiss_reducer.cpp (header-only, no extra libs)."""
+
+    def test_compile_and_run(self):
+        ok, output = _compile_and_run(
+            src_files=["core/monitor/tests/test_hiss_reducer.cpp"],
+            extra_flags=[],
+            binary_name="test_hiss_reducer",
+        )
+        assert ok, f"test_hiss_reducer failed:\n{output}"
+
+
+@linux_only
+@gpp_available
 class TestCppControlProtocol:
     """Compile and run test_control_protocol.cpp (no ALSA/libsamplerate needed)."""
 
