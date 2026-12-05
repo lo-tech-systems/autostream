@@ -156,11 +156,11 @@ class TestControlProtocolSourceInspection:
         ), "dispatch_command() must emit ok:false responses for error paths"
 
     def test_configure_input_reads_input_type(self, dispatcher_src):
-        assert 'json_get_string(json_command, "input_type")' in dispatcher_src
+        assert 'json_get_string(cmd, "input_type")' in dispatcher_src
 
     def test_configure_input_reads_dynamic_rate_matching_as_optional_bool(self, dispatcher_src):
         assert (
-            'json_get_bool(json_command, "dynamic_rate_matching", false)'
+            'json_get_bool(cmd, "dynamic_rate_matching", false)'
             in dispatcher_src
         ), "an older coordinator that omits the field must get the option off"
 
@@ -466,7 +466,7 @@ class TestActivityGateSourceInspection:
         if not p.exists():
             pytest.skip(f"autostream_monitor.cpp not found at {p}")
         src = _read_source(p) + "\n" + _read_source(p.parent / "autostream_control_validation.h")
-        assert 'json_get_int(json_command, "start_after_ms", -1)' in src, (
+        assert 'json_get_int(cmd, "start_after_ms", -1)' in src, (
             "start_after_ms is not read with the not-sent sentinel"
         )
         assert '"start_after_ms must be in the range [30, 250]"' in src

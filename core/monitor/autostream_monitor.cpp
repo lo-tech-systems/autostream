@@ -18,6 +18,7 @@
 #include "autostream_monitor.h"
 #include "autostream_control_validation.h"
 #include "autostream_control_accept.h"
+#include "autostream_json.h"
 
 #include <cerrno>
 #include <chrono>
@@ -58,195 +59,33 @@ static void signal_handler(int /*signum*/)
 
 
 // =============================================================================
-// Minimal JSON helpers
+// Command readers
 //
-// These are intentionally simple string-search functions rather than a full
-// parser.  The commands we receive are small and well-defined, so a full
-// JSON library would be overkill.  These functions search for "key":value
-// patterns and are not designed for deeply nested or unusual JSON.
+// A command line is parsed once (autostream_json.h) and its members read from
+// the top-level object by these. Each takes the default the protocol has
+// always used for a missing member; a member of the wrong type counts as
+// missing.
 // =============================================================================
 
-// Return the string value for a given key, or "" if not found.
-// Handles "key":"value" patterns.  Correctly skips over \" escape sequences
-// inside the value so that device names or paths containing a double-quote
-// do not truncate the result.
-static std::string json_get_string(const std::string& json, const std::string& key)
+static std::string json_get_string(const JsonValue& obj, const char* key)
 {
-    std::string search = "\"" + key + "\"";
-    auto key_pos = json.find(search);
-    if (key_pos == std::string::npos)
-        return "";
-
-    auto colon_pos = json.find(':', key_pos + search.size());
-    if (colon_pos == std::string::npos)
-        return "";
-
-    auto quote_start = json.find('"', colon_pos + 1);
-    if (quote_start == std::string::npos)
-        return "";
-
-    // Scan forward from quote_start+1, treating \" as a literal character
-    // and stopping at an unescaped closing quote.
-    std::string value;
-    size_t i = quote_start + 1;
-    while (i < json.size())
-    {
-        char c = json[i];
-        if (c == '\\' && i + 1 < json.size())
-        {
-            // Consume the escape sequence and include the escaped character.
-            char next = json[i + 1];
-            if      (next == '"')  { value += '"';  }
-            else if (next == '\\') { value += '\\'; }
-            else if (next == 'n')  { value += '\n'; }
-            else if (next == 't')  { value += '\t'; }
-            else                   { value += next; }  // pass others through
-            i += 2;
-        }
-        else if (c == '"')
-        {
-            // Unescaped closing quote — end of string.
-            break;
-        }
-        else
-        {
-            value += c;
-            ++i;
-        }
-    }
-
-    return value;
+    return json_string(obj, key).value_or("");
 }
 
-// Return the integer value for a given key, or default_val if not found.
-// Handles "key":integer patterns.
-static int json_get_int(const std::string& json, const std::string& key, int default_val = 0)
+static int json_get_int(const JsonValue& obj, const char* key, int default_val = 0)
 {
-    std::string search = "\"" + key + "\"";
-    auto key_pos = json.find(search);
-    if (key_pos == std::string::npos)
-        return default_val;
-
-    auto colon_pos = json.find(':', key_pos + search.size());
-    if (colon_pos == std::string::npos)
-        return default_val;
-
-    // Skip whitespace after colon
-    size_t val_pos = colon_pos + 1;
-    while (val_pos < json.size() && (json[val_pos] == ' ' || json[val_pos] == '\t'))
-        val_pos++;
-
-    try
-    {
-        return std::stoi(json.substr(val_pos));
-    }
-    catch (...)
-    {
-        return default_val;
-    }
+    return json_int(obj, key).value_or(default_val);
 }
 
-// Return the float value for a given key, or default_val if not found.
-static float json_get_float(const std::string& json, const std::string& key, float default_val = 0.0f)
+static float json_get_float(const JsonValue& obj, const char* key, float default_val = 0.0f)
 {
-    std::string search = "\"" + key + "\"";
-    auto key_pos = json.find(search);
-    if (key_pos == std::string::npos)
-        return default_val;
-
-    auto colon_pos = json.find(':', key_pos + search.size());
-    if (colon_pos == std::string::npos)
-        return default_val;
-
-    size_t val_pos = colon_pos + 1;
-    while (val_pos < json.size() && (json[val_pos] == ' ' || json[val_pos] == '\t'))
-        val_pos++;
-
-    try
-    {
-        return std::stof(json.substr(val_pos));
-    }
-    catch (...)
-    {
-        return default_val;
-    }
+    const std::optional<double> d = json_number(obj, key);
+    return d ? static_cast<float>(*d) : default_val;
 }
 
-// Return the boolean value for a given key, or default_val if not found.
-// Matches "key":true or "key":false.
-static bool json_get_bool(const std::string& json, const std::string& key, bool default_val = false)
+static bool json_get_bool(const JsonValue& obj, const char* key, bool default_val = false)
 {
-    std::string search = "\"" + key + "\"";
-    auto key_pos = json.find(search);
-    if (key_pos == std::string::npos)
-        return default_val;
-
-    auto colon_pos = json.find(':', key_pos + search.size());
-    if (colon_pos == std::string::npos)
-        return default_val;
-
-    size_t val_pos = colon_pos + 1;
-    while (val_pos < json.size() && (json[val_pos] == ' ' || json[val_pos] == '\t'))
-        val_pos++;
-
-    if (json.substr(val_pos, 4) == "true")
-        return true;
-    if (json.substr(val_pos, 5) == "false")
-        return false;
-
-    return default_val;
-}
-
-// Extract the content of a JSON array for a given key.
-// Returns everything between the [ and ] brackets, or "" if not found.
-static std::string json_get_array_content(const std::string& json, const std::string& key)
-{
-    std::string search = "\"" + key + "\"";
-    auto key_pos = json.find(search);
-    if (key_pos == std::string::npos)
-        return "";
-
-    auto bracket_pos = json.find('[', key_pos + search.size());
-    if (bracket_pos == std::string::npos)
-        return "";
-
-    int depth = 0;
-    for (size_t i = bracket_pos; i < json.size(); ++i)
-    {
-        if (json[i] == '[') depth++;
-        if (json[i] == ']') depth--;
-        if (depth == 0)
-            return json.substr(bracket_pos + 1, i - bracket_pos - 1);
-    }
-    return "";
-}
-
-// Split a JSON array content string into individual "{...}" object strings.
-static std::vector<std::string> json_split_objects(const std::string& array_content)
-{
-    std::vector<std::string> objects;
-    int    depth = 0;
-    size_t start = std::string::npos;
-
-    for (size_t i = 0; i < array_content.size(); ++i)
-    {
-        if (array_content[i] == '{')
-        {
-            if (depth == 0)
-                start = i;
-            depth++;
-        }
-        else if (array_content[i] == '}')
-        {
-            depth--;
-            if (depth == 0 && start != std::string::npos)
-            {
-                objects.push_back(array_content.substr(start, i - start + 1));
-                start = std::string::npos;
-            }
-        }
-    }
-    return objects;
+    return json_bool(obj, key).value_or(default_val);
 }
 
 // Convert an EqBand type string to the enum value.
@@ -263,19 +102,21 @@ static std::optional<EqBand::Type> parse_eq_band_type(const std::string& type_st
 }
 
 // Parse the "bands" array from a set_eq command.
-// Returns std::nullopt if any band contains an unrecognised type string.
-static std::optional<std::vector<EqBand>> parse_eq_bands(const std::string& json)
+// Returns std::nullopt if any band contains an unrecognised type string. No
+// "bands" member is an empty list (a flat EQ); an element that is not an
+// object is skipped.
+static std::optional<std::vector<EqBand>> parse_eq_bands(const JsonValue& cmd)
 {
     std::vector<EqBand> bands;
 
-    std::string array_content = json_get_array_content(json, "bands");
-    if (array_content.empty())
+    const JsonValue* array = json_array(cmd, "bands");
+    if (!array)
         return bands;
 
-    std::vector<std::string> band_objects = json_split_objects(array_content);
-
-    for (const auto& obj : band_objects)
+    for (const JsonValue& obj : array->items)
     {
+        if (!obj.is_object())
+            continue;
         auto type = parse_eq_band_type(json_get_string(obj, "type"));
         if (!type)
             return std::nullopt;
@@ -328,19 +169,6 @@ static std::string json_escape(const std::string& s)
         }
     }
     return out;
-}
-
-// Extract a string key from the top-level JSON object only.
-// The search is restricted to the content before the first '[' character, so
-// that keys inside nested arrays (e.g. the "type" fields inside "bands" objects
-// in a set_eq command) cannot shadow top-level fields regardless of key order.
-static std::string json_get_top_level_string(const std::string& json,
-                                              const std::string& key)
-{
-    size_t limit = json.find('[');
-    if (limit == std::string::npos)
-        return json_get_string(json, key);
-    return json_get_string(json.substr(0, limit), key);
 }
 
 
@@ -717,10 +545,21 @@ void ControlServer::handle_client(int client_fd)
     }
 }
 
-std::string ControlServer::dispatch_command(const std::string& json_command,
+std::string ControlServer::dispatch_command(const std::string& line,
                                              std::vector<int16_t>* snapshot_out)
 {
-    std::string type = json_get_top_level_string(json_command, "type");
+    std::string parse_error;
+    const std::optional<JsonValue> parsed = json_parse(line, &parse_error);
+    if (!parsed || !parsed->is_object())
+    {
+        LOG_WARN("[control] Invalid JSON command: %s",
+                 parsed ? "not an object" : parse_error.c_str());
+        return "{\"type\":\"ack\",\"command\":\"unknown\","
+               "\"ok\":false,\"error\":\"invalid JSON\"}";
+    }
+    const JsonValue& cmd = *parsed;
+
+    std::string type = json_get_string(cmd, "type");
     LOG_SPAM("[control] Dispatching command type='%s'",
              type.empty() ? "<unknown>" : type.c_str());
 
@@ -730,8 +569,8 @@ std::string ControlServer::dispatch_command(const std::string& json_command,
     }
     else if (type == "get_id_snapshot")
     {
-        int idx         = json_get_int(json_command, "input", 0);
-        int max_seconds = json_get_int(json_command, "max_seconds", 20);
+        int idx         = json_get_int(cmd, "input", 0);
+        int max_seconds = json_get_int(cmd, "max_seconds", 20);
         return _monitor.api_get_id_snapshot(idx, max_seconds, snapshot_out);
     }
     else if (type == "list_devices")
@@ -740,56 +579,56 @@ std::string ControlServer::dispatch_command(const std::string& json_command,
     }
     else if (type == "configure_input")
     {
-        int idx = json_get_int(json_command, "input", 0);
+        int idx = json_get_int(cmd, "input", 0);
         InputConfig cfg;
-        cfg.alsa_device             = json_get_string(json_command, "device");
-        cfg.input_type              = json_get_string(json_command, "input_type");
+        cfg.alsa_device             = json_get_string(cmd, "device");
+        cfg.input_type              = json_get_string(cmd, "input_type");
         // dynamic_rate_matching is optional; an older coordinator that omits it
         // keeps the fixed-rate behaviour.
-        cfg.dynamic_rate_matching   = json_get_bool(json_command, "dynamic_rate_matching", false);
-        cfg.silence_threshold_dbfs  = json_get_float(json_command, "silence_threshold_dbfs", -66.0f);
-        cfg.silence_seconds         = json_get_int(json_command, "silence_seconds", 30);
+        cfg.dynamic_rate_matching   = json_get_bool(cmd, "dynamic_rate_matching", false);
+        cfg.silence_threshold_dbfs  = json_get_float(cmd, "silence_threshold_dbfs", -66.0f);
+        cfg.silence_seconds         = json_get_int(cmd, "silence_seconds", 30);
         // track_change_silence_seconds is optional; -1 sentinel means "not provided".
-        float raw_tcs = json_get_float(json_command, "track_change_silence_seconds", -1.0f);
+        float raw_tcs = json_get_float(cmd, "track_change_silence_seconds", -1.0f);
         if (raw_tcs >= 0.0f)
             cfg.track_change_silence_seconds = raw_tcs;
         // minimum_playback_seconds is optional; -1 sentinel means "not provided"
         // (older clients / tests that omit it keep today's 30 s default).
-        int raw_mps = json_get_int(json_command, "minimum_playback_seconds", -1);
+        int raw_mps = json_get_int(cmd, "minimum_playback_seconds", -1);
         if (raw_mps >= 0)
             cfg.minimum_playback_seconds = raw_mps;
         // start_after_ms is optional; -1 sentinel means "not provided", which
         // keeps the default.
-        int raw_sa = json_get_int(json_command, "start_after_ms", -1);
+        int raw_sa = json_get_int(cmd, "start_after_ms", -1);
         if (raw_sa >= 0)
             cfg.start_after_ms = raw_sa;
         return _monitor.api_configure_input(idx, cfg);
     }
     else if (type == "set_fifo")
     {
-        std::string path = json_get_string(json_command, "path");
+        std::string path = json_get_string(cmd, "path");
         return _monitor.api_set_fifo(path);
     }
     else if (type == "start_input")
     {
-        int idx = json_get_int(json_command, "input", 0);
+        int idx = json_get_int(cmd, "input", 0);
         return _monitor.api_start_input(idx);
     }
     else if (type == "stop_input")
     {
-        int idx = json_get_int(json_command, "input", 0);
+        int idx = json_get_int(cmd, "input", 0);
         return _monitor.api_stop_input(idx);
     }
     else if (type == "set_allow_capture")
     {
-        int  idx   = json_get_int(json_command, "input", 0);
-        bool allow = json_get_bool(json_command, "allow", false);
+        int  idx   = json_get_int(cmd, "input", 0);
+        bool allow = json_get_bool(cmd, "allow", false);
         return _monitor.api_set_allow_capture(idx, allow);
     }
     else if (type == "set_eq")
     {
-        int  idx   = json_get_int(json_command, "input", 0);
-        auto bands = parse_eq_bands(json_command);
+        int  idx   = json_get_int(cmd, "input", 0);
+        auto bands = parse_eq_bands(cmd);
         if (!bands)
         {
             LOG_WARN("[control] set_eq rejected: unknown EQ band type");
@@ -800,7 +639,7 @@ std::string ControlServer::dispatch_command(const std::string& json_command,
     }
     else if (type == "set_output_eq")
     {
-        auto bands = parse_eq_bands(json_command);
+        auto bands = parse_eq_bands(cmd);
         if (!bands)
         {
             LOG_WARN("[control] set_output_eq rejected: unknown EQ band type");
@@ -811,45 +650,45 @@ std::string ControlServer::dispatch_command(const std::string& json_command,
     }
     else if (type == "set_gain")
     {
-        int   idx     = json_get_int(json_command, "input", 0);
-        float gain_db = json_get_float(json_command, "gain_db", 0.0f);
+        int   idx     = json_get_int(cmd, "input", 0);
+        float gain_db = json_get_float(cmd, "gain_db", 0.0f);
         return _monitor.api_set_gain(idx, gain_db);
     }
     else if (type == "set_hiss_reduction")
     {
-        int  idx      = json_get_int(json_command, "input", 0);
-        bool enabled  = json_get_bool(json_command, "enabled", false);
+        int  idx      = json_get_int(cmd, "input", 0);
+        bool enabled  = json_get_bool(cmd, "enabled", false);
         // -1 when absent, so a missing strength is refused rather than guessed.
-        int  strength = json_get_int(json_command, "strength", -1);
+        int  strength = json_get_int(cmd, "strength", -1);
         return _monitor.api_set_hiss_reduction(idx, enabled, strength);
     }
     else if (type == "set_test_noise")
     {
-        int   idx   = json_get_int(json_command, "input", 0);
-        bool  off   = json_get_bool(json_command, "off", false);
+        int   idx   = json_get_int(cmd, "input", 0);
+        bool  off   = json_get_bool(cmd, "off", false);
         // 0 when absent: outside the accepted range, so it is refused.
-        float level = json_get_float(json_command, "level_dbfs", 0.0f);
+        float level = json_get_float(cmd, "level_dbfs", 0.0f);
         return _monitor.api_set_test_noise(idx, off, level);
     }
     else if (type == "set_output_gain")
     {
-        float gain_db = json_get_float(json_command, "gain_db", 0.0f);
+        float gain_db = json_get_float(cmd, "gain_db", 0.0f);
         return _monitor.api_set_output_gain(gain_db);
     }
     else if (type == "set_output_auto_trim")
     {
-        bool enabled = json_get_bool(json_command, "enabled", false);
+        bool enabled = json_get_bool(cmd, "enabled", false);
         return _monitor.api_set_output_auto_trim(enabled);
     }
     else if (type == "set_log_level")
     {
-        std::string level_text = json_get_string(json_command, "level");
+        std::string level_text = json_get_string(cmd, "level");
         return _monitor.api_set_log_level(level_text);
     }
     else if (type == "start_output_dump")
     {
-        std::string path = json_get_string(json_command, "path");
-        bool overwrite   = json_get_bool(json_command, "overwrite", false);
+        std::string path = json_get_string(cmd, "path");
+        bool overwrite   = json_get_bool(cmd, "overwrite", false);
         return _monitor.api_start_output_dump(path, overwrite);
     }
     else if (type == "stop_output_dump")
@@ -858,17 +697,17 @@ std::string ControlServer::dispatch_command(const std::string& json_command,
     }
     else if (type == "set_repeat_enabled")
     {
-        bool enabled = json_get_bool(json_command, "enabled", false);
-        std::string codec = json_get_string(json_command, "codec");
+        bool enabled = json_get_bool(cmd, "enabled", false);
+        std::string codec = json_get_string(cmd, "codec");
         // Optional target-duration goal in minutes; -1 means "field
         // omitted" (RepeatController::set_enabled() leaves the
         // currently-configured value unchanged in that case).
-        int target_minutes = json_get_int(json_command, "target_minutes", -1);
+        int target_minutes = json_get_int(cmd, "target_minutes", -1);
         return _monitor.api_set_repeat_enabled(enabled, codec, target_minutes);
     }
     else if (type == "set_repeat_armed")
     {
-        bool armed = json_get_bool(json_command, "armed", false);
+        bool armed = json_get_bool(cmd, "armed", false);
         return _monitor.api_set_repeat_armed(armed);
     }
     else if (type == "repeat_stop")
@@ -878,24 +717,24 @@ std::string ControlServer::dispatch_command(const std::string& json_command,
     else if (type == "repeat_seek")
     {
         // A missing field means seek 0, which is Start.
-        float pos = json_get_float(json_command, "position_seconds", 0.0f);
+        float pos = json_get_float(cmd, "position_seconds", 0.0f);
         return _monitor.api_repeat_seek(static_cast<double>(pos));
     }
     else if (type == "debug_fail_input")
     {
-        int idx = json_get_int(json_command, "input", 0);
+        int idx = json_get_int(cmd, "input", 0);
         return _monitor.api_debug_fail_input(idx);
     }
 #ifdef AUTOSTREAM_REPEAT_TEST_HOOKS
     else if (type == "debug_dump_repeat_buffer")
     {
-        std::string path = json_get_string(json_command, "path");
+        std::string path = json_get_string(cmd, "path");
         return _monitor.api_debug_dump_repeat_buffer(path);
     }
 #endif
     else
     {
-        std::string escaped = json_escape(type.empty() ? json_command : type);
+        std::string escaped = json_escape(type.empty() ? line : type);
         LOG_WARN("[control] Unknown command received: %s",
                  type.empty() ? "<unparseable>" : type.c_str());
         return "{\"type\":\"ack\",\"command\":\"unknown\","

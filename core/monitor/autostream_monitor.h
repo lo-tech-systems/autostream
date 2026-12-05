@@ -4133,11 +4133,12 @@ private:
     // Read commands from one connected client until it disconnects.
     void handle_client(int client_fd);
 
-    // Parse and dispatch one JSON command string; returns a JSON response string.
+    // Parse and dispatch one JSON command line; returns a JSON response
+    // string. A line that is not a JSON object gets an "invalid JSON" ack.
     // For get_id_snapshot commands that succeed, snapshot_out is filled with
     // the binary PCM payload; the caller sends it immediately after the JSON
     // response line.  snapshot_out is always cleared on entry.
-    std::string dispatch_command(const std::string& json_command,
+    std::string dispatch_command(const std::string& line,
                                   std::vector<int16_t>* snapshot_out);
 
     // Idle clients that send no command within this many seconds are disconnected.
