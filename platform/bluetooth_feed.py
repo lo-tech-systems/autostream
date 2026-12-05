@@ -315,7 +315,6 @@ class FeedMachine:
         self.late_dropped_frames = 0
         self.catchup: Optional[Catchup] = None
         self.stalled_since: Optional[float] = None
-        self.audio_since: Optional[float] = None
         self._level: Optional[int] = None
         self._now = 0.0
 
@@ -440,7 +439,6 @@ class FeedMachine:
 
     def _waiting_data(self, obs, plan, ring) -> None:
         self.state = FEED_AUDIO
-        self.audio_since = obs.now
         self.catchup = Catchup(opened_at=obs.now, after_stall=False)
         opened = self._capture_opened_at if self._capture_opened_at is not None else obs.now
         plan.log.append((logging.INFO, "bluetooth pump: capture started %d ms after open",
@@ -483,7 +481,6 @@ class FeedMachine:
         since = self.stalled_since if self.stalled_since is not None else obs.now
         plan.log.append((self._pair_level, "bluetooth pump: capture resumed after %.1f s",
                          (obs.now - since,)))
-        self.audio_since = obs.now
         self._meter_start = obs.now
         self._meter_frames = len(obs.data) // self._fb
         self._audio_data(obs, plan, ring)

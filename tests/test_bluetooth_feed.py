@@ -248,7 +248,6 @@ class TestResume:
         m = in_audio()
         step(m, obs(1.0, ring=R))
         plan = step(m, obs(3.5, data=audio(P)))
-        assert m.audio_since == 3.5
         assert any("resumed after 2.5 s" in (msg % args) for _, msg, args in plan.log)
         step(m, obs(4.0, data=audio(P)))
         plan = step(m, obs(4.6))

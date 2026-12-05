@@ -51,7 +51,6 @@ ADOPT_FAILED = "adopt_failed"
 WINDOW_CLOSE = "window_close"
 OTHER_ADOPTED = "other_adopted"
 INTERFACES_REMOVED = "interfaces_removed"
-FORGET = "forget"
 
 # Next state after an adoption fails: back to where the entry came from, so
 # the user may tap it again.
@@ -82,7 +81,6 @@ _TRANSITIONS: dict = {
     # A window closed under a running tap (forget, or a daemon stopping)
     # leaves a bond nobody confirmed; it goes with the provisional ones.
     (CONFIRMING, WINDOW_CLOSE): REJECTED,
-    (PAIRED, FORGET): GONE,
     (_ANY, INTERFACES_REMOVED): GONE,
 }
 
@@ -139,9 +137,6 @@ class DeviceList:
 
     def on_gone(self, mac: str) -> None:
         self._apply(mac, INTERFACES_REMOVED)
-
-    def on_forget(self, mac: str) -> None:
-        self._apply(mac, FORGET)
 
     def on_window_close(self) -> tuple:
         """Apply ``window_close`` to every entry and return the MACs whose

@@ -306,9 +306,8 @@ class TestAsyncDeviceOps:
     """pair_async/connect_async/disconnect_async/set_trusted_async/
     remove_device_async/is_connected_async: verify each passes
     reply_handler=/error_handler=/an explicit timeout through to the
-    underlying dbus interface object, and that the DoesNotExist ->
-    "not an error" translations on remove/is_connected match their sync
-    counterparts."""
+    underlying dbus interface object, and that remove and is_connected
+    treat DoesNotExist as success and not-connected, not as an error."""
 
     def _client(self):
         client = bluez_mod.BluezClient()

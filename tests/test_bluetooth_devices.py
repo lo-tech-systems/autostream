@@ -72,7 +72,6 @@ EVENTS = {
     "other_adopted": lambda d: (d.on_agent_accept(OTHER, None), d.on_tap(OTHER),
                                 d.on_adopted(OTHER)),
     "interfaces_removed": lambda d: d.on_gone(MAC),
-    "forget": lambda d: d.on_forget(MAC),
 }
 
 ROWS = [
@@ -95,10 +94,8 @@ ROWS = [
     ("found", "interfaces_removed", None),
     ("provisional", "interfaces_removed", None),
     ("confirming_scan", "interfaces_removed", None),
-    ("paired", "forget", None),
     # Not in the table: ignored, state kept.
     ("none", "tap", None),
-    ("none", "forget", None),
     ("found", "adopt_ok", dev.FOUND),
     ("paired", "window_close", dev.PAIRED),
 ]

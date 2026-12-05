@@ -122,9 +122,6 @@ class FakeOps:
     def remove_device(self, mac: str) -> None:
         self.calls.append(("remove_device", mac))
 
-    def is_connected(self, mac: str) -> bool:
-        return mac in self.connected_macs
-
     def is_connected_async(self, mac, on_result, on_error) -> None:
         self.calls.append(("is_connected_async", mac))
         on_result(mac in self.connected_macs)
@@ -153,9 +150,6 @@ class FakePump:
 
     def current_source(self):
         return self.active_source
-
-    def has_active_source(self) -> bool:
-        return self.active_source is not None
 
     def holds_loopback(self) -> bool:
         return True
@@ -813,9 +807,6 @@ class FakeBluezClient:
         self.calls.append(("remove_bonded_devices", frozenset(keep_macs)))
         return 1
 
-    def is_connected(self, mac):
-        return self.is_connected_result
-
     def pair_async(self, mac, on_success, on_error, timeout=None):
         self.calls.append(("pair_async", mac))
         on_success()
@@ -884,7 +875,6 @@ class TestBluetoothOps:
         ops = svc.BluetoothOps()
         assert ops.adapter_present is False
         assert ops.adapter_kind is None
-        assert ops.is_connected(MAC_A) is False
         for call in (lambda: ops.start_discovery(),
                      lambda: ops.set_adapter_property("Pairable", False),
                      lambda: ops.sweep_bonds(set()),

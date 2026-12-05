@@ -261,27 +261,17 @@ class BluetoothOps:
             return None
         return self._bluez.adapter_kind
 
-    def is_connected(self, mac: str) -> bool:
-        """Bounded Device1.Connected query. Unlike the other ops methods,
-        this tolerates an unbound/absent BlueZ client by returning False
-        rather than raising — kept for the shutdown path and direct callers
-        that want a synchronous answer; a "not connected" answer is always a
-        safe default when nothing is bound yet."""
-        if self._bluez is None:
-            return False
-        return self._bluez.is_connected(mac)
-
     def is_connected_async(
         self,
         mac: str,
         on_result: Callable[[bool], None],
         on_error: Callable[[Exception], None],
     ) -> None:
-        """Async Device1.Connected query (loop-thread only). Mirrors
-        ``is_connected()``'s unbound-safety: reports not-connected through
-        *on_result* immediately, rather than raising, when no BlueZ client is
-        bound yet -- used by the pair-success hook to pick up a link that
-        came up before the device was adopted."""
+        """Async Device1.Connected query (loop-thread only), used by the
+        pair-success hook to pick up a link that came up before the device
+        was adopted. Unlike the other ops methods it tolerates an unbound
+        BlueZ client: it reports not-connected through *on_result* at once
+        rather than raising."""
         if self._bluez is None:
             on_result(False)
             return

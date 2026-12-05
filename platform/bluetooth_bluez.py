@@ -445,12 +445,6 @@ class BluezClient:
             self._bus.get_object(BLUEZ_SERVICE, self._device_path(mac)), DEVICE_IFACE
         )
 
-    def pair(self, mac: str, timeout: float = DEFAULT_PAIR_TIMEOUT) -> None:
-        self._device_iface(mac).Pair(timeout=timeout)
-
-    def connect_device(self, mac: str, timeout: float = DEFAULT_CONNECT_TIMEOUT) -> None:
-        self._device_iface(mac).Connect(timeout=timeout)
-
     def disconnect_device(self, mac: str, timeout: float = DEFAULT_CONNECT_TIMEOUT) -> None:
         self._device_iface(mac).Disconnect(timeout=timeout)
 
@@ -551,10 +545,11 @@ class BluezClient:
         on_error: Callable[[Exception], None],
         timeout: float = DEFAULT_CALL_TIMEOUT,
     ) -> None:
-        """Async Device1.Connected getter (see is_connected() for why callers
-        want this). A DoesNotExist error is reported as not-connected through
-        *on_result*, mirroring the synchronous form, rather than through
-        *on_error*."""
+        """Async Device1.Connected getter, for the pair-success hook: a
+        Connected=True that arrived mid-pairing, before the device was
+        trusted, was never attributed to anyone by ``_on_props_changed``.
+        A DoesNotExist error (the device is gone) is reported as
+        not-connected through *on_result* rather than through *on_error*."""
         def _on_reply(value) -> None:
             on_result(bool(value))
 
@@ -643,27 +638,6 @@ class BluezClient:
             except self._dbus.exceptions.DBusException as e:
                 logger.debug("remove devices: failed to remove %s: %s", path, e)
         return removed
-
-    def set_trusted(self, mac: str, trusted: bool = True) -> None:
-        self._props_iface(self._device_path(mac)).Set(
-            DEVICE_IFACE, "Trusted", bool(trusted), timeout=self._call_timeout
-        )
-
-    def is_connected(self, mac: str) -> bool:
-        """Bounded Device1.Connected getter: used by the pair-success hook to pick
-        up a Connected=True that arrived mid-pairing, before the device was
-        trusted, and so was never attributed to anyone by
-        ``_on_props_changed``. A device that no longer exists is reported as
-        not-connected rather than raising.
-        """
-        try:
-            return bool(self._props_iface(self._device_path(mac)).Get(
-                DEVICE_IFACE, "Connected", timeout=self._call_timeout
-            ))
-        except self._dbus.exceptions.DBusException as e:
-            if "DoesNotExist" in str(e).replace(" ", ""):
-                return False
-            raise
 
     def find_existing_state(self) -> dict:
         """Snapshot already-existing BlueZ device/transport objects.

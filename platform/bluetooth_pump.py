@@ -335,15 +335,6 @@ class LoopbackPump:
         with self._lock:
             return self._active_capture_device
 
-    def has_active_source(self) -> bool:
-        """True once a capture device has been *set* (``set_active_source``),
-        even before the pump thread has actually opened it — distinct from
-        ``is_streaming()``, which additionally requires the capture PCM to be
-        open. Used by the pair-success hook to tell "nothing armed yet" apart
-        from "armed but not yet opened"."""
-        with self._lock:
-            return self._active_capture_device is not None
-
     def status(self) -> dict:
         """The status as of the end of the pump thread's last wake
         (thread-safe). Built on each call from the values that wake kept,
