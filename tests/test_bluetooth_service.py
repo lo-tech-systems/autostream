@@ -7,7 +7,7 @@ tested without any real sleeping): D-Bus signals become the right machine
 events, the window's actions reach the adapter and the ops, the heartbeat is
 recorded by the poll, and the pairing record is persisted on adoption. The
 machines' own rows are covered in test_bluetooth_window.py,
-test_bluetooth_devices.py and test_bluetooth_pump.py. FakeOps resolves ops
+test_bluetooth_devices.py and test_bluetooth_source.py. FakeOps resolves ops
 synchronously by default, so outcomes here are straight-line calls.
 """
 from __future__ import annotations
@@ -35,6 +35,7 @@ import bluetooth_pump as pump_mod  # noqa: E402
 import bluetooth_protocol as proto_mod  # noqa: E402
 import bluetooth_service as svc  # noqa: E402
 import bluetooth_socket  # noqa: E402
+import bluetooth_source as source_mod  # noqa: E402
 import bluetooth_window as win  # noqa: E402
 
 MAC_A = "AA:BB:CC:DD:EE:01"
@@ -1262,7 +1263,7 @@ class TestTransportsAndTheHold:
     def test_the_paired_device_plays(self, tmp_path):
         service, _ = _make_service(tmp_path, paired=MAC_A)
         service._on_transport(TRANSPORT_A, MAC_A, bluez_mod.TRANSPORT_ACTIVE, 44100, "SBC")
-        assert service.pump.active_source == pump_mod.bluealsa_capture_device(MAC_A)
+        assert service.pump.active_source == source_mod.bluealsa_capture_device(MAC_A)
         assert service.state_machine.get_status()["streaming"] is True
 
     def test_a_provisional_device_is_held_until_the_tap(self, tmp_path):
@@ -1274,7 +1275,7 @@ class TestTransportsAndTheHold:
         assert service.pump.active_source is None
         assert sm.get_status()["held"] == {"mac": MAC_B}
         sm.tap(MAC_B)
-        assert service.pump.active_source == pump_mod.bluealsa_capture_device(MAC_B)
+        assert service.pump.active_source == source_mod.bluealsa_capture_device(MAC_B)
         assert service.pump.active_rate == 44100
         assert sm.get_status()["held"] is None
 
@@ -1285,7 +1286,7 @@ class TestTransportsAndTheHold:
         _open(sm, ops)
         sm.mark_provisional(MAC_B, None)
         service._on_transport(TRANSPORT_B, MAC_B, bluez_mod.TRANSPORT_ACTIVE, 48000, "SBC")
-        assert service.pump.active_source == pump_mod.bluealsa_capture_device(MAC_A)
+        assert service.pump.active_source == source_mod.bluealsa_capture_device(MAC_A)
         assert service._get_status()["sample_rate"] == 44100
 
     def test_the_transport_coming_back_is_taken_again(self, tmp_path):
@@ -1294,7 +1295,7 @@ class TestTransportsAndTheHold:
         service._on_transport(TRANSPORT_A, MAC_A, bluez_mod.TRANSPORT_IDLE)
         assert service.pump.active_source is None
         service._on_transport(TRANSPORT_A, MAC_A, bluez_mod.TRANSPORT_ACTIVE)
-        assert service.pump.active_source == pump_mod.bluealsa_capture_device(MAC_A)
+        assert service.pump.active_source == source_mod.bluealsa_capture_device(MAC_A)
         assert service.pump.active_rate == 44100
 
     def test_an_old_transport_removed_after_a_new_one_does_not_clear_it(self, tmp_path):
@@ -1302,7 +1303,7 @@ class TestTransportsAndTheHold:
         service._on_transport(TRANSPORT_A, MAC_A, bluez_mod.TRANSPORT_ACTIVE, 44100, "SBC")
         service._on_transport(TRANSPORT_A2, MAC_A, bluez_mod.TRANSPORT_ACTIVE, 44100, "SBC")
         service._on_transport(TRANSPORT_A, MAC_A, bluez_mod.TRANSPORT_REMOVED)
-        assert service.pump.active_source == pump_mod.bluealsa_capture_device(MAC_A)
+        assert service.pump.active_source == source_mod.bluealsa_capture_device(MAC_A)
         service._on_transport(TRANSPORT_A2, MAC_A, bluez_mod.TRANSPORT_REMOVED)
         assert service.pump.active_source is None
 
@@ -1338,7 +1339,7 @@ class TestStartupSync:
             "transports": [{"path": TRANSPORT_A, "mac": MAC_A, "rate": 44100, "codec": "SBC"}]}
         service._sync_startup_state()
         assert service.state_machine.get_status()["link"] == svc.LINK_CONNECTED
-        assert service.pump.active_source == pump_mod.bluealsa_capture_device(MAC_A)
+        assert service.pump.active_source == source_mod.bluealsa_capture_device(MAC_A)
         assert service._get_status()["codec"] == "SBC"
 
     def test_startup_sync_holds_a_transport_that_is_not_the_paired_device(self, tmp_path):
@@ -1447,7 +1448,7 @@ class TestSigtermAndStop:
         service.stop()
         assert ops.adapter_writes[:3] == CLOSED_WRITES
         assert ("disconnect", MAC_A) in ops.calls
-        assert service.state_machine.source.state == pump_mod.SOURCE_OFF
+        assert service.state_machine.source.state == source_mod.SOURCE_OFF
 
     def test_stop_closes_the_adapter_even_during_a_tap(self, tmp_path):
         service, ops = _make_service(tmp_path)

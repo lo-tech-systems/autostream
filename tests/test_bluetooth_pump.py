@@ -26,14 +26,15 @@ import bluetooth_feed as feed_mod  # noqa: E402
 import bluetooth_pump as pump_mod  # noqa: E402
 import bluetooth_protocol as proto_mod  # noqa: E402
 import bluetooth_servo as servo_mod  # noqa: E402
+import bluetooth_source as source_mod  # noqa: E402
 from _bluetooth_ring import (  # noqa: E402
     FakeAlsa, FakeClock, FakeRateShift, a2dp_source, frame_values, steady,
 )
 
 MAC_A = "AA:BB:CC:DD:EE:01"
 MAC_B = "AA:BB:CC:DD:EE:02"
-DEV_A = pump_mod.bluealsa_capture_device(MAC_A)
-DEV_B = pump_mod.bluealsa_capture_device(MAC_B)
+DEV_A = source_mod.bluealsa_capture_device(MAC_A)
+DEV_B = source_mod.bluealsa_capture_device(MAC_B)
 PERIOD_S = 512 / 44100.0
 T = 8820
 FB = 4
@@ -629,12 +630,6 @@ class TestServoSeed:
         assert DEV_A not in pump._servo_seed
 
 
-class TestBlueAlsaCaptureDeviceName:
-    def test_device_string_format(self):
-        assert pump_mod.bluealsa_capture_device("AA:BB:CC:DD:EE:01") == \
-            "bluealsa:DEV=AA:BB:CC:DD:EE:01,PROFILE=a2dp"
-
-
 # ---------------------------------------------------------------------------
 # Rate follow: non-44100 transports reopen both PCMs
 # at the negotiated rate; capture-open failure falls back through 44100/48000.
@@ -1090,149 +1085,9 @@ class TestPlaybackState:
         assert not pump.playback_locked_out()
 
 
-# ---------------------------------------------------------------------------
-# The audio source machine: Off / Silent / Held / Live.
-# ---------------------------------------------------------------------------
-
-PAIRED = "AA:BB:CC:DD:EE:01"
-OTHER = "AA:BB:CC:DD:EE:02"
-
-
-class _SourcePump:
-    def __init__(self):
-        self.source = None
-        self.rate = None
-        self.sets = []
-
-    def set_active_source(self, device, rate=None):
-        self.sets.append((device, rate))
-        self.source = device
-        if rate:
-            self.rate = rate
-
-    def current_source(self):
-        return self.source
-
-
-def _source(paired=PAIRED):
-    holder = {"mac": paired}
-    machine = pump_mod.AudioSourceMachine(audio_mac=lambda: holder["mac"])
-    pump = _SourcePump()
-    machine.bind(pump)
-    return machine, pump, holder
-
-
-def _dev(mac):
-    return pump_mod.bluealsa_capture_device(mac)
-
-
-def _silent():
-    return _source()
-
-
-def _held():
-    m, p, h = _source()
-    m.handle(pump_mod.EV_TRANSPORT_ACTIVE, OTHER, 44100)
-    return m, p, h
-
-
-def _live():
-    m, p, h = _source()
-    m.handle(pump_mod.EV_TRANSPORT_ACTIVE, PAIRED, 44100)
-    return m, p, h
-
-
-SOURCE_SETUPS = {"silent": _silent, "held": _held, "live": _live}
-
-# (setup, event, mac, next state, expected pump source afterwards)
-SOURCE_ROWS = [
-    ("silent", pump_mod.EV_TRANSPORT_ACTIVE, PAIRED, pump_mod.SOURCE_LIVE, _dev(PAIRED)),
-    ("silent", pump_mod.EV_TRANSPORT_ACTIVE, OTHER, pump_mod.SOURCE_HELD, None),
-    ("held", pump_mod.EV_ADOPT, OTHER, pump_mod.SOURCE_HELD, None),
-    ("held", pump_mod.EV_TRANSPORT_IDLE, OTHER, pump_mod.SOURCE_SILENT, None),
-    ("held", pump_mod.EV_TRANSPORT_REMOVED, OTHER, pump_mod.SOURCE_SILENT, None),
-    ("held", pump_mod.EV_TRANSPORT_ACTIVE, PAIRED, pump_mod.SOURCE_LIVE, _dev(PAIRED)),
-    ("live", pump_mod.EV_TRANSPORT_IDLE, PAIRED, pump_mod.SOURCE_SILENT, None),
-    ("live", pump_mod.EV_TRANSPORT_REMOVED, PAIRED, pump_mod.SOURCE_SILENT, None),
-    ("live", pump_mod.EV_TRANSPORT_ACTIVE, OTHER, pump_mod.SOURCE_LIVE, _dev(PAIRED)),
-    # Its transport is still up until the forgotten device is removed.
-    ("live", pump_mod.EV_FORGET, None, pump_mod.SOURCE_HELD, None),
-    ("live", pump_mod.EV_PUMP_STOP, None, pump_mod.SOURCE_OFF, _dev(PAIRED)),
-    ("silent", pump_mod.EV_PUMP_STOP, None, pump_mod.SOURCE_OFF, None),
-]
-
-
-@pytest.mark.parametrize("setup,event,mac,next_state,source", SOURCE_ROWS,
-                         ids=[f"{r[0]}-{r[1]}-{i}" for i, r in enumerate(SOURCE_ROWS)])
-def test_source_row(setup, event, mac, next_state, source):
-    m, pump, _ = SOURCE_SETUPS[setup]()
-    m.handle(event, mac)
-    assert m.state == next_state
-    assert pump.source == source
-
-
-class TestAudioSourceMachine:
-    def test_off_until_the_pump_is_bound(self):
-        m = pump_mod.AudioSourceMachine(audio_mac=lambda: PAIRED)
-        assert m.state == pump_mod.SOURCE_OFF
-        m.handle(pump_mod.EV_TRANSPORT_ACTIVE, PAIRED, 44100)
-        assert m.state == pump_mod.SOURCE_OFF
-
-    def test_held_zero_fills_while_its_transport_is_active(self):
-        m, pump, _ = _held()
-        assert pump.sets == []
-        assert m.held_mac == OTHER
-
-    def test_adopt_releases_the_hold_at_once_with_the_transport_rate(self):
-        m, pump, holder = _source(paired=None)
-        m.handle(pump_mod.EV_TRANSPORT_ACTIVE, OTHER, 48000)
-        holder["mac"] = OTHER
-        m.handle(pump_mod.EV_ADOPT, OTHER)
-        assert m.state == pump_mod.SOURCE_LIVE
-        assert pump.sets == [(_dev(OTHER), 48000)]
-        assert m.held_mac is None
-
-    def test_adopt_switches_from_the_old_paired_device(self):
-        m, pump, holder = _live()
-        m.handle(pump_mod.EV_TRANSPORT_ACTIVE, OTHER, 48000)
-        holder["mac"] = OTHER
-        m.handle(pump_mod.EV_ADOPT, OTHER)
-        assert pump.source == _dev(OTHER)
-        m.handle(pump_mod.EV_TRANSPORT_REMOVED, PAIRED)
-        assert m.state == pump_mod.SOURCE_LIVE and pump.source == _dev(OTHER)
-
-    def test_re_attach_when_the_pump_lost_its_source(self):
-        m, pump, _ = _live()
-        pump.source = None                      # cleared behind the machine's back
-        m.handle(pump_mod.EV_TRANSPORT_ACTIVE, PAIRED)
-        assert pump.source == _dev(PAIRED)
-        assert len(pump.sets) == 2
-
-    def test_no_re_arm_while_already_feeding_from_the_paired_device(self):
-        m, pump, _ = _live()
-        m.handle(pump_mod.EV_TRANSPORT_ACTIVE, PAIRED)
-        assert len(pump.sets) == 1
-
-    def test_live_falls_back_to_held_when_another_transport_is_still_up(self):
-        m, pump, _ = _live()
-        m.handle(pump_mod.EV_TRANSPORT_ACTIVE, OTHER)
-        m.handle(pump_mod.EV_TRANSPORT_IDLE, PAIRED)
-        assert m.state == pump_mod.SOURCE_HELD and m.held_mac == OTHER
-
-    def test_another_transport_going_idle_leaves_live_alone(self):
-        m, pump, _ = _live()
-        m.handle(pump_mod.EV_TRANSPORT_ACTIVE, OTHER)
-        m.handle(pump_mod.EV_TRANSPORT_IDLE, OTHER)
-        assert m.state == pump_mod.SOURCE_LIVE and pump.source == _dev(PAIRED)
-
-    def test_forget_leaves_the_old_transport_held(self):
-        m, pump, holder = _live()
-        holder["mac"] = None
-        m.handle(pump_mod.EV_FORGET)
-        assert m.state == pump_mod.SOURCE_HELD and pump.source is None
-
+class TestCurrentSource:
     def test_current_source_reports_what_was_set(self):
         pump, _, _ = _make_pump()
         assert pump.current_source() is None
-        pump.set_active_source(_dev(PAIRED))
-        assert pump.current_source() == _dev(PAIRED)
+        pump.set_active_source(DEV_A)
+        assert pump.current_source() == DEV_A

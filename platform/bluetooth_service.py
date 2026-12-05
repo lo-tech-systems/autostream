@@ -20,8 +20,8 @@ one job: ``bluetooth_window.py`` the pairing window machine,
 accept/refuse policy, ``bluetooth_adapter_mode.py`` the adapter's
 discoverable/pairable writes, ``bluetooth_commands.py`` the BlueZ work queue
 and the multi-step BlueZ ops, ``bluetooth_bluez.py`` the one place that
-talks to BlueZ, ``bluetooth_pump.py`` the loopback feeder and its audio
-source machine,
+talks to BlueZ, ``bluetooth_pump.py`` the loopback feeder,
+``bluetooth_source.py`` which transport it copies from,
 ``bluetooth_socket.py`` the control socket, and ``bluetooth_protocol.py`` its
 wire contract. Every sibling module is
 deployed flat beside this one (matching wifi_*.py); none of them import
@@ -58,6 +58,7 @@ import bluetooth_loop as loop_mod
 import bluetooth_protocol as proto_mod
 import bluetooth_pump as pump_mod
 import bluetooth_socket as socket_mod
+import bluetooth_source as source_mod
 import bluetooth_window as window_mod
 
 logger = logging.getLogger(__name__)
@@ -419,7 +420,7 @@ class BluetoothStateMachine:
             run=ops.apply_adapter_writes, hostname=hostname,
             always_discoverable=lambda: self._always_discoverable,
         )
-        self.source = pump_mod.AudioSourceMachine(audio_mac=self.devices.audio_mac)
+        self.source = source_mod.AudioSourceMachine(audio_mac=self.devices.audio_mac)
         self._actions = {
             window_mod.ACT_ADAPTER_OPEN: self.adapter_mode.open_window,
             window_mod.ACT_ADAPTER_CLOSE: self.adapter_mode.close_window,
@@ -659,7 +660,7 @@ class BluetoothStateMachine:
         self._ops.start_remove_devices(macs, done)
 
     def _act_source_adopt(self, mac: str) -> None:
-        self.source.handle(pump_mod.EV_ADOPT, mac)
+        self.source.handle(source_mod.EV_ADOPT, mac)
 
     def on_adopt_result(self, mac: str, success: bool, error: Optional[str] = None) -> None:
         self._assert_on_loop()
@@ -771,7 +772,7 @@ class BluetoothStateMachine:
         self._paired_at = None
         self._set_link(LINK_DISCONNECTED)
         self._persist()
-        self.source.handle(pump_mod.EV_FORGET)
+        self.source.handle(source_mod.EV_FORGET)
         self._ops.remove_device(
             mac, lambda e: logger.warning(
                 "forget: failed to remove device %s from BlueZ: %s", mac, e))
@@ -795,7 +796,7 @@ class BluetoothStateMachine:
             return
         if not connected:
             # The transport goes with the link; do not wait for its signal.
-            self.source.handle(pump_mod.EV_TRANSPORT_IDLE, mac)
+            self.source.handle(source_mod.EV_TRANSPORT_IDLE, mac)
 
     def on_transport(self, mac: Optional[str], state: str, rate: Optional[int] = None) -> None:
         """One transport's state for *mac*: active, idle or removed."""
@@ -828,7 +829,7 @@ class BluetoothStateMachine:
             "adapter_present": adapter_present,
             "paired": paired,
             "link": self._link_state,
-            "streaming": self.source.state == pump_mod.SOURCE_LIVE,
+            "streaming": self.source.state == source_mod.SOURCE_LIVE,
             "scanning": self.window.is_active(),
             "buffer_ms": self._buffer_ms,
             "adapter_kind": self._ops.adapter_kind if adapter_present else None,
@@ -840,9 +841,9 @@ class BluetoothStateMachine:
 
 
 _TRANSPORT_EVENTS = {
-    bluez_mod.TRANSPORT_ACTIVE: pump_mod.EV_TRANSPORT_ACTIVE,
-    bluez_mod.TRANSPORT_IDLE: pump_mod.EV_TRANSPORT_IDLE,
-    bluez_mod.TRANSPORT_REMOVED: pump_mod.EV_TRANSPORT_REMOVED,
+    bluez_mod.TRANSPORT_ACTIVE: source_mod.EV_TRANSPORT_ACTIVE,
+    bluez_mod.TRANSPORT_IDLE: source_mod.EV_TRANSPORT_IDLE,
+    bluez_mod.TRANSPORT_REMOVED: source_mod.EV_TRANSPORT_REMOVED,
 }
 
 
@@ -1284,7 +1285,7 @@ class BluetoothService:
         if self.pump is not None:
             self.pump.stop()
         if self.state_machine is not None:
-            self.state_machine.source.handle(pump_mod.EV_PUMP_STOP)
+            self.state_machine.source.handle(source_mod.EV_PUMP_STOP)
         if self._glib_loop is not None:
             self._glib_loop.quit()
 
