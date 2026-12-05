@@ -29,14 +29,17 @@
 
 struct RecorderItem
 {
-    enum class Kind : uint8_t { Block };
+    enum class Kind : uint8_t { Block, CaptureStarted, CaptureStopped };
 
-    Kind     kind            = Kind::Block;
-    bool     above_threshold = false;   // Block
-    uint8_t  input           = 0;       // 1-based input index
-    uint32_t frames          = 0;       // Block
-    uint64_t seq             = 0;       // order stamp, shared by all inputs
-    uint64_t sample_pos      = 0;       // Block: float ring position of its first sample
+    Kind     kind                = Kind::Block;
+    bool     above_threshold     = false;   // Block
+    bool     immediate_interrupt = false;   // CaptureStarted
+    uint8_t  input               = 0;       // 1-based input index
+    uint32_t frames              = 0;       // Block
+    uint32_t epoch               = 0;       // CaptureStarted: the input's stop count when posted
+    uint64_t seq                 = 0;       // order stamp, shared by all inputs
+    uint64_t sample_pos          = 0;       // Block: float ring position of its first sample
+    double   posted              = 0.0;     // edges: monotonic seconds when posted
 };
 
 class RecorderQueue
@@ -84,6 +87,22 @@ public:
         }
         _sample_writer.store(false, std::memory_order_release);
         return ok;
+    }
+
+    // Queues one edge (any kind but Block) behind everything this input has
+    // already queued. Never blocks. False when the input's ring is full or
+    // the index is out of range.
+    bool push_edge(int input, RecorderItem item)
+    {
+        if (input < 1 || input > kInputs || item.kind == RecorderItem::Kind::Block)
+            return false;
+        SpscRing<RecorderItem>& items = _items[input - 1];
+        if (items.write_available() == 0)
+            return false;
+        item.input = static_cast<uint8_t>(input);
+        item.seq   = _seq.fetch_add(1, std::memory_order_relaxed);
+        items.write(&item, 1);
+        return true;
     }
 
     // ── Consumer: the recorder worker only ─────────────────────────────────

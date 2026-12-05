@@ -483,6 +483,18 @@ void RepeatRecorder::submit_block(int input_index, const float* interleaved, int
     _cv.notify_one();
 }
 
+bool RepeatRecorder::post_edge(int input_index, RecorderItem item)
+{
+    item.posted = get_monotonic_time();
+    if (!_queue.push_edge(input_index, item))
+    {
+        _edges_dropped.fetch_add(1, std::memory_order_relaxed);
+        return false;
+    }
+    _cv.notify_one();
+    return true;
+}
+
 void RepeatRecorder::worker_thread_func()
 {
     // Per-thread niceness: yields to the audio path, OwnTone, and
@@ -528,24 +540,42 @@ void RepeatRecorder::worker_thread_func()
         if (_pending_start_requested.exchange(false, std::memory_order_acq_rel))
             _owner.perform_pending_start();
 
+        // Everything queued, in stamp order. Each input's edges are ordered
+        // exactly against its own blocks, so a stop is applied after every
+        // block that input produced before it.
         RecorderItem item;
         while (_queue.pop(item, scratch))
         {
+            if (item.kind != RecorderItem::Kind::Block)
+            {
+                double waited = get_monotonic_time() - item.posted;
+                uint64_t us = waited > 0.0 ? static_cast<uint64_t>(waited * 1e6) : 0;
+                if (us > _edge_latency_max_us.load(std::memory_order_relaxed))
+                    _edge_latency_max_us.store(us, std::memory_order_relaxed);
+            }
+
             switch (item.kind)
             {
                 case RecorderItem::Kind::Block:
-                    _owner.process_recorder_samples(scratch.data(),
+                    _owner.process_recorder_samples(item.input, scratch.data(),
                                                      static_cast<int>(item.frames),
                                                      item.above_threshold);
                     break;
+                case RecorderItem::Kind::CaptureStarted:
+                    _owner.handle_capture_started(item.input, item.immediate_interrupt,
+                                                  item.epoch);
+                    break;
+                case RecorderItem::Kind::CaptureStopped:
+                    _owner.handle_capture_stopped(item.input);
+                    break;
             }
-        }
 
-        // The ring is now empty (or was already) -- wake anyone in
-        // wait_for_drain() so notify_capture_stopped()'s bounded drain wait
-        // does not have to sit out its full timeout when the drain actually
-        // finishes promptly.
-        _drain_cv.notify_all();
+            // A start just applied may have asked for a session start; do it
+            // now, so the blocks queued behind the edge find the encoder.
+            if (item.kind != RecorderItem::Kind::Block
+                && _pending_start_requested.exchange(false, std::memory_order_acq_rel))
+                _owner.perform_pending_start();
+        }
 
         if (_stop_requested.load(std::memory_order_relaxed))
         {
@@ -1067,6 +1097,13 @@ bool RepeatController::recording_wanted(int input_index) const
     if (!_enabled_fast.load(std::memory_order_relaxed))
         return false;
 
+    // A capture start from this input is queued and not yet applied: admit
+    // its blocks, which are queued behind it, so the head of the recording
+    // is kept. Read on the posting thread itself, so it is always current.
+    if (input_index >= 1 && input_index <= RecorderQueue::kInputs
+        && _start_edges_pending[input_index - 1].load(std::memory_order_relaxed) > 0)
+        return true;
+
     // Pending is admitted alongside Recording -- audio arriving while
     // the recorder worker is still doing the deferred meminfo read/encoder
     // construction (RepeatController::perform_pending_start()) is buffered
@@ -1102,11 +1139,34 @@ bool RepeatController::recording_wanted(int input_index) const
 
 void RepeatController::notify_capture_started(int input_index, bool immediate_interrupt)
 {
-    // This runs on the audio process thread (InputChannel::
-    // process_thread_func, autostream_monitor_io.cpp), so everything below
-    // must stay cheap -- no /proc reads, no encoder construction. The heavy
-    // lifting is deferred to perform_pending_start(), run by
-    // RepeatRecorder's own (niced +10) worker thread.
+    // The audio process thread: queue the edge, never take the lock.
+    if (input_index < 1 || input_index > RecorderQueue::kInputs)
+        return;
+    std::atomic<int>& pending = _start_edges_pending[input_index - 1];
+    pending.fetch_add(1, std::memory_order_relaxed);
+
+    RecorderItem item;
+    item.kind                = RecorderItem::Kind::CaptureStarted;
+    item.immediate_interrupt = immediate_interrupt;
+    item.epoch               = _input_epoch[input_index - 1].load(std::memory_order_relaxed);
+    if (!_recorder.post_edge(input_index, item))
+        pending.fetch_sub(1, std::memory_order_relaxed);
+}
+
+void RepeatController::notify_capture_stopped(int input_index)
+{
+    // The audio process thread: queue the edge, never take the lock.
+    RecorderItem item;
+    item.kind = RecorderItem::Kind::CaptureStopped;
+    _recorder.post_edge(input_index, item);
+}
+
+void RepeatController::handle_capture_started(int input_index, bool immediate_interrupt,
+                                              uint32_t epoch)
+{
+    // The recorder worker (niced +10), applying a queued edge; see
+    // notify_capture_started(). The heavy lifting is still deferred to
+    // perform_pending_start(), which the worker runs straight after this.
     //
     // Live-interrupt trigger. A should_capture edge on ANY input while
     // REPLAYING/FADING_OUT -- the origin input resuming, or the other input
@@ -1131,7 +1191,20 @@ void RepeatController::notify_capture_started(int input_index, bool immediate_in
     // decide_repeat_transition()'s CaptureStarted cells; see the matrix
     // comment above handle_event_locked(). This wrapper is purely lock +
     // dispatch, matching the "thin wrapper" shape the whole class uses.
-    std::lock_guard<std::mutex> lock(_repeat_mutex);
+    {
+        std::lock_guard<std::mutex> lock(_repeat_mutex);
+        if (input_index >= 1 && input_index <= RecorderQueue::kInputs
+            && epoch == _input_epoch[input_index - 1].load(std::memory_order_relaxed))
+            apply_capture_started_locked(input_index, immediate_interrupt);
+    }
+    // Only now: the state already admits this input's blocks if the edge
+    // started a session, so admission never lapses in between.
+    if (input_index >= 1 && input_index <= RecorderQueue::kInputs)
+        _start_edges_pending[input_index - 1].fetch_sub(1, std::memory_order_relaxed);
+}
+
+void RepeatController::apply_capture_started_locked(int input_index, bool immediate_interrupt)
+{
 
     // Arena-ready kick bookkeeping: updated unconditionally,
     // regardless of _state/_enabled_cfg -- cheap (two plain field writes
@@ -1838,9 +1911,12 @@ void RepeatController::extend_arena_step()
 }
 
 
-void RepeatController::notify_capture_stopped(int input_index)
+void RepeatController::handle_capture_stopped(int input_index)
 {
-    std::unique_lock<std::mutex> lock(_repeat_mutex);
+    // The recorder worker, applying a queued edge. Every block this input
+    // queued before the stop has already been handled (same ring, earlier
+    // stamp), so the recording is complete: finalise at once.
+    std::lock_guard<std::mutex> lock(_repeat_mutex);
 
     // Arena-ready kick bookkeeping: cleared unconditionally
     // for THIS input, before the origin-input early-return below -- capture
@@ -1873,44 +1949,6 @@ void RepeatController::notify_capture_stopped(int input_index)
 
     if (_state != RepeatState::Recording)
         return;
-
-    // Give the recorder worker a bounded chance to drain whatever is
-    // still sitting in its SPSC ring before finalizing -- otherwise a
-    // handful of trailing blocks that already passed recording_wanted()'s
-    // gate (i.e. were legitimately part of this session) could be silently
-    // lost the instant _state stops being Recording (process_recorder_
-    // samples() drops any block it drains once that is true). Lock order:
-    // release _repeat_mutex for the wait itself, since the worker thread
-    // needs to acquire it once per drained block
-    // (process_recorder_samples()) to make any progress at all -- waiting
-    // here while still holding it would deadlock the worker against this
-    // very call.
-    lock.unlock();
-    bool drained = _recorder.wait_for_drain(std::chrono::milliseconds(kDrainTimeoutMs));
-    lock.lock();
-
-    // Re-validate: something else could have ended this session while the
-    // lock was released (e.g. a racing disable/stop_input on the same
-    // instant -- vanishingly unlikely in practice since this all happens on
-    // the audio thread's own should_capture edge, but cheap to guard).
-    if (_state != RepeatState::Recording || _origin_input != input_index)
-        return;
-
-    if (!drained)
-    {
-        uint64_t still_queued = _recorder.queued_frames();
-        if (still_queued > 0)
-        {
-            // Folded into the SAME counter submit_block() uses for ring-full
-            // drops, so status.recording.dropped_frames stays an honest
-            // total regardless of which path lost the audio.
-            _recorder.add_dropped_frames(still_queued);
-            LOG_WARN("[repeat] notify_capture_stopped (input %d): drain timed out after "
-                     "%dms; %llu queued frame(s) counted as dropped",
-                     input_index, kDrainTimeoutMs,
-                     static_cast<unsigned long long>(still_queued));
-        }
-    }
 
     // Flush any residual buffered output (MP2's internal frame accumulator).
     if (_encoder)
@@ -2112,7 +2150,12 @@ void RepeatController::notify_input_stopped(int input_index)
     // No pre-lock chunk-storage local any more: InputStopped's cells all
     // discard (arena persists), never teardown -- see discard_recording_
     // locked()'s own comment for why that no longer frees anything.
-    std::unique_lock<std::mutex> lock(_repeat_mutex);
+    std::lock_guard<std::mutex> lock(_repeat_mutex);
+
+    // A capture start this input queued before now is stale: the worker
+    // ignores it rather than begin a session on an input being stopped.
+    if (input_index >= 1 && input_index <= RecorderQueue::kInputs)
+        _input_epoch[input_index - 1].fetch_add(1, std::memory_order_relaxed);
 
     if (_origin_input != input_index)
         return;
@@ -2132,48 +2175,10 @@ void RepeatController::notify_input_stopped(int input_index)
     // The state-decision logic below (Replaying/FadingOut -> abort + pending
     // Discard; Recording/Idle/Hold/Pending -> discard_recording_locked())
     // lives in decide_repeat_transition()'s InputStopped cells -- see the matrix
-    // comment above handle_event_locked(). This wrapper still owns the
-    // drain-wait choreography and the re-validation discipline exactly
-    // where they were.
-    if (_state == RepeatState::Replaying || _state == RepeatState::FadingOut)
-    {
-        handle_event_locked(RepeatEvent::InputStopped);
-    }
-    else if (_state == RepeatState::Recording)
-    {
-        // This branch gives the recorder worker a BOUNDED chance
-        // (wait_for_drain()) to hand its still-queued ring blocks to
-        // process_recorder_samples() before the encoder is torn down, the
-        // same courtesy notify_capture_stopped()'s Recording path (above)
-        // gives it -- otherwise process_recorder_samples()'s own
-        // re-validation (`_state != Recording || !_encoder`) would silently
-        // drop that trailing audio the instant _encoder is reset here. A
-        // stop_input on the origin input mid-recording (exactly the
-        // reload-teardown case this function exists for) gets the same
-        // treatment: the recording is still discarded either way, but only
-        // after giving the worker a last bounded chance to finish encoding
-        // blocks that already passed recording_wanted()'s gate before they
-        // are thrown away anyway.
-        //
-        // Lock order note (same as notify_capture_stopped()): release
-        // _repeat_mutex for the wait itself -- the worker thread needs to
-        // acquire it once per drained block (process_recorder_samples()) to
-        // make any progress, so waiting here while still holding it would
-        // deadlock the worker against this very call.
-        lock.unlock();
-        _recorder.wait_for_drain(std::chrono::milliseconds(kDrainTimeoutMs));
-        lock.lock();
-
-        // Re-validate: something else (a racing notify_capture_stopped()/
-        // set_enabled(false)/another notify_input_stopped()) could have ended
-        // this session while the lock was released.
-        if (_origin_input == input_index && _state == RepeatState::Recording)
-            handle_event_locked(RepeatEvent::InputStopped);
-    }
-    else
-    {
-        handle_event_locked(RepeatEvent::InputStopped);
-    }
+    // comment above handle_event_locked(). The recording is discarded
+    // either way, so blocks still queued for it do not matter: no drain
+    // wait (the worker drops them, the state no longer taking them).
+    handle_event_locked(RepeatEvent::InputStopped);
     _armed = false;
 }
 
@@ -2312,11 +2317,30 @@ void RepeatController::encode_and_append_locked(const float* interleaved, int fr
     _tail_marker.on_block_committed(above_threshold, block_seconds, _buffer.total_bytes());
 }
 
-void RepeatController::process_recorder_samples(const float* interleaved, int frames, bool above_threshold)
+int RepeatController::block_input_locked() const
+{
+    if (!_enabled_cfg)
+        return 0;
+    if (_state == RepeatState::Recording || _state == RepeatState::Pending)
+        return _origin_input;
+    if ((_state == RepeatState::Replaying || _state == RepeatState::FadingOut)
+        && (_pending_action == PendingAction::InterruptProbation
+            || _pending_action == PendingAction::LiveInterrupt))
+        return _pending_interrupt_input;
+    return 0;
+}
+
+void RepeatController::process_recorder_samples(int input_index, const float* interleaved,
+                                                int frames, bool above_threshold)
 {
     // lock_guard (not unique_lock): encode_and_append_locked() never unlocks
     // any more -- see its own comment.
     std::lock_guard<std::mutex> lock(_repeat_mutex);
+
+    // Admitted while a start edge was queued, or while the origin changed,
+    // but not this state's input.
+    if (input_index != block_input_locked())
+        return;
 
     // Pre-roll during probation, the takeover crossfade, or a still-pending
     // admission: recording_wanted() already admits these blocks for the

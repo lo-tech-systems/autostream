@@ -1171,55 +1171,21 @@ public:
         _cv.notify_one();
     }
 
-    // Waits up to `timeout` for the SPSC ring to fully drain (i.e. the
-    // worker thread has consumed every block submitted so far), returning
-    // true if it drained within the timeout and false otherwise. Called by
-    // RepeatController::notify_capture_stopped() WITHOUT _repeat_mutex held
-    // (lock order: the worker thread's own drain loop takes _repeat_mutex
-    // per block via RepeatController::process_recorder_samples(), so
-    // waiting here while holding _repeat_mutex would deadlock the worker
-    // against itself via the caller). Uses a DEDICATED condition variable
-    // (_drain_cv), not the worker's own _cv, so a notify here can never
-    // steal a wakeup the worker thread's own wait loop was waiting for (or
-    // vice versa) -- the worker explicitly notifies _drain_cv only when its
-    // drain loop actually empties the ring (worker_thread_func()). Checking
-    // the ring position atomics directly (not a stored "drained" flag)
-    // means a notify racing just before this function starts waiting is
-    // never a lost wakeup -- the predicate is re-evaluated the instant the
-    // wait begins.
-    bool wait_for_drain(std::chrono::milliseconds timeout)
-    {
-        auto ring_empty = [this]()
-        {
-            return _queue.empty();
-        };
-        if (ring_empty())
-            return true;
-        std::unique_lock<std::mutex> lk(_cv_mutex);
-        return _drain_cv.wait_for(lk, timeout, ring_empty);
-    }
+    // Queues a capture edge from input `input_index`'s process thread, in
+    // order behind that input's blocks; the worker applies it under
+    // _repeat_mutex (RepeatController::handle_capture_started() /
+    // handle_capture_stopped()). Never blocks. False, counted in
+    // edges_dropped(), when the input's item ring is full: the worker has
+    // then been stalled for seconds.
+    bool post_edge(int input_index, RecorderItem item);
 
-    // Best-effort count of audio frames still queued in the sample ring
-    // (submitted but not yet drained by the worker), used to fold into the
-    // dropped-frames counter when wait_for_drain() times out rather than
-    // silently losing that tail. Exact regardless of block-size variation
-    // (derived from the sample-domain ring position delta, not a per-block
-    // frame sum). Never OVER-reports: the worker's own consumption only
-    // ever moves the ring's read position forward, so a concurrent drain can
-    // only shrink this value between the read here and the caller acting on it.
-    uint64_t queued_frames() const
-    {
-        return _queue.queued_frames();
-    }
+    uint64_t edges_dropped() const { return _edges_dropped.load(std::memory_order_relaxed); }
 
-    // Folds a drain-timeout's worth of still-queued frames into the
-    // same counter submit_block() itself uses for ring-full drops, so
-    // status.recording.dropped_frames stays an honest total regardless of
-    // which path lost the audio.
-    void add_dropped_frames(uint64_t n)
+    // The longest wait between an edge being posted and the worker applying
+    // it, in microseconds, since the daemon started.
+    uint64_t edge_latency_max_us() const
     {
-        if (n > 0)
-            _dropped_frames.fetch_add(n, std::memory_order_relaxed);
+        return _edge_latency_max_us.load(std::memory_order_relaxed);
     }
 
 private:
@@ -1250,11 +1216,6 @@ private:
     std::thread             _worker_thread;
     std::mutex               _cv_mutex;
     std::condition_variable  _cv;
-    // Separate from _cv (see wait_for_drain()'s comment) so a drain
-    // waiter and the worker's own idle wait never steal each other's
-    // notifications; shares _cv_mutex since neither wait needs an
-    // independent mutex.
-    std::condition_variable  _drain_cv;
 
     std::atomic<bool> _running{false};
     std::atomic<bool> _stop_requested{false};
@@ -1268,6 +1229,8 @@ private:
     std::atomic<bool> _pending_start_requested{false};
 
     std::atomic<uint64_t> _dropped_frames{0};   // updated by the audio thread
+    std::atomic<uint64_t> _edges_dropped{0};    // updated by the audio threads
+    std::atomic<uint64_t> _edge_latency_max_us{0};   // written by the worker only
 };
 
 
@@ -1956,8 +1919,8 @@ struct RepeatDecision
 // │ state      │ CaptureStopped (input_index; wrapper already matched origin)│
 // ├────────────┼────────────────────────────────────────────────────────────┤
 // │ Idle       │ NoOp                                                        │
-// │ Recording  │ Apply: state->Hold (wrapper does the drain wait +           │
-// │            │   flush/trim/encoder-teardown around this call, unchanged) │
+// │ Recording  │ Apply: state->Hold (wrapper does the flush/trim/encoder-    │
+// │            │   teardown around this call)                                │
 // │ Hold       │ NoOp                                                        │
 // │ Replaying  │ NoOp                                                        │
 // │ FadingOut  │ NoOp                                                        │
@@ -2006,8 +1969,8 @@ struct RepeatDecision
 // │ Idle       │ Apply: FreeRecording (matches discard_recording_locked()'s  │
 // │ Hold       │   own no-op-if-already-idle semantics)                      │
 // │ Pending    │ Apply: FreeRecording                                        │
-// │ Recording  │ Apply: FreeRecording (wrapper does the bounded drain wait   │
-// │            │   before calling this, unchanged)                           │
+// │ Recording  │ Apply: FreeRecording (blocks still queued for it are        │
+// │            │   dropped by the worker)                                    │
 // │ Replaying  │ Apply: pending->Discard, RequestAbort (never restorable --  │
 // │ FadingOut  │   _pending_interrupt_restorable deliberately left untouched)│
 // └────────────┴────────────────────────────────────────────────────────────┘
@@ -2693,8 +2656,22 @@ public:
     // goes on to use: kImmediateInterruptSustainSeconds for a line-level
     // input, kInterruptSustainSeconds for a turntable-level one (both
     // autostream_repeat_buffer.h).
+    //
+    // Both only queue the edge (RepeatRecorder::post_edge()), so they never
+    // take _repeat_mutex on the audio thread; the recorder worker applies
+    // them, in order with the input's own blocks, through the two handlers
+    // below. While a start is queued, recording_wanted() already admits the
+    // input's blocks (_start_edges_pending), so the head of the recording is
+    // not lost; blocks that turn out not to belong to a session are dropped
+    // by process_recorder_samples().
     void notify_capture_started(int input_index, bool immediate_interrupt);
     void notify_capture_stopped(int input_index);
+
+    // The recorder worker's side of the two edges above; take _repeat_mutex.
+    // A start posted before the input was last stopped (notify_input_
+    // stopped()) is ignored: `epoch` no longer matches.
+    void handle_capture_started(int input_index, bool immediate_interrupt, uint32_t epoch);
+    void handle_capture_stopped(int input_index);
 
     // Feeds RepeatController's interrupt-probation gate, one call per
     // processed audio block, from InputChannel::process_thread_func() --
@@ -2722,8 +2699,11 @@ public:
     // active replay unconditionally, no fade.
     void notify_input_stopped(int input_index);
 
-    // Called by RepeatRecorder's worker thread for each drained block.
-    void process_recorder_samples(const float* interleaved, int frames, bool above_threshold);
+    // Called by RepeatRecorder's worker thread for each drained block. A
+    // block from an input other than the one the current state records
+    // (block_input_locked()) is dropped.
+    void process_recorder_samples(int input_index, const float* interleaved, int frames,
+                                  bool above_threshold);
 
     // Whether replay is currently serving as the source of truth for
     // input_index's track-ID/snapshot data -- true while REPLAYING
@@ -2777,6 +2757,22 @@ private:
     friend class ReplayEngine;
     friend class RepeatRecorder;   // calls perform_pending_start()
 
+    // The input whose blocks the current state takes, 0 for none: the same
+    // test as recording_wanted(), on the locked fields. Caller holds
+    // _repeat_mutex.
+    int block_input_locked() const;
+
+    // handle_capture_started()'s body, the edge applied. Caller holds
+    // _repeat_mutex.
+    void apply_capture_started_locked(int input_index, bool immediate_interrupt);
+
+    // Per input (index - 1): capture-start edges queued and not yet applied
+    // (recording_wanted() admits the input's blocks while non-zero), and how
+    // many times the input has been stopped (a queued start carries the
+    // value it saw; handle_capture_started() ignores a stale one).
+    std::atomic<int>      _start_edges_pending[RecorderQueue::kInputs] = {};
+    std::atomic<uint32_t> _input_epoch[RecorderQueue::kInputs]         = {};
+
     // Single mutation choke points: every direct write to the
     // _state/_state_fast pair or the _origin_input/_origin_input_fast pair
     // funnels through exactly one of these two, so the atomic-mirror
@@ -2804,9 +2800,8 @@ private:
     // LOG_INFO/LOG_DEBUG the original branch used to print (see
     // RepeatLogTag). Does NOT touch _armed (no fast mirror; the six
     // wrappers still write it directly, exactly where they do today) and
-    // does NOT do the drain-wait / unlock-relock choreography --
-    // callers keep doing that exactly where they do today, calling this
-    // only once a decision is ready to commit. void return: discard_
+    // does NOT unlock: callers call this only once a decision is ready
+    // to commit. void return: discard_
     // recording_locked() frees nothing (the arena persists), so unlike the
     // pre-arena design there is no deque of freed chunks for a caller to
     // keep alive past the lock release. See the state x event matrix
@@ -2946,11 +2941,6 @@ private:
     // fallback cut (measured trailing silence minus this pad). Same value,
     // same purpose either way -- never bite into the last audible moment.
     static constexpr double kSilenceTrimPadSeconds     = 1.0;
-    // Bounded drain wait in notify_capture_stopped() before finalizing;
-    // on timeout, whatever is still queued is counted into dropped_frames
-    // rather than silently lost.
-    static constexpr int    kDrainTimeoutMs            = 250;
-
     // Onset-gated recording: once OnsetGate confirms, the pre-roll
     // ring built up while onset was pending is drained into the normal
     // encode/append path a bounded number of blocks per

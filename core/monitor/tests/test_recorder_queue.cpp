@@ -125,6 +125,56 @@ static void test_bad_input_and_empty_block_refused()
     CHECK(q.empty(), "bad: nothing queued");
 }
 
+static RecorderItem edge(RecorderItem::Kind kind)
+{
+    RecorderItem e;
+    e.kind = kind;
+    return e;
+}
+
+// A stop posted right after an input's last block comes out after that
+// block; another input's start posted between two blocks comes out between
+// them.
+static void test_edges_are_ordered_against_blocks()
+{
+    RecorderQueue q(1024);
+    auto b0 = block_of(1, 0, 4);
+    auto b1 = block_of(1, 1, 4);
+    CHECK(q.push_block(1, b0.data(), 4, true), "edges: block 0");
+    RecorderItem start = edge(RecorderItem::Kind::CaptureStarted);
+    start.immediate_interrupt = true;
+    start.epoch = 7;
+    CHECK(q.push_edge(2, start), "edges: input 2 starts");
+    CHECK(q.push_block(1, b1.data(), 4, true), "edges: block 1");
+    CHECK(q.push_edge(1, edge(RecorderItem::Kind::CaptureStopped)), "edges: input 1 stops");
+
+    RecorderItem item;
+    std::vector<float> s;
+    CHECK(q.pop(item, s) && item.kind == RecorderItem::Kind::Block && item.input == 1,
+          "edges: block 0 first");
+    CHECK(q.pop(item, s) && item.kind == RecorderItem::Kind::CaptureStarted && item.input == 2,
+          "edges: then input 2's start");
+    CHECK(item.immediate_interrupt && item.epoch == 7, "edges: the start's fields kept");
+    CHECK(q.pop(item, s) && item.kind == RecorderItem::Kind::Block
+          && samples_are(s, 4, 100001.0f), "edges: then block 1, its own samples");
+    CHECK(q.pop(item, s) && item.kind == RecorderItem::Kind::CaptureStopped && item.input == 1,
+          "edges: the stop last");
+    CHECK(!q.pop(item, s), "edges: then empty");
+}
+
+static void test_edge_refusals()
+{
+    RecorderQueue q(64);
+    CHECK(!q.push_edge(1, edge(RecorderItem::Kind::Block)), "edge refusals: a Block is not an edge");
+    CHECK(!q.push_edge(0, edge(RecorderItem::Kind::CaptureStopped)), "edge refusals: input 0");
+    size_t accepted = 0;
+    for (size_t n = 0; n < RecorderQueue::kItemRingSize + 3; ++n)
+        accepted += q.push_edge(2, edge(RecorderItem::Kind::CaptureStopped)) ? 1 : 0;
+    CHECK(accepted == RecorderQueue::kItemRingSize, "edge refusals: a full ring refuses");
+    auto b = block_of(2, 0, 1);
+    CHECK(!q.push_block(2, b.data(), 1, false), "edge refusals: and so do its blocks");
+}
+
 // Three producers at once against one consumer. Every block taken must carry
 // its own samples (no block reads another's), and each input's blocks must
 // come out in its own order.
@@ -190,6 +240,8 @@ int main()
     test_inputs_interleave_in_push_order();
     test_a_full_ring_drops_the_block_whole();
     test_bad_input_and_empty_block_refused();
+    test_edges_are_ordered_against_blocks();
+    test_edge_refusals();
     test_three_producers_at_once();
 
     std::printf("%d tests, %d failed\n", g_tests, g_failed);
