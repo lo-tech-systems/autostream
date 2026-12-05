@@ -49,6 +49,7 @@ from dial_display_views import (
     BODY_NONE,
     BODY_MESSAGE_CARD,
     BODY_NOW_PLAYING,
+    BODY_PIN_CARD,
     BODY_SPEAKER_CARD,
     BODY_STATUS_CARD,
     SHAPE_CAPSULE,
@@ -63,13 +64,14 @@ from dial_display_views import (
     ListState,
     OutputViewState,
     OverlayState,
+    PinViewState,
     RepeatViewState,
     WarningView,
 )
 from dial_layout_metrics import LayoutMetrics
 from dial_touch_layout import eq_layout_for, idle_layout_for
 from dial_warning_page import ROLE_ACTION, ROLE_CLOSE, ROLE_NEXT, role_of
-from dial_touch_zones import Rect, TouchZone
+from dial_touch_zones import PIN_DELETE_KEY, PIN_KEY_ZONES, PIN_OK_KEY, Rect, TouchZone
 
 # The alert's see-through end, as a fraction of the solid red glass: the
 # same share of solid the band tiers' alert wash has at its low end.
@@ -299,6 +301,50 @@ def output_frame(state: OutputViewState, width: int, height: int, metrics: Layou
         body=Body(BODY_SPEAKER_CARD, title=state.name, label=state.output_name, armed=state.selected,
                   percent=state.level),
         buttons=buttons_for(specs, pressed),
+    )
+
+
+# The PIN keypad's faces as a share of a key's diameter: a digit, delete,
+# OK and the round X's cross.
+_PIN_DIGIT_FRACTION = 0.46
+_PIN_DELETE_FRACTION = 0.42
+_PIN_OK_FRACTION = 0.36
+_PIN_CROSS_FRACTION = 0.4
+_PIN_DELETE_GLYPH = "⌫"
+
+
+def _pin_face(key: str, d: int, lit: bool) -> ButtonFace:
+    """A keypad key's face: its digit, the erase-left sign, or "OK"."""
+    if key == PIN_DELETE_KEY:
+        return ButtonFace(text=_PIN_DELETE_GLYPH, size=round(d * _PIN_DELETE_FRACTION), lit=lit)
+    if key == PIN_OK_KEY:
+        return ButtonFace(text="OK", size=round(d * _PIN_OK_FRACTION), lit=lit)
+    return ButtonFace(text=key, size=round(d * _PIN_DIGIT_FRACTION), lit=lit)
+
+
+def pin_frame(view: PinViewState, width: int, height: int, metrics: LayoutMetrics, ground=None,
+              card_alpha: int = DEFAULT_LIST_LOOK.card_alpha) -> Frame:
+    """The PIN keypad: the list header's round X over a card down the left
+    holding the title, the instruction, the digit boxes and the status line,
+    and the three by four grid of round keys on the right. The digits and
+    delete fade (and take no press) while the keys are not live; OK is lit
+    only when it can be used. *ground* is the image behind it (the blurred,
+    dimmed artwork) or None for a plain chassis."""
+    keypad = bl.keypad_buttons(width, height, metrics)
+    d = bl.button_d(metrics)
+    specs = [ButtonSpec(Button(SHAPE_CIRCLE, keypad.close.rect,
+                               faces=(ButtonFace(glyph=GLYPH_CROSS, size=round(d * _PIN_CROSS_FRACTION)),)),
+                        TouchZone.PIN_CLOSE)]
+    for key, placed in keypad.keys:
+        lit = view.ok_live if key == PIN_OK_KEY else view.keys_live
+        specs.append(ButtonSpec(Button(SHAPE_CIRCLE, placed.rect, faces=(_pin_face(key, d, lit),)),
+                                PIN_KEY_ZONES[key]))
+    inert = {z for k, z in PIN_KEY_ZONES.items() if not (view.ok_live if k == PIN_OK_KEY else view.keys_live)}
+    return Frame(
+        background=BG_BASE if ground is not None else BG_CHASSIS,
+        body=Body(BODY_PIN_CARD, title=view.title, label=view.instruction, line=view.line, digits=view.digits,
+                  length=view.length, failed=view.failed, card_alpha=card_alpha if ground is not None else None),
+        buttons=buttons_for(specs, None if view.pressed in inert else view.pressed),
     )
 
 

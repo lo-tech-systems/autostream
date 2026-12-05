@@ -47,6 +47,7 @@ one concern:
      (dial_display_panel).
   8. Snapshot fold and effects (dial_display_fold).
   9. Warnings, idle and sleep (dial_display_idle).
+ 10. The PIN keypad: the screen and the purposes it serves (dial_display_pin).
 
 The constants and small helpers those modules share with this one live in
 dial_display_support.
@@ -82,6 +83,7 @@ from dial_display_state import (
     InfoValueState,
     ListScreenState,
     OutputDetailState,
+    PinScreenState,
     RestartingState,
     WarningScreenState,
 )
@@ -99,6 +101,7 @@ from dial_touch_surfaces import (
     SURFACE_REPEAT,
     SURFACE_REPEAT_REPLAY,
     SURFACE_RESTARTING,
+    SURFACE_PIN,
     SURFACE_SELECTOR,
 )
 from dial_touch_layout import TouchZone
@@ -120,6 +123,7 @@ from dial_display_fold import _SnapshotFoldMixin
 from dial_display_loop import _RepaintLoopMixin
 from dial_display_screens import _ScreenOpenersMixin
 from dial_display_idle import _IdleMixin
+from dial_display_pin import _PinKeypadMixin
 from dial_warnings import KIND_STATUS, WarningDescriptor
 
 # Names the manager's tests and tools read from this module, though its own
@@ -175,6 +179,10 @@ class ScreenPolicy:
     # compact tier's repeat screen — see touch_surface() and
     # self._repeat_layout_shown). None: this screen never has one.
     replay_surface: tuple[str, bool, bool, bool] | None = None
+    # A screen that only answers the one it opened over (the PIN keypad): its
+    # state is dropped as soon as another screen shows, and a close that its
+    # back_to screen refuses goes to main rather than leave it up.
+    transient: bool = False
 
 
 def _defers_sleep(screen: str, request: "str | None") -> bool:
@@ -260,7 +268,7 @@ class _Timer(NamedTuple):
 # ---------------------------------------------------------------------------
 
 class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFoldMixin,
-                  _RepaintLoopMixin, _ScreenOpenersMixin, _IdleMixin):
+                  _RepaintLoopMixin, _ScreenOpenersMixin, _IdleMixin, _PinKeypadMixin):
     # ---------------------------------------------------------------------------
     # 1. Construction
     #
@@ -310,6 +318,12 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
         #                                written under _lock: the repaint thread, the idle
         #                                tick, and the HTTP thread (update_config). The
         #                                touch entries and touch_surface() read them plain.
+        #   _pin                         the keypad's state: like the state attributes
+        #                                above, except that its taps on the touch thread
+        #                                replace it whole (see dial_display_pin).
+        #   _pin_request, _pin_dismissed requests: plain writes from the touch thread and
+        #                                the fold; the opener consumes _pin_request.
+        #   _pin_shown                   repaint thread only.
         #   _controls, _repeat_line      collaborators; their modules' tables say who
         #                                writes what.
         #   _get_info_rows               set once at startup by set_info_provider().
@@ -472,6 +486,13 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
         # made that the repaint thread has not yet folded in.
         self._warnings_page: "WarningsPageState | None" = None
         self._warnings_next = False
+        # The PIN keypad's state while it is up; the (purpose, screens it may
+        # open over) it was last asked for; the speaker request this view's X
+        # turned away (its token); and what its last paint showed, for its timer.
+        self._pin: "PinScreenState | None" = None
+        self._pin_request: "tuple[str, tuple[str, ...]] | None" = None
+        self._pin_dismissed: "float | None" = None
+        self._pin_shown = None
         # The (zone, index) pressed on whichever screen shows: one channel for
         # every screen, resolved at compose time against that screen's geometry.
         # index is meaningful only for LIST_ROW.
@@ -502,6 +523,7 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
             _Timer("due_status", _no_deadline, self._request_due_status),
             _Timer("reveal", self._reveal_deadline, self._reveal_fire),
             _Timer("list_scroll", self._list_scroll_deadline, self._list_scroll_fire),
+            _Timer("pin", self._pin_deadline, self._pin_fire),
             # Last: its deadline drops a timer that has run out.
             _Timer("replay_timer", self._replay_timer_next, self._replay_timer_fire),
         )
@@ -841,6 +863,18 @@ SCREEN_POLICIES: dict[str, ScreenPolicy] = {
         when_nothing_plays=IDLE_KEEP, defers_sleep=True,
         close_reveals_overlay=False, closes_on_focus_clear=True, back_to="outputs",
         bound_to_appliance=True,
+    ),
+    # The PIN keypad (the tiers with round buttons), over a speaker's page or
+    # the speakers list. No timeout of its own: it closes when what it
+    # answers lapses (its purpose has nothing left to read), on X, or with
+    # its appliance's focus, back to its purpose's screen.
+    "pin": ScreenPolicy(
+        state_attr="_pin", surface=(SURFACE_PIN, False, False, False),
+        open=DialDisplay._open_pin_locked, paint=DialDisplay._display_pin_locked, paged=False,
+        inactivity_timeout_s=None, touch_extends_timeout=False,
+        when_nothing_plays=IDLE_KEEP, defers_sleep=True,
+        close_reveals_overlay=False, closes_on_focus_clear=True, back_to="output",
+        transient=True,
     ),
     # The warnings card: reached from the bell, one entry at a time. Closed
     # by Close, by its entries clearing or by its own timeout, and (like the

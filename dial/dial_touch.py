@@ -108,8 +108,8 @@ from dataclasses import dataclass
 from dial_touch_filter import FIRST_REPEAT_S, REPEAT_INTERVAL_S, TouchEventType
 from dial_touch_surfaces import (
     SURFACE_CARD1, SURFACE_CARD2, SURFACE_CARD3, SURFACE_CARD_ROLES, SURFACE_EQ, SURFACE_HELD, SURFACE_HIDDEN, SURFACE_IDLE,
-    SURFACE_INFO, SURFACE_INFO_VALUE, SURFACE_OUTPUT, SURFACE_OUTPUTS, SURFACE_PICKER, SURFACE_REPEAT,
-    SURFACE_REPEAT_REPLAY, SURFACE_RESTARTING, SURFACE_SELECTOR, SURFACE_UPDATE,
+    SURFACE_INFO, SURFACE_INFO_VALUE, SURFACE_OUTPUT, SURFACE_OUTPUTS, SURFACE_PICKER, SURFACE_PIN,
+    SURFACE_REPEAT, SURFACE_REPEAT_REPLAY, SURFACE_RESTARTING, SURFACE_SELECTOR, SURFACE_UPDATE,
 )
 from dial_layout_metrics import LayoutMetrics
 from dial_touch_layout import (
@@ -126,6 +126,7 @@ from dial_touch_layout import (
     GEOMETRY_CARD3,
     GEOMETRY_CARD_ROLES,
     GEOMETRY_OUTPUT,
+    GEOMETRY_PIN,
     GEOMETRY_REPEAT,
     GEOMETRY_REPEAT_REPLAY,
     BELL_ZONES,
@@ -218,6 +219,7 @@ _GEOMETRY_FOR_SURFACE = {
     SURFACE_CARD2: GEOMETRY_CARD2,
     SURFACE_CARD3: GEOMETRY_CARD3,
     **{SURFACE_CARD_ROLES[code]: GEOMETRY_CARD_ROLES[code] for code in SURFACE_CARD_ROLES},
+    SURFACE_PIN: GEOMETRY_PIN,
     SURFACE_RESTARTING: GEOMETRY_NONE,
     SURFACE_UPDATE: GEOMETRY_NONE,
 }
@@ -445,6 +447,8 @@ class TouchStateMachine:
         SURFACE_INFO_VALUE: the compact info page's own drill-in; hit-tests
         use the GEOMETRY_INFO_VALUE table (a single whole-panel LIST_BACK
         entry), held like the selector.
+        SURFACE_PIN: the PIN keypad; hit-tests use the GEOMETRY_PIN table,
+        held like the selector.
 
         name_active, dots_active, outputs_active and bell_active are recorded
         either way — even on a same-surface call — since any of them can change on

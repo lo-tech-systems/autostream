@@ -57,7 +57,7 @@ Every module in `dial/` is listed, in groups.
 
 | Module | Responsibility |
 |---|---|
-| `dial_display.py` | `DialDisplay`: screen policy, the repaint thread and its timers, request folding and the screen openers, warnings, idle, sleep and wake. Nine sections, listed in its docstring; four of them are mixins in the next modules. |
+| `dial_display.py` | `DialDisplay`: screen policy, the repaint thread and its timers, request folding and the screen openers, warnings, idle, sleep and wake. Ten sections, listed in its docstring; all but two of them are mixins in the next modules. |
 | `dial_display_touch_entries.py` | `DialDisplay`'s touch-thread entries, the pressed channel and the touch surface (a mixin). |
 | `dial_display_painters.py` | `DialDisplay`'s painters (a mixin). |
 | `dial_display_panel.py` | `DialDisplay`'s panel backend, geometry and transmit (a mixin). |
@@ -65,6 +65,7 @@ Every module in `dial/` is listed, in groups.
 | `dial_display_loop.py` | `DialDisplay`'s repaint loop and its timers (a mixin). |
 | `dial_display_screens.py` | `DialDisplay`'s request folding and screen openers (a mixin). |
 | `dial_display_idle.py` | `DialDisplay`'s warnings, idle and sleep (a mixin). |
+| `dial_display_pin.py` | `DialDisplay`'s PIN keypad: the one keypad screen, its taps, opener, painter and timer, and the table of purposes it serves (a speaker's PIN) (a mixin). |
 | `dial_display_support.py` | The constants and small helpers the manager and its mixins share. |
 | `dial_display_state.py` | The display's own screen records (one per secondary screen) and the pure maps from core rows to list rows and hints. |
 | `dial_display_controls.py` | `ControlsReveal`: the controls windows and the reveal slide. |
@@ -79,7 +80,7 @@ Every module in `dial/` is listed, in groups.
 | `dial_display_draw.py` | Drawing primitives: glyph tiles and their painters, washes and the frame finish. Re-exports the text primitives. |
 | `dial_display_text.py` | Text primitives: fonts, text fitting, halos and labels. |
 | `dial_display_round_frames.py` | The rich and large tiers' frame builders: each screen's state turned into a frame of round and stretched buttons. |
-| `dial_display_render_round.py` | The rich and large tiers' own body renderers: the list and hint cards. |
+| `dial_display_render_round.py` | The rich and large tiers' own body renderers: the list and hint cards and the PIN keypad's card. |
 | `dial_display_buttons.py` | The rich and large tiers' round and stretched buttons, in a familiar mobile style: the one place they are drawn, and where a screen's buttons meet the pressed zone. |
 | `dial_display_reveal.py` | The artwork-tap reveal frames. |
 | `dial_display_windows.py` | Change-region planning: which rectangles to write for a new frame. |

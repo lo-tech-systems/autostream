@@ -149,11 +149,12 @@ class _SnapshotFoldMixin:
 
     def _apply_outputs_outcome(self, effect: OutputsEffect) -> None:
         """React to what an output request's outcome means for the screen:
-        a speaker that wants a PIN gets the pairing hint, when its own page
-        is the one up (or, for a request that came after the switch's reply,
-        the speaker list or any speaker's page of that appliance). Every
-        other outcome needs nothing here, since the fetch after the set
-        already reconciles. Lock-free."""
+        a speaker that wants a PIN gets the keypad (the pairing hint on the
+        tiers without one, see _ask_for_pin), when its own page is the one up
+        (or, for a request that came after the switch's reply, the speaker
+        list or any speaker's page of that appliance). Every other outcome
+        needs nothing here, since the fetch after the set already reconciles,
+        and an open keypad reads each outcome itself. Lock-free."""
         if effect.outcome != "rejected" or effect.error not in PIN_ERRORS:
             return
         state, detail = self._outputs, self._output_detail
@@ -162,13 +163,13 @@ class _SnapshotFoldMixin:
                 self._screen in ("outputs", "output") and state is not None
                 and state.appliance_id == effect.appliance_id
             ):
-                self._show_pairing_hint(state, _LATE_PIN_OVER)
+                self._ask_for_pin(state, _LATE_PIN_OVER)
             return
         if (
             self._screen == "output" and state is not None and detail is not None
             and state.appliance_id == effect.appliance_id and detail.output_id == effect.output_id
         ):
-            self._show_pairing_hint(state)
+            self._ask_for_pin(state)
 
     def _apply_start_failure(self, effect: StartFailureEffect) -> None:
         """Show the notice on the value page when the screen is awake, follows
@@ -222,9 +223,10 @@ class _SnapshotFoldMixin:
                 # with them the controls they hold up
                 self._overlay_signal.set()
         if (new.outputs_request != prev.outputs_request and self._outputs is not None
-                and self._screen in ("outputs", "output")):
+                and self._screen in ("outputs", "output", "pin")):
             # The value a tap shows goes once the appliance's state has caught
-            # up, which can come after the outputs themselves last changed
+            # up, which can come after the outputs themselves last changed;
+            # the keypad shows each outcome of the request it answers
             self._overlay_signal.set()
         if new.eq != prev.eq and self._eq is not None:
             self._overlay_signal.set()

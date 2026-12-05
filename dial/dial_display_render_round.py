@@ -25,6 +25,7 @@ from dial_display_draw import (
     SWITCH_ASPECT,
     _draw_glyph,
     _draw_text_safe,
+    _fit_value_lines,
     _load_font,
     _text_size,
     _truncate_to_width,
@@ -48,6 +49,7 @@ from dial_display_views import (
     BODY_CARD,
     BODY_LIST_CARD,
     BODY_MESSAGE_CARD,
+    BODY_PIN_CARD,
     BODY_SPEAKER_CARD,
     BODY_STATUS_CARD,
     DEFAULT_MARK,
@@ -414,10 +416,93 @@ def _body_status_card(img: Image.Image, metrics: LayoutMetrics, body: Body) -> N
         draw.ellipse([x - r, y - r, x + r, y + r], fill=(shade, shade, shade))
 
 
+# The PIN keypad's card: the title's, instruction's, status line's and
+# digits' sizes, the instruction's and status line's extra line spacing, the
+# boxes' corner radius and fill, and an empty box's outline (reference px).
+_PIN_TITLE_PX = 18
+_PIN_TEXT_PX = 15
+_PIN_DIGIT_PX = 20
+_PIN_LINE_GAP = 4
+_PIN_BOX_RADIUS = 6
+_PIN_BOX_FILL = (22, 22, 25)
+_PIN_BOX_EDGE = (90, 90, 96)
+
+
+# A status line too long for its box at the text size runs on to the card's
+# foot in the first of these sizes it fits (reference px), the last cut
+# short when none does.
+_PIN_FIT_PX = (14, 13, 12, 11)
+
+
+def _centred_lines(draw, box, lines, font, colour, gap: int) -> None:
+    """*lines* each centred in *box*'s width, the block centred on its
+    height, *gap* apart beyond the font's size."""
+    line_h = (font.size if hasattr(font, "size") else _PIN_TEXT_PX) + gap
+    y = (box[1] + box[3]) // 2 - len(lines) * line_h // 2
+    for line in lines:
+        _text_centre(draw, (box[0], y, box[2], y + line_h), line, font, colour)
+        y += line_h
+
+
+def _centred_wrapped(img: Image.Image, box, text: str, font, colour, gap: int, room=None, metrics=None) -> None:
+    """*text* wrapped to *box*'s width, each line centred in it and the
+    block centred on its height. When the block is taller than *box* and a
+    taller *room* is given, it is fitted into *room* instead at a smaller
+    size (_PIN_FIT_PX)."""
+    if not text or font is None:
+        return
+    draw = ImageDraw.Draw(img)
+    lines = _wrap_words(draw, text, font, box[2] - box[0])
+    if room is not None and len(lines) * (getattr(font, "size", _PIN_TEXT_PX) + gap) > box[3] - box[1]:
+        lines, font = _fit_value_lines(draw, text, tuple(bl.px(metrics, s) for s in _PIN_FIT_PX), room)
+        if font is None:
+            return
+        box, gap = room, round(getattr(font, "size", _PIN_TEXT_PX) * 0.2)
+    _centred_lines(draw, box, lines, font, colour, gap)
+
+
+def _body_pin_card(img: Image.Image, metrics: LayoutMetrics, body: Body) -> None:
+    """The PIN keypad's card down the left: the title beside the frame's
+    round X, the instruction in grey, one box per digit (the next to fill
+    outlined in orange, every one in red after a refusal until a digit is
+    typed) and the status line under them, red for a refusal. The keys
+    and the X are the frame's."""
+    keypad = bl.keypad_buttons(metrics.width, metrics.height, metrics)
+    card = keypad.card
+    draw_card(img, card, metrics, _CARD_ALPHA if body.card_alpha is None else body.card_alpha)
+    draw = ImageDraw.Draw(img)
+    title_font = _load_font(bl.px(metrics, _PIN_TITLE_PX))
+    if body.title and title_font is not None:
+        box = keypad.title
+        _text_left(draw, box, _truncate_to_width(draw, body.title, title_font, box[2] - box[0]), title_font,
+                   GLYPH_RGB, box[0])
+    text_font = _load_font(bl.px(metrics, _PIN_TEXT_PX))
+    gap = bl.px(metrics, _PIN_LINE_GAP)
+    _centred_wrapped(img, keypad.instruction, body.label, text_font, SECONDARY_TEXT_RGB, gap)
+    digit_font = _load_font(bl.px(metrics, _PIN_DIGIT_PX))
+    refused = body.failed and not body.digits
+    for i, box in enumerate(bl.keypad_boxes(card, body.length, metrics)):
+        if refused:
+            edge, width = BELL_CRITICAL_RGB, 2
+        elif i == len(body.digits):
+            edge, width = ACCENT_RGB, 2
+        else:
+            edge, width = _PIN_BOX_EDGE, 1
+        draw.rounded_rectangle(box, radius=bl.px(metrics, _PIN_BOX_RADIUS), fill=_PIN_BOX_FILL, outline=edge,
+                               width=width)
+        if i < len(body.digits):
+            _text_centre(draw, box, body.digits[i], digit_font, GLYPH_RGB)
+    status = keypad.status
+    room = (status[0], status[1] - bl.px(metrics, 6), status[2], card[3] - bl.px(metrics, 4))
+    _centred_wrapped(img, status, body.line, text_font, BELL_CRITICAL_RGB if body.failed else SECONDARY_TEXT_RGB,
+                     gap, room=room, metrics=metrics)
+
+
 _BODY_RENDERERS = {
     BODY_CARD: _body_card,
     BODY_STATUS_CARD: _body_status_card,
     BODY_SPEAKER_CARD: _body_speaker_card,
     BODY_LIST_CARD: _body_list_card,
     BODY_MESSAGE_CARD: _body_message_card,
+    BODY_PIN_CARD: _body_pin_card,
 }

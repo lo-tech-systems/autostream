@@ -1036,10 +1036,10 @@ class TestPickerSurvivesIdle:
 # ---------------------------------------------------------------------------
 
 class TestScreenPolicyTable:
-    def test_table_has_exactly_the_thirteen_screens(self):
+    def test_table_has_exactly_the_fourteen_screens(self):
         assert set(SCREEN_POLICIES) == {
             "main", "selector", "picker", "info", "info_value", "repeat", "eq", "outputs", "output",
-            "warnings", "restarting", "update", "update_result",
+            "warnings", "restarting", "update", "update_result", "pin",
         }
 
     def test_restarting_row(self):

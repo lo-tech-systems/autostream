@@ -35,7 +35,7 @@ from __future__ import annotations
 import logging
 from typing import Callable
 
-from dial_touch_layout import BELL_ZONES, CARD_BUTTON_ZONES, CARD_ROLE_ZONES, TouchZone
+from dial_touch_layout import BELL_ZONES, CARD_BUTTON_ZONES, CARD_ROLE_ZONES, PIN_KEY_ZONES, TouchZone
 
 
 class TouchWiring:
@@ -152,7 +152,8 @@ class TouchWiring:
         page; any card button (CARD_BUTTON_ZONES) goes to the display's
         card dispatch; OUTPUTS opens the outputs list; OUTPUT_* act on the
         per-output detail page; ARTWORK hides the main screen's own bands
-        for a few seconds. See dial_touch.py's SURFACES paragraph for how a
+        for a few seconds; the PIN keypad's keys (PIN_KEY_ZONES) type into
+        it and PIN_CLOSE puts it away. See dial_touch.py's SURFACES paragraph for how a
         press ever reaches one of these zones in the first place.
 
         A zone appears once. The table is built with dict(), which keeps the
@@ -189,7 +190,9 @@ class TouchWiring:
             (TouchZone.OUTPUT_UP, lambda zone, index: display().output_volume_tap(+self._step())),
             (TouchZone.OUTPUT_DOWN, lambda zone, index: display().output_volume_tap(-self._step())),
             (TouchZone.ARTWORK, self._hide_controls),
+            (TouchZone.PIN_CLOSE, lambda zone, index: display().pin_close()),
         ]
+        pairs += [(z, lambda zone, index, key=key: display().pin_key_tap(key)) for key, z in PIN_KEY_ZONES.items()]
         return pairs
 
     def _hide_controls(self, zone, index) -> None:

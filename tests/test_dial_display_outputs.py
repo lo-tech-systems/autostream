@@ -1078,7 +1078,7 @@ class TestTapsCallTheCoreActions:
         aid = display._outputs.appliance_id
         with self._core_action(display, "set_output") as action:
             display.output_toggle_tap()
-        action.assert_called_once_with(aid, "1", selected=False)
+        action.assert_called_once_with(aid, "1", selected=False, pin_capable=False)
         with self._core_action(display, "step_output_volume") as action:
             display.output_volume_tap(-2)
         action.assert_called_once_with(aid, "1", -2)

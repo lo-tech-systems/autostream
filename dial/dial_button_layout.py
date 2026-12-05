@@ -15,7 +15,7 @@ from __future__ import annotations
 from typing import NamedTuple
 
 from dial_layout_metrics import CONTENT_COMPACT, ROUND_LIST_ROWS_PER_PAGE, LayoutMetrics
-from dial_touch_zones import Rect, _split
+from dial_touch_zones import PIN_KEYS, Rect, _split
 
 # The reference band height every number below is drawn at (320x240).
 _REFERENCE_BAND_PX = 48
@@ -319,6 +319,73 @@ def card_buttons(width: int, height: int, metrics: LayoutMetrics, *, action: boo
         bell=bell,
         action=act,
     )
+
+
+# ---- PIN keypad -------------------------------------------------------------
+
+# The card on the left: its right edge, and where its text sits (reference
+# px): the instruction's band, the boxes' centre line and their size and
+# gap, and the status line's band.
+_KEYPAD_CARD_RIGHT = 160
+_KEYPAD_INSTRUCTION_Y = (62, 112)
+_KEYPAD_BOX_CY = 146
+_KEYPAD_BOX_W, _KEYPAD_BOX_H, _KEYPAD_BOX_GAP = 28, 36, 6
+_KEYPAD_STATUS_Y = (176, 222)
+# The keys' grid on the right: the right column's centre in from the panel's
+# right edge, the columns' pitch, the top row's centre and the rows' pitch.
+_KEYPAD_RIGHT_CX = 26
+_KEYPAD_COL_PITCH = 54
+_KEYPAD_TOP_CY = 31
+_KEYPAD_ROW_PITCH = 58
+
+
+class Keypad(NamedTuple):
+    card: Rect          # the card on the left: title, instruction, boxes and status line
+    close: Placed       # the list header's round close, top left
+    title: Rect         # the title's text box, right of the close
+    instruction: Rect   # the instruction's box, wrapped and centred
+    status: Rect        # the status line's box under the digit boxes
+    keys: tuple[tuple[str, Placed], ...]   # (key, its circle and cell), as PIN_KEYS orders them
+
+
+def keypad_buttons(width: int, height: int, metrics: LayoutMetrics) -> Keypad:
+    """The PIN keypad: a card down the left holding the title beside the
+    list header's round close, the instruction, the digit boxes and a status
+    line; on the right a three by four grid of round keys (the tier's round
+    button), each reaching its whole cell, the cells meeting halfway between
+    the keys and running to the panel's edges and the card."""
+    d = button_d(metrics)
+    side = px(metrics, 6)
+    card = (side, side, px(metrics, _KEYPAD_CARD_RIGHT), height - side)
+    close = list_header(width, metrics).close
+    cols = tuple(width - px(metrics, _KEYPAD_RIGHT_CX + _KEYPAD_COL_PITCH * (2 - c)) for c in range(3))
+    rows = tuple(px(metrics, _KEYPAD_TOP_CY + _KEYPAD_ROW_PITCH * r) for r in range(4))
+    col_edges = (card[2] + px(metrics, 2), *((a + b) // 2 for a, b in zip(cols, cols[1:])), width)
+    row_edges = (0, *((a + b) // 2 for a, b in zip(rows, rows[1:])), height)
+    keys = tuple(
+        (key, Placed(circle(cols[i % 3], rows[i // 3], d),
+                     (col_edges[i % 3], row_edges[i // 3], col_edges[i % 3 + 1], row_edges[i // 3 + 1])))
+        for i, key in enumerate(PIN_KEYS)
+    )
+    return Keypad(
+        card=card,
+        close=close,
+        title=(close.rect[2] + px(metrics, 8), close.rect[1], card[2] - px(metrics, 6), close.rect[3]),
+        instruction=(card[0] + px(metrics, 12), px(metrics, _KEYPAD_INSTRUCTION_Y[0]),
+                     card[2] - px(metrics, 12), px(metrics, _KEYPAD_INSTRUCTION_Y[1])),
+        status=(card[0] + px(metrics, 10), px(metrics, _KEYPAD_STATUS_Y[0]),
+                card[2] - px(metrics, 10), px(metrics, _KEYPAD_STATUS_Y[1])),
+        keys=keys,
+    )
+
+
+def keypad_boxes(card: Rect, length: int, metrics: LayoutMetrics) -> tuple[Rect, ...]:
+    """The keypad's *length* digit boxes, side by side and centred in *card*
+    on the boxes' line."""
+    w, h, gap = px(metrics, _KEYPAD_BOX_W), px(metrics, _KEYPAD_BOX_H), px(metrics, _KEYPAD_BOX_GAP)
+    cy = px(metrics, _KEYPAD_BOX_CY)
+    x = (card[0] + card[2]) // 2 - (length * w + (length - 1) * gap) // 2
+    return tuple((x + i * (w + gap), cy - h // 2, x + i * (w + gap) + w, cy + h // 2) for i in range(length))
 
 
 # ---- the top band's warning bell --------------------------------------------

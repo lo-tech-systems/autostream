@@ -61,6 +61,9 @@ SURFACE_CARD_ROLES = {code: f"card_roles_{code or 'none'}" for code in ("", "c",
 # visible surface, not a reveal-on-touch one) but with an EMPTY geometry —
 # no press anywhere can arm anything until the reboot takes the panel down.
 SURFACE_RESTARTING = "restarting"
+# The PIN keypad (the tiers with round buttons): held like every other
+# secondary surface; hit-tests use the GEOMETRY_PIN table.
+SURFACE_PIN = "pin"
 # The software update progress card has no buttons (empty geometry, so
 # touch does nothing); the result card is a one-button card.
 SURFACE_UPDATE = "update"

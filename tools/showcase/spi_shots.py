@@ -30,7 +30,9 @@ import dial_display_views as views  # noqa: E402
 from covers import render_cover  # noqa: E402
 from dial_display_image import load_logo  # noqa: E402
 from dial_display_profiles import get_profile, layout_context_for  # noqa: E402
+from dial_core_state import PIN_LENGTH  # noqa: E402
 from dial_layout_metrics import CONTENT_COMPACT, metrics_for  # noqa: E402
+from dial_pin_text import PIN_SPEAKER_INSTRUCTION, PIN_WRONG_NEW_TEXT  # noqa: E402
 from dial_touch_layout import list_layout_for  # noqa: E402
 from autostream_sysutils import SD_LEVEL_FAILING, sd_card_text  # noqa: E402
 from dial_warning_bell import DIAL_SOURCE  # noqa: E402
@@ -133,6 +135,15 @@ def output_detail(panel, selected=True):
         name="Turntable", output_name="Lounge" if selected else "Bedroom", selected=selected,
         level=45 if selected else None)
     return panel.compositor.compose_output(panel.width, panel.height, view, **panel.kw())
+
+
+def speaker_pin(panel, digits="", line="", failed=False):
+    """The PIN keypad over a speaker's page (the round-button layouts only)."""
+    view = views.PinViewState(
+        title="Lounge TV", instruction=PIN_SPEAKER_INSTRUCTION, digits=digits, length=PIN_LENGTH,
+        line=line, failed=failed, ok_live=len(digits) == PIN_LENGTH)
+    return panel.compositor.compose_pin(
+        panel.width, panel.height, view, base=panel.artwork_base(BY_KEY["folk"]), **panel.kw())
 
 
 def equaliser(panel):
@@ -267,6 +278,11 @@ def screens(panel):
             ("speaker-detail", output_detail(panel)),
             ("speaker-detail-off", output_detail(panel, selected=False)),
             ("equaliser", equaliser(panel)),
+        ]
+    if panel.metrics.round_buttons:
+        out += [
+            ("speaker-pin", speaker_pin(panel, digits="48")),
+            ("speaker-pin-wrong", speaker_pin(panel, line=PIN_WRONG_NEW_TEXT, failed=True)),
         ]
     out += [
         ("repeat-enable", repeat_enable(panel)),

@@ -1,7 +1,8 @@
 """dial_display_views.py -- what the display manager hands the compositor.
 
 One immutable view state per screen (OverlayState, ListState,
-RepeatViewState, OutputViewState, EqViewState, InfoValueView, WarningView),
+RepeatViewState, OutputViewState, PinViewState, EqViewState, InfoValueView,
+WarningView),
 the frame descriptor the compositor's frame builders produce (Frame: a
 background choice plus Header, Body and Footer, with the washes), and the UI
 strings the screens and the manager share. Everything here is plain
@@ -26,7 +27,7 @@ NOT_AUTHORISED_TEXT = "Not authorised"
 NEEDS_UPDATE_TEXT = "Needs an update"
 
 # The hint page's title for a speaker that has to be paired (it asks for a
-# PIN) in the appliance's web UI, which the small screen cannot do.
+# PIN) in the appliance's web UI, on the panels too small for the keypad.
 PAIR_IN_AUTOSTREAM_TEXT = "Pair in Autostream"
 
 # The hint page's title and lines for a speaker that could not start, by the
@@ -359,6 +360,37 @@ class EqViewState:
 
 
 @dataclass(frozen=True)
+class PinViewState:
+    """Immutable snapshot of what the PIN keypad should show: the
+    compose_pin() counterpart to OutputViewState. The manager builds it at
+    every paint from the keypad's own state and what its purpose says now;
+    this module has no idea what the PIN is for.
+
+    title: the header's title beside the round X (a speaker's name).
+    instruction: what to enter, in grey above the boxes.
+    digits: what has been typed, one per box; never logged.
+    length: how many boxes (the PIN's length).
+    line: the status line under the boxes, or "".
+    failed: the line says why something was refused: drawn red, with red
+        box outlines while nothing has been typed since.
+    keys_live: the digit and delete keys take a tap; faded while a PIN is on
+        its way or a wait runs.
+    ok_live: OK is lit: every box filled and the keys live.
+    pressed: the TouchZone currently being pressed, or None.
+    """
+
+    title: str
+    instruction: str
+    digits: str
+    length: int
+    line: str = ""
+    failed: bool = False
+    keys_live: bool = True
+    ok_live: bool = False
+    pressed: "TouchZone | None" = None
+
+
+@dataclass(frozen=True)
 class InfoValueView:
     """Immutable snapshot of what the compact info page's drill-in should
     show — the compose_info_value() counterpart to OutputViewState. The
@@ -422,6 +454,9 @@ BODY_LIST_CARD = "list_card"                # the round tiers' list: a title and
 BODY_MESSAGE_CARD = "message_card"          # the round tiers' hint: a title and its message in a card
 BODY_SPEAKER_CARD = "speaker_card"          # the round tiers' speaker page: title, switch row card, level bar
 BODY_CARD = "card"                          # the round tiers' warning and status card: bell, text, progress, source
+BODY_PIN_CARD = "pin_card"                  # the round tiers' PIN keypad: title, instruction, digit boxes, status line
+
+
 @dataclass(frozen=True)
 class ListLook:
     """How the round tiers' lists, and the pages on the same ground (a
@@ -509,6 +544,9 @@ class Body:
     card_roles: str = ""           # BODY_CARD: the roles its buttons fill (close, next, action; see dial_warning_page)
     card_alpha: "int | None" = None  # BODY_LIST_CARD: over the artwork, the card's opacity (0..255); None: solid
     separators: bool = True        # BODY_LIST_CARD: the lines between rows (left out while the list slides)
+    digits: str = ""               # BODY_PIN_CARD: the digits typed, one per box
+    length: int = 0                # BODY_PIN_CARD: how many boxes
+    failed: bool = False           # BODY_PIN_CARD: the line is a refusal (red, and red boxes while none typed)
 
 
 @dataclass(frozen=True)

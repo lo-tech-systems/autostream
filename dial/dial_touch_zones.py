@@ -63,6 +63,9 @@ class TouchZone(str, Enum):
     EQ_BASS_DOWN, EQ_BASS_UP, EQ_TREBLE_DOWN, EQ_TREBLE_UP: the EQ page's
     own surface (plus DOTS/NAME/OUTPUTS, reused from the main surface) --
     the bass and treble bars' own minus/plus steppers.
+    PIN_KEY_0..PIN_KEY_9, PIN_DEL, PIN_OK, PIN_CLOSE: the PIN keypad's own
+    surface (the tiers with round buttons): its digit keys, delete, OK and
+    the round X that puts it away.
     """
 
     MUTE = "mute"
@@ -99,6 +102,19 @@ class TouchZone(str, Enum):
     CARD_BUTTON_0 = "card_button_0"
     CARD_BUTTON_1 = "card_button_1"
     CARD_BUTTON_2 = "card_button_2"
+    PIN_KEY_0 = "pin_key_0"
+    PIN_KEY_1 = "pin_key_1"
+    PIN_KEY_2 = "pin_key_2"
+    PIN_KEY_3 = "pin_key_3"
+    PIN_KEY_4 = "pin_key_4"
+    PIN_KEY_5 = "pin_key_5"
+    PIN_KEY_6 = "pin_key_6"
+    PIN_KEY_7 = "pin_key_7"
+    PIN_KEY_8 = "pin_key_8"
+    PIN_KEY_9 = "pin_key_9"
+    PIN_DEL = "pin_del"
+    PIN_OK = "pin_ok"
+    PIN_CLOSE = "pin_close"
 
 
 Rect = tuple[int, int, int, int]  # (x0, y0, x1, y1), x1/y1 exclusive
@@ -115,6 +131,18 @@ CARD_BUTTON_ZONES = (TouchZone.CARD_BUTTON_0, TouchZone.CARD_BUTTON_1, TouchZone
 # A card's buttons by role, on the tiers with round buttons, each the zone
 # of one role code letter (see dial_warning_page.card_roles).
 CARD_ROLE_ZONES = {"c": TouchZone.CARD_CLOSE, "n": TouchZone.CARD_NEXT, "a": TouchZone.CARD_ACTION}
+
+# The PIN keypad's keys, left to right and top to bottom as drawn, and the
+# zone each one is. A key is named by what it types: a digit, or delete and
+# OK by these two names.
+PIN_DELETE_KEY = "del"
+PIN_OK_KEY = "ok"
+PIN_KEYS = ("1", "2", "3", "4", "5", "6", "7", "8", "9", PIN_DELETE_KEY, "0", PIN_OK_KEY)
+PIN_KEY_ZONES = {
+    **{str(n): TouchZone(f"pin_key_{n}") for n in range(10)},
+    PIN_DELETE_KEY: TouchZone.PIN_DEL,
+    PIN_OK_KEY: TouchZone.PIN_OK,
+}
 
 
 # Hit-test geometries. These name a geometry, not a screen: the touch layer
@@ -159,6 +187,9 @@ GEOMETRY_CARD_ROLES = {code: f"card_roles_{code or 'none'}" for code in CARD_ROL
 # square. Hit-tested alone, ahead of the reveal-on-touch rule, while the
 # artwork rests with no controls drawn (see the touch state machine).
 GEOMETRY_ARTWORK_BELL = "artwork_bell"
+# The PIN keypad (the tiers with round buttons): its round X, then the twelve
+# keys, each lighting its circle and reaching its whole cell of the grid.
+GEOMETRY_PIN = "pin"
 # An empty table: the "Restarting..." screen has nothing tappable at all, and
 # a surface mapped here can never arm a zone. Kept as a named geometry (not
 # an absent one) so the surface map never has to fall back to MAIN.

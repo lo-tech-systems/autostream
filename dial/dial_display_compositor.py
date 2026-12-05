@@ -19,6 +19,7 @@ to the pipeline:
   compose_repeat()          the repeat screen (RepeatViewState)
   compose_eq()              the equaliser page (EqViewState)
   compose_output()          the per-output detail page (OutputViewState)
+  compose_pin()             the PIN keypad (PinViewState)
   compose_info_value()      the compact info page's drill-in value
   compose_idle()            the idle screen
   compose_starting()        the boot splash
@@ -120,6 +121,7 @@ from dial_display_views import (
     InfoValueView,
     ListState,
     OutputViewState,
+    PinViewState,
     RESTARTING_TEXT,
     RepeatViewState,
     STARTING_TEXT,
@@ -420,6 +422,24 @@ class DialDisplayCompositor:
             )
         return _compose_screen(
             None, width, height, lambda w, h, m: _output_frame(state, w, h, m),
+            rotate=rotate, bgr=bgr, metrics=metrics,
+        )
+
+    def compose_pin(
+        self, width: int, height: int, state: PinViewState, *, rotate: bool, bgr: bool,
+        metrics: LayoutMetrics | None = None, base=None, look: ListLook = DEFAULT_LIST_LOOK,
+    ):
+        """Build one display-ready frame for the PIN keypad (the tiers with
+        round buttons only; see round_frames.pin_frame): its card and keys
+        on the list's ground (*base*, the current artwork, blurred and
+        dimmed), as the speaker page it opens over. rotate/bgr last, as
+        always. Never raises beyond what every other screen may. metrics:
+        see compose()."""
+        if metrics is None:
+            metrics = metrics_for(width, height)
+        ground = round_frames.list_ground(base, width, height, metrics, look.ground_dim)
+        return _compose_frame(
+            ground, width, height, round_frames.pin_frame(state, width, height, metrics, ground, look.card_alpha),
             rotate=rotate, bgr=bgr, metrics=metrics,
         )
 

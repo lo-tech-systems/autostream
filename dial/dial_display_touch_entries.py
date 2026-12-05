@@ -30,6 +30,7 @@ from dial_display_state import (
     ApplianceScreenState,
     INFO_PLACEHOLDER_ROWS,
     InfoRow,
+    PIN_SPEAKER,
     held_outputs,
     needs_update_hint,
     offerable,
@@ -509,12 +510,18 @@ class _TouchEntriesMixin:
         state = self._outputs
         if row is None or state is None:
             return
-        if not row.selected and row.needs_auth_key:
+        keypad = self._keypad_tier()
+        if not row.selected and row.needs_auth_key and not keypad:
             # Known to need pairing, which only the appliance's web UI can
-            # do: say so rather than send a request that will be refused.
+            # do here: say so rather than send a request that will be refused.
             self._show_pairing_hint(state)
             return
-        if self._core.set_output(state.appliance_id, row.id, selected=not row.selected).accepted:
+        # Where the keypad is drawn a switch-on says so: one that needs a PIN
+        # is answered pin_required with this dial holding the claim, and that
+        # answer opens the keypad (_apply_outputs_outcome).
+        if self._core.set_output(
+            state.appliance_id, row.id, selected=not row.selected, pin_capable=keypad and not row.selected,
+        ).accepted:
             self._overlay_signal.set()
 
     def output_volume_tap(self, delta: int) -> None:
@@ -617,6 +624,8 @@ class _TouchEntriesMixin:
         back_to. Lock-free plain reads."""
         if screen == "outputs":
             return self._outputs_return
+        if screen == "pin":
+            return self._pin_back_to()
         if screen == "info_value":
             view = self._info_value
             if view is not None and view.hint is not None:
@@ -752,6 +761,20 @@ class _TouchEntriesMixin:
         self._info_value_hint_over = over
         self._screen_request = "info_value"
         self._overlay_signal.set()
+
+    def _ask_for_pin(self, state, over: tuple[str, ...] = _HINT_OVER_DEFAULT) -> None:
+        """A speaker of the outputs screen *state* wants a PIN: the keypad
+        over the screens in *over* on the tiers that draw it, the pairing
+        hint elsewhere. Lock-free."""
+        if self._keypad_tier():
+            self._ask_for_keypad(PIN_SPEAKER, over)
+        else:
+            self._show_pairing_hint(state, over)
+
+    def _keypad_tier(self) -> bool:
+        """Whether this panel draws the PIN keypad: the tiers with round
+        buttons. Plain-arithmetic read, safe from any thread."""
+        return self._layout_metrics().round_buttons
 
     def _compact_tier(self) -> bool:
         """True while the resolved content tier is compact — the physically

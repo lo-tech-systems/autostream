@@ -85,6 +85,10 @@ class _ScreenOpenersMixin:
 
         if request is not None:
             opened = self._policy_of(request).open(self)
+            if not opened and self._screen == previous_screen and self._policy_of(previous_screen).transient:
+                if request == self._back_target(previous_screen):
+                    # The screen it closes to has nothing to show any more.
+                    self._close_secondary_locked()
             if previous_screen in ("outputs", "output") and request in ("repeat", "eq"):
                 # Back from the outputs screens to the page that opened
                 # them. That page may have nothing left to show (the replay
@@ -113,6 +117,10 @@ class _ScreenOpenersMixin:
             # resuming them later. So does a list's scroll slide.
             self._controls.abandon()
             self._list_scroll.stop()
+            left = self._policy_of(previous_screen)
+            if left.transient:
+                # Its state (the keypad's typed digits) never outlives it.
+                setattr(self, left.state_attr, None)
 
         policy = self._policy_of(self._screen)
         if delta and policy.paged:
@@ -303,9 +311,10 @@ class _ScreenOpenersMixin:
         current screen (the outputs list) stays showing."""
         state, output_id = self._outputs, self._output_open_id
         self._output_open_id = None
-        if output_id is None and self._screen == "info_value" and self._output_detail is not None:
-            # Back from a hint that opened over this page: the page's own
-            # state is still here, so show it again with a fresh clock.
+        if output_id is None and self._screen in ("info_value", "pin") and self._output_detail is not None:
+            # Back from a hint or the keypad that opened over this page: the
+            # page's own state is still here, so show it again with a fresh
+            # clock.
             output_id = self._output_detail.output_id
         if state is None or output_id is None or not any(r.id == output_id for r in self._rows_of(state)):
             return False

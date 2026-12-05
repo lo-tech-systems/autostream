@@ -131,6 +131,7 @@ MANAGER_PARTS = {
     "dial_display_loop": {"dial_display_support"},
     "dial_display_screens": {"dial_display_support"},
     "dial_display_idle": {"dial_display_support"},
+    "dial_display_pin": {"dial_display_support"},
 }
 
 

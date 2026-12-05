@@ -108,7 +108,8 @@ band; IDLE_BELL is live only while the dial has a warning to show (see the
 bell gate in dial_touch). GEOMETRY_INFO is the info page's own reading of
 the LIST table with every LIST_ROW entry removed (its rows are display-only).
 GEOMETRY_CARD1/2/3 are the warning and status cards' tables, one per button
-count (CARD_BUTTON_0.. left to right); GEOMETRY_NONE is an empty table (the "Restarting..." screen has nothing
+count (CARD_BUTTON_0.. left to right); GEOMETRY_PIN is the PIN keypad's (its
+round X and twelve keys); GEOMETRY_NONE is an empty table (the "Restarting..." screen has nothing
 tappable at all). A
 caller never mixes geometries — which one to hit-test against is decided
 elsewhere
@@ -132,6 +133,7 @@ from dial_button_layout import (
     band_bell_slot,
     card_buttons,
     eq_button,
+    keypad_buttons,
     list_header,
     output_buttons,
     playing_buttons,
@@ -179,6 +181,11 @@ from dial_touch_zones import (
     GEOMETRY_CARD3,
     GEOMETRY_ARTWORK_BELL,
     GEOMETRY_NONE,
+    GEOMETRY_PIN,
+    PIN_DELETE_KEY,
+    PIN_KEYS,
+    PIN_KEY_ZONES,
+    PIN_OK_KEY,
     ZoneRect,
 )
 from dial_touch_layout_compact import (
@@ -215,6 +222,11 @@ __all__ = [
     "GEOMETRY_CARD3",
     "GEOMETRY_ARTWORK_BELL",
     "GEOMETRY_NONE",
+    "GEOMETRY_PIN",
+    "PIN_DELETE_KEY",
+    "PIN_KEYS",
+    "PIN_KEY_ZONES",
+    "PIN_OK_KEY",
     "ZoneRect",
     "InfoValueLayout",
     "info_value_layout_for",
@@ -589,6 +601,17 @@ def _artwork_bell_zone_rects(
     return (ZoneRect(TouchZone.ARTWORK_BELL, idle_layout_for(width, height, metrics=metrics).info),)
 
 
+def _pin_zone_rects(width: int, height: int, metrics: "LayoutMetrics | None" = None) -> tuple[ZoneRect, ...]:
+    """GEOMETRY_PIN: the keypad's round X, then its twelve keys, each
+    lighting only its circle and reaching its whole cell of the grid (see
+    keypad_buttons). The card on the left is display-only."""
+    if metrics is None:
+        metrics = metrics_for(width, height)
+    keypad = keypad_buttons(width, height, metrics)
+    return (ZoneRect(TouchZone.PIN_CLOSE, keypad.close.rect, reach=keypad.close.reach),) + tuple(
+        ZoneRect(PIN_KEY_ZONES[key], placed.rect, reach=placed.reach) for key, placed in keypad.keys)
+
+
 def _none_zone_rects(width: int, height: int, metrics: "LayoutMetrics | None" = None) -> tuple[ZoneRect, ...]:
     """GEOMETRY_NONE: nothing is tappable."""
     return ()
@@ -609,6 +632,7 @@ _GEOMETRY_BUILDERS = {
     GEOMETRY_CARD3: _card_zone_rects(3),
     **{GEOMETRY_CARD_ROLES[code]: _card_role_zone_rects(code) for code in CARD_ROLE_CODES},
     GEOMETRY_ARTWORK_BELL: _artwork_bell_zone_rects,
+    GEOMETRY_PIN: _pin_zone_rects,
     GEOMETRY_NONE: _none_zone_rects,
 }
 

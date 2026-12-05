@@ -1494,7 +1494,7 @@ _POLICY_SCREEN_NAMES = sorted(name for name in SCREEN_POLICIES if name != "main"
 class TestFocusClearClosesPolicyScreens:
     def test_policy_rows_that_close_on_focus_clear(self):
         assert {n for n in _POLICY_SCREEN_NAMES if SCREEN_POLICIES[n].closes_on_focus_clear} == {
-            "repeat", "eq", "outputs", "output",
+            "repeat", "eq", "outputs", "output", "pin",
         }
 
     @pytest.mark.parametrize("name", _POLICY_SCREEN_NAMES)

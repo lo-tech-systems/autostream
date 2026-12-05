@@ -9,7 +9,7 @@ Copyright (c) 2025-2026 Lo-tech Systems Limited. All rights reserved.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from dial_display_views import (
@@ -27,7 +27,7 @@ from dial_display_views import (
 )
 from dial_eq_model import DERIVED_EQ_IDS
 from dial_info import INFO_LABELS
-from dial_touch_layout import list_layout_for
+from dial_touch_layout import PIN_DELETE_KEY, list_layout_for
 from dial_values import clamp
 
 if TYPE_CHECKING:
@@ -125,6 +125,46 @@ class OutputDetailState:
     appliance_id: str
     output_id: str
     opened_at: float
+
+
+# The PIN keypad's purposes (see dial_display_pin): a speaker's PIN.
+PIN_SPEAKER = "speaker"
+
+
+@dataclass(frozen=True)
+class PinScreenState:
+    """The PIN keypad on screen: what it is for (purpose) and at which of
+    that purpose's steps, the digits typed, the key of what they were typed
+    against, and the clock.
+
+    key: the purpose's key for what the keypad is answering (for a speaker,
+        the PIN prompt's "token:state:error"). Digits typed under one key are
+        not carried to another: a new outcome starts the boxes empty.
+    digits: only ever here, never logged; dropped with the state when the
+        keypad closes."""
+    purpose: str
+    step: str
+    digits: str
+    key: str
+    opened_at: float
+
+
+def pin_digits(state: PinScreenState, key: str) -> str:
+    """The digits *state* shows while its purpose's key is *key*: none once
+    the key has moved on."""
+    return state.digits if state.key == key else ""
+
+
+def pin_typed(state: PinScreenState, key: str, tapped: str, length: int) -> PinScreenState:
+    """*state* after the key *tapped* while its purpose's key is *key*: a
+    digit fills the next box (up to *length*), delete empties the last
+    filled one. Any other key changes nothing but the key."""
+    digits = pin_digits(state, key)
+    if tapped == PIN_DELETE_KEY:
+        digits = digits[:-1]
+    elif tapped.isdigit() and len(digits) < length:
+        digits += tapped
+    return replace(state, digits=digits, key=key)
 
 
 @dataclass(frozen=True)
@@ -237,7 +277,7 @@ def needs_update_hint(label: str) -> tuple[str, str]:
 
 def pairing_hint(label: str) -> tuple[str, str]:
     """The (title, text) the value view shows for a speaker that must be
-    paired in the appliance's web UI, which the small screen cannot do."""
+    paired in the appliance's web UI, on a panel too small for the keypad."""
     return PAIR_IN_AUTOSTREAM_TEXT, f"Enter the PIN in {label}'s web UI"
 
 

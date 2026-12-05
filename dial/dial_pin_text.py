@@ -10,6 +10,9 @@ Copyright (c) 2025-2026 Lo-tech Systems Limited. All rights reserved.
 """
 from __future__ import annotations
 
+# What the small screen's keypad asks for, above the boxes.
+PIN_SPEAKER_INSTRUCTION = "Enter the PIN shown on the TV"
+
 # What a keypad says while a PIN it sent is on its way.
 PIN_BUSY_TEXT = "Pairing..."
 
