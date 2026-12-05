@@ -818,3 +818,62 @@ class TestCgiScripts:
         assert "sudo" in content and ("-n" in content or "--non-interactive" in content), (
             "CGI must use sudo -n to run autostream_admin without a password"
         )
+
+
+class TestPackagedOwntoneReplacesMiniUnit:
+    """Moving an appliance from owntone-mini to packaged OwnTone removes
+    owntone-mini's unit, which would override the package's and, since
+    1.6.2, wait for a readiness notice the package never sends. A unit that
+    is not owntone-mini's is left alone. The owntone-mini version stamp goes
+    either way, so a later move back rebuilds."""
+
+    OWNTONE_SH = REPO_ROOT / "installer" / "lib" / "owntone.sh"
+    MINI_UNIT = (
+        "[Unit]\n"
+        "Description=Minimal Owntone daemon. Provides pipe (FIFO) input to AirPlay(2) outputs.\n"
+        "[Service]\nType=notify\nWatchdogSec=30\n"
+    )
+
+    def _run(self, tmp_path, unit_text):
+        unit = tmp_path / "owntone.service"
+        if unit_text is not None:
+            unit.write_text(unit_text, encoding="utf-8")
+        stamp = tmp_path / "owntone-mini-version"
+        stamp.write_text("1.6.2", encoding="utf-8")
+        script = f'''
+set -euo pipefail
+info() {{ echo "INFO: $*"; }}
+warn() {{ echo "WARN: $*"; }}
+apt_install() {{ echo "APT_INSTALL $*"; }}
+systemctl() {{ echo "SYSTEMCTL $*"; }}
+source "{self.OWNTONE_SH.as_posix()}"
+configure_owntone_apt_repo() {{ echo "APT_REPO"; }}
+OWNTONE_MINI_UNIT="{unit.as_posix()}"
+OWNTONE_MINI_VERSION_STAMP="{stamp.as_posix()}"
+install_packaged_owntone
+'''
+        result = subprocess.run(["bash", "-c", script], capture_output=True, text=True,
+                                timeout=15)
+        return result, unit, stamp
+
+    @bash_capable
+    def test_owntone_minis_unit_is_removed_before_the_package(self, tmp_path):
+        result, unit, stamp = self._run(tmp_path, self.MINI_UNIT)
+        assert result.returncode == 0, result.stderr
+        assert not unit.exists() and not stamp.exists()
+        out = result.stdout
+        assert out.index("SYSTEMCTL daemon-reload") < out.index("APT_INSTALL owntone")
+        assert out.index("APT_INSTALL owntone") < out.index("SYSTEMCTL enable owntone")
+
+    @bash_capable
+    def test_another_unit_is_left_alone(self, tmp_path):
+        result, unit, stamp = self._run(tmp_path, "[Unit]\nDescription=Someone else's\n")
+        assert result.returncode == 0, result.stderr
+        assert unit.exists() and not stamp.exists()
+        assert "daemon-reload" not in result.stdout
+
+    @bash_capable
+    def test_no_unit_is_fine(self, tmp_path):
+        result, _, stamp = self._run(tmp_path, None)
+        assert result.returncode == 0, result.stderr
+        assert not stamp.exists() and "APT_INSTALL owntone" in result.stdout

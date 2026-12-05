@@ -29,6 +29,11 @@ OWNTONE_MINI_BINARY="/usr/sbin/owntone"
 # location stays as a symbolic link to the file so an older owntone-mini,
 # which reads and writes the old path, still finds the same settings.
 OWNTONE_MINI_STATE_DIR="/var/lib/owntone-mini"
+# The unit owntone-mini's build installs, and the description that marks it
+# as owntone-mini's (unchanged since its first release). Here it overrides a
+# packaged OwnTone's own unit.
+OWNTONE_MINI_UNIT="/etc/systemd/system/owntone.service"
+OWNTONE_MINI_UNIT_DESCRIPTION="Minimal Owntone daemon"
 OWNTONE_MINI_SETTINGS="${OWNTONE_MINI_STATE_DIR}/owntone-settings.json"
 OWNTONE_MINI_LEGACY_SETTINGS="/etc/owntone-settings.json"
 
@@ -66,8 +71,25 @@ remove_owntone_apt_repo() {
 
 install_packaged_owntone() {
   configure_owntone_apt_repo
+  remove_owntone_mini_unit
   apt_install owntone
   systemctl enable owntone
+}
+
+# An appliance moving from owntone-mini to packaged OwnTone keeps
+# owntone-mini's unit, which would override the package's. Since 1.6.2 that
+# unit waits for a readiness notice packaged OwnTone never sends, so systemd
+# would fail every start. The version stamp goes too: with the packaged
+# binary in place it would otherwise pass for a current owntone-mini build if
+# the appliance moves back.
+remove_owntone_mini_unit() {
+  rm -f "${OWNTONE_MINI_VERSION_STAMP}"
+  [[ -f "${OWNTONE_MINI_UNIT}" ]] || return 0
+  grep -q "^Description=${OWNTONE_MINI_UNIT_DESCRIPTION}" "${OWNTONE_MINI_UNIT}" || return 0
+  info "Removing owntone-mini's service unit before installing packaged OwnTone"
+  systemctl stop owntone || true
+  rm -f "${OWNTONE_MINI_UNIT}"
+  systemctl daemon-reload
 }
 
 owntone_mini_reported_identity() {
