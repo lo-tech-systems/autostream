@@ -11,6 +11,7 @@ Copyright (c) 2025-2026 Lo-tech Systems Limited. All rights reserved.
 from __future__ import annotations
 
 import logging
+import os
 import re
 import subprocess
 import threading
@@ -210,6 +211,14 @@ def resolve(appliance_id: str) -> Resolution:
 # ---------------------------------------------------------------------------
 
 _ANNOUNCE_LOCK = threading.Lock()
+_APPLIANCE_SERVICE_FILE = "/etc/avahi/services/autostream.service"
+
+# What the last successful reconciliation asked for. The loop reconciles once
+# a minute, and starting the privileged helper (sudo and a large Python
+# program) costs a second of CPU and enough memory to set off reclaim on a
+# 512 MB board, which disturbs Bluetooth audio; so the helper runs only when
+# the request changes or the service file has gone.
+_last_announced: Optional[tuple] = None
 
 
 def _run_admin(args: list[str]) -> int:
@@ -235,13 +244,20 @@ def reconcile_appliance_announcement(version: str, advertise: bool) -> bool:
 
     Returns True on success, False on admin command failure.
     """
+    global _last_announced
     app_id = identity.get_appliance_id()
     with _ANNOUNCE_LOCK:
         if app_id is not None:
             control = "on" if advertise else "off"
-            rc = _run_admin(["write-appliance-service", version or "unknown", app_id, control])
+            args = ["write-appliance-service", version or "unknown", app_id, control]
+            in_place = os.path.exists(_APPLIANCE_SERVICE_FILE)
         else:
-            rc = _run_admin(["remove-appliance-service"])
+            args = ["remove-appliance-service"]
+            in_place = not os.path.exists(_APPLIANCE_SERVICE_FILE)
+        if tuple(args) == _last_announced and in_place:
+            return True
+        rc = _run_admin(args)
+        _last_announced = tuple(args) if rc == 0 else None
     if rc != 0:
         logging.warning(
             "reconcile_appliance_announcement: admin command failed (rc=%d) advertise=%s",

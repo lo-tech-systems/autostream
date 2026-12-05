@@ -17,8 +17,10 @@ import stat
 import socket
 import subprocess
 import tarfile
-import urllib.error
-import urllib.request
+# urllib is imported in the functions that reach the network: the admin helper
+# imports this module for its file helpers on every call, and the network
+# stack (urllib, http.client, email, ssl) would add a third of a second to
+# each start on a Pi Zero 2 W.
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional, Tuple
@@ -66,6 +68,9 @@ def _run(cmd: list[str], timeout: int = 60) -> Tuple[int, str, str]:
 
 
 def _http_get(url: str, ua: str, timeout: int = 20) -> Tuple[int, bytes]:
+    import urllib.error
+    import urllib.request
+
     # No extra-headers parameter here (kept intentionally minimal) -- a
     # Cache-Control: no-cache header on the releases list fetch would help
     # avoid a stale intermediary cache, but adding a headers param would
@@ -229,6 +234,9 @@ def _fetch_latest_release(ua: str) -> Tuple[bool, list]:
     empty releases-list result.  Any other failure (network error, non-404
     HTTP error, non-JSON body) is unreachable.
     """
+    import urllib.error
+    import urllib.request
+
     try:
         _status, raw = _http_get(API_LATEST, ua, timeout=20)
     except urllib.error.HTTPError as e:
@@ -269,6 +277,9 @@ def _github_latest_release(
                /releases/latest, picking the highest-precedence tag across
                both (see selection comment below for why both are needed)
     """
+    import urllib.error
+    import urllib.request
+
     channel = _normalise_update_channel(channel)
     if channel != "dev":
         try:
@@ -324,6 +335,9 @@ def _github_latest_release(
 
 
 def _download_file(url: str, dst: Path, ua: str, timeout: int = 120) -> None:
+    import urllib.error
+    import urllib.request
+
     req = urllib.request.Request(
         url, headers={"User-Agent": ua, "Accept": "application/vnd.github+json"}
     )
@@ -478,6 +492,9 @@ MONITOR_SOCKET_PATH = "/tmp/autostream_monitor.sock"
 def _http_put(
     url: str, payload: Optional[dict], ua: str, timeout: float = 3.0
 ) -> Tuple[int, bytes]:
+    import urllib.error
+    import urllib.request
+
     data = None
     headers = {"User-Agent": ua}
     if payload is not None:
@@ -502,6 +519,9 @@ def stop_owntone_playback(
     so they survive a broken or in-progress web-app update).  Never raises --
     callers should log-and-continue on failure (OwnTone may simply be down).
     """
+    import urllib.error
+    import urllib.request
+
     errors = []
 
     try:

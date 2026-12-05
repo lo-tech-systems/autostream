@@ -168,3 +168,69 @@ class TestReconcileApplianceAnnouncement:
         write_calls = [a for a in calls if a and a[0] == "write-appliance-service"]
         assert write_calls
         assert "unknown" in write_calls[0]
+
+
+class TestReconcileOnlyWhenNeeded:
+    """The loop reconciles every minute; the privileged helper runs only when
+    the request changes or the service file has gone."""
+
+    def _run(self, m, calls, *, exists=True, rc=0):
+        def fake(args):
+            calls.append(list(args))
+            return rc
+        return patch("autostream_appliances._run_admin", side_effect=fake), \
+            patch("autostream_appliances.os.path.exists", return_value=exists)
+
+    def test_an_unchanged_request_runs_the_helper_once(self):
+        m = _make_module()
+        calls = []
+        admin, exists = self._run(m, calls)
+        with admin, exists:
+            assert m.reconcile_appliance_announcement("v1.0", True) is True
+            assert m.reconcile_appliance_announcement("v1.0", True) is True
+            assert m.reconcile_appliance_announcement("v1.0", True) is True
+        assert len(calls) == 1
+
+    def test_a_changed_request_runs_it_again(self):
+        m = _make_module()
+        calls = []
+        admin, exists = self._run(m, calls)
+        with admin, exists:
+            m.reconcile_appliance_announcement("v1.0", True)
+            m.reconcile_appliance_announcement("v1.0", False)
+            m.reconcile_appliance_announcement("v1.1", False)
+        assert [c[-1] for c in calls] == ["on", "off", "off"]
+        assert calls[-1][1] == "v1.1"
+
+    def test_a_missing_file_is_written_again(self):
+        m = _make_module()
+        calls = []
+        admin, exists = self._run(m, calls)
+        with admin, exists:
+            m.reconcile_appliance_announcement("v1.0", True)
+        admin, gone = self._run(m, calls, exists=False)
+        with admin, gone:
+            m.reconcile_appliance_announcement("v1.0", True)
+        assert len(calls) == 2
+
+    def test_a_failure_is_retried_next_time(self):
+        m = _make_module()
+        calls = []
+        admin, exists = self._run(m, calls, rc=1)
+        with admin, exists:
+            assert m.reconcile_appliance_announcement("v1.0", True) is False
+            assert m.reconcile_appliance_announcement("v1.0", True) is False
+        assert len(calls) == 2
+
+    def test_a_removal_already_done_is_not_repeated(self):
+        m = _make_module()
+        calls = []
+        with patch("autostream_appliances.identity.get_appliance_id", return_value=None):
+            admin, exists = self._run(m, calls)
+            with admin, exists:
+                m.reconcile_appliance_announcement("v1.0", True)
+            admin, gone = self._run(m, calls, exists=False)
+            with admin, gone:
+                m.reconcile_appliance_announcement("v1.0", True)
+                m.reconcile_appliance_announcement("v1.0", True)
+        assert calls == [["remove-appliance-service"]]
