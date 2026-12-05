@@ -169,6 +169,30 @@ public:
         _read_pos.store(r + n, std::memory_order_release);
     }
 
+    // The producer's running write position (unwrapped). Any thread; an
+    // acquire load, so data written before it is visible to a consumer that
+    // later skips up to it.
+    size_t write_position() const
+    {
+        return _write_pos.load(std::memory_order_acquire);
+    }
+
+    // Discards everything before `position` (a value write_position()
+    // returned), keeping what was written after it. Consumer thread only.
+    // Never moves the read position backwards, and never past what has been
+    // written. This is how a thread that is not the consumer asks for a
+    // ring to be emptied while the producer may be writing: it records the
+    // write position, and the consumer skips to it.
+    void skip_to(size_t position)
+    {
+        size_t r = _read_pos.load(std::memory_order_relaxed);
+        size_t w = _write_pos.load(std::memory_order_acquire);
+        if (position > w)
+            position = w;
+        if (position > r)
+            _read_pos.store(position, std::memory_order_release);
+    }
+
     // Resets both positions to zero. Only safe when neither the producer nor
     // the consumer thread is running (e.g. before starting a fresh session),
     // matching how the original rings were reset at start()/session-open.

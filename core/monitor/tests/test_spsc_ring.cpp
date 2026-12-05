@@ -112,6 +112,29 @@ static void test_skip_discards_in_order()
     CHECK(ring.read_available() == 0, "skip(0) changes nothing");
 }
 
+static void test_skip_to_keeps_what_came_after()
+{
+    SpscRing<int> ring(8);
+    int in[6] = {1, 2, 3, 4, 5, 6};
+    ring.write(in, 3);
+    const size_t mark = ring.write_position();
+    ring.write(in + 3, 3);                   // 4, 5, 6 written after the mark
+    ring.skip_to(mark);
+    CHECK(ring.read_available() == 3, "only what came after the mark is left");
+    int out[3] = {};
+    ring.read(out, 3);
+    CHECK(out[0] == 4 && out[1] == 5 && out[2] == 6, "and it reads in order");
+
+    ring.skip_to(mark);
+    CHECK(ring.read_available() == 0, "a mark behind the read position changes nothing");
+
+    ring.write(in, 2);
+    ring.skip_to(ring.write_position() + 100);
+    CHECK(ring.read_available() == 0, "a mark past the writes stops at them");
+    ring.write(in, 1);
+    CHECK(ring.read_available() == 1, "and later writes are read as usual");
+}
+
 // ---------------------------------------------------------------------------
 // Fill/drain exactness
 // ---------------------------------------------------------------------------
@@ -378,6 +401,7 @@ int main()
     test_fresh_ring_accounting();
     test_empty_ring_allocated_by_reset();
     test_skip_discards_in_order();
+    test_skip_to_keeps_what_came_after();
     test_fill_drain_exactness();
     test_availability_invariant();
     test_wraparound_split();
