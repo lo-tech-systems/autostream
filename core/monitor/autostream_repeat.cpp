@@ -886,6 +886,7 @@ void RepeatController::handle_event_locked(RepeatEvent event, const RepeatEventC
     if (d.do_disarm)
     {
         _armed = false;
+        _replay_given_up = true;
         _replay_retry_at = 0.0;
         _replay_retry_pending.store(false, std::memory_order_relaxed);
     }
@@ -1458,6 +1459,8 @@ void RepeatController::perform_pending_start()
     _dropped_frames_baseline = _recorder.dropped_frames();
     _arena_full         = false;
     _full_dropped_bytes = 0;
+    _replay_failures    = 0;   // a new recording gets its own retries
+    _replay_given_up    = false;
 
     // Pending -> Recording decision (PendingStartSucceeded cell).
     // _origin_input_fast is already correct (set at Pending-entry) and
@@ -2130,7 +2133,10 @@ RepeatController::TransportAck RepeatController::set_armed(bool armed)
     bool was_armed = _armed;
     _armed = armed;
     if (armed && !was_armed)
+    {
         _replay_failures = 0;   // arming again after giving up starts afresh
+        _replay_given_up = false;
+    }
 
     // The state-decision logic (arm-while-Hold -> begin_replay_locked();
     // disarm-while-Replaying -> FadingOut + fade-out; every other (state,
@@ -2641,6 +2647,10 @@ RepeatStatus RepeatController::get_status() const
     s.replay.position_seconds = rsnap.position_seconds;
     s.replay.duration_seconds = rsnap.duration_seconds;
     s.replay.loop_count       = rsnap.loop_count;
+    s.replay.failures         = _replay_failures;
+    s.replay.given_up         = _replay_given_up;
+    s.queue.edges_dropped       = _recorder.edges_dropped();
+    s.queue.edge_latency_max_us = _recorder.edge_latency_max_us();
 
     return s;
 }

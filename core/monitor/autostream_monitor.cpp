@@ -1361,7 +1361,12 @@ std::string AudioMonitor::api_get_status()
             << "\"fading_out\":"        << (rs.replay.fading_out ? "true" : "false") << ","
             << "\"position_seconds\":"  << rs.replay.position_seconds            << ","
             << "\"duration_seconds\":"  << rs.replay.duration_seconds            << ","
-            << "\"loop_count\":"        << rs.replay.loop_count                  << "}"
+            << "\"loop_count\":"        << rs.replay.loop_count                  << ","
+            << "\"failures\":"          << rs.replay.failures                    << ","
+            << "\"given_up\":"          << (rs.replay.given_up ? "true" : "false") << "},"
+            << "\"queue\":{"
+            << "\"edges_dropped\":"       << rs.queue.edges_dropped       << ","
+            << "\"edge_latency_max_us\":" << rs.queue.edge_latency_max_us << "}"
             << "}";
     }
 

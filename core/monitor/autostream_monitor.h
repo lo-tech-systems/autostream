@@ -1620,7 +1620,16 @@ struct RepeatStatus
         double   position_seconds  = 0.0;
         double   duration_seconds  = 0.0;
         uint64_t loop_count        = 0;
+        int      failures          = 0;       // failed sessions in a row (see kReplayRetries)
+        bool     given_up          = false;   // disarmed itself after too many; cleared by arming
     } replay;
+
+    // The queue from the input threads to the recorder worker.
+    struct Queue
+    {
+        uint64_t edges_dropped       = 0;   // capture/probation edges a full ring refused
+        uint64_t edge_latency_max_us = 0;   // longest post-to-apply wait for an edge
+    } queue;
 };
 
 // =============================================================================
@@ -3048,6 +3057,7 @@ private:
     // recording, or arming), and when the scheduled retry is due (0 for
     // none; mirrored for the worker's lock-free check).
     int                 _replay_failures = 0;
+    bool                _replay_given_up = false;
     double              _replay_retry_at = 0.0;
     std::atomic<bool>   _replay_retry_pending{false};
 
