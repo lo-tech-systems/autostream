@@ -457,7 +457,7 @@ class TestOverlayText:
         size = (160, 128)
         img = self._panel_image(size)
         layout = layout_for(*size)
-        with patch("dial_display_draw.ImageFont.truetype", side_effect=OSError("no font")):
+        with patch("dial_display_text.ImageFont.truetype", side_effect=OSError("no font")):
             result = compositor.compose(
                 img, *size, rotate=False, bgr=False, is_artwork=False,
                 overlay=OverlayState(visible=True, artist="Artist", volume=42),
@@ -471,8 +471,8 @@ class TestOverlayText:
         size = (160, 128)
         img = self._panel_image(size)
         layout = layout_for(*size)
-        with patch("dial_display_draw.ImageFont.truetype", side_effect=OSError("no font")), \
-             patch("dial_display_draw.ImageFont.load_default", side_effect=OSError("no default")):
+        with patch("dial_display_text.ImageFont.truetype", side_effect=OSError("no font")), \
+             patch("dial_display_text.ImageFont.load_default", side_effect=OSError("no default")):
             result = compositor.compose(
                 img, *size, rotate=False, bgr=False, is_artwork=False,
                 overlay=OverlayState(visible=True, artist="Artist", volume=42),
@@ -612,8 +612,8 @@ class TestOverlayName:
         size = (160, 128)
         img = self._panel_image(size)
         layout = layout_for(*size)
-        with patch("dial_display_draw.ImageFont.truetype", side_effect=OSError("no font")), \
-             patch("dial_display_draw.ImageFont.load_default", side_effect=OSError("no default")):
+        with patch("dial_display_text.ImageFont.truetype", side_effect=OSError("no font")), \
+             patch("dial_display_text.ImageFont.load_default", side_effect=OSError("no default")):
             result = compositor.compose(
                 img, *size, rotate=False, bgr=False, is_artwork=False,
                 overlay=OverlayState(visible=True, name="CD Player"),
@@ -630,7 +630,7 @@ class TestOverlayName:
         size = (160, 128)
         img = self._panel_image(size)
         layout = layout_for(*size)
-        with patch("dial_display_draw.ImageFilter.GaussianBlur", side_effect=RuntimeError("boom")):
+        with patch("dial_display_text.ImageFilter.GaussianBlur", side_effect=RuntimeError("boom")):
             result = compositor.compose(
                 img, *size, rotate=False, bgr=False, is_artwork=False,
                 overlay=OverlayState(visible=True, name="CD Player"),
@@ -806,8 +806,8 @@ class TestComposeList:
         assert result.size == (160, 128)
 
     def test_never_raises_with_font_cache_cleared_and_no_font_available(self, compositor):
-        with patch("dial_display_draw.ImageFont.truetype", side_effect=OSError("no font")), \
-             patch("dial_display_draw.ImageFont.load_default", side_effect=OSError("no default")):
+        with patch("dial_display_text.ImageFont.truetype", side_effect=OSError("no font")), \
+             patch("dial_display_text.ImageFont.load_default", side_effect=OSError("no default")):
             result = compositor.compose_list(
                 160, 128, ListState(rows=(("CD Player", True),)), rotate=False, bgr=False,
             )
@@ -1018,8 +1018,8 @@ class TestPlayMarker:
         assert GLYPH_PLAY not in calls
 
     def test_marker_never_raises_with_no_font(self, compositor):
-        with patch("dial_display_draw.ImageFont.truetype", side_effect=OSError("no font")), \
-             patch("dial_display_draw.ImageFont.load_default", side_effect=OSError("no default")):
+        with patch("dial_display_text.ImageFont.truetype", side_effect=OSError("no font")), \
+             patch("dial_display_text.ImageFont.load_default", side_effect=OSError("no default")):
             result = compositor.compose_list(
                 160, 128, ListState(rows=(("Kitchen", True, PLAY_GLYPH),)), rotate=False, bgr=False,
             )
@@ -1176,8 +1176,8 @@ class TestComposeRepeatEnableLayout:
         assert list(unpressed.crop(layout.row).getdata()) == list(pressed.crop(layout.row).getdata())
 
     def test_never_raises_with_no_font(self, compositor):
-        with patch("dial_display_draw.ImageFont.truetype", side_effect=OSError("no font")), \
-             patch("dial_display_draw.ImageFont.load_default", side_effect=OSError("no default")):
+        with patch("dial_display_text.ImageFont.truetype", side_effect=OSError("no font")), \
+             patch("dial_display_text.ImageFont.load_default", side_effect=OSError("no default")):
             result = compositor.compose_repeat(160, 128, _repeat_state(armed=True), rotate=False, bgr=False)
         assert result.size == (160, 128)
 
@@ -1378,8 +1378,8 @@ class TestComposeRepeatReplayingLayout:
         assert result.size == (160, 128)
 
     def test_never_raises_with_no_font(self, compositor):
-        with patch("dial_display_draw.ImageFont.truetype", side_effect=OSError("no font")), \
-             patch("dial_display_draw.ImageFont.load_default", side_effect=OSError("no default")):
+        with patch("dial_display_text.ImageFont.truetype", side_effect=OSError("no font")), \
+             patch("dial_display_text.ImageFont.load_default", side_effect=OSError("no default")):
             result = compositor.compose_repeat(160, 128, self._state(), rotate=False, bgr=False)
         assert result.size == (160, 128)
 
@@ -2299,8 +2299,8 @@ class TestLargeNeverRaises:
     def test_no_font_available_still_composes_a_full_frame(self, compositor):
         metrics = _LARGE_METRICS
         img = Image.new("RGB", (metrics.width, metrics.height), (200, 150, 100))
-        with patch("dial_display_draw.ImageFont.truetype", side_effect=OSError("no font")), \
-             patch("dial_display_draw.ImageFont.load_default", side_effect=OSError("no default")):
+        with patch("dial_display_text.ImageFont.truetype", side_effect=OSError("no font")), \
+             patch("dial_display_text.ImageFont.load_default", side_effect=OSError("no default")):
             result = compositor.compose(
                 img, metrics.width, metrics.height, rotate=False, bgr=False, is_artwork=False,
                 overlay=OverlayState(visible=True, artist="Artist", title="Title", album="Album"),
@@ -2312,7 +2312,7 @@ class TestLargeNeverRaises:
         metrics = _LARGE_METRICS
         img = Image.new("RGB", (metrics.width, metrics.height), (200, 150, 100))
         layout = layout_for(metrics.width, metrics.height, metrics=metrics)
-        with patch("dial_display_draw.ImageFilter.GaussianBlur", side_effect=RuntimeError("boom")):
+        with patch("dial_display_text.ImageFilter.GaussianBlur", side_effect=RuntimeError("boom")):
             with_album = compositor.compose(
                 img, metrics.width, metrics.height, rotate=False, bgr=False, is_artwork=False,
                 overlay=OverlayState(visible=True, album="Album"), metrics=metrics,
@@ -2643,8 +2643,8 @@ class TestComposeOutput:
         assert list(unpressed.crop(layout.row).getdata()) != list(pressed.crop(layout.row).getdata())
 
     def test_never_raises_with_no_font(self, compositor):
-        with patch("dial_display_draw.ImageFont.truetype", side_effect=OSError("no font")), \
-             patch("dial_display_draw.ImageFont.load_default", side_effect=OSError("no default")):
+        with patch("dial_display_text.ImageFont.truetype", side_effect=OSError("no font")), \
+             patch("dial_display_text.ImageFont.load_default", side_effect=OSError("no default")):
             result = compositor.compose_output(160, 128, _output_state(), rotate=False, bgr=False)
         assert result.size == (160, 128)
 
@@ -2913,8 +2913,8 @@ class TestComposeEq:
         assert list(first.getdata()) == list(second.getdata())
 
     def test_never_raises_with_no_font(self, compositor):
-        with patch("dial_display_draw.ImageFont.truetype", side_effect=OSError("no font")), \
-             patch("dial_display_draw.ImageFont.load_default", side_effect=OSError("no default")):
+        with patch("dial_display_text.ImageFont.truetype", side_effect=OSError("no font")), \
+             patch("dial_display_text.ImageFont.load_default", side_effect=OSError("no default")):
             result = compositor.compose_eq(
                 320, 240, _eq_state(bass_db=3, treble_db=-2), rotate=False, bgr=False, metrics=_RICH_METRICS,
             )

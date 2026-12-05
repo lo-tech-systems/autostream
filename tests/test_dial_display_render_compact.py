@@ -677,7 +677,7 @@ class TestInfoValueView:
     def test_never_raises_with_no_font(self, compositor):
         metrics = _COMPACT_240
         with patch("dial_display_render._load_font", return_value=None), \
-             patch("dial_display_draw._load_font", return_value=None):
+             patch("dial_display_text._load_font", return_value=None):
             result = compositor.compose_info_value(
                 metrics.width, metrics.height, InfoValueView(label="IPv4", value="10.0.0.5"),
                 rotate=False, bgr=False, metrics=metrics,
@@ -937,8 +937,8 @@ class TestCompactNeverRaises:
     def test_no_font_available_still_composes_every_compact_screen(self, compositor):
         metrics = _COMPACT_240
         base = Image.new("RGB", (metrics.width, metrics.height), (200, 150, 100))
-        with patch("dial_display_draw.ImageFont.truetype", side_effect=OSError("no font")), \
-             patch("dial_display_draw.ImageFont.load_default", side_effect=OSError("no default")):
+        with patch("dial_display_text.ImageFont.truetype", side_effect=OSError("no font")), \
+             patch("dial_display_text.ImageFont.load_default", side_effect=OSError("no default")):
             playing = compositor.compose(
                 base, metrics.width, metrics.height, rotate=False, bgr=False, is_artwork=False,
                 overlay=OverlayState(visible=True, muted=True), metrics=metrics,

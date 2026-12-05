@@ -629,7 +629,7 @@ class TestFitValueLines:
             assert measured is not None and measured[0] <= 60
 
     def test_missing_font_returns_empty(self, draw):
-        with patch("dial_display_draw._load_font", return_value=None):
+        with patch("dial_display_text._load_font", return_value=None):
             lines, font = _fit_value_lines(draw, "anything", (28, 24), (0, 0, 200, 200))
         assert lines == ()
         assert font is None

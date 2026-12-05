@@ -70,7 +70,8 @@ Every module in `dial/` is listed, in groups.
 | `dial_display_views.py` | What the display hands the compositor: one view state per screen and the frame descriptor. PIL-free. |
 | `dial_display_render.py` | The screen renderers: bands, header, footers, bodies, pages. |
 | `dial_display_render_cards.py` | The card renderers: the warning and status card, and the centred one-line screens. |
-| `dial_display_draw.py` | Drawing primitives: fonts, text fitting, halos, labels and glyph tiles. |
+| `dial_display_draw.py` | Drawing primitives: glyph tiles and their painters, washes and the frame finish. Re-exports the text primitives. |
+| `dial_display_text.py` | Text primitives: fonts, text fitting, halos and labels. |
 | `dial_display_reveal.py` | The artwork-tap reveal frames. |
 | `dial_display_windows.py` | Change-region planning: which rectangles to write for a new frame. |
 | `dial_display_image.py` | Image policy: logo, artwork decode and fit, resampling, default panel size. |

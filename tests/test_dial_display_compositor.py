@@ -847,7 +847,7 @@ class TestRenderCacheEquivalence:
     def test_cold_warm_bypassed_are_byte_identical(self, width, height, no_font):
         compositor = DialDisplayCompositor()
         font_cm = (
-            patch("dial_display_draw.ImageFont.truetype", side_effect=OSError("no font"))
+            patch("dial_display_text.ImageFont.truetype", side_effect=OSError("no font"))
             if no_font else contextlib.nullcontext()
         )
 
@@ -860,7 +860,7 @@ class TestRenderCacheEquivalence:
                 cold = render_all()
                 warm = render_all()
                 with patch("dial_display_draw._glyph_tile", _glyph_tile.__wrapped__), \
-                     patch("dial_display_draw._halo_layer", _halo_layer.__wrapped__):
+                     patch("dial_display_text._halo_layer", _halo_layer.__wrapped__):
                     bypassed = render_all()
         finally:
             _reset_font_cache()
@@ -903,7 +903,7 @@ class TestRenderCacheEquivalenceWithMetrics:
             cold = render_all()
             warm = render_all()
             with patch("dial_display_draw._glyph_tile", _glyph_tile.__wrapped__), \
-                 patch("dial_display_draw._halo_layer", _halo_layer.__wrapped__):
+                 patch("dial_display_text._halo_layer", _halo_layer.__wrapped__):
                 bypassed = render_all()
         finally:
             _reset_font_cache()
