@@ -1401,6 +1401,10 @@ void RepeatController::maybe_build_arena()
         return;
 
     bool first_tick = false;
+    // The plan's inputs, copied under the lock: set_enabled() writes them
+    // under it from a control thread.
+    std::string codec_cfg;
+    int         target_minutes = 0;
     {
         std::lock_guard<std::mutex> lock(_repeat_mutex);
         // Re-validate under the lock: a disable/teardown may have raced in
@@ -1415,6 +1419,8 @@ void RepeatController::maybe_build_arena()
         first_tick = !_arena_build_in_progress;
         if (first_tick)
             _arena_build_in_progress = true;
+        codec_cfg      = _codec_cfg;
+        target_minutes = _target_minutes_cfg;
     }
 
     // ── Outside _repeat_mutex: derive the plan (first tick only) ──────────
@@ -1425,8 +1431,8 @@ void RepeatController::maybe_build_arena()
     {
         MemInfo mem = read_meminfo();
         long effective_mib = mem.ok() ? mem.effective_available_mib() : 0;
-        CodecChoice pinned = pinned_codec_from_config(_codec_cfg);
-        ArenaPlan plan = plan_arena(effective_mib, _target_minutes_cfg, _sample_rate_hz, pinned,
+        CodecChoice pinned = pinned_codec_from_config(codec_cfg);
+        ArenaPlan plan = plan_arena(effective_mib, target_minutes, _sample_rate_hz, pinned,
                                      _buffer.chunk_bytes());
 
         std::lock_guard<std::mutex> lock(_repeat_mutex);
