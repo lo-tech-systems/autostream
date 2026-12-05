@@ -320,7 +320,7 @@ class TestGetStatusWrapsPumpState:
         assert service._get_status()["pump_source_active"] is False
         service.pump.locked_out = True
         assert service._get_status()["loopback_locked_out"] is True
-        assert service._get_status()["version"] == proto_mod.BLUETOOTH_SERVICE_VERSION == "0.7.1"
+        assert service._get_status()["version"] == proto_mod.BLUETOOTH_SERVICE_VERSION == "0.7.2"
 
     def test_a_real_pump_gives_every_protocol_key(self, tmp_path):
         pump = pump_mod.LoopbackPump(alsaaudio_module=object())
