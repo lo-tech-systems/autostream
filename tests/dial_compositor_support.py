@@ -18,26 +18,41 @@ for _p in (_DIAL, _CORE):
 
 from dial_display_views import RepeatViewState  # noqa: E402
 from dial_display_compositor import DialDisplayCompositor  # noqa: E402
-from dial_test_support import legacy_metrics_for
+from dial_test_support import metrics_at
 
-# The profile sizes from dial_display_profiles.DISPLAY_PROFILES, and their
-# confirmed mm_per_px (see the profiles module's design notes) — mirrors
-# test_dial_touch_layout.py's own PROFILE_SIZES/confirmed-density pairing.
-PROFILE_SIZES = [
-    (160, 128),  # st7735s_160x128
-    (128, 128),  # st7735s_128x128
-    (240, 240),  # st7789_240x240
-    (320, 240),  # st7789_320x240, ili9341_320x240 (same size)
+# Every layout the shipped screen types offer, as (width, height,
+# mm_per_px, layout) panels with each profile's own confirmed pixel pitch:
+# Tiny on all four panel sizes (1.8 in 160x128, 1.44 in 128x128, 1.3 in
+# 240x240 and the 2.8 in 320x240 glass, which also offers the round Small,
+# Medium and Large). PROFILE_PANELS is every one of them, TINY_PANELS the
+# compact ones and ROUND_LAYOUT_PANELS the round ones.
+TINY_PANELS = [
+    (160, 128, 0.2231, "tiny"),  # st7735s_160x128
+    (128, 128, 0.2021, "tiny"),  # st7735s_128x128
+    (240, 240, 0.0973, "tiny"),  # st7789_240x240
+    (320, 240, 0.1778, "tiny"),  # st7789_320x240, ili9341_320x240
 ]
+ROUND_LAYOUT_PANELS = [
+    (320, 240, 0.1778, "small"),
+    (320, 240, 0.1778, "medium"),
+    (320, 240, 0.1778, "large"),
+]
+PROFILE_PANELS = TINY_PANELS + ROUND_LAYOUT_PANELS
 
-# A confirmed rich panel (the shipped 320x240 density) and a confirmed large
-# one (640x480), used by the rail-specific render/pressed-wash tests below.
-_RICH_METRICS = legacy_metrics_for(320, 240, 0.1778)
-_LARGE_METRICS = legacy_metrics_for(640, 480, 0.127)
+# A confirmed rich panel (the shipped 320x240 density, Medium) and a
+# confirmed large one (640x480, which takes the large tier's content), used
+# by the rail-specific render/pressed-wash tests below.
+_RICH_METRICS = metrics_at(320, 240, 0.1778, "medium")
+_LARGE_METRICS = metrics_at(640, 480, 0.127, "medium")
 
-# The two shipped compact panels — 1.3in 240x240 and 1.44in 128x128.
-_COMPACT_240 = legacy_metrics_for(240, 240, 0.0973)
-_COMPACT_128 = legacy_metrics_for(128, 128, 0.2021)
+# The shipped compact panels — 1.3in 240x240, 1.44in 128x128 and the 1.8in
+# 160x128 (also as its 128x160 portrait mounting) — and the 2.8in glass in
+# its Tiny layout.
+_COMPACT_240 = metrics_at(240, 240, 0.0973, "tiny")
+_COMPACT_128 = metrics_at(128, 128, 0.2021, "tiny")
+_TINY_160x128 = metrics_at(160, 128, 0.2231, "tiny")
+_TINY_128x160 = metrics_at(128, 160, 0.2231, "tiny")
+_TINY_320x240 = metrics_at(320, 240, 0.1778, "tiny")
 
 
 def _marked_image(size=(4, 4)):

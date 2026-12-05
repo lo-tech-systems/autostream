@@ -24,7 +24,6 @@ for _p in (_DIAL, _CORE):
         sys.path.insert(0, _p)
 
 from dial_display_views import OverlayState
-from dial_test_support import legacy_metrics_for
 from dial_touch_layout import TouchZone, list_layout_for
 import dial_core_state
 import dial_display as dd
@@ -52,6 +51,7 @@ from dial_test_support import (
 )
 from dial_display_test_support import (
     _HINT_TIERS,
+    size_metrics,
     _make_compact_display,
     _poll_focused_with_repeat,
     _poll_with_artwork,
@@ -60,7 +60,6 @@ from dial_display_test_support import (
     picker_with_row,
     selector_display,
 )
-from dial_test_support import metrics_at  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -259,7 +258,7 @@ class TestSelectorOpenCloseAndRepaint:
             display._repaint_current_locked()
         width, height = display._active_panel_dims()
         with display._lock:
-            list_state = display._build_row_list_state_locked("selector", width, height, metrics=metrics_at(width, height, None))
+            list_state = display._build_row_list_state_locked("selector", width, height, metrics=display._layout_metrics())
         assert list_state.rows == (("No devices", False),)
         assert list_state.has_prev is False
         assert list_state.has_next is False
@@ -348,7 +347,7 @@ class TestSelectorUnauthorizedRows:
         from PIL import ImageDraw
         from dial_touch_layout import info_value_layout_for
 
-        metrics = legacy_metrics_for(width, height, mm_per_px)
+        metrics = size_metrics(width, height, mm_per_px)
         label, text = dds.unauthorised_hint(name)
         layout = info_value_layout_for(width, height, metrics=metrics)
         draw = ImageDraw.Draw(Image.new("RGB", (width, height)))
@@ -802,13 +801,13 @@ class TestPressedChannelFeedsEachScreen:
 
         width, height = display._active_panel_dims()
         from dial_touch_layout import repeat_layout_for
-        layout = repeat_layout_for(width, height, metrics=metrics_at(width, height, None))
+        layout = repeat_layout_for(width, height, metrics=display._layout_metrics())
         assert list(unpressed.getdata()) != list(pressed.getdata())
         assert list(unpressed.crop(layout.dots).getdata()) == list(pressed.crop(layout.dots).getdata())
         assert list(unpressed.crop(layout.volume_cluster).getdata()) == list(
             pressed.crop(layout.volume_cluster).getdata()
         )
-        assert list(unpressed.crop(layout.row).getdata()) == list(pressed.crop(layout.row).getdata())
+        assert list(unpressed.crop(layout.artwork).getdata()) == list(pressed.crop(layout.artwork).getdata())
 
 
 class TestPressedChannelClears:
@@ -878,7 +877,7 @@ class TestReplayPickerRows:
             display._repaint_current_locked()
         width, height = display._active_panel_dims()
         with display._lock:
-            list_state = display._build_row_list_state_locked("picker", width, height, metrics=metrics_at(width, height, None))
+            list_state = display._build_row_list_state_locked("picker", width, height, metrics=display._layout_metrics())
         assert list_state.rows == (("Nothing to replay", False),)
 
 

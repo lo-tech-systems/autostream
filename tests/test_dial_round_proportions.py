@@ -17,7 +17,7 @@ from dial_layout_metrics import (  # noqa: E402
     CONTENT_COMPACT,
     ROUND_PROPORTIONS,
     metrics_for,
-    metrics_for_tier,
+
 )
 
 _MM = 0.1778   # the 2.8 in 320x240 glass
@@ -89,10 +89,6 @@ class TestIgnoredOffTheRoundTiers:
         tiny = metrics_for(240, 240, "tiny", 0.0973)
         assert tiny.content_tier == CONTENT_COMPACT
         assert tiny.proportions == "medium"
-
-    @pytest.mark.parametrize("key", ["small", "large"])
-    def test_the_compact_tier_ignores_it(self, key):
-        assert metrics_for_tier(240, 240, CONTENT_COMPACT, 0.0973, key) == metrics_for(240, 240, "tiny", 0.0973)
 
 
 class TestListRowsFollowThePage:

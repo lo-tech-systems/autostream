@@ -35,7 +35,7 @@ from dial_core_state import PIN_LENGTH, OutputRow
 from dial_display_compositor import DialDisplayCompositor
 from dial_display_palette import ACCENT_RGB, BELL_CRITICAL_RGB
 from dial_display_views import PinViewState
-from dial_test_support import legacy_metrics_for
+from dial_test_support import metrics_at
 from dial_pin_text import (
     DIAL_PIN_CHANGE_TITLE, DIAL_PIN_CHANGED_TEXT, DIAL_PIN_CONFIRM_INSTRUCTION, DIAL_PIN_CURRENT_INSTRUCTION,
     DIAL_PIN_MISMATCH_TEXT, DIAL_PIN_NEW_INSTRUCTION, DIAL_PIN_SAVE_FAILED_TEXT, DIAL_PIN_SET_DONE_TEXT,
@@ -51,8 +51,8 @@ from dial_touch_surfaces import SURFACE_PIN
 from dial_warning_text import CLOSE_TEXT
 from dial_warnings import ACTION_BACK, ACTION_DONE
 
-RICH = legacy_metrics_for(320, 240, 0.1778)
-LARGE = legacy_metrics_for(640, 480, 0.127)
+RICH = metrics_at(320, 240, 0.1778, "medium")
+LARGE = metrics_at(640, 480, 0.127, "medium")
 AID = "a" * 20
 PIN_REQUIRED = {"ok": False, "pin_required": True, "error": "Output requires PIN"}
 

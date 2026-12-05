@@ -25,15 +25,16 @@ from dial_touch_filter import (  # noqa: E402
     TouchFilter,
 )
 from dial_touch_layout import TouchZone  # noqa: E402
+from dial_test_support import metrics_at  # noqa: E402
 from dial_zone_helpers import zones_for  # noqa: E402
 
-WIDTH, HEIGHT = 160, 128  # WIDE layout: MUTE | DOWN | UP thirds
+WIDTH, HEIGHT = 320, 240  # Medium panel: round buttons
 Z_THRESHOLD = 100
 Z_HIGH = 500
 Z_LOW = 0
 
 # A point safely inside each zone's active rectangle, for feeding samples.
-_ZONES = zones_for(WIDTH, HEIGHT)
+_ZONES = zones_for(WIDTH, HEIGHT, metrics_at(WIDTH, HEIGHT, 0.1778, "medium"))
 
 
 def _center(zone: TouchZone) -> tuple[int, int]:

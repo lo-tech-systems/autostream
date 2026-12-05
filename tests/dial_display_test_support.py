@@ -63,6 +63,15 @@ def _poll_with_artwork(display, fb):
 _REPLAY_AID = "a" * 20
 
 
+def size_metrics(width, height, mm_per_px):
+    """The metrics a size table's panel is drawn with: Medium on the glass
+    that offers the round layouts, Tiny on the panels that only have the
+    2x2 (the 128 and 160 wide ones and the square 1.3 in)."""
+    from dial_test_support import metrics_at
+    tiny = min(width, height) < 200 or (width, height) == (240, 240)
+    return metrics_at(width, height, mm_per_px or 0.2231, "tiny" if tiny else "medium")
+
+
 _HINT_TIERS = [
     pytest.param(320, 240, 0.1778, id="rich_320x240"),
     pytest.param(128, 128, 25.9 / 128, id="compact_128x128"),

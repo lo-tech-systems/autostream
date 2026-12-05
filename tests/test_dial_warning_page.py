@@ -242,11 +242,11 @@ def test_the_wifi_setup_text_is_never_cut_short(wid, note, name, width, height, 
     import dial_display_render_cards as cards
     import dial_display_render_round as rounds
     from dial_display_views import BODY_CARD, Body
-    from dial_test_support import legacy_metrics_for
+    from dial_display_test_support import size_metrics
     from dial_touch_layout import warning_layout_for
 
     card = status_card(WARNING_BY_ID[wid], (_LONGEST_SSID, note))
-    metrics = legacy_metrics_for(width, height, mm_per_px)
+    metrics = size_metrics(width, height, mm_per_px)
     draw = ImageDraw.Draw(Image.new("RGB", (width, height)))
     if metrics.round_buttons:
         cb = bl.card_buttons(width, height, metrics, action=bool(card.buttons))

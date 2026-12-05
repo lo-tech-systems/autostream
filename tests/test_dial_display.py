@@ -62,7 +62,7 @@ from dial_test_support import (
     set_focus_pending,
 )
 from dial_display_test_support import _REPLAY_AID, _fold, _poll_with_artwork, _view, idle_display
-from dial_test_support import TEST_PROFILE_KEY, metrics_at  # noqa: E402
+from dial_test_support import TEST_PROFILE_KEY
 
 # ---------------------------------------------------------------------------
 # A change of the now-playing line asks for a repaint.
@@ -2122,7 +2122,7 @@ class TestAsleepIdleTouchDoesNotPressAnything:
             display._sleep_locked()
         assert display.is_sleeping() is True
         width, height = display._active_panel_dims()
-        sm = dt.TouchStateMachine(width, height, is_asleep=display.is_sleeping, metrics=metrics_at(width, height, None))
+        sm = dt.TouchStateMachine(width, height, is_asleep=display.is_sleeping, metrics=display._layout_metrics())
         centre = (width // 2, height // 2)
 
         actions = self._tap(display, sm, centre, 1.0)

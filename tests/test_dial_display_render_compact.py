@@ -30,7 +30,6 @@ from dial_display_draw import (  # noqa: E402
     _glyph_tile,
     _load_font,
     _text_size,
-    _truncate_to_width,
 )
 from dial_display_render import (  # noqa: E402
     _BODY_RENDERERS,

@@ -20,7 +20,7 @@ for _p in (_DIAL, _CORE):
 
 import dial_display_reveal as _dr  # noqa: E402
 from dial_button_layout import playing_buttons, replaying_buttons  # noqa: E402
-from dial_display_round_frames import playing_frame  # noqa: E402
+from dial_display_round_frames import playing_frame, repeat_frame  # noqa: E402
 from dial_display_views import (  # noqa: E402
     OverlayState,
     RepeatViewState,
@@ -33,8 +33,6 @@ from dial_display_reveal import (  # noqa: E402
 )
 from dial_display_compositor import (  # noqa: E402
     _compose_frame,
-    _now_playing_frame,
-    _repeat_frame,
     _reset_render_caches,
     _reveal_layers,
 )
@@ -262,7 +260,7 @@ class TestRevealProgress:
     def test_layers_are_the_black_and_white_renders(self, compositor, metrics):
         w, h = metrics.width, metrics.height
         layout = layout_for(w, h, metrics=metrics)
-        frame = _now_playing_frame(_reveal_overlay(), w, h, metrics)
+        frame = playing_frame(_reveal_overlay(), w, h, metrics, ())
         layers = _reveal_layers(
             frame, w, h, metrics, layout.top_band, layout.bottom_band, layout.artwork,
         )
@@ -522,7 +520,7 @@ def _random_base(metrics, seed=7):
 def _now_layers(metrics):
     w, h = metrics.width, metrics.height
     layout = layout_for(w, h, metrics=metrics)
-    frame = _now_playing_frame(_reveal_overlay(), w, h, metrics)
+    frame = playing_frame(_reveal_overlay(), w, h, metrics, ())
     return _reveal_layers(frame, w, h, metrics, layout.top_band, layout.bottom_band, layout.artwork)
 
 
@@ -530,7 +528,7 @@ def _replay_layers(metrics):
     w, h = metrics.width, metrics.height
     layout = repeat_layout_for(w, h, metrics=metrics)
     strip = (0, layout.top_band[3], w, layout.bottom_band[1])
-    frame = _repeat_frame(_replaying_state(), w, h, metrics)
+    frame = repeat_frame(_replaying_state(), w, h, metrics, ())
     return _reveal_layers(frame, w, h, metrics, layout.top_band, layout.bottom_band, strip)
 
 

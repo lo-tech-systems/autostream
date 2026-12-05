@@ -25,7 +25,6 @@ for _p in (_DIAL, _CORE):
 from dial_display_views import DEFAULT_MARK
 from dial_display_profiles import get_profile, mm_per_px_for_size
 from dial_network import LINK_DOWN
-from dial_test_support import legacy_metrics_for
 import dial_core_effects
 import dial_display as dd
 import dial_display_state as dds
@@ -62,8 +61,7 @@ from dial_test_support import (
     update_availability,
 )
 from dial_display_test_support import idle_display, open_repeat_screen, picker_with_row, selector_display
-from dial_display_test_support import _HINT_TIERS, _make_compact_display, _view
-from dial_test_support import metrics_at  # noqa: E402
+from dial_display_test_support import _HINT_TIERS, _make_compact_display, _view, size_metrics
 
 
 # ---------------------------------------------------------------------------
@@ -671,7 +669,7 @@ class TestOutputsPaintBuilders:
         display = _make_outputs_display()
         display._open_outputs_locked()
         with display._lock:
-            state = display._build_outputs_list_state_locked(160, 128, metrics=metrics_at(160, 128, None))
+            state = display._build_outputs_list_state_locked(160, 128, metrics=display._layout_metrics())
         assert state.rows == (("Loading", False),)
 
     def test_no_outputs_placeholder_once_loaded_and_empty(self):
@@ -679,7 +677,7 @@ class TestOutputsPaintBuilders:
         display._open_outputs_locked()
         seed_outputs(display, ())
         with display._lock:
-            state = display._build_outputs_list_state_locked(160, 128, metrics=metrics_at(160, 128, None))
+            state = display._build_outputs_list_state_locked(160, 128, metrics=display._layout_metrics())
         assert state.rows == (("No outputs", False),)
 
     def test_optimistic_override_applied_before_row_tuples(self):
@@ -689,7 +687,7 @@ class TestOutputsPaintBuilders:
         seed_outputs(display, (row,))
         tap_output(display, "1", True, 55)
         with display._lock:
-            state = display._build_outputs_list_state_locked(160, 128, metrics=metrics_at(160, 128, None))
+            state = display._build_outputs_list_state_locked(160, 128, metrics=display._layout_metrics())
         assert state.rows == (("Bedroom", False, "55", ""),)
         # Paint-time only: the manager's own row is never mutated.
         assert display._rows_of(display._outputs)[0].selected is False
@@ -858,7 +856,7 @@ class TestOutputsHeldByTheCore:
             display._open_outputs_locked()
             on_outputs_result(display, "fetch", self.AID, 200, self._body(*rows), {})
             with display._lock:
-                frames.append(display._build_outputs_list_state_locked(160, 128, metrics=metrics_at(160, 128, None)))
+                frames.append(display._build_outputs_list_state_locked(160, 128, metrics=display._layout_metrics()))
         assert frames[0] == frames[1]
 
     def test_the_filtered_rows_equal_what_the_screen_always_parsed(self):
@@ -1229,7 +1227,7 @@ class TestPairInAutostreamPage:
         from PIL import ImageDraw
         from dial_touch_layout import info_value_layout_for
 
-        metrics = legacy_metrics_for(width, height, mm_per_px)
+        metrics = size_metrics(width, height, mm_per_px)
         label, text = dds.pairing_hint(name)
         layout = info_value_layout_for(width, height, metrics=metrics)
         draw = ImageDraw.Draw(Image.new("RGB", (width, height)))
@@ -1253,7 +1251,7 @@ class TestPairInAutostreamPage:
 
         profile = get_profile(key)
         width, height = profile.width, profile.height
-        metrics = legacy_metrics_for(width, height, mm_per_px_for_size(profile.default_diagonal_inches, profile.width, profile.height))
+        metrics = size_metrics(width, height, mm_per_px_for_size(profile.default_diagonal_inches, profile.width, profile.height))
         label, text = dds.pairing_hint("Living Room Hi-Fi")
         layout = info_value_layout_for(width, height, metrics=metrics)
         draw = ImageDraw.Draw(Image.new("RGB", (width, height)))
@@ -1378,7 +1376,7 @@ class TestPairInAutostreamPage:
         assert display.is_sleeping() is True
         assert display._screen == "main"
         width, height = display._active_panel_dims()
-        sm = dt.TouchStateMachine(width, height, is_asleep=display.is_sleeping, metrics=metrics_at(width, height, None))
+        sm = dt.TouchStateMachine(width, height, is_asleep=display.is_sleeping, metrics=display._layout_metrics())
         sm.set_surface(*display.touch_surface(), 1.0)
         actions = sm.on_filter_event(TouchEvent(TouchEventType.PRESS, width // 2, height // 2), 1.0)
         assert [a.kind for a in actions] == [dt.ACTION_WAKE]

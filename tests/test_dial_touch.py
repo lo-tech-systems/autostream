@@ -55,12 +55,16 @@ from dial_touch_surfaces import (  # noqa: E402
     SURFACE_UPDATE,
 )
 from dial_touch_filter import FIRST_REPEAT_S, REPEAT_INTERVAL_S, TouchEvent, TouchEventType, TouchFilter  # noqa: E402
-from dial_test_support import legacy_metrics_for
+
 from dial_touch_layout import (  # noqa: E402
+    GEOMETRY_IDLE,
     GEOMETRY_INFO,
     GEOMETRY_INFO_VALUE,
+    GEOMETRY_LIST,
     GEOMETRY_MAIN,
     GEOMETRY_NONE,
+    GEOMETRY_OUTPUT,
+    GEOMETRY_REPEAT,
     GEOMETRY_CARD1,
     GEOMETRY_CARD2,
     GEOMETRY_CARD3,
@@ -70,17 +74,16 @@ from dial_touch_layout import (  # noqa: E402
     compact_picker_layout_for,
     hit_test,
     idle_layout_for,
-    layout_for,
     list_layout_for,
-    output_layout_for,
+    zone_rects_for,
     repeat_layout_for,
-    band_bell_rect,
     warning_layout_for,
 )
 from dial_zone_helpers import zones_for  # noqa: E402
 
-WIDTH, HEIGHT = 160, 128
-_ZONES = zones_for(WIDTH, HEIGHT)
+WIDTH, HEIGHT = 320, 240
+METRICS = metrics_at(WIDTH, HEIGHT, 0.1778, "medium")
+_ZONES = zones_for(WIDTH, HEIGHT, METRICS)
 
 
 def _center(zone: TouchZone) -> tuple[int, int]:
@@ -131,7 +134,7 @@ class TestTapActuatesOnce:
     """
 
     def _tap(self, xy):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm._overlay_visible = True
         actions = sm.on_filter_event(press_event(xy), now=0.0)
         # Released long before FIRST_REPEAT_S — no auto-repeat can have run.
@@ -150,7 +153,7 @@ class TestTapActuatesOnce:
 
 class TestAlreadyVisibleArmsAtTouchDown:
     def test_arms_at_press_when_overlay_already_visible(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm._overlay_visible = True  # simulate overlay already shown
         actions = sm.on_filter_event(press_event(UP_XY), now=0.0)
         # A tap must act: the first volume step lands immediately on arm.
@@ -162,7 +165,7 @@ class TestAlreadyVisibleArmsAtTouchDown:
         assert kinds(sm.tick(now=FIRST_REPEAT_S)) == [ACTION_VOLUME_UP]
 
     def test_mute_zone_toggles_once_no_repeat_action(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm._overlay_visible = True
         actions = sm.on_filter_event(press_event(MUTE_XY), now=0.0)
         assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_MUTE_TOGGLE]
@@ -173,7 +176,7 @@ class TestAlreadyVisibleArmsAtTouchDown:
         assert ACTION_VOLUME_DOWN not in kinds(actions)
 
     def test_repeat_clock_starts_from_touchdown(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm._overlay_visible = True
         sm.on_filter_event(press_event(DOWN_XY), now=10.0)
         assert sm.tick(now=10.0 + FIRST_REPEAT_S - 0.01) == []
@@ -187,7 +190,7 @@ class TestAlreadyVisibleArmsAtTouchDown:
 
 class TestRevealOnlyFirstTouch:
     def test_touch_down_while_hidden_only_reveals(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         assert sm._overlay_visible is False
         actions = sm.on_filter_event(press_event(UP_XY), now=0.0)
         assert kinds(actions) == [ACTION_REVEAL_OVERLAY]
@@ -196,7 +199,7 @@ class TestRevealOnlyFirstTouch:
         assert sm.pressed_zone is None
 
     def test_lift_before_overlay_live_actuates_nothing(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.on_filter_event(press_event(UP_XY), now=0.0)
         actions = sm.on_filter_event(release_event(UP_XY), now=0.05)
         assert actions == []
@@ -206,7 +209,7 @@ class TestRevealOnlyFirstTouch:
         assert sm.pressed_zone is None
 
     def test_still_down_at_overlay_live_stays_reveal_only(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.on_filter_event(press_event(UP_XY), now=0.0)
         # Finger slides to DOWN's zone before the overlay renders.
         sm.on_filter_event(repeat_event(DOWN_XY), now=0.1)
@@ -219,7 +222,7 @@ class TestRevealOnlyFirstTouch:
         assert sm._overlay_visible is True
 
     def test_reveal_only_contact_never_actuates_however_long_held(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.on_filter_event(press_event(UP_XY), now=0.0)
         sm.overlay_live(now=0.1)
         assert sm.pressed_zone is None
@@ -242,7 +245,7 @@ class TestRevealOnlyFirstTouch:
         assert sm.pressed_zone is None
 
     def test_second_press_after_reveal_only_release_arms_and_actuates(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.on_filter_event(press_event(UP_XY), now=0.0)
         sm.overlay_live(now=0.1)
         sm.on_filter_event(release_event(UP_XY), now=0.2)
@@ -263,7 +266,7 @@ class TestRevealOnlyFirstTouch:
 
 class TestDismiss:
     def test_dismiss_fires_dismiss_s_after_release(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm._overlay_visible = True
         sm.on_filter_event(press_event(UP_XY), now=0.0)
         sm.on_filter_event(release_event(UP_XY), now=1.0)
@@ -273,7 +276,7 @@ class TestDismiss:
         assert sm._overlay_visible is False
 
     def test_contact_sample_resets_dismiss_even_during_long_hold(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm._overlay_visible = True
         sm.on_filter_event(press_event(UP_XY), now=0.0)
         # Keep feeding REPEAT "heartbeats" well past the naive dismiss
@@ -288,7 +291,7 @@ class TestDismiss:
         assert sm._overlay_visible is True
 
     def test_cap_starts_dismiss_clock_as_implicit_release(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm._overlay_visible = True
         sm.on_filter_event(press_event(UP_XY), now=0.0)
         sm.on_filter_event(cap_event(UP_XY), now=5.0)
@@ -307,7 +310,7 @@ class TestDismiss:
 
 class TestHeldVisible:
     def test_press_while_held_arms_immediately_no_reveal(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         assert sm.set_held_visible(True, now=0.0) == []
         assert sm._held is True
         assert sm._overlay_visible is True
@@ -318,7 +321,7 @@ class TestHeldVisible:
         assert kinds(actions).count(ACTION_VOLUME_UP) == 1
 
     def test_tick_never_dismisses_while_held(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_held_visible(True, now=0.0)
         sm.on_filter_event(press_event(UP_XY), now=0.1)
         sm.on_filter_event(release_event(UP_XY), now=0.2)
@@ -328,7 +331,7 @@ class TestHeldVisible:
         assert sm._overlay_visible is True
 
     def test_unheld_after_visible_dismisses_and_next_press_only_reveals(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_held_visible(True, now=0.0)
 
         actions = sm.set_held_visible(False, now=1.0)
@@ -341,7 +344,7 @@ class TestHeldVisible:
         assert ACTION_VOLUME_UP not in kinds(actions)
 
     def test_unheld_mid_press_clears_pressed_zone_stops_repeat_and_release_is_silent(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_held_visible(True, now=0.0)
         sm.on_filter_event(press_event(UP_XY), now=0.1)
         assert sm.pressed_zone == TouchZone.UP
@@ -360,7 +363,7 @@ class TestHeldVisible:
         assert actions == []
 
     def test_held_true_does_not_actuate_a_reveal_only_contact_already_down(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         # A press against a hidden overlay is reveal-only.
         sm.on_filter_event(press_event(UP_XY), now=0.0)
         assert sm.pressed_zone is None
@@ -374,7 +377,7 @@ class TestHeldVisible:
         assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_VOLUME_UP]
 
     def test_mute_tap_while_held_flashes_and_clears_no_repeat(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_held_visible(True, now=0.0)
 
         actions = sm.on_filter_event(press_event(MUTE_XY), now=0.1)
@@ -471,7 +474,7 @@ class TestTouchEventSource:
         driver = FakeDriver()
         driver.queue((*UP_XY, 500))
         touch_filter = TouchFilter(WIDTH, HEIGHT, z_threshold=100)
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         cb = RecordingCallbacks()
 
         source = TouchEventSource(
@@ -527,7 +530,7 @@ class TestTouchEventSource:
         irq = FakeIRQ()
         driver = FakeDriver()
         touch_filter = TouchFilter(WIDTH, HEIGHT)
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         source = TouchEventSource(driver, touch_filter, sm, clock=clock, irq=irq)
         source.start()
         source.stop(join_timeout=0.5)  # must not hang / must not import gpiozero
@@ -543,7 +546,7 @@ class TestTouchEventSource:
 
 class TestForceRevealOnly:
     def test_drops_latch_and_stays_reveal_only_when_still_down(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm._overlay_visible = True
         sm.on_filter_event(press_event(UP_XY), now=0.0)  # already visible -> arms immediately
         assert sm.pressed_zone == TouchZone.UP
@@ -565,7 +568,7 @@ class TestForceRevealOnly:
         assert sm.pressed_zone == TouchZone.UP
 
     def test_falls_back_to_idle_when_finger_already_up(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm._overlay_visible = True
         sm.on_filter_event(press_event(UP_XY), now=0.0)
         sm.on_filter_event(release_event(UP_XY), now=0.2)
@@ -589,8 +592,8 @@ class TestIrqLifecycle:
     def _source(self, irq=None, make_default=None):
         src = TouchEventSource(
             driver=FakeDriver(),
-            touch_filter=TouchFilter(160, 128),
-            state_machine=TouchStateMachine(160, 128, metrics=metrics_at(160, 128, None)),
+            touch_filter=TouchFilter(WIDTH, HEIGHT),
+            state_machine=TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS),
             on_reveal_overlay=lambda: None,
             on_volume_up=lambda: None,
             on_volume_down=lambda: None,
@@ -656,7 +659,7 @@ class TestTouchEventSourceNoncompositedPolling:
     def test_poll_noncomposited_dispatches_force_reveal_only_on_generation_change(self):
         driver = FakeDriver()
         touch_filter = TouchFilter(WIDTH, HEIGHT)
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm._overlay_visible = True
         sm.on_filter_event(press_event(UP_XY), now=0.0)
         assert sm.pressed_zone == TouchZone.UP
@@ -679,7 +682,7 @@ class TestTouchEventSourceNoncompositedPolling:
     def test_no_getter_injected_is_a_no_op(self):
         driver = FakeDriver()
         touch_filter = TouchFilter(WIDTH, HEIGHT)
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm._overlay_visible = True
         sm.on_filter_event(press_event(UP_XY), now=0.0)
 
@@ -696,7 +699,7 @@ class TestTouchEventSourceNoncompositedPolling:
         irq = FakeIRQ()
         driver = FakeDriver()
         touch_filter = _TF(WIDTH, HEIGHT, z_threshold=100)
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm._overlay_visible = True
         sm.on_filter_event(press_event(UP_XY), now=0.0)
         assert sm.pressed_zone == TouchZone.UP
@@ -729,7 +732,7 @@ class TestTouchEventSourceNoncompositedPolling:
 
 class TestOverlayHidden:
     def _revealed(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_HIDDEN, True, now=0.0)
         sm._overlay_visible = True
         return sm
@@ -757,14 +760,14 @@ class TestOverlayHidden:
         assert sm.tick(now=PRESSED_FLASH_S) == []
 
     def test_held_is_a_noop(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_held_visible(True, now=0.0)
         assert sm.overlay_hidden(now=1.0) == []
         assert sm._overlay_visible is True
         assert sm._held is True
 
     def test_not_visible_is_a_noop(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         assert sm.overlay_hidden(now=1.0) == []
 
     def test_contact_down_falls_back_to_reveal_pending_and_next_press_reveals(self):
@@ -802,7 +805,7 @@ class TestConfigChanged:
     def test_delivers_synthetic_release_and_clears_latch(self):
         driver = FakeDriver()
         touch_filter = TouchFilter(WIDTH, HEIGHT)
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm._overlay_visible = True
         sm.on_filter_event(press_event(UP_XY), now=0.0)
         assert sm.pressed_zone == TouchZone.UP
@@ -815,7 +818,7 @@ class TestConfigChanged:
     def test_still_down_finger_cannot_resume_without_fresh_touch_down(self):
         driver = FakeDriver()
         touch_filter = TouchFilter(WIDTH, HEIGHT)
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm._overlay_visible = True
         sm.on_filter_event(press_event(UP_XY), now=0.0)
 
@@ -850,7 +853,7 @@ class TestPressedHighlight:
     def test_repeating_zone_stays_lit_while_held_and_clears_only_on_release(
         self, zone_xy, action_kind
     ):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm._overlay_visible = True
         actions = sm.on_filter_event(press_event(zone_xy), now=0.0)
         assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, action_kind]
@@ -870,7 +873,7 @@ class TestPressedHighlight:
         assert sm.pressed_zone is None
 
     def test_mute_self_clears_after_flash_even_with_finger_still_down(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm._overlay_visible = True
         actions = sm.on_filter_event(press_event(MUTE_XY), now=0.0)
         assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_MUTE_TOGGLE]
@@ -893,7 +896,7 @@ class TestPressedHighlight:
         assert sm.pressed_zone is None
 
     def test_short_tap_clears_highlight_exactly_once(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm._overlay_visible = True
         sm.on_filter_event(press_event(MUTE_XY), now=0.0)
 
@@ -909,7 +912,7 @@ class TestPressedHighlight:
         assert not clears_pressed(actions)
 
     def test_force_reveal_only_clears_lit_state(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm._overlay_visible = True
         sm.on_filter_event(press_event(UP_XY), now=0.0)
         assert sm.pressed_zone == TouchZone.UP
@@ -941,7 +944,7 @@ class TestDisplayConfigChanged:
     def test_rotate_true_xors_invert_signs(self):
         driver = FakeDriver()
         touch_filter = FakeAxisFilter()
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm._overlay_visible = True
         sm.on_filter_event(press_event(UP_XY), now=0.0)
         assert sm.pressed_zone == TouchZone.UP
@@ -960,7 +963,7 @@ class TestDisplayConfigChanged:
     def test_rotate_false_keeps_signs_unchanged(self):
         driver = FakeDriver()
         touch_filter = FakeAxisFilter()
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
 
         source = TouchEventSource(
             driver, touch_filter, sm, clock=lambda: 1.0,
@@ -973,7 +976,7 @@ class TestDisplayConfigChanged:
     def test_no_axis_signs_is_a_safe_noop_on_transform(self):
         driver = FakeDriver()
         touch_filter = FakeAxisFilter()
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm._overlay_visible = True
         sm.on_filter_event(press_event(UP_XY), now=0.0)
         assert sm.pressed_zone == TouchZone.UP
@@ -994,24 +997,21 @@ class TestDisplayConfigChanged:
 
 class TestSetGeometry:
     def test_stale_geometry_press_misses_and_new_geometry_press_hits(self):
-        metrics_640 = legacy_metrics_for(640, 480, mm_per_px=0.0889, size_chosen=True)
-        up_640 = layout_for(640, 480, metrics_640).footer_up
+        metrics_640 = metrics_at(640, 480, 0.127, "medium")
+        up_640 = zones_for(640, 480, metrics_640)[TouchZone.UP]
         up_xy_640 = ((up_640[0] + up_640[2]) // 2, (up_640[1] + up_640[3]) // 2)
 
         sm = TouchStateMachine(640, 480, metrics=metrics_640)
-        sm.set_geometry(160, 128, legacy_metrics_for(160, 128))
+        sm.set_geometry(WIDTH, HEIGHT, METRICS)
         sm._overlay_visible = True
 
         # The old (640x480) UP centre no longer means anything against the
-        # new 160x128 geometry — it lands outside the panel or in a dead
+        # new 320x240 geometry — it lands outside the panel or in a dead
         # zone, either way nothing arms.
         sm.on_filter_event(press_event(up_xy_640), now=0.0)
         assert sm.pressed_zone is None
 
-        base_metrics = legacy_metrics_for(160, 128)
-        up_160 = layout_for(160, 128, base_metrics).footer_up
-        up_xy_160 = ((up_160[0] + up_160[2]) // 2, (up_160[1] + up_160[3]) // 2)
-        sm.on_filter_event(press_event(up_xy_160), now=0.1)
+        sm.on_filter_event(press_event(UP_XY), now=0.1)
         assert sm.pressed_zone == TouchZone.UP
 
 
@@ -1026,9 +1026,8 @@ class TestPhysicalToLogicalRoundTrip:
     def test_physical_tap_maps_to_the_same_logical_hit(self):
         from dial_touch_filter import TouchFilter as _RealTouchFilter
 
-        metrics = legacy_metrics_for(640, 480, mm_per_px=0.0889, size_chosen=True)
+        metrics = metrics_at(640, 480, 0.127, "medium")
         # The DOWN control as the geometry draws it on this tier.
-        from dial_touch_layout import zone_rects_for
         down = next(e.rect for e in zone_rects_for(GEOMETRY_MAIN, 640, 480, metrics) if e.zone == TouchZone.DOWN)
         cx = (down[0] + down[2]) // 2
         cy = (down[1] + down[3]) // 2
@@ -1141,7 +1140,7 @@ class TestDisplayConfigChangedWithLayout:
 # single-shot ACTION_ZONE_TAP zones (NAME, LIST_*).
 # ---------------------------------------------------------------------------
 
-_LIST_LAYOUT = list_layout_for(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+_LIST_LAYOUT = list_layout_for(WIDTH, HEIGHT, metrics=METRICS)
 
 
 def _list_row_center(i: int) -> tuple[int, int]:
@@ -1149,22 +1148,23 @@ def _list_row_center(i: int) -> tuple[int, int]:
     return ((x0 + x1) // 2, (y0 + y1) // 2)
 
 
-def _list_bar_center(rect) -> tuple[int, int]:
-    x0, y0, x1, y1 = rect
-    return ((x0 + x1) // 2, (y0 + y1) // 2)
+def _geometry_zone_xy(geometry: str, zone: TouchZone) -> tuple[int, int]:
+    """The centre of *zone*'s rectangle in *geometry*'s table on the Medium panel."""
+    rect = next(e.rect for e in zone_rects_for(geometry, WIDTH, HEIGHT, METRICS) if e.zone == zone)
+    return ((rect[0] + rect[2]) // 2, (rect[1] + rect[3]) // 2)
 
 
 LIST_ROW0_XY = _list_row_center(0)
-LIST_BACK_XY = _list_bar_center(_LIST_LAYOUT.back)
-LIST_DOWN_XY = _list_bar_center(_LIST_LAYOUT.down)
-LIST_UP_XY = _list_bar_center(_LIST_LAYOUT.up)
-NAME_XY = (lambda r: ((r[0] + r[2]) // 2, (r[1] + r[3]) // 2))(zones_for(WIDTH, HEIGHT)[TouchZone.NAME])
-ARTWORK_XY = (lambda r: ((r[0] + r[2]) // 2, (r[1] + r[3]) // 2))(zones_for(WIDTH, HEIGHT)[TouchZone.ARTWORK])
+LIST_BACK_XY = _geometry_zone_xy(GEOMETRY_LIST, TouchZone.LIST_BACK)
+LIST_DOWN_XY = _geometry_zone_xy(GEOMETRY_LIST, TouchZone.LIST_DOWN)
+LIST_UP_XY = _geometry_zone_xy(GEOMETRY_LIST, TouchZone.LIST_UP)
+NAME_XY = (lambda r: ((r[0] + r[2]) // 2, (r[1] + r[3]) // 2))(zones_for(WIDTH, HEIGHT, METRICS)[TouchZone.NAME])
+ARTWORK_XY = (lambda r: ((r[0] + r[2]) // 2, (r[1] + r[3]) // 2))(zones_for(WIDTH, HEIGHT, METRICS)[TouchZone.ARTWORK])
 
 
 class TestSetSurface:
     def test_same_surface_is_a_noop_but_updates_name_active(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         assert sm.set_surface(SURFACE_HIDDEN, False, now=0.0) == []
         assert sm.surface == SURFACE_HIDDEN
         # A same-surface call updates name_active without touching anything
@@ -1175,13 +1175,13 @@ class TestSetSurface:
         assert any(a.kind == ACTION_ZONE_TAP for a in actions)
 
     def test_selector_surface_arms_immediately_without_reveal(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_SELECTOR, False, now=0.0)
         actions = sm.on_filter_event(press_event(LIST_ROW0_XY), now=0.1)
         assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_ZONE_TAP]
 
     def test_list_row_tap_reports_its_index(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_SELECTOR, False, now=0.0)
         actions = sm.on_filter_event(press_event(_list_row_center(2)), now=0.1)
         tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
@@ -1189,7 +1189,7 @@ class TestSetSurface:
         assert tap.index == 2
 
     def test_list_back_down_up_taps(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_SELECTOR, False, now=0.0)
         for xy, expected_zone in (
             (LIST_BACK_XY, TouchZone.LIST_BACK),
@@ -1203,7 +1203,7 @@ class TestSetSurface:
             assert tap.index is None
 
     def test_list_tap_is_single_shot_no_repeat(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_SELECTOR, False, now=0.0)
         sm.on_filter_event(press_event(LIST_ROW0_XY), now=0.0)
         assert sm.pressed_zone == TouchZone.LIST_ROW
@@ -1214,7 +1214,7 @@ class TestSetSurface:
         assert actions == []
 
     def test_name_zone_inactive_when_name_active_false(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_HIDDEN, False, now=0.0)
         sm._overlay_visible = True
         actions = sm.on_filter_event(press_event(NAME_XY), now=0.0)
@@ -1224,7 +1224,7 @@ class TestSetSurface:
         # The NAME zone reaches below the band; with it switched off the
         # press falls through to the artwork drawn there, while a press on
         # the band itself still finds nothing.
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_HIDDEN, False, now=0.0)
         sm._overlay_visible = True
         x0, y0, x1, y1 = _ZONES[TouchZone.NAME]
@@ -1233,7 +1233,7 @@ class TestSetSurface:
         assert tap.zone == TouchZone.ARTWORK
 
     def test_name_zone_active_emits_zone_tap(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_HIDDEN, True, now=0.0)
         sm._overlay_visible = True
         actions = sm.on_filter_event(press_event(NAME_XY), now=0.0)
@@ -1243,7 +1243,7 @@ class TestSetSurface:
         assert tap.index is None
 
     def test_artwork_tap_emits_zone_tap(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_HIDDEN, True, now=0.0)
         sm._overlay_visible = True
         actions = sm.on_filter_event(press_event(ARTWORK_XY), now=0.0)
@@ -1253,7 +1253,7 @@ class TestSetSurface:
         assert tap.index is None
 
     def test_artwork_tap_is_single_shot_no_repeat(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_HIDDEN, True, now=0.0)
         sm._overlay_visible = True
         sm.on_filter_event(press_event(ARTWORK_XY), now=0.0)
@@ -1264,7 +1264,7 @@ class TestSetSurface:
         assert actions == []
 
     def test_surface_change_with_finger_down_drops_the_latch(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_SELECTOR, False, now=0.0)
         sm.on_filter_event(press_event(LIST_ROW0_XY), now=0.0)
         assert sm.pressed_zone == TouchZone.LIST_ROW
@@ -1274,7 +1274,7 @@ class TestSetSurface:
         assert any(a.kind == ACTION_SET_PRESSED_ZONE and a.zone is None for a in actions)
 
     def test_change_to_hidden_emits_dismiss(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_HELD, False, now=0.0)
         assert sm._overlay_visible is True
         actions = sm.set_surface(SURFACE_HIDDEN, False, now=0.1)
@@ -1283,13 +1283,13 @@ class TestSetSurface:
 
     def test_change_to_held_or_selector_counts_as_visible(self):
         for target in (SURFACE_HELD, SURFACE_SELECTOR):
-            sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+            sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
             sm.set_surface(target, False, now=0.0)
             assert sm._overlay_visible is True
             assert sm._held is True
 
     def test_dismiss_clock_disabled_on_selector(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_SELECTOR, False, now=0.0)
         sm.on_filter_event(press_event(LIST_ROW0_XY), now=0.0)
         sm.on_filter_event(release_event(), now=0.05)
@@ -1304,7 +1304,7 @@ class TestTouchEventSourceSurfacePolling:
     def test_getter_changes_drive_set_surface_on_change_only(self):
         driver = FakeDriver()
         touch_filter = TouchFilter(WIDTH, HEIGHT)
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
 
         values = iter([
             (SURFACE_HIDDEN, False, False, False, False),
@@ -1336,7 +1336,7 @@ class TestTouchEventSourceSurfacePolling:
     def test_raising_get_touch_surface_is_treated_as_hidden(self):
         driver = FakeDriver()
         touch_filter = TouchFilter(WIDTH, HEIGHT)
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_SELECTOR, False, now=0.0)
 
         def boom():
@@ -1349,7 +1349,7 @@ class TestTouchEventSourceSurfacePolling:
     def test_no_getter_at_all_is_a_no_op(self):
         driver = FakeDriver()
         touch_filter = TouchFilter(WIDTH, HEIGHT)
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         source = TouchEventSource(driver, touch_filter, sm)
         source._poll_surface()  # must not raise, must not change anything
         assert sm.surface == SURFACE_HIDDEN
@@ -1360,7 +1360,7 @@ class TestZoneTapDispatch:
     def test_on_zone_tap_receives_zone_and_index(self):
         driver = FakeDriver()
         touch_filter = TouchFilter(WIDTH, HEIGHT)
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_SELECTOR, False, now=0.0)
 
         calls = []
@@ -1374,7 +1374,7 @@ class TestZoneTapDispatch:
     def test_no_callback_injected_is_a_safe_noop(self):
         driver = FakeDriver()
         touch_filter = TouchFilter(WIDTH, HEIGHT)
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_SELECTOR, False, now=0.0)
         source = TouchEventSource(driver, touch_filter, sm)
         # Must not raise even though on_zone_tap was never supplied.
@@ -1389,7 +1389,7 @@ class TestSetPressedZoneDispatch:
     def test_arming_a_list_row_dispatches_its_index(self):
         driver = FakeDriver()
         touch_filter = TouchFilter(WIDTH, HEIGHT)
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_SELECTOR, False, now=0.0)
 
         calls = []
@@ -1403,7 +1403,7 @@ class TestSetPressedZoneDispatch:
     def test_arming_down_dispatches_no_index(self):
         driver = FakeDriver()
         touch_filter = TouchFilter(WIDTH, HEIGHT)
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm._overlay_visible = True
 
         calls = []
@@ -1417,7 +1417,7 @@ class TestSetPressedZoneDispatch:
     def test_the_flash_clear_dispatches_no_index(self):
         driver = FakeDriver()
         touch_filter = TouchFilter(WIDTH, HEIGHT)
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_SELECTOR, False, now=0.0)
         sm.on_filter_event(press_event(LIST_ROW0_XY), now=0.0)
 
@@ -1435,7 +1435,7 @@ class TestSetPressedZoneDispatch:
 # single-shot/zone-tap behaviour; touch_surface() polling.
 # ---------------------------------------------------------------------------
 
-_REPEAT_LAYOUT = repeat_layout_for(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+_REPEAT_LAYOUT = repeat_layout_for(WIDTH, HEIGHT, metrics=METRICS)
 
 
 def _rect_center(rect) -> tuple[int, int]:
@@ -1443,19 +1443,19 @@ def _rect_center(rect) -> tuple[int, int]:
     return ((x0 + x1) // 2, (y0 + y1) // 2)
 
 
-DOTS_XY = _rect_center(zones_for(WIDTH, HEIGHT)[TouchZone.DOTS])
-NAME_XY = _rect_center(zones_for(WIDTH, HEIGHT)[TouchZone.NAME])
-REPEAT_PLAY_XY = _rect_center(_REPEAT_LAYOUT.toggle)
-REPEAT_START_XY = _rect_center(_REPEAT_LAYOUT.start)
-REPEAT_STOP_XY = _rect_center(_REPEAT_LAYOUT.stop)
+DOTS_XY = _rect_center(zones_for(WIDTH, HEIGHT, METRICS)[TouchZone.DOTS])
+NAME_XY = _rect_center(zones_for(WIDTH, HEIGHT, METRICS)[TouchZone.NAME])
+REPEAT_PLAY_XY = _geometry_zone_xy(GEOMETRY_REPEAT, TouchZone.REPEAT_PLAY)
+REPEAT_START_XY = _geometry_zone_xy(GEOMETRY_REPEAT_REPLAY, TouchZone.REPEAT_START)
+REPEAT_STOP_XY = _geometry_zone_xy(GEOMETRY_REPEAT_REPLAY, TouchZone.REPEAT_STOP)
 # The repeat screen's own OUTPUTS zone is the volume_cluster readout
 # (top-right, unchanged) — NOT the main surface's MUTE_XY, which lands in
-# the main screen's own three-way footer cell; the repeat screen has no
-# mute control of its own.
+# the main screen's mute button; the repeat screen has no mute control of
+# its own.
 REPEAT_OUTPUTS_XY = _rect_center(_REPEAT_LAYOUT.volume_cluster)
 IDLE_XY = (WIDTH // 2, HEIGHT - 1)
-IDLE_BELL_XY = _rect_center(idle_layout_for(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None)).info)
-IDLE_SETTINGS_XY = _rect_center(idle_layout_for(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None)).wifi)
+IDLE_BELL_XY = _geometry_zone_xy(GEOMETRY_IDLE, TouchZone.IDLE_BELL)
+IDLE_SETTINGS_XY = _geometry_zone_xy(GEOMETRY_IDLE, TouchZone.IDLE_SETTINGS)
 
 
 class TestNewSurfacesArmImmediately:
@@ -1465,13 +1465,13 @@ class TestNewSurfacesArmImmediately:
 
     @pytest.mark.parametrize("surface", [SURFACE_REPEAT, SURFACE_IDLE, SURFACE_PICKER, SURFACE_INFO])
     def test_surface_counts_as_visible_and_held(self, surface):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(surface, False, now=0.0, dots_active=True)
         assert sm._overlay_visible is True
         assert sm._held is True
 
     def test_repeat_play_arms_immediately_without_reveal(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_REPEAT, False, now=0.0)
         actions = sm.on_filter_event(press_event(REPEAT_PLAY_XY), now=0.1)
         assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_ZONE_TAP]
@@ -1479,7 +1479,7 @@ class TestNewSurfacesArmImmediately:
     def test_outputs_zone_opens_outputs_list_on_the_repeat_surface(self):
         # The repeat screen's own top-right readout opens the outputs list,
         # same as main -- it has no mute control of its own.
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_REPEAT, False, now=0.0, outputs_active=True)
         actions = sm.on_filter_event(press_event(REPEAT_OUTPUTS_XY), now=0.1)
         assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_ZONE_TAP]
@@ -1487,25 +1487,25 @@ class TestNewSurfacesArmImmediately:
         assert tap.zone == TouchZone.OUTPUTS
 
     def test_outputs_zone_dead_on_the_repeat_surface_when_unavailable(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_REPEAT, False, now=0.0, outputs_active=False)
         actions = sm.on_filter_event(press_event(REPEAT_OUTPUTS_XY), now=0.1)
         assert actions == []
 
     def test_idle_replay_arms_immediately_without_reveal(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_IDLE, False, now=0.0)
         actions = sm.on_filter_event(press_event(IDLE_XY), now=0.1)
         assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_ZONE_TAP]
 
     def test_idle_bell_arms_immediately_without_reveal(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_IDLE, False, now=0.0, bell_active=True)
         actions = sm.on_filter_event(press_event(IDLE_BELL_XY), now=0.1)
         assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_ZONE_TAP]
 
     def test_idle_wifi_arms_immediately_without_reveal(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_IDLE, False, now=0.0)
         actions = sm.on_filter_event(press_event(IDLE_SETTINGS_XY), now=0.1)
         assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_ZONE_TAP]
@@ -1513,13 +1513,13 @@ class TestNewSurfacesArmImmediately:
         assert tap.zone == TouchZone.IDLE_SETTINGS
 
     def test_picker_row_arms_immediately_without_reveal(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_PICKER, False, now=0.0)
         actions = sm.on_filter_event(press_event(LIST_ROW0_XY), now=0.1)
         assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_ZONE_TAP]
 
     def test_picker_list_row_reports_its_index(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_PICKER, False, now=0.0)
         actions = sm.on_filter_event(press_event(_list_row_center(2)), now=0.1)
         tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
@@ -1528,7 +1528,7 @@ class TestNewSurfacesArmImmediately:
 
     def test_dismiss_clock_disabled_on_repeat_and_idle(self):
         for surface in (SURFACE_REPEAT, SURFACE_IDLE):
-            sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+            sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
             sm.set_surface(surface, False, now=0.0)
             actions = sm.tick(now=DISMISS_S * 10)
             assert not any(a.kind == ACTION_DISMISS_OVERLAY for a in actions)
@@ -1547,21 +1547,21 @@ class TestInfoSurface:
         assert _GEOMETRY_FOR_SURFACE[SURFACE_INFO] == GEOMETRY_INFO
 
     def test_row_press_produces_no_action_off_compact(self):
-        # WIDTH/HEIGHT (160x128) is a base-tier fixture, never compact.
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        # WIDTH/HEIGHT (320x240) is a round-tier fixture, never compact.
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_INFO, False, now=0.0)
         actions = sm.on_filter_event(press_event(LIST_ROW0_XY), now=0.1)
         assert actions == []
         assert sm.pressed_zone is None
 
     def test_back_and_down_still_resolve(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_INFO, False, now=0.0)
         actions = sm.on_filter_event(press_event(LIST_BACK_XY), now=0.1)
         tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
         assert tap.zone == TouchZone.LIST_BACK
 
-        sm2 = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm2 = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm2.set_surface(SURFACE_INFO, False, now=0.0)
         actions = sm2.on_filter_event(press_event(LIST_DOWN_XY), now=0.1)
         tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
@@ -1606,14 +1606,14 @@ class TestDotsGating:
     tappable" flag on BOTH the main surface and the repeat surface."""
 
     def test_dots_inactive_on_main_is_a_dead_zone(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_HIDDEN, False, now=0.0, dots_active=False)
         sm._overlay_visible = True
         actions = sm.on_filter_event(press_event(DOTS_XY), now=0.0)
         assert actions == []
 
     def test_dots_active_on_main_emits_zone_tap(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_HIDDEN, False, now=0.0, dots_active=True)
         sm._overlay_visible = True
         actions = sm.on_filter_event(press_event(DOTS_XY), now=0.0)
@@ -1621,33 +1621,33 @@ class TestDotsGating:
         assert tap.zone == TouchZone.DOTS
 
     def test_dots_inactive_on_repeat_is_a_dead_zone(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_REPEAT, False, now=0.0, dots_active=False)
         actions = sm.on_filter_event(press_event(DOTS_XY), now=0.0)
         assert actions == []
 
     def test_dots_active_on_repeat_emits_zone_tap(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_REPEAT, False, now=0.0, dots_active=True)
         actions = sm.on_filter_event(press_event(DOTS_XY), now=0.0)
         tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
         assert tap.zone == TouchZone.DOTS
 
     def test_same_surface_call_updates_dots_active(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_REPEAT, False, now=0.0, dots_active=False)
         assert sm.set_surface(SURFACE_REPEAT, False, now=0.0, dots_active=True) == []
         actions = sm.on_filter_event(press_event(DOTS_XY), now=0.0)
         assert any(a.kind == ACTION_ZONE_TAP for a in actions)
 
     def test_name_inactive_on_repeat_is_a_dead_zone(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_REPEAT, False, now=0.0)
         actions = sm.on_filter_event(press_event(NAME_XY), now=0.0)
         assert actions == []
 
     def test_name_active_on_repeat_emits_zone_tap(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_REPEAT, True, now=0.0)
         actions = sm.on_filter_event(press_event(NAME_XY), now=0.0)
         tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
@@ -1657,7 +1657,7 @@ class TestDotsGating:
 class TestRepeatAndIdleZoneTaps:
     def test_repeat_play_start_stop_taps(self):
         # The switch while playing live; Restart and Stop while replaying
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         for surface, xy, expected_zone in (
             (SURFACE_REPEAT, REPEAT_PLAY_XY, TouchZone.REPEAT_PLAY),
             (SURFACE_REPEAT_REPLAY, REPEAT_START_XY, TouchZone.REPEAT_START),
@@ -1671,7 +1671,7 @@ class TestRepeatAndIdleZoneTaps:
             assert tap.index is None
 
     def test_idle_replay_tap(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_IDLE, False, now=0.0)
         actions = sm.on_filter_event(press_event(IDLE_XY), now=0.1)
         tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
@@ -1681,7 +1681,7 @@ class TestRepeatAndIdleZoneTaps:
         # The bell's own zone, top-right of the idle screen — reachable
         # regardless of whether IDLE_XY (elsewhere on the idle surface)
         # would resolve to a replay tap.
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_IDLE, False, now=0.0, bell_active=True)
         actions = sm.on_filter_event(press_event(IDLE_BELL_XY), now=0.1)
         tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
@@ -1691,7 +1691,7 @@ class TestRepeatAndIdleZoneTaps:
     def test_idle_corner_is_not_a_bell_without_one(self):
         """The one bell gate: with nothing to show the corner is not the bell
         (the tap falls through to the replay zone beneath it, or to nothing)."""
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_IDLE, False, now=0.0, bell_active=False)
         actions = sm.on_filter_event(press_event(IDLE_BELL_XY), now=0.1)
         assert not any(a.kind == ACTION_ZONE_TAP and a.zone == TouchZone.IDLE_BELL for a in actions)
@@ -1700,7 +1700,7 @@ class TestRepeatAndIdleZoneTaps:
         """Same surface, same other flags, only bell_active flips: the poll
         still applies it."""
         values = iter([(SURFACE_IDLE, False, False, False, False), (SURFACE_IDLE, False, False, False, True)])
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         source = TouchEventSource(FakeDriver(), TouchFilter(WIDTH, HEIGHT), sm, get_touch_surface=lambda: next(values))
         source._poll_surface()
         source._poll_surface()
@@ -1712,7 +1712,7 @@ class TestRepeatAndIdleZoneTaps:
             (SURFACE_REPEAT, REPEAT_PLAY_XY, TouchZone.REPEAT_PLAY),
             (SURFACE_IDLE, IDLE_XY, TouchZone.IDLE_REPLAY),
         ):
-            sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+            sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
             sm.set_surface(surface, False, now=0.0)
             sm.on_filter_event(press_event(xy), now=0.0)
             assert sm.pressed_zone == zone
@@ -1729,7 +1729,7 @@ class TestTouchSurfacePollingTupleContracts:
     def test_three_tuple_carries_dots_active_through(self):
         driver = FakeDriver()
         touch_filter = TouchFilter(WIDTH, HEIGHT)
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         source = TouchEventSource(
             driver, touch_filter, sm,
             get_touch_surface=lambda: (SURFACE_HIDDEN, True, True, False, False),
@@ -1745,7 +1745,7 @@ class TestTouchSurfacePollingTupleContracts:
         still be detected and applied."""
         driver = FakeDriver()
         touch_filter = TouchFilter(WIDTH, HEIGHT)
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         values = iter([
             (SURFACE_HIDDEN, True, False, False, False),
             (SURFACE_HIDDEN, True, True, False, False),
@@ -1763,7 +1763,7 @@ class TestTouchSurfacePollingTupleContracts:
     def test_raising_getter_is_treated_as_hidden(self):
         driver = FakeDriver()
         touch_filter = TouchFilter(WIDTH, HEIGHT)
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_REPEAT, False, now=0.0)
 
         def boom():
@@ -1782,7 +1782,7 @@ class TestTouchSurfacePollingTupleContracts:
 
 class TestForceOverlayVisible:
     def test_makes_overlay_visible_and_returns_reveal_action(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         actions = sm.force_overlay_visible(now=0.0)
         assert actions == [TouchAction(ACTION_REVEAL_OVERLAY)]
         assert sm._overlay_visible is True
@@ -1792,7 +1792,7 @@ class TestForceOverlayVisible:
         set_surface(..., SURFACE_HIDDEN) dismisses the overlay first (the
         repeat screen counted as held); force_overlay_visible() right
         after must bring it straight back."""
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_REPEAT, True, now=0.0, dots_active=True)
         assert sm._overlay_visible is True
         dismiss_actions = sm.set_surface(SURFACE_HIDDEN, False, now=1.0)
@@ -1804,13 +1804,13 @@ class TestForceOverlayVisible:
         assert sm._overlay_visible is True
 
     def test_auto_dismisses_normally_afterwards(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.force_overlay_visible(now=0.0)
         actions = sm.tick(now=DISMISS_S + 1.0)
         assert any(a.kind == ACTION_DISMISS_OVERLAY for a in actions)
 
     def test_does_not_arm_a_dismiss_clock_while_held(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_held_visible(True, now=0.0)
         sm.force_overlay_visible(now=0.0)
         actions = sm.tick(now=DISMISS_S * 10)
@@ -1827,7 +1827,7 @@ class TestRepeatCloseRevealWiring:
     def test_reveals_on_transition_away_from_repeat_when_flag_set(self):
         driver = FakeDriver()
         touch_filter = TouchFilter(WIDTH, HEIGHT)
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         values = iter([(SURFACE_REPEAT, True, True, False, False), (SURFACE_HIDDEN, True, False, False, False)])
         reveal_calls = []
         source = TouchEventSource(
@@ -1844,7 +1844,7 @@ class TestRepeatCloseRevealWiring:
     def test_no_extra_reveal_when_flag_not_set(self):
         driver = FakeDriver()
         touch_filter = TouchFilter(WIDTH, HEIGHT)
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         values = iter([(SURFACE_REPEAT, True, True, False, False), (SURFACE_HIDDEN, True, False, False, False)])
         reveal_calls = []
         source = TouchEventSource(
@@ -1861,7 +1861,7 @@ class TestRepeatCloseRevealWiring:
     def test_not_consulted_for_a_transition_that_is_not_away_from_repeat(self):
         driver = FakeDriver()
         touch_filter = TouchFilter(WIDTH, HEIGHT)
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         values = iter([(SURFACE_SELECTOR, False, False, False, False), (SURFACE_HIDDEN, True, False, False, False)])
         consume = MagicMock(return_value=True)
         source = TouchEventSource(
@@ -1876,7 +1876,7 @@ class TestRepeatCloseRevealWiring:
     def test_none_getter_is_a_safe_no_op(self):
         driver = FakeDriver()
         touch_filter = TouchFilter(WIDTH, HEIGHT)
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         values = iter([(SURFACE_REPEAT, True, True, False, False), (SURFACE_HIDDEN, True, False, False, False)])
         source = TouchEventSource(
             driver, touch_filter, sm,
@@ -1895,7 +1895,7 @@ class TestRepeatCloseRevealWiring:
 # with SURFACE_REPEAT.
 # ---------------------------------------------------------------------------
 
-_COMPACT_METRICS = legacy_metrics_for(240, 240, 0.0973)
+_COMPACT_METRICS = metrics_at(240, 240, 0.0973, "tiny")
 _COMPACT_LAYOUT = compact_layout_for(240, 240, metrics=_COMPACT_METRICS)
 
 
@@ -1946,7 +1946,7 @@ class TestRepeatSurfacesFormOneSet:
     def test_repeat_to_repeat_replay_does_not_fire_the_close_reveal(self):
         driver = FakeDriver()
         touch_filter = TouchFilter(WIDTH, HEIGHT)
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         values = iter([(SURFACE_REPEAT, True, True, False, False), (SURFACE_REPEAT_REPLAY, True, True, False, False)])
         reveal_calls = []
         source = TouchEventSource(
@@ -1962,7 +1962,7 @@ class TestRepeatSurfacesFormOneSet:
     def test_repeat_replay_to_repeat_does_not_fire_the_close_reveal(self):
         driver = FakeDriver()
         touch_filter = TouchFilter(WIDTH, HEIGHT)
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         values = iter([(SURFACE_REPEAT_REPLAY, True, True, False, False), (SURFACE_REPEAT, True, True, False, False)])
         reveal_calls = []
         source = TouchEventSource(
@@ -1978,7 +1978,7 @@ class TestRepeatSurfacesFormOneSet:
     def test_repeat_replay_to_hidden_does_fire_the_close_reveal(self):
         driver = FakeDriver()
         touch_filter = TouchFilter(WIDTH, HEIGHT)
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         values = iter([(SURFACE_REPEAT_REPLAY, True, True, False, False), (SURFACE_HIDDEN, True, False, False, False)])
         reveal_calls = []
         source = TouchEventSource(
@@ -1995,7 +1995,7 @@ class TestRepeatSurfacesFormOneSet:
     def test_repeat_replay_to_held_does_fire_the_close_reveal(self):
         driver = FakeDriver()
         touch_filter = TouchFilter(WIDTH, HEIGHT)
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         values = iter([(SURFACE_REPEAT_REPLAY, True, True, False, False), (SURFACE_HELD, True, False, False, False)])
         reveal_calls = []
         source = TouchEventSource(
@@ -2018,10 +2018,10 @@ class TestCardAndRestartingSurfaces:
 
     @pytest.mark.parametrize("surface,buttons", [(SURFACE_CARD1, 1), (SURFACE_CARD2, 2), (SURFACE_CARD3, 3)])
     def test_card_cells_arm_as_positional_zone_taps(self, surface, buttons):
-        l = warning_layout_for(WIDTH, HEIGHT, buttons=buttons, metrics=metrics_at(WIDTH, HEIGHT, None))
+        l = warning_layout_for(WIDTH, HEIGHT, buttons=buttons, metrics=METRICS)
         zones = (TouchZone.CARD_BUTTON_0, TouchZone.CARD_BUTTON_1, TouchZone.CARD_BUTTON_2)
         for rect, zone in zip(l.cells, zones):
-            sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+            sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
             sm.set_surface(surface, False, now=0.0)
             actions = sm.on_filter_event(press_event(_rect_center(rect)), now=0.1)
             assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_ZONE_TAP]
@@ -2031,14 +2031,14 @@ class TestCardAndRestartingSurfaces:
         """A one-button card has no second cell for a finger to light: the
         place CARD_BUTTON_1 would be on a two-button card is a dead gap or
         the one cell."""
-        l = warning_layout_for(WIDTH, HEIGHT, buttons=2, metrics=metrics_at(WIDTH, HEIGHT, None))
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        l = warning_layout_for(WIDTH, HEIGHT, buttons=2, metrics=METRICS)
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_CARD1, False, now=0.0)
         actions = sm.on_filter_event(press_event(_rect_center(l.cells[1])), now=0.1)
         assert actions[-1].zone == TouchZone.CARD_BUTTON_0
 
     def test_restarting_surface_is_held_but_inert(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_RESTARTING, False, now=0.0)
         assert sm._held is True
         for xy in (UP_XY, DOWN_XY, MUTE_XY, (WIDTH // 2, HEIGHT // 2)):
@@ -2046,17 +2046,17 @@ class TestCardAndRestartingSurfaces:
             sm.on_filter_event(release_event(), now=0.2)
 
     def test_a_button_less_card_surface_mapped_to_none_is_held_but_inert(self):
-        layout = warning_layout_for(WIDTH, HEIGHT, buttons=2, metrics=metrics_at(WIDTH, HEIGHT, None))
+        layout = warning_layout_for(WIDTH, HEIGHT, buttons=2, metrics=METRICS)
         with patch.dict(_GEOMETRY_FOR_SURFACE, {"notice": GEOMETRY_NONE}):
-            sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+            sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
             sm.set_surface("notice", False, now=0.0)
             for rect in (layout.message, *layout.cells):
                 assert sm.on_filter_event(press_event(_rect_center(rect)), now=0.1) == []
                 sm.on_filter_event(release_event(), now=0.2)
 
     def test_update_progress_card_is_touch_inert(self):
-        l = warning_layout_for(WIDTH, HEIGHT, buttons=1, metrics=metrics_at(WIDTH, HEIGHT, None))
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        l = warning_layout_for(WIDTH, HEIGHT, buttons=1, metrics=METRICS)
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_UPDATE, False, now=0.0)
         assert _GEOMETRY_FOR_SURFACE[SURFACE_UPDATE] == GEOMETRY_NONE
         assert sm.on_filter_event(press_event(_rect_center(l.cells[0])), now=0.1) == []
@@ -2084,7 +2084,7 @@ class TestComplementRuleDerivation:
 
 class TestUnknownSurfaceFallsBackToMainGeometry:
     def test_unknown_surface_string_arms_against_main(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface("not-a-real-surface", False, now=0.0)
         actions = sm.on_filter_event(press_event(UP_XY), now=0.1)
         assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_VOLUME_UP]
@@ -2096,17 +2096,17 @@ class TestUnknownSurfaceFallsBackToMainGeometry:
 # OUTPUT_TOGGLE/OUTPUT_BACK as single-shot zone taps.
 # ---------------------------------------------------------------------------
 
-_OUTPUT_LAYOUT = output_layout_for(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
-OUTPUT_BACK_XY = _rect_center(_OUTPUT_LAYOUT.back)
-OUTPUT_TOGGLE_XY = _rect_center(_OUTPUT_LAYOUT.row)
-OUTPUT_DOWN_XY = _rect_center(_OUTPUT_LAYOUT.down)
-OUTPUT_UP_XY = _rect_center(_OUTPUT_LAYOUT.up)
-OUTPUTS_XY = _rect_center(zones_for(WIDTH, HEIGHT)[TouchZone.OUTPUTS])
+OUTPUT_BACK_XY = _geometry_zone_xy(GEOMETRY_OUTPUT, TouchZone.OUTPUT_BACK)
+OUTPUT_TOGGLE_XY = _geometry_zone_xy(GEOMETRY_OUTPUT, TouchZone.OUTPUT_TOGGLE)
+OUTPUT_DOWN_XY = _geometry_zone_xy(GEOMETRY_OUTPUT, TouchZone.OUTPUT_DOWN)
+OUTPUT_UP_XY = _geometry_zone_xy(GEOMETRY_OUTPUT, TouchZone.OUTPUT_UP)
+OUTPUT_NAME_XY = _geometry_zone_xy(GEOMETRY_OUTPUT, TouchZone.NAME)
+OUTPUTS_XY = _rect_center(zones_for(WIDTH, HEIGHT, METRICS)[TouchZone.OUTPUTS])
 
 
 class TestOutputsSurfaceMapping:
     def test_surface_outputs_maps_to_list_geometry(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_OUTPUTS, False, now=0.0)
         actions = sm.on_filter_event(press_event(LIST_ROW0_XY), now=0.1)
         tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
@@ -2114,20 +2114,20 @@ class TestOutputsSurfaceMapping:
         assert tap.index == 0
 
     def test_surface_outputs_counts_as_visible_and_held(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_OUTPUTS, False, now=0.0)
         assert sm._overlay_visible is True
         assert sm._held is True
 
     def test_surface_output_maps_to_geometry_output(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_OUTPUT, False, now=0.0)
         actions = sm.on_filter_event(press_event(OUTPUT_TOGGLE_XY), now=0.1)
         tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
         assert tap.zone == TouchZone.OUTPUT_TOGGLE
 
     def test_surface_output_counts_as_visible_and_held(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_OUTPUT, False, now=0.0)
         assert sm._overlay_visible is True
         assert sm._held is True
@@ -2135,16 +2135,16 @@ class TestOutputsSurfaceMapping:
     def test_name_zone_reused_on_the_output_surface(self):
         """NAME is reused from the main surface on the output detail page —
         gated by the same _name_active flag."""
-        name_xy = _rect_center(_OUTPUT_LAYOUT.name)
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        name_xy = OUTPUT_NAME_XY
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_OUTPUT, True, now=0.0)
         actions = sm.on_filter_event(press_event(name_xy), now=0.1)
         tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
         assert tap.zone == TouchZone.NAME
 
     def test_name_inactive_on_output_is_a_dead_zone(self):
-        name_xy = _rect_center(_OUTPUT_LAYOUT.name)
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        name_xy = OUTPUT_NAME_XY
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_OUTPUT, False, now=0.0)
         actions = sm.on_filter_event(press_event(name_xy), now=0.0)
         assert actions == []
@@ -2152,7 +2152,7 @@ class TestOutputsSurfaceMapping:
 
 class TestOutputZoneTaps:
     def test_output_back_is_single_shot_zone_tap(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_OUTPUT, False, now=0.0)
         actions = sm.on_filter_event(press_event(OUTPUT_BACK_XY), now=0.0)
         tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
@@ -2165,7 +2165,7 @@ class TestOutputZoneTaps:
         assert actions == []
 
     def test_output_toggle_is_single_shot_zone_tap(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_OUTPUT, False, now=0.0)
         actions = sm.on_filter_event(press_event(OUTPUT_TOGGLE_XY), now=0.0)
         assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_ZONE_TAP]
@@ -2181,7 +2181,7 @@ class TestOutputZoneTaps:
         assert TouchZone.OUTPUT_DOWN in _REPEATING_ZONES
 
     def test_output_down_repeats_as_zone_taps(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_OUTPUT, False, now=0.0)
         actions = sm.on_filter_event(press_event(OUTPUT_DOWN_XY), now=0.0)
         first_tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
@@ -2199,7 +2199,7 @@ class TestOutputZoneTaps:
         assert tap.zone == TouchZone.OUTPUT_DOWN
 
     def test_output_up_repeats_as_zone_taps(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_OUTPUT, False, now=0.0)
         sm.on_filter_event(press_event(OUTPUT_UP_XY), now=0.0)
         actions = sm.tick(now=FIRST_REPEAT_S)
@@ -2207,7 +2207,7 @@ class TestOutputZoneTaps:
         assert tap.zone == TouchZone.OUTPUT_UP
 
     def test_output_stepper_stays_lit_while_held_like_up_down(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_OUTPUT, False, now=0.0)
         sm.on_filter_event(press_event(OUTPUT_DOWN_XY), now=0.0)
         assert sm.pressed_zone == TouchZone.OUTPUT_DOWN
@@ -2223,14 +2223,14 @@ class TestOutputsGate:
     _outputs_active, the same discipline _dots_active/_name_active use."""
 
     def test_outputs_inactive_is_a_dead_zone(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_HIDDEN, False, now=0.0, outputs_active=False)
         sm._overlay_visible = True
         actions = sm.on_filter_event(press_event(OUTPUTS_XY), now=0.0)
         assert actions == []
 
     def test_outputs_active_emits_zone_tap(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_HIDDEN, False, now=0.0, outputs_active=True)
         sm._overlay_visible = True
         actions = sm.on_filter_event(press_event(OUTPUTS_XY), now=0.0)
@@ -2238,7 +2238,7 @@ class TestOutputsGate:
         assert tap.zone == TouchZone.OUTPUTS
 
     def test_same_surface_call_updates_outputs_active(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_HIDDEN, False, now=0.0, outputs_active=False)
         assert sm.set_surface(SURFACE_HIDDEN, False, now=0.0, outputs_active=True) == []
         sm._overlay_visible = True
@@ -2246,9 +2246,9 @@ class TestOutputsGate:
         assert any(a.kind == ACTION_ZONE_TAP for a in actions)
 
     def test_mute_is_still_a_fixed_action_zone_not_outputs(self):
-        """The footer's own MUTE cell is unaffected by the OUTPUTS gate —
+        """The main screen's own MUTE button is unaffected by the OUTPUTS gate —
         it still fires the fixed mute-toggle action, never a zone tap."""
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm._overlay_visible = True
         actions = sm.on_filter_event(press_event(MUTE_XY), now=0.0)
         assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_MUTE_TOGGLE]
@@ -2261,7 +2261,7 @@ class TestTouchSurfaceFourTupleContract:
     def test_outputs_active_is_carried_through(self):
         driver = FakeDriver()
         touch_filter = TouchFilter(WIDTH, HEIGHT)
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         source = TouchEventSource(
             driver, touch_filter, sm,
             get_touch_surface=lambda: (SURFACE_HIDDEN, False, False, True, False),
@@ -2279,7 +2279,7 @@ class TestTouchSurfaceFourTupleContract:
         dots_active already handles for the main screen."""
         driver = FakeDriver()
         touch_filter = TouchFilter(WIDTH, HEIGHT)
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         values = iter([
             (SURFACE_HIDDEN, False, False, False, False),
             (SURFACE_HIDDEN, False, False, True, False),
@@ -2355,7 +2355,7 @@ _ASLEEP_CASES = [
 
 class TestAsleepTouchOnlyWakes:
     def _sm(self, surface, overlay_visible, sleep):
-        sm = TouchStateMachine(WIDTH, HEIGHT, is_asleep=sleep, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, is_asleep=sleep, metrics=METRICS)
         sm.set_surface(surface, True, 0.0, dots_active=True, outputs_active=True)
         sm._overlay_visible = overlay_visible
         return sm
@@ -2413,14 +2413,14 @@ class TestAsleepTouchOnlyWakes:
         assert any(a.kind == ACTION_ZONE_TAP and a.zone == TouchZone.IDLE_REPLAY for a in actions)
 
     def test_default_predicate_leaves_behaviour_unchanged(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         assert kinds(sm.on_filter_event(press_event(UP_XY), now=0.0)) == [ACTION_REVEAL_OVERLAY]
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm._overlay_visible = True
         assert ACTION_VOLUME_UP in kinds(sm.on_filter_event(press_event(UP_XY), now=0.0))
 
     def test_wake_action_dispatches_to_on_wake_only(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, is_asleep=_Sleep(True), metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, is_asleep=_Sleep(True), metrics=METRICS)
         woke = MagicMock()
         others = {k: MagicMock() for k in (
             "on_reveal_overlay", "on_volume_up", "on_volume_down", "on_mute_toggle",
@@ -2437,8 +2437,8 @@ class TestAsleepTouchOnlyWakes:
 # The bell zones and the one exception to reveal-only first touch.
 # ---------------------------------------------------------------------------
 
-BAND_BELL_XY = _rect_center(band_bell_rect(zones_for(WIDTH, HEIGHT)[TouchZone.NAME], legacy_metrics_for(WIDTH, HEIGHT).band_h))
-CORNER_XY = _rect_center(idle_layout_for(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None)).info)
+BAND_BELL_XY = _geometry_zone_xy(GEOMETRY_MAIN, TouchZone.BAND_BELL)
+CORNER_XY = _rect_center(idle_layout_for(WIDTH, HEIGHT, metrics=METRICS).info)
 
 
 def _tap_kinds(actions):
@@ -2448,23 +2448,23 @@ def _tap_kinds(actions):
 class TestBandBell:
     @pytest.mark.parametrize("surface", [SURFACE_HELD, SURFACE_REPEAT, SURFACE_EQ])
     def test_the_bell_is_live_on_the_screens_sharing_the_top_band(self, surface):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(surface, True, now=0.0, dots_active=True, outputs_active=True, bell_active=True)
         actions = sm.on_filter_event(press_event(BAND_BELL_XY), now=0.1)
         assert _tap_kinds(actions) == [TouchZone.BAND_BELL]
 
     @pytest.mark.parametrize("surface", [SURFACE_HELD, SURFACE_REPEAT, SURFACE_EQ])
-    def test_without_a_bell_the_tap_falls_through_to_the_name(self, surface):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+    def test_without_a_bell_the_tap_falls_through_to_the_volume_readout(self, surface):
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(surface, True, now=0.0, dots_active=True, outputs_active=True, bell_active=False)
         actions = sm.on_filter_event(press_event(BAND_BELL_XY), now=0.1)
-        assert _tap_kinds(actions) == [TouchZone.NAME]
+        assert _tap_kinds(actions) == [TouchZone.OUTPUTS]
 
 
 class TestDotsBell:
     def test_the_compact_dots_quadrant_bell_is_live_only_with_a_bell(self):
         from dial_touch_layout import compact_layout_for, dots_bell_rect
-        m = legacy_metrics_for(240, 240, 0.0973)
+        m = _COMPACT_METRICS
         xy = _rect_center(dots_bell_rect(compact_layout_for(240, 240, metrics=m).tl))
         live = TouchStateMachine(240, 240, metrics=m)
         live.set_surface(SURFACE_HELD, False, now=0.0, dots_active=True, bell_active=True)
@@ -2482,7 +2482,7 @@ class TestArtworkBell:
     first touch, only with a bell, only on the hidden surface."""
 
     def _hidden(self, bell):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_HIDDEN, True, now=0.0, dots_active=True, outputs_active=True, bell_active=bell)
         return sm
 
@@ -2511,12 +2511,12 @@ class TestArtworkBell:
         assert ZoneTapZones(actions) != [TouchZone.ARTWORK_BELL]
 
     def test_a_held_surface_has_no_artwork_bell(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_HELD, True, now=0.0, dots_active=True, outputs_active=True, bell_active=True)
         assert TouchZone.ARTWORK_BELL not in _tap_kinds(sm.on_filter_event(press_event(CORNER_XY), now=0.1))
 
     def test_an_asleep_panel_still_only_wakes(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, is_asleep=lambda: True, metrics=metrics_at(WIDTH, HEIGHT, None))
+        sm = TouchStateMachine(WIDTH, HEIGHT, is_asleep=lambda: True, metrics=METRICS)
         sm.set_surface(SURFACE_HIDDEN, True, now=0.0, bell_active=True)
         assert kinds(sm.on_filter_event(press_event(CORNER_XY), now=0.1)) == [ACTION_WAKE]
 
