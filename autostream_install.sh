@@ -1232,6 +1232,12 @@ configure_phase() {
   fi
   python3 "${AUTOSTREAM_DIR}/tools/autostream_migrate.py" --bluetooth-services "${bt_services}"
 
+  # owntone-mini keeps its settings in its own state directory; move an old
+  # file there before the directives below are applied to it
+  if [[ "${OWNTONE_MODE}" == "mini" ]]; then
+    provision_owntone_mini_settings_dir
+  fi
+
   update_progress "Applying settings directives..." 70
   info "Applying settings directives"
   python3 "${AUTOSTREAM_DIR}/tools/autostream_settings_apply.py" --manifest "${AUTOSTREAM_DIR}/installer/settings-directives.json"

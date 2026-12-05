@@ -49,7 +49,7 @@ Usage: $(basename "$0") [--branch BRANCH] [--user USER] HOST
 Rebuilds and reinstalls owntone-mini from source on a remote autostream
 appliance, over SSH. Only the owntone binary/service is touched; nothing
 else on the appliance is modified. /etc/owntone.conf and
-/etc/owntone-settings.json are left untouched.
+the owntone-mini settings file are left untouched.
 
 Arguments:
   HOST                    Hostname or IP of the appliance (required).

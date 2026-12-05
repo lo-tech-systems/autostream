@@ -25,6 +25,12 @@ OWNTONE_MINI_VERSION="1.6.1"
 OWNTONE_MINI_VERSION_STAMP="/var/lib/autostream/owntone-mini-version"
 # Binary the source build installs; also removed by the uninstaller.
 OWNTONE_MINI_BINARY="/usr/sbin/owntone"
+# State directory owntone-mini keeps its settings in, and the file. The old
+# location stays as a symbolic link to the file so an older owntone-mini,
+# which reads and writes the old path, still finds the same settings.
+OWNTONE_MINI_STATE_DIR="/var/lib/owntone-mini"
+OWNTONE_MINI_SETTINGS="${OWNTONE_MINI_STATE_DIR}/owntone-settings.json"
+OWNTONE_MINI_LEGACY_SETTINGS="/etc/owntone-settings.json"
 
 fetch_owntone_apt_repo_files() {
   curl -fsSL "https://raw.githubusercontent.com/owntone/owntone-apt/refs/heads/master/repo/rpi/owntone.gpg" \
@@ -235,6 +241,39 @@ else:
 
 conf.write_text(text, encoding="utf-8")
 PYOWNTONE
+}
+
+# Moves owntone-mini's settings file into its own state directory, where the
+# daemon can replace it safely. Idempotent. Runs before the settings
+# directives, so they land in the file the daemon reads. On a fresh install the
+# owntone user does not exist yet (the owntone-mini build creates it); the
+# daemon fixes the owner on its first start, and its unit does on every start.
+# A write by a running older daemon between the copy and the link replacement
+# would land in the old file and be lost; the window is milliseconds and the
+# daemon writes only on a pairing or a learned capability.
+provision_owntone_mini_settings_dir() {
+  local owner="root:root"
+  if id -u owntone >/dev/null 2>&1; then
+    owner="owntone:owntone"
+  fi
+  install -d -m 0750 -o "${owner%%:*}" -g "${owner##*:}" "${OWNTONE_MINI_STATE_DIR}"
+
+  if [[ -f "${OWNTONE_MINI_LEGACY_SETTINGS}" && ! -L "${OWNTONE_MINI_LEGACY_SETTINGS}" ]]; then
+    if [[ ! -e "${OWNTONE_MINI_SETTINGS}" ]]; then
+      info "Moving owntone-mini settings to ${OWNTONE_MINI_STATE_DIR}"
+      cp -p "${OWNTONE_MINI_LEGACY_SETTINGS}" "${OWNTONE_MINI_SETTINGS}"
+    fi
+    # Replace the old file with a link in one step, so a daemon writing the
+    # old path never finds it missing
+    ln -s "${OWNTONE_MINI_SETTINGS}" "${OWNTONE_MINI_LEGACY_SETTINGS}.link"
+    mv -Tf "${OWNTONE_MINI_LEGACY_SETTINGS}.link" "${OWNTONE_MINI_LEGACY_SETTINGS}"
+  fi
+  if [[ -e "${OWNTONE_MINI_SETTINGS}" ]]; then
+    chmod 0640 "${OWNTONE_MINI_SETTINGS}"
+    if [[ "${owner}" == "owntone:owntone" ]]; then
+      chown owntone:owntone "${OWNTONE_MINI_SETTINGS}"
+    fi
+  fi
 }
 
 provision_owntone() {
