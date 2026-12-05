@@ -181,8 +181,22 @@ def _hermetic_session_flag(monkeypatch, tmp_path):
     session_flag.reset_for_tests()
 
 
+@pytest.fixture(scope="session")
+def _empty_kernel_network_tables(tmp_path_factory):
+    """Empty stand-ins for the kernel route and neighbour tables and for
+    /sys/class/net, made once per session in a directory of their own so they
+    never appear in a test's own tmp_path."""
+    base = tmp_path_factory.mktemp("kernel-net")
+    route = base / "proc-net-route"
+    arp = base / "proc-net-arp"
+    route.write_text("Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n")
+    arp.write_text("IP address       HW type     Flags       HW address            Mask     Device\n")
+    (base / "sys-class-net").mkdir()
+    return base
+
+
 @pytest.fixture(autouse=True)
-def _reset_wifi_network_caches(monkeypatch, tmp_path):
+def _reset_wifi_network_caches(monkeypatch, _empty_kernel_network_tables):
     """Keep the Wi-Fi helper hermetic around each test.
 
     Forgets its long-lived adapter-detail and profile caches, so one test's
@@ -191,10 +205,8 @@ def _reset_wifi_network_caches(monkeypatch, tmp_path):
     tables or sends a gateway nudge from them. Tests that need a route set
     the paths (or the readers) again themselves.
     """
-    route = tmp_path / "proc-net-route"
-    arp = tmp_path / "proc-net-arp"
-    route.write_text("Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n")
-    arp.write_text("IP address       HW type     Flags       HW address            Mask     Device\n")
+    route = _empty_kernel_network_tables / "proc-net-route"
+    arp = _empty_kernel_network_tables / "proc-net-arp"
     m = _mod("autostream_wifi_network")
     if m is not None and hasattr(m, "clear_long_lived_caches"):
         m.clear_long_lived_caches()
@@ -202,9 +214,7 @@ def _reset_wifi_network_caches(monkeypatch, tmp_path):
         monkeypatch.setattr(m, "PROC_NET_ARP", str(arp))
     fp = _mod("wifi_fingerprint")
     if fp is not None and hasattr(fp, "SYS_CLASS_NET"):
-        empty = tmp_path / "sys-class-net"
-        empty.mkdir()
-        monkeypatch.setattr(fp, "SYS_CLASS_NET", str(empty))
+        monkeypatch.setattr(fp, "SYS_CLASS_NET", str(_empty_kernel_network_tables / "sys-class-net"))
     yield
     m = _mod("autostream_wifi_network")
     if m is not None and hasattr(m, "clear_long_lived_caches"):
