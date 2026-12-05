@@ -24,6 +24,7 @@ from dial_display_draw import (
     GLYPH_TWO_DOTS,
     GLYPH_WIFI,
     _LANCZOS,
+    _MUTE_GLYPH_BOX_FRACTION,
     _centred_box,
     _draw_bell,
     _draw_glyph,
@@ -99,6 +100,12 @@ _COMPACT_GLYPH_FRACTION = 0.5
 # two visible targets, not as full-size quadrant glyphs. Every other compact
 # cell keeps _COMPACT_GLYPH_FRACTION.
 _COMPACT_SMALL_GLYPH_FRACTION = 0.4
+
+# The playing screen's mute (or pause) cell: the speaker is drawn at
+# _MUTE_GLYPH_BOX_FRACTION of its glyph box, so the box is sized for the
+# speaker to stand as tall as the plus beside it (half the cell's short
+# side, see _zone_center_and_span).
+_COMPACT_MUTE_HEIGHT_FRACTION = 0.5
 
 # The replay picker's own title-bar text.
 _COMPACT_PICKER_TITLE = "Replay"
@@ -287,6 +294,15 @@ def _compact_glyph_box(rect: tuple[int, int, int, int]) -> tuple[int, int, int, 
     return _centred_box(rect, side)
 
 
+def _compact_mute_glyph_box(rect: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
+    """The playing screen's mute or pause glyph box, centred within *rect*
+    and sized so the speaker is as tall as the plus (and minus) cells'
+    glyphs rather than the smaller _compact_glyph_box size."""
+    x0, y0, x1, y1 = rect
+    side = round(min(x1 - x0, y1 - y0) * _COMPACT_MUTE_HEIGHT_FRACTION / _MUTE_GLYPH_BOX_FRACTION)
+    return _centred_box(rect, side)
+
+
 def _compact_small_glyph_box(rect: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
     """A smaller glyph box than _compact_glyph_box's, sized at
     _COMPACT_SMALL_GLYPH_FRACTION of *rect*'s own short side — used only for
@@ -352,7 +368,7 @@ def _body_compact_controls(img: Image.Image, metrics: LayoutMetrics, body: Body)
     _draw_glyph(img, _compact_glyph_box(c.tl), GLYPH_TWO_DOTS, 0, dots_color, supersample=ss)
     if body.bell is not None:
         _draw_bell(img, dots_bell_rect(c.tl), body.bell, metrics, _DOTS_BELL_FRACTION)
-    _draw_glyph(img, _compact_glyph_box(c.tr), GLYPH_PAUSE if body.paused else GLYPH_MUTE, supersample=ss)
+    _draw_glyph(img, _compact_mute_glyph_box(c.tr), GLYPH_PAUSE if body.paused else GLYPH_MUTE, supersample=ss)
     draw = ImageDraw.Draw(img)
     _draw_minus_glyph(draw, c.bl)
     _draw_plus_glyph(draw, c.br)
