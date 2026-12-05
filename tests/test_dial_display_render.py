@@ -22,6 +22,7 @@ for _p in (_DIAL, _CORE):
 
 import dial_display_draw  # noqa: E402
 import dial_display_render  # noqa: E402
+import dial_display_render_cards  # noqa: E402
 import dial_eq_model  # noqa: E402
 from dial_display_views import (  # noqa: E402
     BODY_EQ_BARS,
@@ -1692,7 +1693,7 @@ class TestComposeCard:
         assert list(swapped.getdata()) == list(Image.merge("RGB", plain.split()[::-1]).getdata())
 
     def test_never_raises_without_a_font(self, compositor):
-        with patch("dial_display_render._load_font", return_value=None):
+        with patch("dial_display_render_cards._load_font", return_value=None):
             frame = self._frame(compositor, (160, 128), self._view())
         assert frame.size == (160, 128)
 
@@ -1722,7 +1723,7 @@ class TestComposeWarning:
             assert frame.getpixel((x, layout.message[1] + 4)) != (255, 255, 255)
 
     def test_never_raises_without_a_font(self, compositor):
-        with patch("dial_display_render._load_font", return_value=None):
+        with patch("dial_display_render_cards._load_font", return_value=None):
             frame = compositor.compose_warning(
                 160, 128,
                 WarningView(title="Hi", buttons=("Close",)),
@@ -1890,7 +1891,7 @@ class TestComposeRestarting:
         assert abs(bbox_mid - width / 2) <= max(6, width * 0.08)
 
     def test_font_failure_leaves_the_flat_fill(self, compositor):
-        with patch("dial_display_render._load_font", return_value=None):
+        with patch("dial_display_render_cards._load_font", return_value=None):
             frame = compositor.compose_restarting(160, 128, rotate=False, bgr=False)
         assert set(frame.getdata()) == {LIST_BG_RGB}
 
@@ -1919,7 +1920,7 @@ class TestComposeStarting:
         assert abs(bbox_mid - width / 2) <= max(6, width * 0.08)
 
     def test_font_failure_leaves_the_flat_fill(self, compositor):
-        with patch("dial_display_render._load_font", return_value=None):
+        with patch("dial_display_render_cards._load_font", return_value=None):
             frame = compositor.compose_starting(160, 128, rotate=False, bgr=False)
         assert set(frame.getdata()) == {LIST_BG_RGB}
 
@@ -3114,7 +3115,7 @@ def _reference_body_warning(img, metrics, body):
         dial_display_draw._draw_label_centered(draw, layout.message, body.title, readout_font)
     for rect, label in zip(layout.cells, body.buttons):
         # A label too wide for its cell steps down in size (see _cell_label_font).
-        font = dial_display_render._cell_label_font(draw, label, rect[2] - rect[0] - 2 * metrics.pad, metrics)
+        font = dial_display_render_cards._cell_label_font(draw, label, rect[2] - rect[0] - 2 * metrics.pad, metrics)
         dial_display_draw._draw_label_centered(draw, rect, label, font)
     w = metrics.divider_w
     cx0, cy0, cx1, cy1 = layout.card
@@ -3236,7 +3237,7 @@ class TestWarningGenericBody:
         assert frame.getpixel((two.divider_xs[0], two.cells[0][3] - 4)) != (255, 255, 255)
 
     def test_no_buttons_with_a_font_failure_still_returns_a_frame(self, compositor):
-        with patch("dial_display_render._load_font", return_value=None):
+        with patch("dial_display_render_cards._load_font", return_value=None):
             frame = self._compose(
                 compositor, 160, 128, WarningView(title="Hi", percent=30),
             )
@@ -3279,7 +3280,7 @@ def _fit_plan(tier, source, title, message, severity="warning", detail=""):
     """(draw, message row, metrics, title and message lines, source band) for
     one tier; the lines are laid out in the row left under the band and rule."""
     from PIL import ImageDraw
-    from dial_display_render import _plan_warning_band, _plan_warning_text
+    from dial_display_render_cards import _plan_warning_band, _plan_warning_text
     width, height, mm = _APPLIANCE_TIERS[tier]
     metrics = metrics_for(width, height, mm)
     layout = warning_layout_for(width, height, buttons=1, metrics=metrics)
@@ -3404,7 +3405,7 @@ class TestApplianceWarningText:
 
     @pytest.mark.parametrize("tier", sorted(_APPLIANCE_TIERS))
     def test_a_long_source_steps_down_before_it_is_cut(self, tier):
-        from dial_display_render import WARNING_SMALL_FONT_FLOOR_PX
+        from dial_display_render_cards import WARNING_SMALL_FONT_FLOOR_PX
         draw, rect, metrics, plan, band = _fit_plan(tier, "Kitchen dial · 12 of 16", "Power supply", "")
         assert not band[0].endswith("...") or band[1].size == WARNING_SMALL_FONT_FLOOR_PX
 
@@ -3419,8 +3420,8 @@ class TestApplianceWarningText:
             title=texts[1], message=texts[2], buttons=("Close",), source=texts[0], severity="critical",
         )
         with_text = compositor.compose_warning(width, height, view, rotate=False, bgr=False, metrics=metrics)
-        with patch.object(dial_display_render, "_plan_warning_text", return_value=[]), \
-                patch.object(dial_display_render, "_plan_warning_band", return_value=None):
+        with patch.object(dial_display_render_cards, "_plan_warning_text", return_value=[]), \
+                patch.object(dial_display_render_cards, "_plan_warning_band", return_value=None):
             without = compositor.compose_warning(width, height, view, rotate=False, bgr=False, metrics=metrics)
         box = _diff_bbox(with_text, without)
         assert box is not None
@@ -3484,7 +3485,7 @@ class TestApplianceWarningText:
         frame, rect = self._band_frame(compositor, width, height, metrics, "Lounge", "warning")
         body = Body(BODY_WARNING, title="Power supply", buttons=("Close",), source="Lounge", severity="warning")
         layout = warning_layout_for(width, height, buttons=1, metrics=metrics)
-        _, font, band_h, _ = dial_display_render._plan_warning_band(
+        _, font, band_h, _ = dial_display_render_cards._plan_warning_band(
             ImageDraw.Draw(frame), rect, body, metrics, layout.source_band_h)
         x0, y0, x1, _ = rect
         rows = [
@@ -3528,7 +3529,7 @@ class TestApplianceWarningText:
         assert plain.tobytes() != sourced.tobytes()
 
     def test_a_font_failure_draws_no_text_and_still_returns_a_frame(self, compositor):
-        with patch("dial_display_render._load_font", return_value=None):
+        with patch("dial_display_render_cards._load_font", return_value=None):
             frame = compositor.compose_warning(
                 160, 128, WarningView(title="Hi", buttons=("Close",), source="Lounge"),
                 rotate=False, bgr=False,

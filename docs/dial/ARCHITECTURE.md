@@ -68,7 +68,8 @@ Every module in `dial/` is listed, in groups.
 | `dial_display_repeat_line.py` | `RepeatLine`: the replaying counter and the replay timer line. |
 | `dial_display_compositor.py` | The compositor: the frame pipeline and frame builders, and `compose()`. |
 | `dial_display_views.py` | What the display hands the compositor: one view state per screen and the frame descriptor. PIL-free. |
-| `dial_display_render.py` | The screen renderers: bands, header, footers, card, bodies, pages. |
+| `dial_display_render.py` | The screen renderers: bands, header, footers, bodies, pages. |
+| `dial_display_render_cards.py` | The card renderers: the warning and status card, and the centred one-line screens. |
 | `dial_display_draw.py` | Drawing primitives: fonts, text fitting, halos, labels and glyph tiles. |
 | `dial_display_reveal.py` | The artwork-tap reveal frames. |
 | `dial_display_windows.py` | Change-region planning: which rectangles to write for a new frame. |

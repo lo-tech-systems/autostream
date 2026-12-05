@@ -88,7 +88,10 @@ DISPLAY_LAYER_IMPORTS = {
     "dial_display_repeat_line": {"dial_display_controls", "dial_display_views"},
     "dial_display_draw": {"dial_display_palette", "dial_display_views"},
     "dial_display_reveal": {"dial_display_views", "dial_display_draw"},
-    "dial_display_render": {"dial_display_palette", "dial_display_views", "dial_display_draw"},
+    "dial_display_render_cards": {"dial_display_palette", "dial_display_views", "dial_display_draw"},
+    "dial_display_render": {
+        "dial_display_palette", "dial_display_views", "dial_display_draw", "dial_display_render_cards",
+    },
     "dial_display_compositor": {
         "dial_display_palette", "dial_display_views", "dial_display_draw", "dial_display_reveal",
         "dial_display_render", "dial_display_image",
