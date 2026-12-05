@@ -1096,6 +1096,11 @@ void AudioMonitor::stop()
 
     LOG_INFO("[monitor] Shutting down");
 
+    // Close the door first: a start_input arriving after the inputs below
+    // were stopped would restart one that nothing stops again. Joins the
+    // client threads, so a command already running finishes first.
+    _control_server.stop();
+
     // Stop all input channels, through their lifecycles so a stop cannot
     // race a watchdog restart or a client's start.
     for (int i = 0; i < NUM_INPUTS; ++i)
@@ -1111,9 +1116,6 @@ void AudioMonitor::stop()
     // Stop the repeat feature's recorder worker thread and free any
     // recording.  Inputs are already stopped so no new blocks are submitted.
     _repeat_controller.stop();
-
-    // Stop the control server (closes the socket).
-    _control_server.stop();
 
     // Stop the output stage -- every producer (inputs, replay) is already
     // stopped above, so this just joins its thread -- before closing the
