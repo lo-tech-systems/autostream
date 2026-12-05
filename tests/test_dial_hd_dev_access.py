@@ -427,8 +427,10 @@ class TestPresenceIsLocalOnly:
         assert json.loads(data) == {"ok": False, "error": "local_only"}
         assert core.calls == []
 
-    @pytest.mark.parametrize("name", ["dial_restart", "dial_update_check", "dial_update"])
-    def test_a_signed_in_remote_session_cannot_restart_or_update_the_dial(self, dev, core, name):
+    @pytest.mark.parametrize("name", [
+        "dial_restart", "dial_update_check", "dial_update", "dial_wifi_setup", "dial_wifi_setup_cancel",
+    ])
+    def test_a_signed_in_remote_session_cannot_restart_update_or_reconfigure_the_dial(self, dev, core, name):
         cookie = signed_in(dev)
         response, data = api(dev, "/api/v1/actions/" + name, cookie, method="POST", body={})
         assert response.status == 403

@@ -3,7 +3,7 @@
 // the replay clock, and the hook the page's entry sets so that what asks
 // for a redraw does not have to import the file that draws.
 
-import { CONFIG, POWER_IDLE_UI, REPLAY_ROWS } from "./hd-tables.js";
+import { CONFIG, POWER_IDLE_UI, REPLAY_ROWS, SOFTWARE_IDLE } from "./hd-tables.js";
 import { Pending } from "/static/shared/pending.js";
 
 // Set by the page's entry once render exists; what asks for a redraw calls this.
@@ -27,7 +27,7 @@ export const ui = {
     // it was typed for, and the request the person turned away.
     pin: { forKey: null, digits: "", dismissedAt: null },
     pinShown: false,
-    software: { asked: null, sending: false }   // the pull-down's question being asked, and an update start on its way
+    software: SOFTWARE_IDLE   // the pull-down's question being asked, and an update or Wi-Fi setup start on its way (its card's key)
 };
 export const PIN_IDLE = { forKey: null, digits: "" };
 export const pending = new Pending();

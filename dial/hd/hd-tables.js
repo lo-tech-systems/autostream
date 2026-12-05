@@ -55,8 +55,13 @@ export const DIAL_REFUSALS = {
     // A refused start of the dial's own update
     in_progress: "An update is already running.",
     cooldown: "Try again in a moment.",
-    scheduler_failed: "Could not start the update."
+    scheduler_failed: "Could not start the update.",
+    // A refused start of Wi-Fi setup
+    network_busy: "Network busy. Try again in a moment.",
+    wifi_setup_failed: "Could not start Wi-Fi setup."
 };
+// The pull-down's question and wait, when none is on.
+export const SOFTWARE_IDLE = { asked: null, sending: false };
 export const FALLBACK_REFUSAL = "That did not work.";
 export const OFFLINE_REFUSAL = "No connection to the dial.";
 

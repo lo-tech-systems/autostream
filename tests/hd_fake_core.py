@@ -44,6 +44,10 @@ class FakeCore:
         self.intent_reply = None
         self.reboot_result = reboot_result
         self.shutdown_result = shutdown_result
+        # The Wi-Fi setup requests: whether each is taken, and what the watcher
+        # answers the setup one (None: nothing, as when it never replies).
+        self.wifi_setup_result = self.wifi_setup_cancel_result = True
+        self.wifi_setup_outcome = "ok"
         self.watches: list = []               # (kind, appliance_id, watcher, on)
         self.on_call = None                   # called with (method, args, kwargs) after each is recorded
         self._first_warnings = {d.id for d in self.warnings.descriptors()}
@@ -102,6 +106,8 @@ class FakeCore:
         self.default_result = ActionResult(True)
         self.intent_reply = None
         self.reboot_result = self.shutdown_result = True
+        self.wifi_setup_result = self.wifi_setup_cancel_result = True
+        self.wifi_setup_outcome = "ok"
         self.on_call = None
         self.watches.clear()
         for method in ACTION_METHODS:
@@ -143,6 +149,17 @@ class FakeCore:
     def request_dial_reboot(self) -> bool:
         self._record("request_dial_reboot", (), {})
         return self.reboot_result
+
+    def request_wifi_setup(self, on_outcome) -> bool:
+        self._record("request_wifi_setup", (), {})
+        outcome = self.wifi_setup_outcome
+        if outcome is not None:
+            on_outcome(outcome)
+        return self.wifi_setup_result
+
+    def request_wifi_setup_cancel(self) -> bool:
+        self._record("request_wifi_setup_cancel", (), {})
+        return self.wifi_setup_cancel_result
 
     def request_dial_shutdown(self) -> bool:
         self._record("request_dial_shutdown", (), {})

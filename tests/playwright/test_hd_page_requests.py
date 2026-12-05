@@ -582,7 +582,7 @@ def with_check(state, installed="0.8.0", candidate="", channel="stable"):
     return scenario("playing_artwork", update_check=UpdateCheck(state, installed, candidate, channel, NOW - 5))
 
 
-UPDATE_BTN, RESTART_BTN = "#update-btn", "#restart-btn"
+UPDATE_BTN, RESTART_BTN, WIFI_BTN = "#update-btn", "#restart-btn", "#wifi-setup-btn"
 
 
 class TestSoftwareRows:
@@ -590,7 +590,7 @@ class TestSoftwareRows:
     def test_the_rows_sit_in_the_pull_down_within_the_screen(self, page, hd, size):
         open_page(page, hd, size)
         open_sheet(page)
-        for selector in (UPDATE_BTN, RESTART_BTN, "#update-version"):
+        for selector in (UPDATE_BTN, RESTART_BTN, WIFI_BTN, "#update-version"):
             expect(page.locator(selector)).to_be_visible()
         sheet = page.locator("#sheet").bounding_box()
         assert sheet["y"] + sheet["height"] <= size[1]
@@ -693,6 +693,46 @@ class TestSoftwareRows:
         open_sheet(page)
         page.locator(UPDATE_BTN).click()
         page.locator(SHUT_DOWN, has_text="Update").click()
+        expect(page.locator("#toast")).to_have_text(toast)
+        expect(modal_card(page)).to_be_hidden()
+        expect(page.locator("#sheet")).to_be_visible()
+
+    def test_wifi_setup_asks_first_and_cancel_sends_nothing(self, page, hd):
+        sent = watch_actions(page)
+        open_page(page, hd)
+        open_sheet(page)
+        page.locator(WIFI_BTN).click()
+        expect(page.locator("#card-title")).to_have_text("Wi-Fi setup")
+        expect(page.locator("#card-message")).to_have_text("Switch to Wi-Fi setup mode to change network?")
+        assert [b.inner_text() for b in page.locator(SHUT_DOWN).all()] == ["Cancel", "Continue"]
+        page.locator(SHUT_DOWN, has_text="Cancel").click()
+        expect(modal_card(page)).to_be_hidden()
+        expect(page.locator("#sheet")).to_be_visible()
+        page.wait_for_timeout(200)
+        assert sent == []
+
+    def test_continuing_sends_one_request_and_waits_for_the_dials_own_screen(self, page, hd):
+        sent = watch_actions(page)
+        open_page(page, hd)
+        open_sheet(page)
+        page.locator(WIFI_BTN).click()
+        page.locator(SHUT_DOWN, has_text="Continue").click()
+        expect(page.locator("#sheet")).to_be_hidden()
+        expect(page.locator("#card-title")).to_have_text("Starting Wi-Fi setup...")
+        expect(page.locator(SHUT_DOWN)).to_have_count(0)
+        assert sent == [("dial_wifi_setup", {})]
+        assert ("request_wifi_setup", (), {}) in hd.core.calls
+
+    @pytest.mark.parametrize("reason,toast", [
+        ("network_busy", "Network busy. Try again in a moment."),
+        ("wifi_setup_failed", "Could not start Wi-Fi setup."),
+    ])
+    def test_a_refused_request_says_why(self, page, hd, reason, toast):
+        answer(page, "dial_wifi_setup", {"ok": False, "error": reason}, 409)
+        open_page(page, hd)
+        open_sheet(page)
+        page.locator(WIFI_BTN).click()
+        page.locator(SHUT_DOWN, has_text="Continue").click()
         expect(page.locator("#toast")).to_have_text(toast)
         expect(modal_card(page)).to_be_hidden()
         expect(page.locator("#sheet")).to_be_visible()

@@ -154,7 +154,7 @@ function deriveEq(p, focus, usable, local) {
 // itself and, when it has a button, ends by asking the core.
 function statusCard(s) {
     return {
-        key: s.id, source: "", title: s.title, message: s.message, severity: s.severity,
+        key: s.id, source: "", title: s.title, message: s.message, detail: s.detail || "", severity: s.severity,
         progress: typeof s.progress === "number" ? s.progress : null,
         buttons: s.buttons.map((b, i) => ({ id: i + ":" + b.action, label: b.label, act: b.action })),
         closable: false, kind: "notice"

@@ -48,6 +48,7 @@
     "severity": "info",
     "title": "Updating...",
     "message": "Installing",
+    "detail": "",
     "progress": 40,
     "buttons": []
   },

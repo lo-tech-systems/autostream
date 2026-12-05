@@ -415,6 +415,39 @@ class TestWarnings:
         assert status["title"] == "Updated" and status["message"] == "Version 0.8.0"
         assert status["buttons"] == [{"label": "Close", "action": "status_close"}]
 
+    @staticmethod
+    def _setup_status(status_id, reading):
+        scenario = hs.SCENARIOS["warning_update_result"]
+        snapshot = dataclasses.replace(
+            scenario.snapshot, warnings=hs.warning_states({status_id: reading}), due_status_id=status_id)
+        return dataclasses.replace(scenario, snapshot=snapshot).state()
+
+    @pytest.mark.parametrize("status_id,buttons", [
+        ("wifi_setup", [{"label": "Cancel", "action": "wifi_setup_cancel"}]),
+        ("wifi_setup_recovery", [{"label": "Restart", "action": "restart"}]),
+        ("wifi_setup_first_run", []),
+        ("wifi_setup_reconnecting", []),
+    ])
+    def test_the_wifi_setup_statuses_name_the_hotspot_and_carry_their_buttons(self, status_id, buttons):
+        state = self._setup_status(status_id, ("autostream-dial_1A2B", ""))
+        status = state["status"]
+        assert status["id"] == status_id and status["title"] == "Wi-Fi setup" and status["severity"] == "info"
+        assert status["buttons"] == buttons and status["progress"] is None
+        if status_id == "wifi_setup_reconnecting":
+            assert status["message"] == "Reconnecting to your Wi-Fi..."
+        else:
+            assert status["message"] == "Connect to autostream-dial_1A2B"
+        assert state["bell"] == {"severity": None, "entries": []}
+
+    def test_a_status_carries_its_detail_line(self):
+        recovery = self._setup_status("wifi_setup_recovery", ("x", ""))["status"]
+        assert recovery["detail"] == "Looking for the saved network. Restart if stuck."
+        assert _state("warning_update")["status"]["detail"] == ""
+
+    def test_a_cancel_that_did_not_work_shows_in_the_warning_colour(self):
+        status = self._setup_status("wifi_setup", ("x", "failed"))["status"]
+        assert status["message"] == "Could not reconnect to the saved network." and status["severity"] == "warning"
+
     def test_no_wifi_is_a_bell_entry_with_restart(self):
         state = _state("warning_nowifi")
         assert state["bell"]["entries"][0]["actions"] == ["restart"]

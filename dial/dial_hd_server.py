@@ -79,7 +79,10 @@ DEV_PUBLIC_STATIC = ("hd.css", "theme.css", "logo.png", "login.js")
 INFO_CACHE_S = 10.0
 PANEL_ACTIONS = ("wake", "sleep", "activity")
 # Actions only the dial's own screen may take, never the development listener.
-LOCAL_ONLY_ACTIONS = frozenset({"presence", "dial_shutdown", "dial_restart", "dial_update_check", "dial_update"})
+LOCAL_ONLY_ACTIONS = frozenset({
+    "presence", "dial_shutdown", "dial_restart", "dial_update_check", "dial_update",
+    "dial_wifi_setup", "dial_wifi_setup_cancel",
+})
 SETTINGS_KEYS = ("brightness", "sleep_after_s")
 
 # Refusal reason from a core action to an HTTP status. An unlisted reason

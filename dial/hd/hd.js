@@ -1,9 +1,10 @@
-import { CONFIG, PIN_TEXT, EMPTY_STATE, REPLAY_BUTTONS, POWER_TAKEN_OVER } from "./hd-tables.js";
+import { CONFIG, PIN_TEXT, EMPTY_STATE, REPLAY_BUTTONS, POWER_TAKEN_OVER, SOFTWARE_IDLE } from "./hd-tables.js";
 import { setText, els } from "./hd-dom.js";
 import { toast } from "./hd-requests.js";
 import { paint } from "./hd-paint.js";
 import { watchPanels } from "./hd-actions.js";
 import { derive, replayOf, isLoopbackHost } from "./hd-derive.js";
+import { wifiSetupTookOver } from "./hd-software.js";
 import { ui, PIN_IDLE, pending, press, nextReplayClock, hooks } from "./hd-state.js";
 import { StateStream } from "/static/shared/state_stream.js";
 
@@ -36,6 +37,11 @@ function render() {
     // The dial's state takes over from the shut-down request the page sent.
     if (ui.power.sent && ui.dial && POWER_TAKEN_OVER(ui.dial.power, ui.power)) {
         ui.power = Object.assign({}, ui.power, { sent: false });
+        ui.vm = view();
+    }
+    // The dial's own Wi-Fi setup screen takes over from the page's wait for it.
+    if (wifiSetupTookOver(ui.dial, ui.software)) {
+        ui.software = SOFTWARE_IDLE;
         ui.vm = view();
     }
     // A page-only selection ends when nothing shows it any more.

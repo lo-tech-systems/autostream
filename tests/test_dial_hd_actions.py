@@ -167,12 +167,15 @@ class TestActionTable:
         assert set(hda.ACTIONS) == {
             "focus", "volume_set", "volume_step", "mute_toggle",
             "start_failure_dismiss", "status_close", "dial_restart", "dial_shutdown", "presence",
-            "dial_update_check", "dial_update",
+            "dial_update_check", "dial_update", "dial_wifi_setup", "dial_wifi_setup_cancel",
         }
 
     def test_the_valid_table_covers_every_core_calling_action(self):
         covered = {row[0] for row in VALID}
-        assert covered == set(hda.ACTIONS) - {"dial_restart", "dial_shutdown", "presence", "dial_update_check", "dial_update"}
+        assert covered == set(hda.ACTIONS) - {
+            "dial_restart", "dial_shutdown", "presence", "dial_update_check", "dial_update",
+            "dial_wifi_setup", "dial_wifi_setup_cancel",
+        }
 
     @pytest.mark.parametrize("name,body,field", [
         ("focus", {"appliance_id": 5}, "appliance_id"),
@@ -556,6 +559,74 @@ class TestDialUpdate:
         core.on_call = lambda method, a, k: threads.append(threading.current_thread().name)
         act(server, "dial_update_check")
         assert threads and threads[0] != "dial-hd-action"
+
+
+class TestDialWifiSetup:
+    def test_asks_the_core_and_answers_once_the_watcher_has_queued_it(self, server, core):
+        response, data = act(server, "dial_wifi_setup")
+        assert response.status == 200
+        assert json.loads(data) == {"ok": True}
+        assert core.calls == [("request_wifi_setup", (), {})]
+
+    @pytest.mark.parametrize("outcome,reason", [("busy", "network_busy"), ("failed", "wifi_setup_failed")])
+    def test_a_refusal_comes_back_with_its_reason(self, server, core, outcome, reason):
+        core.wifi_setup_outcome = outcome
+        response, data = act(server, "dial_wifi_setup")
+        assert response.status == 409
+        assert error_of(data) == reason
+
+    def test_a_request_the_core_does_not_take_is_busy(self, server, core):
+        core.wifi_setup_result = False
+        core.wifi_setup_outcome = None
+        response, data = act(server, "dial_wifi_setup")
+        assert response.status == 409
+        assert error_of(data) == "network_busy"
+
+    def test_an_answer_that_never_comes_is_a_failure(self, server, core):
+        core.wifi_setup_outcome = None
+        with patch.object(hda, "WIFI_SETUP_WAIT_S", 0.05):
+            response, data = act(server, "dial_wifi_setup")
+        assert response.status == 409
+        assert error_of(data) == "wifi_setup_failed"
+
+    def test_the_wait_is_shorter_than_the_servers_answer_bound(self):
+        assert hda.WIFI_SETUP_WAIT_S < hds.ACTION_ANSWER_S
+        assert "dial_wifi_setup" in hda.BLOCKING_ACTIONS and "dial_wifi_setup_cancel" not in hda.BLOCKING_ACTIONS
+
+    def test_the_request_runs_off_the_request_thread(self, server, core):
+        threads = []
+        core.on_call = lambda method, a, k: threads.append(threading.current_thread().name)
+        act(server, "dial_wifi_setup")
+        assert threads == ["dial-hd-action"]
+
+    def test_takes_no_arguments(self, server, core):
+        response, _ = act(server, "dial_wifi_setup", {"now": True})
+        assert response.status == 400
+        assert core.calls == []
+
+    def test_a_reason_of_its_own_has_a_sentence_for_the_page(self):
+        sentences = TestRefusalSentences._sentences(TestRefusalSentences)
+        assert sentences["network_busy"] == "Network busy. Try again in a moment."
+        assert sentences["wifi_setup_failed"] == "Could not start Wi-Fi setup."
+
+
+class TestDialWifiSetupCancel:
+    def test_asks_the_core_to_rejoin(self, server, core):
+        response, data = act(server, "dial_wifi_setup_cancel")
+        assert response.status == 200
+        assert json.loads(data) == {"ok": True}
+        assert core.calls == [("request_wifi_setup_cancel", (), {})]
+
+    def test_a_request_the_core_does_not_take_is_refused(self, server, core):
+        core.wifi_setup_cancel_result = False
+        response, data = act(server, "dial_wifi_setup_cancel")
+        assert response.status == 409
+        assert error_of(data) == "wrong_state"
+
+    def test_takes_no_arguments(self, server, core):
+        response, _ = act(server, "dial_wifi_setup_cancel", {"now": True})
+        assert response.status == 400
+        assert core.calls == []
 
 
 class TestDialShutdown:

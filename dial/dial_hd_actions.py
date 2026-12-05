@@ -10,6 +10,7 @@ Copyright (c) 2025-2026 Lo-tech Systems Limited. All rights reserved.
 from __future__ import annotations
 
 import re
+import threading
 from dataclasses import dataclass
 from typing import Callable
 
@@ -17,6 +18,10 @@ from dial_core_state import ActionResult
 from dial_values import is_int
 
 ACTION_NAME_RE = re.compile(r"^[a-z_]{1,32}$")
+# How long the Wi-Fi setup request waits for the watcher's answer: its own
+# loopback round trip is bounded by a few seconds, and the page's answer
+# bound (dial_hd_server.ACTION_ANSWER_S) is longer than this.
+WIFI_SETUP_WAIT_S = 6.0
 ID_MAX = 128
 
 # The appliance intents the loopback forwards, a subset of the protocol's
@@ -99,6 +104,34 @@ def _dial_shutdown(ctx: Context, args: dict) -> ActionResult:
     return ActionResult(True)
 
 
+def _dial_wifi_setup(ctx: Context, args: dict) -> ActionResult:
+    """The pull-down's Wi-Fi setup, which the page confirms first: ask the
+    watcher for its setup hotspot and say how that came to. The hotspot itself
+    shows later, as the dial's own setup status. Only from the dial's own
+    screen."""
+    done = threading.Event()
+    outcome: list = []
+
+    def on_outcome(result: str) -> None:
+        outcome.append(result)
+        done.set()
+
+    if not ctx.core.request_wifi_setup(on_outcome):
+        return ActionResult(False, "network_busy")
+    done.wait(WIFI_SETUP_WAIT_S)
+    if outcome and outcome[0] == "ok":
+        return ActionResult(True)
+    return ActionResult(False, "network_busy" if outcome and outcome[0] == "busy" else "wifi_setup_failed")
+
+
+def _dial_wifi_setup_cancel(ctx: Context, args: dict) -> ActionResult:
+    """Cancel on the Wi-Fi setup status: rejoin the saved network. The status
+    itself says how that is going."""
+    if not ctx.core.request_wifi_setup_cancel():
+        return ActionResult(False, "wrong_state")
+    return ActionResult(True)
+
+
 def _presence(ctx: Context, args: dict) -> ActionResult:
     """Confirm a person is at the dial (the recovery window ignores it unless
     one is open and unconfirmed)."""
@@ -146,12 +179,15 @@ ACTIONS: "dict[str, tuple[dict, Callable[[Context, dict], ActionResult]]]" = {
     "dial_shutdown": ({}, _dial_shutdown),
     "dial_update_check": ({}, _dial_update_check),
     "dial_update": ({}, lambda c, a: c.core.start_update()),
+    "dial_wifi_setup": ({}, _dial_wifi_setup),
+    "dial_wifi_setup_cancel": ({}, _dial_wifi_setup_cancel),
     "presence": ({}, _presence),
 }
 
 # Actions whose call can take a few seconds (the update start runs the admin
-# helper); the server runs them on a worker thread and answers within a bound.
-BLOCKING_ACTIONS = frozenset({"dial_update"})
+# helper, the Wi-Fi setup request waits for the watcher); the server runs them
+# on a worker thread and answers within a bound.
+BLOCKING_ACTIONS = frozenset({"dial_update", "dial_wifi_setup"})
 
 
 def prepare(name: str, body: dict):
