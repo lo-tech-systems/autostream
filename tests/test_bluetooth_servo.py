@@ -251,3 +251,122 @@ class TestReporting:
         assert len(reports) == 1
         minute = [m for m in messages if "control writes in the last minute" in m]
         assert len(minute) == 6
+
+
+# ---------------------------------------------------------------------------
+# Simulations: the feed machine and the servo on the simulated aloop ring
+# (8, 12 or 16 ms period timer, 0 to 8 ms wake jitter), fed by an A2DP
+# source model: 20 ms packets arriving up to 30 ms early or late, and a
+# 100 ms catch-up burst every 30 s.
+#
+# The instantaneous level swings by the bursts (a 100 ms hold-back is 4410
+# frames), so the excursion bound is on the one-second mean the servo
+# samples. 300 ppm is near the edge of what a 300 s time constant settles
+# in 20 minutes, so that case runs for 40.
+# ---------------------------------------------------------------------------
+
+import collections  # noqa: E402
+
+for _p in (REPO_ROOT / "tests",):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
+
+import bluetooth_feed as feed_mod  # noqa: E402
+from _bluetooth_ring import FakeRateShift, FeedRig, a2dp_source  # noqa: E402
+
+
+def _second_means(levels):
+    buckets = collections.defaultdict(list)
+    for t, level in levels:
+        buckets[int(t)].append(level)
+    return {k: sum(v) / len(v) for k, v in buckets.items()}
+
+
+def _simulate(d_ppm, minutes, *, servo=True, seed=3):
+    end = minutes * 60.0
+    rate_shift = FakeRateShift()
+    rig = FeedRig(
+        feed_mod, source=a2dp_source(start_s=0.5, end_s=end + 5, ppm=d_ppm, seed=seed),
+        jitter_s=0.008, seed=seed,
+        servo=servo_mod.RateServo(44100, T) if servo else None, rate_shift=rate_shift,
+    )
+    u_tail = []
+    rig.stall_plans = []
+    while rig.clock.now < end:
+        plan = rig.wake()
+        if plan.event == feed_mod.EV_LEVEL_LOW:
+            rig.stall_plans.append((rig.clock.now, plan))
+        if servo and rig.clock.now > end - 300:
+            u_tail.append(rig.servo.ppm)
+    return rig, rate_shift, u_tail
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("d_ppm,minutes,bound", [
+    (100, 20, 1500), (-100, 20, 1500), (0, 20, 1500), (30, 20, 1500), (-300, 40, 2000),
+])
+def test_simulated_servo_session(d_ppm, minutes, bound):
+    rig, rate_shift, u_tail = _simulate(d_ppm, minutes)
+    feed, capture = rig.feed, rig.capture
+    assert feed.stalls == 0
+    assert feed.underruns == 0 and rig.ring.xruns == 0
+    assert capture.overruns == 0 and feed.capture_overruns == 0
+    assert feed.backlog_skips == 0
+    means = _second_means(rig.levels)
+    assert max(abs(m - T) for m in means.values()) < bound
+    tail = [m for k, m in means.items() if k >= minutes * 60 - 300]
+    assert abs(sum(tail) / len(tail) - T) < 300
+    assert abs(sum(u_tail) / len(u_tail) - d_ppm) <= 10.0
+    steps = [abs(a - b) for a, b in zip([100000] + rate_shift.writes, rate_shift.writes)]
+    assert steps and max(steps) == 1
+    # No audio lost: every delivered frame was written or is still queued.
+    assert capture.lost == 0
+    assert capture.delivered == rig.audio_written + feed.pending_frames + capture.avail
+
+
+@pytest.mark.slow
+def test_simulated_hour_without_the_servo_stalls_only_at_the_drift_rate():
+    rig, _, _ = _simulate(-100, 60, servo=False)
+    feed = rig.feed
+    # A 100 ppm slow source loses 4.4 frames a second: a stall when the
+    # level, less the source's own bursts, reaches the reserve, then about
+    # (T - R) / 4.4 s = 27.5 minutes of tolerance again.
+    assert 1 <= feed.stalls <= 2
+    assert feed.underruns == 0 and rig.ring.xruns == 0
+    assert feed.backlog_skips == 0
+    stall_times = [t for t, _ in rig.stall_plans]
+    assert len(stall_times) == feed.stalls
+    assert stall_times[0] > 5 * 60
+    assert all(b - a > 20 * 60 for a, b in zip(stall_times, stall_times[1:]))
+    # Each stall restores the latency to the target.
+    for _, plan in rig.stall_plans:
+        assert plan.level + len(plan.write) // 4 == T
+
+
+
+@pytest.mark.slow
+def test_coarse_six_hours_fast_source_without_the_servo_cuts_once():
+    # One step per second, pending only: the ring stays full, the cable's
+    # second of audio cancels a second of delivery, and a +100 ppm source
+    # leaves 4.41 frames a second over, which can only queue in pending.
+    m = feed_mod.FeedMachine(G44)
+    sample = (1000).to_bytes(2, "little", signed=True) * 2
+    full = G44.ring_frames
+    m.step(feed_mod.Observation(now=0.0, source_wanted=True, capture_open=False, ring_level=full))
+    owed = 0.0
+    skips_at = []
+    for second in range(1, 6 * 3600 + 1):
+        owed += 44100 * 100e-6
+        frames = int(owed)
+        owed -= frames
+        m.step(feed_mod.Observation(now=float(second), source_wanted=True, capture_open=True,
+                                    ring_level=full, data=sample * frames))
+        m.written(0, True)
+        if m.backlog_skips > len(skips_at):
+            skips_at.append(second / 3600.0)
+            assert m.pending_frames == 44100 + G44.fade_frames
+    assert len(skips_at) == 1
+    assert 5.4 < skips_at[0] < 5.7
+
+
+G44 = feed_mod.Geometry.from_open({"buffer_size": 22 * 512}, 200, 44100, 512, 2)

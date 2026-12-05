@@ -22,6 +22,9 @@ def pytest_configure(config):
     # under umask 022, but a login on Raspberry Pi OS defaults to 002, which
     # would leave every scratch directory group-writable. Fix it for the run.
     os.umask(0o022)
+    config.addinivalue_line(
+        "markers", "slow: a long simulation; deselect with -m 'not slow'",
+    )
 
 
 # ---------------------------------------------------------------------------
