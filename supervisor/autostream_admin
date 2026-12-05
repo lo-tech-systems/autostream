@@ -98,7 +98,8 @@ autostream product — deleted (fixed allowlist, no wildcards):
   /var/lib/autostream/dials.json  (the list of authorised dials; an empty one is
                                    then created again, as the installer does)
   /var/cache/owntone/songs3.db
-  /etc/owntone-settings.json
+  /var/lib/owntone-mini/owntone-settings.json  (and its .bak)
+  /etc/owntone-settings.json  (a link to it on a current install)
 
 autostream product — best-effort sync before deletion:
   /etc/owntone.conf -> /opt/autostream/owntone/owntone.conf (if both exist)
@@ -203,6 +204,8 @@ FACTORY_RESET_DELETE_FILES = (
     Path("/var/lib/autostream/sdcardhealth-status.json"),
     DIALS_STORE_FILE,
     Path("/var/cache/owntone/songs3.db"),
+    Path("/var/lib/owntone-mini/owntone-settings.json"),
+    Path("/var/lib/owntone-mini/owntone-settings.json.bak"),
     Path("/etc/owntone-settings.json"),
 )
 

@@ -41,7 +41,8 @@ it should not be treated as a full system rollback.
 - Attempts to remove packaged OwnTone with `apt-get remove -y owntone`.
 - Removes a few possible OwnTone(-mini) files if present:
   `/usr/sbin/owntone`, `/etc/systemd/system/owntone.service`,
-  `/etc/owntone-settings.json`, `/etc/owntone.conf`,
+  `/var/lib/owntone-mini` (its settings), `/etc/owntone-settings.json`,
+  `/etc/owntone.conf`,
   `/etc/apt/sources.list.d/owntone.list`,
   and `/usr/share/keyrings/owntone-archive-keyring.gpg`.
 - Removes the autostream nginx config files:
