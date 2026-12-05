@@ -1012,52 +1012,126 @@ class TestSysfsNetdevEnumeration:
 # Gateway reachability
 # ---------------------------------------------------------------------------
 
+ROUTE_HEADER = "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n"
+ARP_HEADER = "IP address       HW type     Flags       HW address            Mask     Device\n"
+
+
+class TestKernelRouteTable:
+    def test_default_route_gateway_is_decoded(self):
+        text = ROUTE_HEADER + "wlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\n"
+        assert wifi_net.parse_default_routes(text) == {"wlan0": "192.168.1.1"}
+
+    def test_lowest_metric_wins(self):
+        text = (ROUTE_HEADER
+                + "wlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\n"
+                + "wlan0\t00000000\t0201A8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\n")
+        assert wifi_net.parse_default_routes(text) == {"wlan0": "192.168.1.2"}
+
+    def test_one_gateway_per_interface(self):
+        text = (ROUTE_HEADER
+                + "wlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\n"
+                + "eth0\t00000000\t0100000A\t0003\t0\t0\t100\t00000000\t0\t0\t0\n")
+        assert wifi_net.parse_default_routes(text) == {"wlan0": "192.168.1.1", "eth0": "10.0.0.1"}
+
+    def test_non_gateway_and_non_default_rows_are_ignored(self):
+        text = (ROUTE_HEADER
+                + "wlan0\t00000000\t00000000\t0001\t0\t0\t600\t00000000\t0\t0\t0\n"      # no RTF_GATEWAY
+                + "wlan0\t0001A8C0\t00000000\t0001\t0\t0\t600\t00FFFFFF\t0\t0\t0\n"      # subnet route
+                + "wlan0\t00000000\t0101A8C0\t0002\t0\t0\t600\t00000000\t0\t0\t0\n"      # not RTF_UP
+                + "garbage\n")
+        assert wifi_net.parse_default_routes(text) == {}
+
+    def test_default_gateway_from_the_table(self, tmp_path, monkeypatch):
+        route = tmp_path / "route"
+        route.write_text(ROUTE_HEADER + "wlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\n")
+        monkeypatch.setattr(wifi_net, "PROC_NET_ROUTE", str(route))
+        assert wifi_net.default_gateway_ipv4("wlan0") == "192.168.1.1"
+        assert wifi_net.default_gateway_ipv4("wlan1") == ""
+
+    def test_unreadable_table_gives_no_gateway(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(wifi_net, "PROC_NET_ROUTE", str(tmp_path / "missing"))
+        assert wifi_net.default_routes() is None
+        assert wifi_net.default_gateway_ipv4("wlan0") == ""
+
+
+class TestKernelArpTable:
+    def test_rows_by_address_and_device(self):
+        text = (ARP_HEADER
+                + "192.168.1.1      0x1         0x2         00:11:22:33:44:55     *        wlan0\n"
+                + "192.168.1.9      0x1         0x0         00:00:00:00:00:00     *        wlan0\n"
+                + "10.0.0.1         0x1         0x6         66:77:88:99:aa:bb     *        eth0\n")
+        arp = wifi_net.parse_arp_table(text)
+        assert wifi_net.neigh_state(arp, "192.168.1.1", "wlan0") == wifi_net.NEIGH_OK
+        assert wifi_net.neigh_state(arp, "192.168.1.9", "wlan0") == wifi_net.NEIGH_BAD
+        assert wifi_net.neigh_state(arp, "10.0.0.1", "eth0") == wifi_net.NEIGH_OK
+        assert wifi_net.neigh_state(arp, "10.0.0.1", "wlan0") == wifi_net.NEIGH_ABSENT
+
+
 class TestGatewayReachable:
-    """Tests for is_gateway_reachable().
+    """is_gateway_reachable() reads the interface's own default route and
+    accepts only a valid neighbour row for that gateway on that interface."""
 
-    ``ip -j neigh show to <gw> dev <ifname>`` filters by device, so ip
-    typically omits the "dev" field.  Three cases:
-    - "dev" absent: accept (trust the command filter).
-    - "dev" matches ifname: accept.
-    - "dev" is a different interface: reject (defensive; should not occur in
-      normal output but protects against unexpected kernel behaviour).
-    """
+    ROUTE = ROUTE_HEADER + "wlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\n"
 
-    _ROUTES = [{"dev": "wlan0", "gateway": "192.168.1.1", "dst": "default"}]
+    def _tables(self, tmp_path, monkeypatch, arp_rows, route=None):
+        r = tmp_path / "route"
+        r.write_text(route if route is not None else self.ROUTE)
+        a = tmp_path / "arp"
+        a.write_text(ARP_HEADER + arp_rows)
+        monkeypatch.setattr(wifi_net, "PROC_NET_ROUTE", str(r))
+        monkeypatch.setattr(wifi_net, "PROC_NET_ARP", str(a))
 
-    def _call(self, neigh_rows, ifname="wlan0"):
-        with patch.object(wifi_net, "_run_ip_json", side_effect=[
-            self._ROUTES,
-            neigh_rows,
-        ]):
-            return wifi_net.is_gateway_reachable(ifname)
+    def test_valid_neighbour_is_reachable(self, tmp_path, monkeypatch):
+        self._tables(tmp_path, monkeypatch,
+                     "192.168.1.1      0x1         0x2         00:11:22:33:44:55     *        wlan0\n")
+        assert wifi_net.is_gateway_reachable("wlan0") is True
 
-    def test_reachable_without_dev_field(self):
-        """ip omits 'dev' when the command already filters by device; must still return True."""
-        neigh = [{"dst": "192.168.1.1", "lladdr": "aa:bb:cc:00:00:20", "state": ["REACHABLE"]}]
-        assert self._call(neigh) is True
+    def test_failed_neighbour_rejected(self, tmp_path, monkeypatch):
+        self._tables(tmp_path, monkeypatch,
+                     "192.168.1.1      0x1         0x0         00:00:00:00:00:00     *        wlan0\n")
+        assert wifi_net.is_gateway_reachable("wlan0") is False
 
-    def test_reachable_with_dev_field(self):
-        """Entries that do include 'dev' (some kernel versions) continue to work."""
-        neigh = [{"dst": "192.168.1.1", "dev": "wlan0", "lladdr": "aa:bb:cc:00:00:20", "state": ["REACHABLE"]}]
-        assert self._call(neigh) is True
+    def test_neighbour_on_other_dev_rejected(self, tmp_path, monkeypatch):
+        self._tables(tmp_path, monkeypatch,
+                     "192.168.1.1      0x1         0x2         00:11:22:33:44:55     *        eth0\n")
+        assert wifi_net.is_gateway_reachable("wlan0") is False
 
-    def test_failed_neighbour_rejected(self):
-        neigh = [{"dst": "192.168.1.1", "lladdr": "aa:bb:cc:00:00:20", "state": ["FAILED"]}]
-        assert self._call(neigh) is False
+    def test_empty_neigh_returns_false(self, tmp_path, monkeypatch):
+        self._tables(tmp_path, monkeypatch, "")
+        assert wifi_net.is_gateway_reachable("wlan0") is False
 
-    def test_neighbour_on_other_dev_rejected(self):
-        """An entry that explicitly names a different interface must be rejected."""
-        neigh = [{"dst": "192.168.1.1", "dev": "eth0", "state": ["REACHABLE"]}]
-        assert self._call(neigh) is False
+    def test_no_matching_route_returns_false(self, tmp_path, monkeypatch):
+        self._tables(tmp_path, monkeypatch,
+                     "192.168.1.1      0x1         0x2         00:11:22:33:44:55     *        wlan0\n",
+                     route=ROUTE_HEADER + "eth0\t00000000\t0101A8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\n")
+        assert wifi_net.is_gateway_reachable("wlan0") is False
 
-    def test_empty_neigh_returns_false(self):
-        assert self._call([]) is False
+    def test_prime_fn_state_decides(self, tmp_path, monkeypatch):
+        self._tables(tmp_path, monkeypatch, "")
+        calls = []
 
-    def test_no_matching_route_returns_false(self):
-        routes = [{"dev": "eth0", "gateway": "192.168.1.1", "dst": "default"}]
-        with patch.object(wifi_net, "_run_ip_json", side_effect=[routes, []]):
-            assert wifi_net.is_gateway_reachable("wlan0") is False
+        def prime(gw, ifname):
+            calls.append((gw, ifname))
+            return wifi_net.NEIGH_OK
+
+        assert wifi_net.is_gateway_reachable("wlan0", prime_fn=prime) is True
+        assert calls == [("192.168.1.1", "wlan0")]
+
+    def test_verdict_memoised_per_pass(self, tmp_path, monkeypatch):
+        self._tables(tmp_path, monkeypatch, "")
+        calls = []
+
+        def prime(gw, ifname):
+            calls.append(ifname)
+            return wifi_net.NEIGH_BAD
+
+        with wifi_net.pass_cache():
+            for _ in range(4):
+                assert wifi_net.is_gateway_reachable("wlan0", prime_fn=prime) is False
+            wifi_net.disable_pass_cache()
+            assert wifi_net.is_gateway_reachable("wlan0", prime_fn=prime) is False
+            assert wifi_net.is_gateway_reachable("wlan0", prime_fn=prime) is False
+        assert len(calls) == 3   # once for the pass, then once per call after the write
 
 
 # ---------------------------------------------------------------------------
@@ -1120,17 +1194,6 @@ class TestListInterfaceAddresses:
     def test_failure_returns_empty(self):
         with patch.object(wifi_net, "_run_ip_json", side_effect=RuntimeError("x")):
             assert wifi_net.list_interface_addresses() == {}
-
-
-class TestDefaultGatewayIpv4:
-    def test_returns_ipv4_for_iface(self):
-        routes = [
-            {"dev": "wlan0", "gateway": "192.168.1.1", "dst": "default"},
-            {"dev": "eth0", "gateway": "10.0.0.1", "dst": "default"},
-        ]
-        with patch.object(wifi_net, "_run_ip_json", return_value=routes):
-            assert wifi_net.default_gateway_ipv4("wlan0") == "192.168.1.1"
-            assert wifi_net.default_gateway_ipv4("wlan1") == ""
 
 
 class TestConfigureCandidateCmds:

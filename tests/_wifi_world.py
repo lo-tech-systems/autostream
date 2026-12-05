@@ -71,6 +71,18 @@ class FakeNetWorld:
     present: bool = True
     calls: Counter = field(default_factory=Counter)
     log: list = field(default_factory=list)
+    nudges: list = field(default_factory=list)
+
+    # ---- kernel tables (as autostream_wifi_network parses them) ----
+
+    def routes(self) -> dict:
+        return {self.ifname: self.gateway} if (self.gateway and self.ipv4 and self.present) else {}
+
+    def arp(self) -> dict:
+        if not (self.gateway and self.neigh_state):
+            return {}
+        ok = self.neigh_state.upper() in ("REACHABLE", "STALE", "DELAY", "PROBE", "PERMANENT")
+        return {(self.gateway, self.ifname): 0x2 if ok else 0x0}
 
     def __call__(self, argv, *args, **kwargs):
         argv = list(argv)
@@ -164,6 +176,10 @@ def world_patches(watcher, world, stack: ExitStack, *, now: float = 100_000.0) -
     stack.enter_context(patch.object(net, "list_sysfs_netdevs", return_value=[world.ifname]))
     stack.enter_context(patch.object(net, "find_sysfs_netdev_by_mac", return_value=""))
     stack.enter_context(patch.object(net, "read_ifindex", lambda ifname, sys_root=None: world.ifindex))
+    stack.enter_context(patch.object(net, "read_default_routes", lambda path=None: world.routes()))
+    stack.enter_context(patch.object(net, "read_arp_table", lambda path=None: world.arp()))
+    stack.enter_context(patch.object(watcher.wifi_fingerprint, "_send_datagram",
+                                     lambda ifname, gw: world.nudges.append((ifname, gw))))
     stack.enter_context(patch.object(
         watcher, "get_configured_network_state",
         return_value=net.NetworkState(connection_name=world.connection,

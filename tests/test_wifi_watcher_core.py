@@ -28,30 +28,6 @@ from _wifi_fixtures import (
 from _wifi_fixtures import _adapter, _patch_dead_phy_facts
 
 
-class TestStateset:
-    def test_string_input_uppercased(self):
-        mod = _get_watcher()
-        assert mod.wifi_net._stateset("reachable") == {"REACHABLE"}
-
-    def test_list_input_each_uppercased(self):
-        mod = _get_watcher()
-        assert mod.wifi_net._stateset(["STALE", "delay"]) == {"STALE", "DELAY"}
-
-    def test_empty_string_returns_empty_set(self):
-        mod = _get_watcher()
-        assert mod.wifi_net._stateset("") == {""}
-
-    def test_none_like_returns_empty_set(self):
-        mod = _get_watcher()
-        assert mod.wifi_net._stateset(42) == set()
-
-    def test_ok_neigh_states_are_recognised(self):
-        mod = _get_watcher()
-        ok = {"REACHABLE", "STALE", "DELAY", "PROBE", "PERMANENT"}
-        for s in ok:
-            assert mod.wifi_net._stateset(s) & mod.wifi_net._OK_NEIGH_STATES
-
-
 class TestIsRfc1918Ipv4:
     def test_10_range_is_rfc1918(self):
         mod = _get_watcher()
@@ -225,90 +201,126 @@ class TestWiredPathHealth:
             assert watcher.first_healthy_wired_ifname() is None
 
 
+class TestNeighState:
+    def test_complete_row_is_ok(self):
+        mod = _get_watcher()
+        arp = {("192.168.1.1", "wlan0"): 0x2}
+        assert mod.wifi_net.neigh_state(arp, "192.168.1.1", "wlan0") == "ok"
+
+    def test_permanent_row_is_ok(self):
+        mod = _get_watcher()
+        arp = {("192.168.1.1", "wlan0"): 0x6}
+        assert mod.wifi_net.neigh_state(arp, "192.168.1.1", "wlan0") == "ok"
+
+    def test_incomplete_row_is_bad(self):
+        mod = _get_watcher()
+        arp = {("192.168.1.1", "wlan0"): 0x0}
+        assert mod.wifi_net.neigh_state(arp, "192.168.1.1", "wlan0") == "bad"
+
+    def test_no_row_is_absent(self):
+        mod = _get_watcher()
+        assert mod.wifi_net.neigh_state({}, "192.168.1.1", "wlan0") == "absent"
+
+    def test_row_on_another_device_is_absent(self):
+        mod = _get_watcher()
+        arp = {("192.168.1.1", "eth0"): 0x2}
+        assert mod.wifi_net.neigh_state(arp, "192.168.1.1", "wlan0") == "absent"
+
+
+def _route_hex(ip: str) -> str:
+    import socket as _s
+    import struct as _st
+    return format(_st.unpack("<L", _s.inet_aton(ip))[0], "08X")
+
+
+def write_kernel_tables(net, tmp_path, routes=(), arp=()):
+    """Point the helper at /proc-format route and ARP tables.
+
+    *routes*: (iface, gateway, metric, flags) rows; *arp*: (ip, device, flags).
+    """
+    route = tmp_path / "route"
+    lines = ["Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT"]
+    for iface, gw, metric, flags in routes:
+        lines.append(f"{iface}\t00000000\t{_route_hex(gw)}\t{flags:04X}\t0\t0\t{metric}\t00000000\t0\t0\t0")
+    route.write_text("\n".join(lines) + "\n")
+    table = tmp_path / "arp"
+    rows = ["IP address       HW type     Flags       HW address            Mask     Device"]
+    for ip, dev, flags in arp:
+        rows.append(f"{ip:<16} 0x1         0x{flags:x}         00:11:22:33:44:55     *        {dev}")
+    table.write_text("\n".join(rows) + "\n")
+    return str(route), str(table)
+
+
 class TestIsGatewayReachable:
     """Interface-specific gateway reachability.
 
     Health is scoped to the requested interface: the default route's dev must
     equal the interface, and only a neighbour entry on that same interface
     counts.  Another adapter's route/neighbour cannot make a failed adapter
-    appear healthy.
+    appear healthy.  The neighbour is revalidated (one nudge) before the
+    verdict is read.
     """
 
-    def test_reachable_gateway_returns_true(self, watcher):
-        routes = [{"gateway": "192.168.1.1", "dev": "wlan0"}]
-        neigh = [{"dev": "wlan0", "state": "REACHABLE"}]
-        with patch.object(watcher.wifi_net, "_run_ip_json") as mock_ip, \
-             patch.object(watcher, "prime_gateway", MagicMock()):
-            mock_ip.side_effect = [routes, neigh]
-            assert watcher.is_gateway_reachable("wlan0") is True
+    @pytest.fixture()
+    def tables(self, watcher, tmp_path, monkeypatch):
+        sent = []
+        monkeypatch.setattr(watcher.wifi_fingerprint, "_send_datagram",
+                            lambda ifname, gw: sent.append((ifname, gw)))
+        monkeypatch.setattr(watcher.wifi_fingerprint.time, "sleep", lambda s: None)
 
-    def test_stale_state_returns_true(self, watcher):
-        routes = [{"gateway": "192.168.1.1", "dev": "wlan0"}]
-        neigh = [{"dev": "wlan0", "state": "STALE"}]
-        with patch.object(watcher.wifi_net, "_run_ip_json") as mock_ip, \
-             patch.object(watcher, "prime_gateway", MagicMock()):
-            mock_ip.side_effect = [routes, neigh]
-            assert watcher.is_gateway_reachable("wlan0") is True
+        def install(routes=(), arp=()):
+            route, table = write_kernel_tables(watcher.wifi_net, tmp_path, routes, arp)
+            monkeypatch.setattr(watcher.wifi_net, "PROC_NET_ROUTE", route)
+            monkeypatch.setattr(watcher.wifi_net, "PROC_NET_ARP", table)
+            return sent
+        return install
 
-    def test_failed_state_returns_false(self, watcher):
-        routes = [{"gateway": "192.168.1.1", "dev": "wlan0"}]
-        neigh = [{"dev": "wlan0", "state": "FAILED"}]
-        with patch.object(watcher.wifi_net, "_run_ip_json") as mock_ip, \
-             patch.object(watcher, "prime_gateway", MagicMock()):
-            mock_ip.side_effect = [routes, neigh]
-            assert watcher.is_gateway_reachable("wlan0") is False
+    def test_reachable_gateway_returns_true(self, watcher, tables):
+        sent = tables([("wlan0", "192.168.1.1", 600, 0x3)], [("192.168.1.1", "wlan0", 0x2)])
+        assert watcher.is_gateway_reachable("wlan0") is True
+        assert sent == [("wlan0", "192.168.1.1")]
 
-    def test_no_routes_returns_false(self, watcher):
-        with patch.object(watcher.wifi_net, "_run_ip_json", return_value=[]):
-            assert watcher.is_gateway_reachable("wlan0") is False
+    def test_incomplete_neighbour_returns_false(self, watcher, tables):
+        tables([("wlan0", "192.168.1.1", 600, 0x3)], [("192.168.1.1", "wlan0", 0x0)])
+        assert watcher.is_gateway_reachable("wlan0") is False
 
-    def test_missing_gateway_key_returns_false(self, watcher):
-        routes = [{"dev": "wlan0"}]  # no "gateway" key
-        with patch.object(watcher.wifi_net, "_run_ip_json", return_value=routes):
-            assert watcher.is_gateway_reachable("wlan0") is False
+    def test_no_routes_returns_false(self, watcher, tables):
+        sent = tables()
+        assert watcher.is_gateway_reachable("wlan0") is False
+        assert sent == []
 
-    def test_invalid_gateway_ip_returns_false(self, watcher):
-        routes = [{"gateway": "not-an-ip", "dev": "wlan0"}]
-        with patch.object(watcher.wifi_net, "_run_ip_json", return_value=routes):
-            assert watcher.is_gateway_reachable("wlan0") is False
+    def test_route_without_gateway_flag_returns_false(self, watcher, tables):
+        tables([("wlan0", "192.168.1.1", 600, 0x1)], [("192.168.1.1", "wlan0", 0x2)])
+        assert watcher.is_gateway_reachable("wlan0") is False
 
-    def test_empty_neigh_list_returns_false(self, watcher):
-        routes = [{"gateway": "192.168.1.1", "dev": "wlan0"}]
-        with patch.object(watcher.wifi_net, "_run_ip_json") as mock_ip, \
-             patch.object(watcher, "prime_gateway", MagicMock()):
-            mock_ip.side_effect = [routes, []]
-            assert watcher.is_gateway_reachable("wlan0") is False
+    def test_empty_neigh_table_returns_false(self, watcher, tables):
+        tables([("wlan0", "192.168.1.1", 600, 0x3)])
+        assert watcher.is_gateway_reachable("wlan0") is False
 
-    def test_state_as_list_works(self, watcher):
-        routes = [{"gateway": "10.0.0.1", "dev": "eth0"}]
-        neigh = [{"dev": "eth0", "state": ["REACHABLE"]}]
-        with patch.object(watcher.wifi_net, "_run_ip_json") as mock_ip, \
-             patch.object(watcher, "prime_gateway", MagicMock()):
-            mock_ip.side_effect = [routes, neigh]
-            # Must query the interface that actually carries the default route.
-            assert watcher.is_gateway_reachable("eth0") is True
+    def test_unreadable_route_table_returns_false(self, watcher, tables, monkeypatch, tmp_path):
+        tables()
+        monkeypatch.setattr(watcher.wifi_net, "PROC_NET_ROUTE", str(tmp_path / "missing"))
+        assert watcher.is_gateway_reachable("wlan0") is False
 
-    def test_ip_json_exception_returns_false(self, watcher):
-        with patch.object(watcher.wifi_net, "_run_ip_json", side_effect=RuntimeError("ip failed")):
-            assert watcher.is_gateway_reachable("wlan0") is False
-
-    def test_other_interface_route_does_not_satisfy_requested_interface(self, watcher):
+    def test_other_interface_route_does_not_satisfy_requested_interface(self, watcher, tables):
         # Default route is on eth0; querying wlan0 must NOT be satisfied by it.
-        routes = [{"gateway": "192.168.1.1", "dev": "eth0"}]
-        neigh = [{"dev": "eth0", "state": "REACHABLE"}]
-        with patch.object(watcher.wifi_net, "_run_ip_json") as mock_ip, \
-             patch.object(watcher, "prime_gateway", MagicMock()):
-            mock_ip.side_effect = [routes, neigh]
-            assert watcher.is_gateway_reachable("wlan0") is False
+        tables([("eth0", "192.168.1.1", 100, 0x3)], [("192.168.1.1", "eth0", 0x2)])
+        assert watcher.is_gateway_reachable("wlan0") is False
+        assert watcher.is_gateway_reachable("eth0") is True
 
-    def test_neigh_on_other_dev_does_not_count(self, watcher):
+    def test_neigh_on_other_dev_does_not_count(self, watcher, tables):
         # Route on wlan0, but the only OK neighbour is on eth0 -> not healthy.
-        routes = [{"gateway": "192.168.1.1", "dev": "wlan0"}]
-        neigh = [{"dev": "eth0", "state": "REACHABLE"}]
-        with patch.object(watcher.wifi_net, "_run_ip_json") as mock_ip, \
-             patch.object(watcher, "prime_gateway", MagicMock()):
-            mock_ip.side_effect = [routes, neigh]
-            assert watcher.is_gateway_reachable("wlan0") is False
+        tables([("wlan0", "192.168.1.1", 600, 0x3)], [("192.168.1.1", "eth0", 0x2)])
+        assert watcher.is_gateway_reachable("wlan0") is False
+
+    def test_send_failure_reads_the_table_as_it_stands(self, watcher, tables, monkeypatch):
+        tables([("wlan0", "192.168.1.1", 600, 0x3)], [("192.168.1.1", "wlan0", 0x2)])
+
+        def refuse(ifname, gw):
+            raise OSError(101, "Network is unreachable")
+
+        monkeypatch.setattr(watcher.wifi_fingerprint, "_send_datagram", refuse)
+        assert watcher.is_gateway_reachable("wlan0") is True
 
 
 class TestParseScanOutput:

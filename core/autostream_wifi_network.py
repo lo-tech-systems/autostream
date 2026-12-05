@@ -29,6 +29,8 @@ import ipaddress
 import json
 import logging
 import os
+import socket
+import struct
 import tempfile
 import threading
 import time
@@ -53,8 +55,6 @@ NMCLI_BSSID_SCAN_TIMEOUT = 15  # seconds; per-call bound on BSSID pin/survey sca
 
 # Final compatibility fallback when hardware classification is inconclusive.
 BUILTIN_FALLBACK_IFNAME = "wlan0"
-
-_OK_NEIGH_STATES = {"REACHABLE", "STALE", "DELAY", "PROBE", "PERMANENT"}
 
 _RFC1918_NETS = (
     ipaddress.ip_network("10.0.0.0/8"),
@@ -1190,55 +1190,144 @@ def _run_ip_json(args: list[str]) -> list[dict]:
     return json.loads(out) if out else []
 
 
-def _stateset(state_field) -> set[str]:
-    if isinstance(state_field, list):
-        return {str(s).upper() for s in state_field}
-    if isinstance(state_field, str):
-        return {state_field.upper()}
-    return set()
+# ---------------------------------------------------------------------------
+# Kernel route and neighbour tables
+# ---------------------------------------------------------------------------
+#
+# The same tables ``ip route`` and ``ip neigh`` print, read straight from
+# /proc so a health check spawns nothing.  IPv4 only, as the watcher's health
+# rules are.
+
+PROC_NET_ROUTE = "/proc/net/route"
+PROC_NET_ARP = "/proc/net/arp"
+
+_RTF_UP = 0x1
+_RTF_GATEWAY = 0x2
+# Set on an ARP row exactly when the kernel holds a valid neighbour entry
+# (reachable, stale, delay, probe, permanent or noarp).
+_ATF_COM = 0x2
+
+NEIGH_OK = "ok"          # a valid neighbour entry
+NEIGH_BAD = "bad"        # a row being resolved, or one that failed
+NEIGH_ABSENT = "absent"  # no row at all
+
+
+def _hex_ipv4(text: str) -> str:
+    """A /proc/net/route address (little-endian hex) as dotted text."""
+    return socket.inet_ntoa(struct.pack("<L", int(text, 16)))
+
+
+def parse_default_routes(text: str) -> dict[str, str]:
+    """Interface -> IPv4 gateway of its default route, from /proc/net/route text.
+
+    A default route has destination and mask 0 and the UP and GATEWAY flags;
+    when an interface has several, the lowest metric wins.
+    """
+    best: dict[str, tuple[int, str]] = {}
+    for line in text.splitlines()[1:]:
+        parts = line.split()
+        if len(parts) < 8:
+            continue
+        iface, dest, gw_hex, flags_hex, metric, mask = (
+            parts[0], parts[1], parts[2], parts[3], parts[6], parts[7])
+        try:
+            flags = int(flags_hex, 16)
+            if int(dest, 16) != 0 or int(mask, 16) != 0:
+                continue
+            if (flags & (_RTF_UP | _RTF_GATEWAY)) != (_RTF_UP | _RTF_GATEWAY):
+                continue
+            gw = _hex_ipv4(gw_hex)
+            rank = int(metric)
+        except (ValueError, OSError, OverflowError, struct.error):
+            continue
+        if iface not in best or rank < best[iface][0]:
+            best[iface] = (rank, gw)
+    return {iface: gw for iface, (_rank, gw) in best.items()}
+
+
+def parse_arp_table(text: str) -> dict[tuple[str, str], int]:
+    """(IP address, device) -> ARP flags, from /proc/net/arp text."""
+    rows: dict[tuple[str, str], int] = {}
+    for line in text.splitlines()[1:]:
+        parts = line.split()
+        if len(parts) < 6:
+            continue
+        try:
+            rows[(parts[0], parts[5])] = int(parts[2], 16)
+        except ValueError:
+            continue
+    return rows
+
+
+def neigh_state(arp: dict, gateway: str, ifname: str) -> str:
+    """NEIGH_OK / NEIGH_BAD / NEIGH_ABSENT for *gateway* on *ifname*."""
+    flags = arp.get((gateway, ifname))
+    if flags is None:
+        return NEIGH_ABSENT
+    return NEIGH_OK if flags & _ATF_COM else NEIGH_BAD
+
+
+def _read_proc(path: str) -> str:
+    with open(path, "r", encoding="utf-8") as f:
+        return f.read()
+
+
+def read_default_routes(path: Optional[str] = None) -> dict[str, str]:
+    """``parse_default_routes`` of the live table.  Raises OSError."""
+    return parse_default_routes(_read_proc(path or PROC_NET_ROUTE))
+
+
+def read_arp_table(path: Optional[str] = None) -> dict[tuple[str, str], int]:
+    """``parse_arp_table`` of the live table.  Raises OSError."""
+    return parse_arp_table(_read_proc(path or PROC_NET_ARP))
+
+
+def default_routes() -> Optional[dict[str, str]]:
+    """The default-route table, read once per pass; None when unreadable."""
+    def read() -> Optional[dict[str, str]]:
+        try:
+            return read_default_routes()
+        except OSError as e:
+            logger.debug("Route table unreadable: %s", e)
+            return None
+    return _pass_memo(("routes",), "proc", read)
 
 
 def is_gateway_reachable(ifname: str, prime_fn=None) -> bool:
     """Interface-specific kernel gateway reachability.
 
-    Selects a default route whose ``dev`` equals *ifname*, validates that
-    route's gateway, and accepts only a neighbour entry for that gateway *on the
-    same interface*.  This prevents Ethernet or the other Wi-Fi adapter from
-    making a failed adapter appear healthy.
-    """
-    try:
-        routes = _run_ip_json(["route", "show", "default"])
-        if not routes:
-            return False
+    Takes the gateway of *ifname*'s own default route and accepts only a
+    valid neighbour entry for that gateway *on the same interface*, so
+    Ethernet or another Wi-Fi adapter cannot make a failed adapter appear
+    healthy.
 
-        gw = None
-        for r in routes:
-            if r.get("dev") == ifname and r.get("gateway"):
-                gw = r.get("gateway")
-                break
+    *prime_fn(gateway, ifname)*, when given, makes the kernel (re)validate
+    the neighbour and returns its state after doing so (NEIGH_OK, NEIGH_BAD,
+    NEIGH_ABSENT), or None when it could not; then the table is read as it
+    stands.  Inside a pass cache the verdict is kept for the pass, so only
+    the first check of an interface waits on the neighbour.
+    """
+    return _pass_memo(("gateway_ok", ifname), "neigh",
+                      lambda: _gateway_reachable_now(ifname, prime_fn))
+
+
+def _gateway_reachable_now(ifname: str, prime_fn) -> bool:
+    try:
+        routes = default_routes()
+        if routes is None:
+            raise OSError("route table unreadable")
+        gw = routes.get(ifname)
         if not gw:
             return False
-        try:
-            ipaddress.ip_address(gw)
-        except ValueError:
-            return False
-
+        state = None
         if prime_fn is not None:
             try:
-                prime_fn(gw, ifname)
+                state = prime_fn(gw, ifname)
             except Exception:
-                pass
-
-        # "dev <ifname>" filters the output; ip typically omits the "dev" field
-        # from each entry because the filter makes it redundant.  Accept entries
-        # where "dev" is absent (trust the command filter) or matches ifname;
-        # reject entries that explicitly name a different interface.
-        neigh = _run_ip_json(["neigh", "show", "to", gw, "dev", ifname])
-        for n in neigh:
-            dev = n.get("dev")
-            if (dev is None or dev == ifname) and (_stateset(n.get("state")) & _OK_NEIGH_STATES):
-                return True
-        return False
+                state = None
+        if state not in (NEIGH_OK, NEIGH_BAD, NEIGH_ABSENT):
+            state = neigh_state(read_arp_table(), gw, ifname)
+        return state == NEIGH_OK
     except Exception as e:
         logger.warning("Interface gateway reachability check failed on %s: %s", ifname, e)
         return False
@@ -1860,33 +1949,15 @@ def _read_interface_addresses(ifname: Optional[str]) -> dict:
     return out
 
 
-def _default_gateways_ipv4(ifname: str) -> list[str]:
-    """Return valid IPv4 default-route gateways for *ifname*."""
-    try:
-        routes = _run_ip_json(["route", "show", "default"])
-    except Exception:
-        return []
-    gateways: list[str] = []
-    for r in routes:
-        if r.get("dev") == ifname and r.get("gateway"):
-            gw = r.get("gateway")
-            try:
-                ip = ipaddress.ip_address(gw)
-            except ValueError:
-                continue
-            if isinstance(ip, ipaddress.IPv4Address):
-                gateways.append(gw)
-    return gateways
-
-
 def default_gateway_ipv4(ifname: str) -> str:
     """Return the IPv4 default-route gateway for *ifname*, or "".
 
-    Fact helper for the status snapshot; reachability classification stays in
-    the watcher's existing route/neighbour logic (is_gateway_reachable).
+    Fact helper for the status snapshot, from the kernel route table (read
+    once per pass); reachability classification stays in
+    is_gateway_reachable.
     """
-    gateways = _default_gateways_ipv4(ifname)
-    return gateways[0] if gateways else ""
+    routes = default_routes()
+    return (routes or {}).get(ifname, "")
 
 
 # same_l3_segment / _single_usable_ipv4_interface were removed with the

@@ -63,7 +63,7 @@ from typing import Optional
 import dataclasses
 from dataclasses import dataclass, field
 
-from autostream_sysutils import run_cmd, prime_gateway, reboot_system, get_system_hostname
+from autostream_sysutils import run_cmd, reboot_system, get_system_hostname
 import autostream_wifi_network as wifi_net
 
 # Data-only leaf: NetworkMonitorState/state_lock, the per-concern state
@@ -134,6 +134,9 @@ import wifi_linkstats
 
 # Transmit power of the built-in radio (apply on change, read back for status).
 import wifi_txpower
+
+# Kernel-side facts that cost no subprocess: the gateway neighbour nudge.
+import wifi_fingerprint
 
 
 _DIAL_MODE = os.environ.get('APP_DIAL_MODE', '') == '1'
@@ -856,8 +859,16 @@ def is_gateway_reachable(ifname: str = AP_IFNAME) -> bool:
     """Interface-specific kernel gateway reachability (policy wrapper).
 
     Scoped to *ifname* so another adapter's route cannot mask a failed adapter.
+    The neighbour entry is revalidated first and the verdict read once that
+    settles (up to about a second), so a fresh association is judged in the
+    same call.
     """
-    return wifi_net.is_gateway_reachable(ifname, prime_fn=prime_gateway)
+    return wifi_net.is_gateway_reachable(ifname, prime_fn=_validate_gateway_neighbour)
+
+
+def _validate_gateway_neighbour(gateway: str, ifname: str) -> Optional[str]:
+    """The waiting gateway nudge, in is_gateway_reachable's prime_fn shape."""
+    return wifi_fingerprint.nudge_gateway(ifname, gateway, wait=True)
 
 
 def is_local_ipv4_ready(ifname: str = AP_IFNAME) -> bool:

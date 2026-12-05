@@ -231,6 +231,88 @@ class TestLoopThreadValidatorsAfterWrites:
         assert world.calls["nmcli device show state"] == 2
 
 
+class _Clock:
+    def __init__(self):
+        self.t = 0.0
+
+    def monotonic(self):
+        return self.t
+
+    def sleep(self, s):
+        self.t += s
+
+
+@pytest.fixture()
+def gateway(watcher, monkeypatch):
+    """wlan0's default route via 192.168.1.1 and a scripted neighbour row.
+
+    ``gw.complete_at`` is the fake time (seconds after the first nudge) at
+    which the row becomes valid; None never.  ``gw.sends`` records nudges.
+    """
+    clock = _Clock()
+    gw = type("GW", (), {})()
+    gw.complete_at = 0.0
+    gw.sends = []
+    gw.clock = clock
+    monkeypatch.setattr(watcher.wifi_fingerprint, "time", clock)
+    monkeypatch.setattr(watcher.wifi_net, "read_default_routes",
+                        lambda path=None: {"wlan0": "192.168.1.1"})
+
+    def arp(path=None):
+        ok = gw.complete_at is not None and clock.t >= gw.complete_at
+        return {("192.168.1.1", "wlan0"): 0x2 if ok else 0x0}
+
+    monkeypatch.setattr(watcher.wifi_net, "read_arp_table", arp)
+    monkeypatch.setattr(watcher.wifi_fingerprint, "_send_datagram",
+                        lambda ifname, g: gw.sends.append(clock.t))
+    return gw
+
+
+class TestSynchronousGatewayVerdict:
+    def test_fresh_entry_is_reachable_in_the_same_call(self, watcher, gateway):
+        gateway.complete_at = 0.3
+        assert watcher.is_gateway_reachable("wlan0") is True
+        assert 0.3 <= gateway.clock.t < 0.45
+
+    def test_dead_gateway_is_unreachable_after_one_second(self, watcher, gateway):
+        gateway.complete_at = None
+        assert watcher.is_gateway_reachable("wlan0") is False
+        assert gateway.clock.t == pytest.approx(1.0)
+
+    def test_worker_health_check_after_association_is_healthy(self, watcher, world, gateway):
+        # The worker's single-shot check after wait_for_connection, off the loop
+        # thread: a neighbour row still resolving must not read as a failure.
+        gateway.complete_at = 0.05
+        result = {}
+        t = threading.Thread(target=lambda: result.update(
+            ok=watcher.is_wifi_client_healthy("wlan0")))
+        t.start()
+        t.join()
+        assert result["ok"] is True
+
+    def test_one_wait_per_interface_per_pass(self, watcher, world, gateway):
+        gateway.complete_at = None
+        net = watcher.wifi_net
+        with net.pass_cache():
+            # The health memo, dead-PHY detection, the status builder and the
+            # other-path check all ask in one pass.
+            for _ in range(4):
+                assert watcher.is_gateway_reachable("wlan0") is False
+        assert len(gateway.sends) == 1
+        assert gateway.clock.t == pytest.approx(1.0)
+
+    def test_after_a_write_each_check_waits_afresh(self, watcher, world, gateway):
+        gateway.complete_at = None
+        net = watcher.wifi_net
+        with net.pass_cache():
+            watcher.is_gateway_reachable("wlan0")
+            watcher.nm.activate("uuid-1", "Home", "wlan0")
+            watcher.is_gateway_reachable("wlan0")
+            watcher.is_gateway_reachable("wlan0")
+        assert len(gateway.sends) == 3
+        assert gateway.clock.t == pytest.approx(3.0)
+
+
 class TestAdapterDetailCache:
     def _discover(self, watcher, world, ifindex=3):
         with patch.object(watcher.wifi_net, "read_ifindex", return_value=ifindex), \

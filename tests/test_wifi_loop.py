@@ -985,8 +985,9 @@ class TestPerTickFactsSnapshot:
         "nmcli device show state": 0,
         "nmcli wifi list": 0,
         "ip addr": 1,
-        "ip route": 5,
-        "ip neigh": 3,
+        "ip route": 0,     # /proc/net/route
+        "ip neigh": 0,     # /proc/net/arp after the gateway nudge
+        "ping": 0,
     }
     COLD_EXTRA = {
         "nmcli mode": 1,
@@ -1015,6 +1016,8 @@ class TestPerTickFactsSnapshot:
         assert snap["device"]["configured_ssid"] == "HomeNet"
         assert cold == self._expected(self.COLD_EXTRA)
         assert dict(world.calls) == self._expected()
+        # Every in-pass gateway check shares one verdict: one nudge per pass.
+        assert world.nudges == [("wlan0", "192.168.1.1")] * 2
 
     def test_two_decisions_observe_identical_adapter_facts(self, watcher):
         capture: dict = {}

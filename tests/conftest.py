@@ -179,13 +179,24 @@ def _hermetic_session_flag(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
-def _reset_wifi_network_caches():
-    """Forget the Wi-Fi helper's long-lived adapter-detail and profile caches
-    around each test, so one test's NetworkManager answers never serve
-    another's."""
+def _reset_wifi_network_caches(monkeypatch, tmp_path):
+    """Keep the Wi-Fi helper hermetic around each test.
+
+    Forgets its long-lived adapter-detail and profile caches, so one test's
+    NetworkManager answers never serve another's, and points its kernel
+    route and neighbour tables at empty copies, so no test reads the host's
+    tables or sends a gateway nudge from them. Tests that need a route set
+    the paths (or the readers) again themselves.
+    """
+    route = tmp_path / "proc-net-route"
+    arp = tmp_path / "proc-net-arp"
+    route.write_text("Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n")
+    arp.write_text("IP address       HW type     Flags       HW address            Mask     Device\n")
     m = _mod("autostream_wifi_network")
     if m is not None and hasattr(m, "clear_long_lived_caches"):
         m.clear_long_lived_caches()
+        monkeypatch.setattr(m, "PROC_NET_ROUTE", str(route))
+        monkeypatch.setattr(m, "PROC_NET_ARP", str(arp))
     yield
     m = _mod("autostream_wifi_network")
     if m is not None and hasattr(m, "clear_long_lived_caches"):
