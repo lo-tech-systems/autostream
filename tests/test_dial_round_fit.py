@@ -28,7 +28,7 @@ from dial_core_state import PIN_LENGTH, UPDATE_CHECK_AVAILABLE, UpdateCheck  # n
 from dial_display_compositor import DialDisplayCompositor  # noqa: E402
 from dial_display_draw import _load_font, _text_size  # noqa: E402
 from dial_display_profiles import mm_per_px_for_size  # noqa: E402
-from dial_display_render_round import _card_text_block, _card_text_box  # noqa: E402
+from dial_display_render_round import _block_height, _card_text_block, _card_text_box, _card_text_room  # noqa: E402
 from dial_display_settings import restart_card, update_card, update_confirm_card, wifi_setup_card  # noqa: E402
 from dial_display_state import (  # noqa: E402
     SETTINGS_RESTART, SETTINGS_UPDATE, SETTINGS_UPDATE_CONFIRM, SETTINGS_WIFI_SETUP, SettingsCardState)
@@ -322,12 +322,14 @@ class TestCardText:
         body = views.Body(views.BODY_CARD, title=title, line=message, detail=detail, source=source,
                           severity=severity, card_roles=roles)
         cb = bl.card_buttons(width, height, metrics, action="a" in roles)
-        box = _card_text_box(metrics, body, cb)
+        box, room = _card_text_box(metrics, body, cb), _card_text_room(metrics, body, cb)
         draw = ImageDraw.Draw(Image.new("RGB", (width, height)))
         text_w = cb.card[2] - cb.card[0] - 2 * bl.px(metrics, 12)
-        parts, gap = _card_text_block(draw, metrics, body, box, text_w)
-        height_of_block = sum(font.size + gap for _line, font, _colour in parts)
-        assert height_of_block <= box[3] - box[1], (box, height_of_block)
+        parts, gap = _card_text_block(draw, metrics, body, room, text_w)
+        block = _block_height(parts, gap)
+        assert block <= room, (room, block)
+        # Centred on the box, the block clears the source line (or the foot).
+        assert (box[1] + box[3]) / 2 + block / 2 <= cb.foot - bl.px(metrics, 28 if source else 0) + 1
 
     def test_a_card_that_fits_at_full_size_is_not_trimmed(self, case):
         _name, _key, width, height, metrics = case
@@ -335,7 +337,7 @@ class TestCardText:
                           card_roles="c")
         cb = bl.card_buttons(width, height, metrics, action=False)
         draw = ImageDraw.Draw(Image.new("RGB", (width, height)))
-        parts, _gap = _card_text_block(draw, metrics, body, _card_text_box(metrics, body, cb),
+        parts, _gap = _card_text_block(draw, metrics, body, _card_text_room(metrics, body, cb),
                                        cb.card[2] - cb.card[0] - 2 * bl.px(metrics, 12))
         assert parts[0][1].size == round(metrics.font_body * 20 / 18)
 

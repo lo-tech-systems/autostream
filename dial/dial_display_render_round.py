@@ -393,10 +393,10 @@ def _card_font(metrics: LayoutMetrics, ratio: float):
     return _load_font(max(1, round(metrics.font_body * ratio)))
 
 
-def _card_text_block(draw, metrics: LayoutMetrics, body: Body, box, width: int):
+def _card_text_block(draw, metrics: LayoutMetrics, body: Body, room: int, width: int):
     """((line, font, colour) parts, gap) for a card's text, the first of the
-    _CARD_FIT_STEPS whose block is no taller than *box* (the last when none
-    is)."""
+    _CARD_FIT_STEPS whose block is no taller than *room* pixels (the last
+    when none is)."""
     for title_lines, message_lines, detail_lines, scale in _CARD_FIT_STEPS:
         parts = _wrapped(draw, body.title, _card_font(metrics, scale * _TITLE_SCALE), width, GLYPH_RGB, title_lines)
         if message_lines:
@@ -406,7 +406,7 @@ def _card_text_block(draw, metrics: LayoutMetrics, body: Body, box, width: int):
             parts += _wrapped(draw, body.detail, _card_font(metrics, scale * _DETAIL_SCALE), width,
                               SECONDARY_TEXT_RGB, detail_lines)
         gap = round(bl.px(metrics, _LINE_GAP) * scale)
-        if _block_height(parts, gap) <= box[3] - box[1]:
+        if _block_height(parts, gap) <= room:
             break
     return parts, gap
 
@@ -427,6 +427,21 @@ def _card_text_box(metrics: LayoutMetrics, body: Body, cb) -> tuple:
     return (cb.card[0], top, cb.card[2], bottom)
 
 
+def _card_text_room(metrics: LayoutMetrics, body: Body, cb) -> int:
+    """How tall a card's text block may be, centred on the box above: it
+    may reach the bottom of the close and next buttons (less a few pixels,
+    for they sit in the card's corners and the text between them is not as
+    wide) and down to the source line (or the card's foot), less the
+    progress bar."""
+    box = _card_text_box(metrics, body, cb)
+    top = cb.close.rect[3] - bl.px(metrics, 4)
+    bottom = cb.foot - bl.px(metrics, 28 if body.source else 0)
+    if body.percent is not None:
+        bottom -= bl.px(metrics, 36)
+    centre = (box[1] + box[3]) / 2
+    return max(0, int(2 * min(centre - top, bottom - centre)))
+
+
 def _body_card(img: Image.Image, metrics: LayoutMetrics, body: Body) -> None:
     """A warning or status card filling the panel (or down to its action
     button): the bell in its severity's colour at the top when the card is
@@ -445,7 +460,7 @@ def _body_card(img: Image.Image, metrics: LayoutMetrics, body: Body) -> None:
                      body.source, _load_font(round(metrics.font_body * _DETAIL_SCALE)), SECONDARY_TEXT_RGB)
     box = _card_text_box(metrics, body, cb)
     width = card[2] - card[0] - 2 * bl.px(metrics, _ROW_INSET)
-    parts, gap = _card_text_block(draw, metrics, body, box, width)
+    parts, gap = _card_text_block(draw, metrics, body, _card_text_room(metrics, body, cb), width)
     _draw_centred_lines(img, parts, box, gap)
     if body.percent is not None:
         _draw_progress(img, metrics, card, box[3], body.percent)
