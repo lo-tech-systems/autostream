@@ -1,5 +1,6 @@
 """Tests for platform/bluetooth_commands.py: the BlueZ work queue
-(BluezWork) and the op classes AdoptDeviceOp, RemoveDevicesOp,
+(BluezWork) and the op classes AttachAdapterOp,
+AdoptDeviceOp, RemoveDevicesOp,
 AdapterWritesOp and PurgeDevicesOp, driven against a fake BluezClient that
 records each async call and lets the test fire its success/error handler
 manually -- no real GLib loop or D-Bus connection involved.
@@ -19,6 +20,7 @@ for _p in (REPO_ROOT / "platform",):
         sys.path.insert(0, _s)
 
 import bluetooth_commands as cmd_mod  # noqa: E402
+import bluetooth_bluez as bluez_mod  # noqa: E402
 
 MAC = "AA:BB:CC:DD:EE:01"
 OLD_MAC = "AA:BB:CC:DD:EE:02"
@@ -606,3 +608,170 @@ class TestPurgeDevicesOp:
         keep.add(OLD_MAC)
         client.answer_listing([])
         assert client.kept == [frozenset({OLD_MAC})]
+
+
+# ---------------------------------------------------------------------------
+# AttachAdapterOp
+# ---------------------------------------------------------------------------
+
+AGENT = ("/lo_tech/autostream/bluetooth/agent", "DisplayYesNo")
+
+
+class _AttachClient:
+    """Captures each attach step as (name, args, on_success, on_error), for
+    the test to answer the latest with ``answer`` or ``fail``."""
+
+    def __init__(self) -> None:
+        self.steps: list = []
+
+    def bluez_owner_async(self, on_owner, on_error):
+        self.steps.append(("owner", (), on_owner, on_error))
+
+    def start_bluez_async(self, on_started, on_error):
+        self.steps.append(("start", (), on_started, on_error))
+
+    def find_adapter_async(self, on_found, on_error):
+        self.steps.append(("find", (), on_found, on_error))
+
+    def power_on_async(self, on_success, on_error):
+        self.steps.append(("power", (), on_success, on_error))
+
+    def register_agent_async(self, path, capability, on_success, on_error):
+        self.steps.append(("register", (path, capability), on_success, on_error))
+
+    def request_default_agent_async(self, path, on_success, on_error):
+        self.steps.append(("default", (path,), on_success, on_error))
+
+    def names(self) -> list:
+        return [step[0] for step in self.steps]
+
+    def answer(self, *value) -> None:
+        self.steps[-1][2](*value)
+
+    def fail(self, error) -> None:
+        self.steps[-1][3](error)
+
+
+def _attach(client, stale=_never_stale):
+    results: list = []
+    cmd_mod.AttachAdapterOp(
+        client, AGENT[0], AGENT[1], lambda outcome, error: results.append((outcome, error)), stale,
+    ).start()
+    return results
+
+
+def _to_step(client, step):
+    """Answer each step with success until *step* is the latest."""
+    while client.names()[-1] != step:
+        if client.names()[-1] == "owner":
+            client.answer(":1.5")
+        else:
+            client.answer()
+
+
+class TestAttachAdapterOp:
+    def test_with_bluez_running_each_step_follows_the_last(self):
+        client = _AttachClient()
+        results = _attach(client)
+        assert client.names() == ["owner"]
+        client.answer(":1.5")
+        assert client.names() == ["owner", "find"]
+        client.answer()
+        assert client.names()[-1] == "power"
+        client.answer()
+        assert client.steps[-1][:2] == ("register", AGENT)
+        client.answer()
+        assert client.steps[-1][:2] == ("default", (AGENT[0],))
+        assert results == []
+        client.answer()
+        assert results == [(cmd_mod.ATTACH_OK, None)]
+        assert client.names() == ["owner", "find", "power", "register", "default"]
+
+    def test_with_nobody_owning_bluez_it_is_started_then_asked_again(self):
+        client = _AttachClient()
+        _attach(client)
+        client.answer("")
+        assert client.names() == ["owner", "start"]
+        client.answer()
+        assert client.names() == ["owner", "start", "owner"]
+        client.answer(":1.9")
+        assert client.names()[-1] == "find"
+
+    def test_still_nobody_after_the_start_is_a_fault_and_it_is_started_once(self):
+        client = _AttachClient()
+        results = _attach(client)
+        client.answer("")
+        client.answer()
+        client.answer("")
+        assert client.names() == ["owner", "start", "owner"]
+        assert [r[0] for r in results] == [cmd_mod.ATTACH_FAULT]
+        assert "no owner after it was started" in str(results[0][1])
+
+    def test_a_refused_start_is_a_fault(self):
+        client = _AttachClient()
+        results = _attach(client)
+        client.answer("")
+        error = RuntimeError("org.freedesktop.systemd1.UnitMasked")
+        client.fail(error)
+        assert results == [(cmd_mod.ATTACH_FAULT, error)]
+
+    def test_an_owner_query_error_is_a_fault(self):
+        client = _AttachClient()
+        results = _attach(client)
+        error = RuntimeError("org.freedesktop.DBus.Error.NoReply")
+        client.fail(error)
+        assert results == [(cmd_mod.ATTACH_FAULT, error)]
+
+    def test_no_adapter_is_unavailable(self):
+        client = _AttachClient()
+        results = _attach(client)
+        client.answer(":1.5")
+        error = bluez_mod.BluezUnavailable("No BlueZ adapter found")
+        client.fail(error)
+        assert results == [(cmd_mod.ATTACH_UNAVAILABLE, error)]
+
+    @pytest.mark.parametrize("step", ["find", "power", "register", "default"])
+    def test_a_refused_step_is_a_fault_and_ends_the_op(self, step):
+        client = _AttachClient()
+        results = _attach(client)
+        _to_step(client, step)
+        error = RuntimeError("org.bluez.Error.Failed")
+        client.fail(error)
+        assert results == [(cmd_mod.ATTACH_FAULT, error)]
+        assert client.names()[-1] == step
+
+    def test_a_step_that_raises_at_once_is_classified(self):
+        class Raising(_AttachClient):
+            def power_on_async(self, on_success, on_error):
+                raise bluez_mod.BluezUnavailable("No BlueZ adapter found")
+
+            def find_adapter_async(self, on_found, on_error):
+                on_found()
+
+        client = Raising()
+        results = _attach(client)
+        client.answer(":1.5")
+        assert [r[0] for r in results] == [cmd_mod.ATTACH_UNAVAILABLE]
+
+    def test_stale_before_start_asks_nothing(self):
+        client = _AttachClient()
+        assert _attach(client, stale=lambda: True) == []
+        assert client.steps == []
+
+    def test_a_stale_op_stops_between_steps(self):
+        client = _AttachClient()
+        stale = [False]
+        results = _attach(client, stale=lambda: stale[0])
+        stale[0] = True
+        client.answer(":1.5")
+        assert client.names() == ["owner"] and results == []
+
+    def test_a_stale_op_reports_neither_success_nor_a_late_error(self):
+        client = _AttachClient()
+        stale = [False]
+        results = _attach(client, stale=lambda: stale[0])
+        _to_step(client, "default")
+        stale[0] = True
+        client.answer()
+        client.fail(RuntimeError("late"))
+        assert results == []

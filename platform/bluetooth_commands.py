@@ -22,17 +22,19 @@ late and being misattributed. This mirrors the state machine's own
 ``mac != adopting`` guard in ``on_adopt_result`` -- the difference is that
 an op checks *before* doing further D-Bus work, rather than doing the work
 and discarding the answer afterwards.
+
+``AttachAdapterOp`` attaches an adapter for the attach machine
+(``bluetooth_attach``), outside the queue: it must not wait behind session
+work, nor hold it while bluetoothd starts.
 """
 from __future__ import annotations
 
 import collections
 import logging
-from typing import TYPE_CHECKING, Callable, Optional
+from typing import Callable, Optional
 
+import bluetooth_bluez as bluez_mod
 from bluetooth_window import ENTRY_PAIR, ENTRY_TRUST  # noqa: F401 (entry steps)
-
-if TYPE_CHECKING:
-    import bluetooth_bluez as bluez_mod
 
 logger = logging.getLogger(__name__)
 
@@ -445,3 +447,124 @@ class RemoveDevicesOp:
         logger.warning("Failed to remove unconfirmed device %s: %s", self._current, error)
         self._next()
 
+
+# ---------------------------------------------------------------------------
+# Attaching an adapter.
+# ---------------------------------------------------------------------------
+
+# How an attach attempt ended, as AttachAdapterOp reports it.
+ATTACH_OK = "ok"                    # the adapter is powered and the agent registered
+ATTACH_UNAVAILABLE = "unavailable"  # no adapter to use
+ATTACH_FAULT = "fault"              # bluetoothd or the adapter refused a step
+
+
+class AttachAdapterOp:
+    """Attach a BlueZ adapter: ask the bus daemon who owns BlueZ's name
+    [-> ask it to start bluetoothd -> ask again] -> find the adapter ->
+    power it on -> register the pairing agent -> make it the default ->
+    report, as ``on_result(outcome, error)``.
+
+    Every step is one asynchronous call answered on the loop, so the loop
+    never waits for the bus daemon or for bluetoothd. The outcome is
+    ATTACH_OK; ATTACH_UNAVAILABLE when a step failed with
+    ``BluezUnavailable`` (no adapter found); else ATTACH_FAULT, whatever
+    refused (bluetoothd not starting, the adapter not powering on, the
+    agent refused). bluetoothd is asked to start at most once per op. A
+    stale op stops where it is, silently, and its late answers do nothing.
+    """
+
+    def __init__(
+        self,
+        client: "bluez_mod.BluezClient",
+        agent_path: str,
+        agent_capability: str,
+        on_result: Callable[[str, Optional[Exception]], None],
+        is_stale: Callable[[], bool],
+    ) -> None:
+        self._client = client
+        self._agent_path = agent_path
+        self._agent_capability = agent_capability
+        self._on_result = on_result
+        self._is_stale = is_stale
+        self._asked_to_start = False
+
+    def start(self) -> None:
+        if self._is_stale():
+            return
+        self._ask_owner()
+
+    def _ask_owner(self) -> None:
+        try:
+            self._client.bluez_owner_async(self._on_owner, self._on_step_error)
+        except Exception as e:
+            self._on_step_error(e)
+
+    def _on_owner(self, owner: str) -> None:
+        if self._is_stale():
+            return
+        if owner:
+            self._find()
+        elif not self._asked_to_start:
+            self._asked_to_start = True
+            self._start_bluez()
+        else:
+            self._on_step_error(RuntimeError("org.bluez has no owner after it was started"))
+
+    def _start_bluez(self) -> None:
+        try:
+            self._client.start_bluez_async(self._on_bluez_started, self._on_step_error)
+        except Exception as e:
+            self._on_step_error(e)
+
+    def _on_bluez_started(self) -> None:
+        if self._is_stale():
+            return
+        self._ask_owner()
+
+    def _find(self) -> None:
+        try:
+            self._client.find_adapter_async(self._on_found, self._on_step_error)
+        except Exception as e:
+            self._on_step_error(e)
+
+    def _on_found(self) -> None:
+        if self._is_stale():
+            return
+        try:
+            self._client.power_on_async(self._on_powered, self._on_step_error)
+        except Exception as e:
+            self._on_step_error(e)
+
+    def _on_powered(self) -> None:
+        if self._is_stale():
+            return
+        try:
+            self._client.register_agent_async(
+                self._agent_path, self._agent_capability,
+                self._on_registered, self._on_step_error,
+            )
+        except Exception as e:
+            self._on_step_error(e)
+
+    def _on_registered(self) -> None:
+        if self._is_stale():
+            return
+        try:
+            self._client.request_default_agent_async(
+                self._agent_path, self._on_default, self._on_step_error,
+            )
+        except Exception as e:
+            self._on_step_error(e)
+
+    def _on_default(self) -> None:
+        if self._is_stale():
+            return
+        self._on_result(ATTACH_OK, None)
+
+    def _on_step_error(self, error: Exception) -> None:
+        if self._is_stale():
+            return
+        if isinstance(error, bluez_mod.BluezUnavailable):
+            self._on_result(ATTACH_UNAVAILABLE, error)
+        else:
+            self._on_result(ATTACH_FAULT, error)
