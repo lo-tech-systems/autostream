@@ -227,10 +227,14 @@ def read_ifindex(ifname: str, sys_root: str = "/sys/class/net") -> Optional[int]
 
 
 def _detail_is_complete(detail: dict, nm_state: str) -> bool:
-    """A detail worth keeping: NetworkManager knew the permanent MAC and the
-    device was ready (an early-boot or unavailable device can report a
-    placeholder that must not stick for the life of the process)."""
-    return (bool(normalise_mac(detail.get("WIFI-PROPERTIES.PERM-HW-ADDRESS")))
+    """A detail worth keeping: NetworkManager reported a hardware address
+    (the permanent one where this NetworkManager has the field, otherwise
+    GENERAL.HWADDR, the same fallback discover_adapters uses) and the device
+    was ready (an early-boot or unavailable device can report a placeholder
+    that must not stick for the life of the process)."""
+    mac = (detail.get("WIFI-PROPERTIES.PERM-HW-ADDRESS")
+           or detail.get("GENERAL.HWADDR"))
+    return (bool(normalise_mac(mac))
             and nm_state not in ("unavailable", "unmanaged"))
 
 

@@ -347,11 +347,11 @@ class TestAdapterDetailCache:
         self._discover(watcher, world, ifindex=None)
         assert world.calls["nmcli device show detail"] == 4
 
-    def test_detail_without_permanent_mac_is_not_cached(self, watcher, world):
+    def test_detail_without_permanent_mac_uses_hwaddr_and_is_cached(self, watcher, world):
         world.perm_mac = ""
         self._discover(watcher, world)
         self._discover(watcher, world)
-        assert world.calls["nmcli device show detail"] == 4
+        assert world.calls["nmcli device show detail"] == 2
 
     @pytest.mark.parametrize("state", ["unavailable", "unmanaged"])
     def test_detail_of_a_not_ready_device_is_not_cached(self, watcher, world, state):
@@ -386,6 +386,23 @@ class TestAdapterDetailCache:
             adapters = watcher.wifi_net.discover_adapters()
         assert adapters[0].current_mac == "02:00:00:00:00:42"
         assert adapters[0].permanent_mac == "aa:bb:cc:dd:ee:01"
+
+    def test_detail_without_permanent_field_is_cached(self, watcher, world):
+        # NetworkManager builds without WIFI-PROPERTIES.PERM-HW-ADDRESS still
+        # report GENERAL.HWADDR; that detail must be kept, not re-read per pass.
+        net = watcher.wifi_net
+        detail = {"GENERAL.HWADDR": "AA:BB:CC:DD:EE:01", "GENERAL.STATE": "100 (connected)"}
+        with patch.object(net, "_nmcli_device_detail", return_value=detail) as read:
+            for _ in range(3):
+                net._cached_device_detail("wlan0", 3, "connected")
+        assert read.call_count == 1
+
+    def test_detail_without_any_address_is_not_cached(self, watcher, world):
+        net = watcher.wifi_net
+        with patch.object(net, "_nmcli_device_detail", return_value={}) as read:
+            for _ in range(2):
+                net._cached_device_detail("wlan0", 3, "connected")
+        assert read.call_count == 2
 
     def test_cache_is_capped(self, watcher, world):
         net = watcher.wifi_net
