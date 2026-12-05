@@ -41,8 +41,6 @@ from typing import Callable, Optional
 
 from flask import Flask, request, jsonify, redirect, url_for, make_response
 
-import autostream_wifi_network as wifi_net
-
 
 @dataclass
 class WebContext:
@@ -1050,7 +1048,7 @@ def build_app(ctx) -> Flask:
             if keys != {"action", "level"}:
                 return jsonify({"ok": False, "error": "invalid_action"}), 400
             level = payload.get("level")
-            if not isinstance(level, str) or level not in wifi_net.TXPOWER_LEVELS_MBM:
+            if not isinstance(level, str) or level not in ctx.wifi_net.TXPOWER_LEVELS_MBM:
                 return jsonify({"ok": False, "error": "invalid_level"}), 400
             params = {"level": level}
         else:
