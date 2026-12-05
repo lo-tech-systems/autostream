@@ -13,12 +13,22 @@
 //       -o /tmp/test_output_stage && /tmp/test_output_stage
 // =============================================================================
 
+// The mid-mix tests pause the mixer at a named point, whichever build runs
+// them.
+#ifndef AUTOSTREAM_TEST_HOOKS
+#define AUTOSTREAM_TEST_HOOKS
+#endif
+
 #include "autostream_output_stage.h"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <functional>
+#include <thread>
 #include <vector>
 
 // ---------------------------------------------------------------------------
@@ -615,6 +625,172 @@ static void test_output_thread_stats_live_late()
     CHECK(c.live_wake_late_max_us == 12000, "the latest wake past the deadline is kept");
 }
 
+
+// ---------------------------------------------------------------------------
+// Commands that land while a block is being mixed (between mix_block()'s
+// snapshot and its write-back). The pause hook runs the command on the
+// mixing thread at exactly that point, so each case is one exact
+// interleaving.
+// ---------------------------------------------------------------------------
+
+namespace
+{
+    std::function<void()> g_mid_mix;
+
+    void run_mid_mix_once(TestPoint point)
+    {
+        if (point != TestPoint::MixAfterSnapshot || !g_mid_mix)
+            return;
+        std::function<void()> once = std::move(g_mid_mix);
+        g_mid_mix = nullptr;
+        once();
+    }
+
+    void push_level(OutputMixer& m, OutputSource s, float level, size_t blocks)
+    {
+        std::vector<float> in(kBlockFrames * 2, level);
+        for (size_t b = 0; b < blocks; ++b)
+            m.push(s, in.data(), kBlockFrames);
+    }
+}
+
+static void test_write_back_rule()
+{
+    WriteBack wb = decide_write_back(true, true);
+    CHECK(wb.gain && wb.meta && wb.fade_end, "nothing changed: everything written back");
+    wb = decide_write_back(false, true);
+    CHECK(!wb.gain && wb.meta && !wb.fade_end, "a new gain command stands; block and debt still written");
+    wb = decide_write_back(false, false);
+    CHECK(!wb.gain && !wb.meta && !wb.fade_end, "a new life: nothing written back");
+    wb = decide_write_back(true, false);
+    CHECK(!wb.gain && !wb.meta && !wb.fade_end, "the impossible cell writes nothing");
+}
+
+// The H1 wedge: a fade to zero ordered mid-mix used to be overwritten, leaving
+// the target at 0 with no ramp, so the source never reached zero gain.
+static void test_a_fade_ordered_mid_mix_completes()
+{
+    OutputMixer mixer(kRate, kBlockFrames);
+    mixer.activate(OutputSource::Replay, 1.0f, 0.0);
+    push_level(mixer, OutputSource::Replay, 0.5f, 20);
+
+    std::vector<float> out(kBlockFrames * 2);
+    set_test_hook(run_mid_mix_once);
+    g_mid_mix = [&] { mixer.set_gain(OutputSource::Replay, 0.0f, 0.1); };   // 5 blocks
+    mixer.mix_block(out.data());
+    set_test_hook(nullptr);
+
+    for (int b = 0; b < 6; ++b)
+        mixer.mix_block(out.data());
+    CHECK(mixer.gain_is_zero(OutputSource::Replay), "the fade reached zero on schedule");
+    CHECK(!mixer.is_active(OutputSource::Replay), "and the faded source went inactive");
+}
+
+// A takeover's gain-up lands in the block where a fade-out would have ended:
+// the source must stay active.
+static void test_a_gain_up_mid_mix_keeps_a_fading_source()
+{
+    OutputMixer mixer(kRate, kBlockFrames);
+    mixer.activate(OutputSource::Live1, 1.0f, 0.0);
+    push_level(mixer, OutputSource::Live1, 0.5f, 20);
+    mixer.set_gain(OutputSource::Live1, 0.0f, 0.02);   // ends within the next block
+
+    std::vector<float> out(kBlockFrames * 2);
+    set_test_hook(run_mid_mix_once);
+    g_mid_mix = [&] { mixer.set_gain(OutputSource::Live1, 1.0f, 0.5); };
+    mixer.mix_block(out.data());
+    set_test_hook(nullptr);
+
+    CHECK(mixer.is_active(OutputSource::Live1), "the new command keeps the source active");
+    CHECK(!mixer.gain_is_zero(OutputSource::Live1), "and it is heading back up");
+}
+
+// Deactivate then activate inside one mix: the next block plays only what was
+// pushed after the activate, and the fresh session's counters stand.
+static void test_a_restart_mid_mix_plays_only_the_new_audio()
+{
+    OutputMixer mixer(kRate, kBlockFrames);
+    mixer.activate(OutputSource::Live1, 1.0f, 0.0);
+    push_level(mixer, OutputSource::Live1, 0.25f, 4);   // stale by the restart
+
+    std::vector<float> out(kBlockFrames * 2);
+    set_test_hook(run_mid_mix_once);
+    g_mid_mix = [&] {
+        mixer.deactivate(OutputSource::Live1);
+        mixer.activate(OutputSource::Live1, 1.0f, 0.0);
+        push_level(mixer, OutputSource::Live1, 0.75f, 1);
+    };
+    mixer.mix_block(out.data());
+    set_test_hook(nullptr);
+
+    mixer.mix_block(out.data());
+    bool all_new = true;
+    for (float v : out)
+        all_new = all_new && v == 0.75f;
+    CHECK(all_new, "the block after the restart is the audio pushed after it");
+
+    // The fresh session is still inside its two-block grace: no underrun yet.
+    mixer.mix_block(out.data());
+    CHECK(mixer.counters().underrun_frames[0] == 0, "the restart's counters were not overwritten");
+}
+
+// Free-running: commands from two threads, a pusher and the mixer, under
+// --tsan. Only invariants are checked.
+static void test_commands_and_mixing_race_freely()
+{
+    OutputMixer mixer(kRate, kBlockFrames);
+    mixer.activate(OutputSource::Live1, 1.0f, 0.0);
+    std::atomic<bool> stop{false};
+
+    std::thread pusher([&] {
+        std::vector<float> in(kBlockFrames * 2, 0.5f);
+        while (!stop.load())
+        {
+            mixer.push(OutputSource::Live1, in.data(), kBlockFrames);
+            mixer.push(OutputSource::Replay, in.data(), kBlockFrames);
+            std::this_thread::yield();
+        }
+    });
+    std::thread gains([&] {
+        for (int n = 0; !stop.load(); ++n)
+        {
+            mixer.set_gain(OutputSource::Live1, (n % 2) ? 1.0f : 0.0f, 0.01);
+            mixer.set_gain(OutputSource::Replay, (n % 3) ? 1.0f : 0.0f, 0.0);
+            std::this_thread::yield();
+        }
+    });
+    std::thread lives([&] {
+        for (int n = 0; !stop.load(); ++n)
+        {
+            if (n % 2)
+                mixer.activate(OutputSource::Replay, 0.0f, 0.01);
+            else
+                mixer.deactivate(OutputSource::Replay);
+            std::this_thread::yield();
+        }
+    });
+
+    std::vector<float> out(kBlockFrames * 2);
+    bool bounded = true;
+    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(1500);
+    while (std::chrono::steady_clock::now() < until)
+    {
+        mixer.mix_block(out.data());
+        for (float v : out)
+            bounded = bounded && std::isfinite(v) && std::fabs(v) <= 1.0f + 1e-4f;
+    }
+    stop = true;
+    pusher.join();
+    gains.join();
+    lives.join();
+    CHECK(bounded, "two sources at 0.5 never mix beyond full scale");
+
+    mixer.set_gain(OutputSource::Live1, 0.0f, 0.02);
+    for (int b = 0; b < 3; ++b)
+        mixer.mix_block(out.data());
+    CHECK(mixer.gain_is_zero(OutputSource::Live1), "a final fade still lands");
+}
+
 // ---------------------------------------------------------------------------
 // Entry point
 // ---------------------------------------------------------------------------
@@ -648,6 +824,12 @@ int main()
     test_only_the_clock_source_keeps_a_debt();
     test_a_take_for_another_source_settles_nothing();
     test_output_thread_stats_live_late();
+
+    test_write_back_rule();
+    test_a_fade_ordered_mid_mix_completes();
+    test_a_gain_up_mid_mix_keeps_a_fading_source();
+    test_a_restart_mid_mix_plays_only_the_new_audio();
+    test_commands_and_mixing_race_freely();
 
     if (g_failed == 0) {
         std::printf("OK  %d/%d tests passed\n", g_tests, g_tests);

@@ -23,6 +23,7 @@
 #pragma once
 
 #include "autostream_spsc_ring.h"
+#include "autostream_test_hooks.h"
 
 #include <algorithm>
 #include <array>
@@ -289,6 +290,20 @@ private:
         // Frames padded into the stream for this source while it clocked
         // the stage, not yet paid back or forgiven.
         size_t pad_debt             = 0;
+
+        // Bumped by every command that changes the gain (activate,
+        // set_gain, deactivate) and by every change of the source's life
+        // (activate, deactivate). mix_block() writes its results back only
+        // over what no command changed since its snapshot: see
+        // decide_write_back(). Kept across deactivate().
+        uint32_t gain_gen           = 0;
+        uint32_t life_gen           = 0;
+
+        // Set by activate(): the ring's write position then. The output
+        // thread, the ring's consumer, discards everything before it at its
+        // next block; nothing else touches the read position.
+        size_t flush_to             = 0;
+        bool   flush_pending        = false;
     };
 
     static size_t index_of(OutputSource s) { return static_cast<size_t>(s); }
@@ -368,9 +383,13 @@ inline void OutputMixer::activate(OutputSource s, float initial_gain, double ram
     size_t i = index_of(s);
     std::lock_guard<std::mutex> lock(_mutex);
 
-    _rings[i].reset();
-
     SourceControl& c = _control[i];
+    // Audio pushed before this point is stale; the consumer drops it (see
+    // SourceControl::flush_to). A producer may already be pushing.
+    c.flush_to              = _rings[i].write_position();
+    c.flush_pending         = true;
+    ++c.gain_gen;
+    ++c.life_gen;
     c.active                = true;
     c.gain                  = initial_gain;
     c.target                = 1.0f;
@@ -407,6 +426,7 @@ inline void OutputMixer::set_gain(OutputSource s, float target, double ramp_seco
     if (!c.active)
         return;
 
+    ++c.gain_gen;
     c.target = target;
 
     if (ramp_seconds <= 0.0)
@@ -431,12 +451,14 @@ inline void OutputMixer::deactivate(OutputSource s)
     size_t i = index_of(s);
     std::lock_guard<std::mutex> lock(_mutex);
 
+    const SourceControl old = _control[i];
     _control[i] = SourceControl{};
+    _control[i].gain_gen = old.gain_gen + 1;
+    _control[i].life_gen = old.life_gen + 1;
     _push_active[i].store(false, std::memory_order_release);
     // The ring is left alone: a producer may be inside push() on its own
-    // thread, and SpscRing::reset() is not safe against a concurrent write.
-    // The consumer stops reading an inactive source, and the next
-    // activate() (always sequenced before the producer restarts) resets it.
+    // thread. The consumer stops reading an inactive source, and the next
+    // activate() marks what it holds as stale for the consumer to drop.
 }
 
 inline bool OutputMixer::is_active(OutputSource s) const
@@ -508,6 +530,36 @@ inline OutputMixer::Counters OutputMixer::counters() const
     return c;
 }
 
+// What mix_block() may write back for a source, given whether a command
+// changed its gain (activate, set_gain, deactivate) or its life (activate,
+// deactivate) while the block was mixed without the lock:
+//
+//   gain same, life same   everything: gain and ramp, block count and pad
+//                          debt, and the source going inactive at a fade's end
+//   gain new,  life same   the block count and pad debt only: the command's
+//                          new target and ramp stand (starting one block
+//                          behind where the mix got to: a 1.3% step on the
+//                          1.5 s takeover), and a fade that ended in this
+//                          block does not deactivate a source just told to
+//                          do something else
+//   life new               nothing: activate() or deactivate() reset it all
+//   (gain same, life new cannot happen: a life change bumps the gain too)
+struct WriteBack
+{
+    bool gain;
+    bool meta;
+    bool fade_end;
+};
+
+inline WriteBack decide_write_back(bool gain_unchanged, bool life_unchanged)
+{
+    if (!life_unchanged)
+        return {false, false, false};
+    if (!gain_unchanged)
+        return {false, true, false};
+    return {true, true, true};
+}
+
 inline void OutputMixer::mix_block(float* out, const LiveTake* take)
 {
     struct Snapshot
@@ -516,9 +568,13 @@ inline void OutputMixer::mix_block(float* out, const LiveTake* take)
         float  gain;
         float  target;
         float  step;
-        int    ramp_frames_remaining;
-        int    blocks;
-        size_t pad_debt;
+        int      ramp_frames_remaining;
+        int      blocks;
+        size_t   pad_debt;
+        uint32_t gain_gen;
+        uint32_t life_gen;
+        bool     flush;
+        size_t   flush_to;
     };
     Snapshot snap[kNumSources];
 
@@ -526,11 +582,16 @@ inline void OutputMixer::mix_block(float* out, const LiveTake* take)
         std::lock_guard<std::mutex> lock(_mutex);
         for (size_t i = 0; i < kNumSources; ++i)
         {
-            const SourceControl& c = _control[i];
+            SourceControl& c = _control[i];
             snap[i] = { c.active, c.gain, c.target, c.step_per_frame,
-                        c.ramp_frames_remaining, c.blocks_since_activate, c.pad_debt };
+                        c.ramp_frames_remaining, c.blocks_since_activate, c.pad_debt,
+                        c.gain_gen, c.life_gen, c.flush_pending && c.active, c.flush_to };
+            if (snap[i].flush)
+                c.flush_pending = false;
         }
     }
+
+    test_pause(TestPoint::MixAfterSnapshot);
 
     // The clock source is the first active live source in this snapshot. The
     // take's outcome applies only if it names that same source: a switch
@@ -560,6 +621,10 @@ inline void OutputMixer::mix_block(float* out, const LiveTake* take)
 
         if (!snap[i].active)
             continue;
+
+        // The consumer side of activate(): drop what was pushed before it.
+        if (snap[i].flush)
+            _rings[i].skip_to(snap[i].flush_to);
 
         const bool is_clock = settle && i == clock;
         if (is_clock && snap[i].pad_debt > 0)
@@ -662,19 +727,26 @@ inline void OutputMixer::mix_block(float* out, const LiveTake* take)
             if (!snap[i].active)
                 continue;
 
-            SourceControl& c        = _control[i];
-            c.gain                  = final_gain[i];
-            c.step_per_frame        = final_step[i];
-            c.ramp_frames_remaining = final_ramp_remaining[i];
-            c.blocks_since_activate = final_blocks[i];
-            c.pad_debt              = final_debt[i];
-
-            if (now_inactive[i])
+            SourceControl& c = _control[i];
+            const WriteBack wb = decide_write_back(c.gain_gen == snap[i].gain_gen,
+                                                   c.life_gen == snap[i].life_gen);
+            if (wb.gain)
+            {
+                c.gain                  = final_gain[i];
+                c.step_per_frame        = final_step[i];
+                c.ramp_frames_remaining = final_ramp_remaining[i];
+            }
+            if (wb.meta)
+            {
+                c.blocks_since_activate = final_blocks[i];
+                c.pad_debt              = final_debt[i];
+            }
+            if (wb.fade_end && now_inactive[i])
             {
                 c.active = false;
                 _push_active[i].store(false, std::memory_order_release);
             }
-            if (now_faded_out[i])
+            if (wb.fade_end && now_faded_out[i])
                 c.faded_out = true;
         }
     }

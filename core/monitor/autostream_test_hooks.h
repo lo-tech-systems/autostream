@@ -19,6 +19,7 @@
 // the code reaches them.
 enum class TestPoint : int {
     None = 0,
+    MixAfterSnapshot,   // OutputMixer::mix_block, between its snapshot and its write-back
 };
 
 #ifdef AUTOSTREAM_TEST_HOOKS
