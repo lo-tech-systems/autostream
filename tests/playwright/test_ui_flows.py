@@ -584,6 +584,10 @@ class TestBluetoothBufferStepper:
         page.clock.install()
         page.goto(f"{base_url}/setup")
         _open_setup_panel(page, "Input 3")
+        # The stub's input 3 is disabled, which hides the buffer card;
+        # enabling it would need the Bluetooth daemon, so show the card.
+        page.wait_for_selector("#audio3_buffer_card", state="attached")
+        page.evaluate("document.getElementById('audio3_buffer_card').style.display = 'block'")
         expect(page.locator("#btBufferStepper")).to_be_visible()
 
     def _buffer_posts(self):
