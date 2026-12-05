@@ -791,6 +791,23 @@ static void test_commands_and_mixing_race_freely()
     CHECK(mixer.gain_is_zero(OutputSource::Live1), "a final fade still lands");
 }
 
+static void test_the_mixer_lock_inherits_priority()
+{
+    PiMutex m;
+    CHECK(m.inherits_priority(), "the platform accepted priority inheritance");
+    CHECK(m.try_lock(), "an unheld lock is taken");
+    CHECK(!m.try_lock(), "and not taken twice");
+    m.unlock();
+
+    // The mixer's wait for activity (a condition_variable_any on it) wakes on
+    // an activate() from another thread.
+    OutputMixer mixer(kRate, kBlockFrames);
+    std::thread activator([&] { mixer.activate(OutputSource::Live2, 1.0f, 0.0); });
+    mixer.wait_for_activity(std::chrono::milliseconds(2000));
+    activator.join();
+    CHECK(mixer.any_active(), "woken by the activate");
+}
+
 // ---------------------------------------------------------------------------
 // Entry point
 // ---------------------------------------------------------------------------
@@ -830,6 +847,7 @@ int main()
     test_a_gain_up_mid_mix_keeps_a_fading_source();
     test_a_restart_mid_mix_plays_only_the_new_audio();
     test_commands_and_mixing_race_freely();
+    test_the_mixer_lock_inherits_priority();
 
     if (g_failed == 0) {
         std::printf("OK  %d/%d tests passed\n", g_tests, g_tests);

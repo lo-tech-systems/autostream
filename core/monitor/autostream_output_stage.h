@@ -23,6 +23,7 @@
 #pragma once
 
 #include "autostream_spsc_ring.h"
+#include "autostream_pi_mutex.h"
 #include "autostream_test_hooks.h"
 
 #include <algorithm>
@@ -313,8 +314,10 @@ private:
     size_t _block_frames;
     size_t _ring_capacity_samples;
 
-    mutable std::mutex      _mutex;
-    std::condition_variable _cv;
+    // Priority inheritance: the output thread (SCHED_FIFO) takes this every
+    // block, and control and process threads take it for a few field writes.
+    mutable PiMutex             _mutex;
+    std::condition_variable_any _cv;
 
     SourceControl _control[kNumSources];
 
@@ -381,7 +384,7 @@ inline size_t OutputMixer::push(OutputSource s, const float* interleaved, size_t
 inline void OutputMixer::activate(OutputSource s, float initial_gain, double ramp_to_one_seconds)
 {
     size_t i = index_of(s);
-    std::lock_guard<std::mutex> lock(_mutex);
+    std::lock_guard<PiMutex> lock(_mutex);
 
     SourceControl& c = _control[i];
     // Audio pushed before this point is stale; the consumer drops it (see
@@ -420,7 +423,7 @@ inline void OutputMixer::activate(OutputSource s, float initial_gain, double ram
 inline void OutputMixer::set_gain(OutputSource s, float target, double ramp_seconds)
 {
     size_t i = index_of(s);
-    std::lock_guard<std::mutex> lock(_mutex);
+    std::lock_guard<PiMutex> lock(_mutex);
 
     SourceControl& c = _control[i];
     if (!c.active)
@@ -449,7 +452,7 @@ inline void OutputMixer::set_gain(OutputSource s, float target, double ramp_seco
 inline void OutputMixer::deactivate(OutputSource s)
 {
     size_t i = index_of(s);
-    std::lock_guard<std::mutex> lock(_mutex);
+    std::lock_guard<PiMutex> lock(_mutex);
 
     const SourceControl old = _control[i];
     _control[i] = SourceControl{};
@@ -463,27 +466,27 @@ inline void OutputMixer::deactivate(OutputSource s)
 
 inline bool OutputMixer::is_active(OutputSource s) const
 {
-    std::lock_guard<std::mutex> lock(_mutex);
+    std::lock_guard<PiMutex> lock(_mutex);
     return _control[index_of(s)].active;
 }
 
 inline bool OutputMixer::gain_is_zero(OutputSource s) const
 {
-    std::lock_guard<std::mutex> lock(_mutex);
+    std::lock_guard<PiMutex> lock(_mutex);
     const SourceControl& c = _control[index_of(s)];
     return c.faded_out || (c.active && c.gain == 0.0f && c.target == 0.0f);
 }
 
 inline bool OutputMixer::is_muted(OutputSource s) const
 {
-    std::lock_guard<std::mutex> lock(_mutex);
+    std::lock_guard<PiMutex> lock(_mutex);
     const SourceControl& c = _control[index_of(s)];
     return c.active && c.gain == 0.0f && c.target == 0.0f;
 }
 
 inline bool OutputMixer::any_active() const
 {
-    std::lock_guard<std::mutex> lock(_mutex);
+    std::lock_guard<PiMutex> lock(_mutex);
     for (size_t i = 0; i < kNumSources; ++i)
         if (_control[i].active)
             return true;
@@ -492,7 +495,7 @@ inline bool OutputMixer::any_active() const
 
 inline int OutputMixer::live_clock_source() const
 {
-    std::lock_guard<std::mutex> lock(_mutex);
+    std::lock_guard<PiMutex> lock(_mutex);
     for (size_t i = 0; i < kLiveSourceCount; ++i)
         if (_control[i].active)
             return static_cast<int>(i);
@@ -507,7 +510,7 @@ inline size_t OutputMixer::available(OutputSource s) const
 
 inline void OutputMixer::wait_for_activity(std::chrono::milliseconds timeout)
 {
-    std::unique_lock<std::mutex> lock(_mutex);
+    std::unique_lock<PiMutex> lock(_mutex);
     _cv.wait_for(lock, timeout, [this]()
     {
         for (size_t i = 0; i < kNumSources; ++i)
@@ -579,7 +582,7 @@ inline void OutputMixer::mix_block(float* out, const LiveTake* take)
     Snapshot snap[kNumSources];
 
     {
-        std::lock_guard<std::mutex> lock(_mutex);
+        std::lock_guard<PiMutex> lock(_mutex);
         for (size_t i = 0; i < kNumSources; ++i)
         {
             SourceControl& c = _control[i];
@@ -721,7 +724,7 @@ inline void OutputMixer::mix_block(float* out, const LiveTake* take)
     }
 
     {
-        std::lock_guard<std::mutex> lock(_mutex);
+        std::lock_guard<PiMutex> lock(_mutex);
         for (size_t i = 0; i < kNumSources; ++i)
         {
             if (!snap[i].active)
