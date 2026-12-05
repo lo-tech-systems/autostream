@@ -609,7 +609,7 @@ Behavior:
   hears and a treble boost cannot lift the hiss ahead of the filter
 - a softening of the treble that follows the programme: it opens fully when the
   music has treble of its own and closes, down to 1 kHz at Strength 100, when
-  it has not; Strength 0 closes only to 4 kHz and only on quiet hiss
+  it has not; at Strength 0 it closes no lower than 4 kHz
 - the filter is off for every input until this command turns it on, and the
   setting is not remembered across a monitor restart (the coordinator pushes it
   again)
@@ -629,6 +629,47 @@ Typical errors:
 
 - `input index must be 1 to 3`
 - `strength must be an integer in the range [0, 100]`
+
+### `set_test_noise` (developer only)
+
+Adds synthetic tape hiss to one input, so hiss reduction can be heard on music
+that has none of its own. It is not a setting: nothing is saved, the settings
+API and the state do not know of it, and it ends when the monitor restarts.
+`tools/dev/monitor_test_noise.py` sends it.
+
+Request:
+
+```json
+{"type":"set_test_noise","input":1,"level_dbfs":-50.0}
+{"type":"set_test_noise","input":1,"off":true}
+```
+
+Validation:
+
+- `input` must be `1` to `3`
+- unless `off` is `true`, `level_dbfs` is required and must be in `[-80.0, -30.0]`
+
+Behavior:
+
+- independent noise per channel, tilted up by 6 dB above about 4 kHz like tape
+  hiss, with a broadband RMS of `level_dbfs`
+- mixed in after per-input gain and before hiss reduction, in the live path and
+  in a replay of that input (which follows a change within about a second)
+- on and off fade over 20 ms
+- identification and the repeat recording are fed before this stage and never
+  see it
+
+Success responses:
+
+```json
+{"type":"ack","command":"set_test_noise","input":1,"level_dbfs":-50.0,"ok":true}
+{"type":"ack","command":"set_test_noise","input":1,"off":true,"ok":true}
+```
+
+Typical errors:
+
+- `input index must be 1 to 3`
+- `level_dbfs must be in the range [-80.0, -30.0]`
 
 ### `set_output_eq`
 
@@ -1259,6 +1300,7 @@ Success response:
       "hiss_reduction":false,
       "hiss_strength":50,
       "hiss_corner_hz":0.0,
+      "test_noise_dbfs":null,
       "vu_history":{
         "bin_ms":100,
         "latest_seq":42,
@@ -1571,6 +1613,9 @@ Per-input fields:
     block, in Hz: about 1000 to 4000 when closed (set by Strength), rising to
     the 20 kHz region when the music has treble of its own; `0` while hiss
     reduction is off
+- `test_noise_dbfs`
+  - the level of the developer test noise on this input (`set_test_noise`), or
+    `null` while it is off
 - `vu_history`
   - rolling stereo peak history for driving a delayed VU meter display
   - `bin_ms`: bin duration in milliseconds (always `100`)

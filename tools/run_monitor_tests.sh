@@ -115,6 +115,12 @@ g++ -std=c++17 -Wall -Wextra -O2 \
     "$TEST_DIR/test_hiss_reducer.cpp" \
     -o "$BUILD_DIR/test_hiss_reducer"
 
+echo "=== Building test_test_noise (header-only, no system libs needed) ==="
+g++ -std=c++17 -Wall -Wextra -O2 \
+    -I "$MONITOR_DIR" \
+    "$TEST_DIR/test_test_noise.cpp" \
+    -o "$BUILD_DIR/test_test_noise"
+
 echo "=== Building test_id_tap (header-only, requires libsamplerate0-dev) ==="
 g++ -std=c++17 -Wall -Wextra -O2 \
     -I "$MONITOR_DIR" \
@@ -167,6 +173,10 @@ echo "=== Running test_repeat_buffer ==="
 echo ""
 echo "=== Running test_hiss_reducer ==="
 "$BUILD_DIR/test_hiss_reducer"
+
+echo ""
+echo "=== Running test_test_noise ==="
+"$BUILD_DIR/test_test_noise"
 
 echo ""
 echo "=== Running test_id_tap ==="

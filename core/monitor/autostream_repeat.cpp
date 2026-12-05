@@ -2683,6 +2683,7 @@ struct ReplayEngine::ReplaySessionCtx
     std::vector<BiquadFilter> replay_filters;
     std::shared_ptr<const std::vector<EqBand>> replay_eq_bands_cache;
     HissReducer               hiss;             // configured by init_session(), reset with the filters
+    TestNoise                 test_noise;       // developer noise, configured by init_session()
     RepeatController::LiveDspParams live_dsp;   // current pulled gain/EQ, refreshed once per
                                                  // staging refill -- see decode_next_slice()
 
@@ -2714,6 +2715,7 @@ bool ReplayEngine::init_session(ReplaySessionCtx& ctx, CodecChoice codec, int ra
     ctx.reader.emplace(buffer);
     ctx.gap_peak.reset(rate_hz);
     ctx.hiss.configure(rate_hz);
+    ctx.test_noise.configure(rate_hz);
 
     // Fresh session: a fade request from a PRIOR replay session must not
     // leak into this one (request_fade_out() only ever fires while a
@@ -2822,6 +2824,7 @@ ReplayEngine::decode_next_slice(ReplaySessionCtx& ctx, CodecChoice codec)
     // comment: only written by request_start(), only read by this thread
     // once a session is active.
     ctx.live_dsp = _owner.query_live_dsp_params(_session_origin_input);
+    ctx.test_noise.set_target(ctx.live_dsp.test_noise_on, ctx.live_dsp.test_noise_dbfs);
     ctx.hiss.set_strength(static_cast<float>(ctx.live_dsp.hiss_strength));
     ctx.hiss.set_target(ctx.live_dsp.hiss_enabled);
     if (ctx.live_dsp.eq_bands != ctx.replay_eq_bands_cache)
@@ -2973,6 +2976,7 @@ bool ReplayEngine::process_slice(ReplaySessionCtx& ctx, const int16_t* slice, si
             ctx.dsp_float_buf[s] *= ctx.live_dsp.gain_linear;
     }
 
+    ctx.test_noise.process(ctx.dsp_float_buf.data(), slice_frames);
     ctx.hiss.process(ctx.dsp_float_buf.data(), slice_frames);
 
     for (auto& filter : ctx.replay_filters)

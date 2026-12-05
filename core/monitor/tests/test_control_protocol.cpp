@@ -187,6 +187,27 @@ static void test_hiss_reduction_command(const std::string& src)
 }
 
 // ---------------------------------------------------------------------------
+// Test: set_test_noise (developer only) is dispatched, validated and reported
+//
+// Never sent by the production client, so not in EXPECTED_COMMANDS; sent by
+// tools/dev/monitor_test_noise.py only.
+// ---------------------------------------------------------------------------
+
+static void test_test_noise_command(const std::string& src)
+{
+    CHECK(contains(src, "\"set_test_noise\""),
+          "dispatch_command handles command: set_test_noise");
+    CHECK(contains(src, "\"level_dbfs\"") && contains(src, "\"off\""),
+          "set_test_noise reads level_dbfs and off");
+    CHECK(contains(src, "level_dbfs must be in the range [-80.0, -30.0]"),
+          "set_test_noise refuses a level outside -80 to -30 dBFS");
+    CHECK(contains(src, "\\\"command\\\":\\\"set_test_noise\\\""),
+          "set_test_noise is acknowledged");
+    CHECK(contains(src, "\\\"test_noise_dbfs\\\":"),
+          "get_status reports test_noise_dbfs per input");
+}
+
+// ---------------------------------------------------------------------------
 // Test: client worker threads are reaped promptly, not just at shutdown
 //
 // Regression coverage for a thread-stack leak: accept_loop() used to
@@ -270,6 +291,7 @@ int main(int argc, char** argv)
     test_ok_field_in_responses(dispatcher_src);
     test_debug_fail_input_gated(dispatcher_src);
     test_hiss_reduction_command(dispatcher_src);
+    test_test_noise_command(dispatcher_src);
     test_client_threads_reaped_before_accept(dispatcher_src);
 
     if (g_failed == 0) {

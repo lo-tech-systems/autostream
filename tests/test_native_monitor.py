@@ -149,6 +149,40 @@ def test_hiss_reducer(tmp_path):
 
 
 # ---------------------------------------------------------------------------
+# test_test_noise — header-only TestNoise (developer test noise)
+# ---------------------------------------------------------------------------
+
+@SKIP_NO_GPP
+def test_test_noise(tmp_path):
+    """TestNoise level, tilt, channel independence, bypass and fades."""
+    exe = tmp_path / "test_test_noise"
+    build = subprocess.run(
+        [
+            "g++", "-std=c++17", "-O2",
+            "-I", str(MONITOR_DIR),
+            str(TEST_DIR / "test_test_noise.cpp"),
+            "-o", str(exe),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert build.returncode == 0, (
+        f"test_test_noise build failed:\n{build.stderr}"
+    )
+
+    run = subprocess.run(
+        [str(exe)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert run.returncode == 0, (
+        f"test_test_noise failed:\n{run.stdout}\n{run.stderr}"
+    )
+
+
+# ---------------------------------------------------------------------------
 # test_monitor_utils — requires libsamplerate0-dev (autostream_monitor_utils.h
 # includes <samplerate.h>); links only against libpthread otherwise.
 # ---------------------------------------------------------------------------

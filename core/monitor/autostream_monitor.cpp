@@ -784,6 +784,14 @@ std::string ControlServer::dispatch_command(const std::string& json_command,
         int  strength = json_get_int(json_command, "strength", -1);
         return _monitor.api_set_hiss_reduction(idx, enabled, strength);
     }
+    else if (type == "set_test_noise")
+    {
+        int   idx   = json_get_int(json_command, "input", 0);
+        bool  off   = json_get_bool(json_command, "off", false);
+        // 0 when absent: outside the accepted range, so it is refused.
+        float level = json_get_float(json_command, "level_dbfs", 0.0f);
+        return _monitor.api_set_test_noise(idx, off, level);
+    }
     else if (type == "set_output_gain")
     {
         float gain_db = json_get_float(json_command, "gain_db", 0.0f);
@@ -928,6 +936,8 @@ AudioMonitor::AudioMonitor(const std::string& socket_path, bool test_hooks_enabl
             p.eq_sample_rate = ch->eq_sample_rate();
             p.hiss_enabled   = ch->hiss_enabled();
             p.hiss_strength  = ch->hiss_strength();
+            p.test_noise_on   = ch->test_noise_on();
+            p.test_noise_dbfs = ch->test_noise_dbfs();
         }
         return p;
     });
@@ -1373,6 +1383,15 @@ std::string AudioMonitor::api_get_status()
         if (_repeat_controller.is_replay_sourcing_input(s.index))
             effective_track_change_seq = _repeat_controller.replay_track_change_seq();
 
+        // Developer test noise: the level, or null while it is off.
+        std::string noise_json = "null";
+        if (_inputs[i]->test_noise_on())
+        {
+            char level_text[24];
+            std::snprintf(level_text, sizeof(level_text), "%.1f", _inputs[i]->test_noise_dbfs());
+            noise_json = level_text;
+        }
+
         oss << "{"
             << "\"index\":"               << s.index                << ","
             << "\"level_dbfs\":"          << s.level_dbfs            << ","
@@ -1395,6 +1414,7 @@ std::string AudioMonitor::api_get_status()
             << "\"hiss_reduction\":"      << (_inputs[i]->hiss_enabled() ? "true" : "false") << ","
             << "\"hiss_strength\":"       << _inputs[i]->hiss_strength()      << ","
             << "\"hiss_corner_hz\":"      << _inputs[i]->hiss_corner_hz()     << ","
+            << "\"test_noise_dbfs\":"     << noise_json                       << ","
             << "\"vu_history\":{\"bin_ms\":100,\"latest_seq\":" << latest_seq << ",\"bins\":[";
 
         for (size_t j = 0; j < vu.size(); ++j)
@@ -1539,6 +1559,14 @@ static std::string validate_hiss_strength(int strength)
 {
     if (strength < 0 || strength > 100)
         return "strength must be an integer in the range [0, 100]";
+    return "";
+}
+
+// Return an error string if the developer test-noise level is out of range, or "".
+static std::string validate_test_noise_dbfs(float level_dbfs)
+{
+    if (!(level_dbfs >= -80.0f && level_dbfs <= -30.0f))
+        return "level_dbfs must be in the range [-80.0, -30.0]";
     return "";
 }
 
@@ -1988,6 +2016,46 @@ std::string AudioMonitor::api_set_hiss_reduction(int input_index, bool enabled, 
         << "\"input\":"    << input_index << ","
         << "\"enabled\":"  << (enabled ? "true" : "false") << ","
         << "\"strength\":" << strength << ","
+        << "\"ok\":true}";
+    return oss.str();
+}
+
+std::string AudioMonitor::api_set_test_noise(int input_index, bool off, float level_dbfs)
+{
+    InputChannel* ch = get_input(input_index);
+    if (!ch)
+    {
+        LOG_WARN("[monitor] set_test_noise rejected for invalid input index %d", input_index);
+        return invalid_input_ack("set_test_noise");
+    }
+
+    if (off)
+    {
+        ch->set_test_noise(false, ch->test_noise_dbfs());
+        std::ostringstream oss;
+        oss << "{\"type\":\"ack\",\"command\":\"set_test_noise\","
+            << "\"input\":" << input_index << ","
+            << "\"off\":true,\"ok\":true}";
+        return oss.str();
+    }
+
+    std::string validation_error = validate_test_noise_dbfs(level_dbfs);
+    if (!validation_error.empty())
+    {
+        LOG_WARN("[monitor] set_test_noise(%d) rejected: %s",
+                 input_index, validation_error.c_str());
+        std::ostringstream oss;
+        oss << "{\"type\":\"ack\",\"command\":\"set_test_noise\","
+            << "\"ok\":false,\"error\":\"" << json_escape(validation_error) << "\"}";
+        return oss.str();
+    }
+
+    ch->set_test_noise(true, level_dbfs);
+
+    std::ostringstream oss;
+    oss << "{\"type\":\"ack\",\"command\":\"set_test_noise\","
+        << "\"input\":"       << input_index << ","
+        << "\"level_dbfs\":"  << level_dbfs  << ","
         << "\"ok\":true}";
     return oss.str();
 }

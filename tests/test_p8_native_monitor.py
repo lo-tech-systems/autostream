@@ -695,7 +695,7 @@ class TestThirdInputSourceInspection:
     def test_bad_index_reply_comes_from_one_place(self, sources):
         src = sources["autostream_monitor.cpp"]
         assert src.count('"input index must be 1 to "') == 1
-        assert src.count("return invalid_input_ack(") == 8
+        assert src.count("return invalid_input_ack(") == 10
 
     def test_status_names_every_source_from_the_table(self, sources):
         src = sources["autostream_monitor.cpp"]
@@ -829,6 +829,20 @@ class TestCppHissReducer:
             binary_name="test_hiss_reducer",
         )
         assert ok, f"test_hiss_reducer failed:\n{output}"
+
+
+@linux_only
+@gpp_available
+class TestCppTestNoise:
+    """Compile and run test_test_noise.cpp (header-only, no extra libs)."""
+
+    def test_compile_and_run(self):
+        ok, output = _compile_and_run(
+            src_files=["core/monitor/tests/test_test_noise.cpp"],
+            extra_flags=[],
+            binary_name="test_test_noise",
+        )
+        assert ok, f"test_test_noise failed:\n{output}"
 
 
 @linux_only

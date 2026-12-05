@@ -39,6 +39,7 @@
 #include "autostream_input_activity.h"
 #include "autostream_dc_blocker.h"
 #include "autostream_hiss_reducer.h"
+#include "autostream_test_noise.h"
 #include "autostream_repeat_buffer.h"
 #include "autostream_id_tap.h"
 #include "autostream_spsc_ring.h"
@@ -2561,6 +2562,8 @@ public:
         float eq_sample_rate = 48000.0f;
         bool  hiss_enabled   = false;
         int   hiss_strength  = 50;
+        bool  test_noise_on  = false;
+        float test_noise_dbfs = -60.0f;
     };
     void set_live_dsp_query(std::function<LiveDspParams(int)> query)
     {
@@ -3281,6 +3284,11 @@ public:
     // while running: the process thread picks both up at its next block.
     void set_hiss_reduction(bool enabled, int strength);
 
+    // Developer test noise: add synthetic tape hiss at level_dbfs (broadband
+    // RMS) to this input after gain and before hiss reduction, or switch it
+    // off. Never saved; the raw identification and repeat taps do not see it.
+    void set_test_noise(bool on, float level_dbfs);
+
     // Returns a snapshot of the channel's current state (thread-safe).
     InputChannelStatus get_status() const;
 
@@ -3391,6 +3399,16 @@ public:
     float hiss_corner_hz() const
     {
         return _hiss_corner_hz.load(std::memory_order_relaxed);
+    }
+
+    bool test_noise_on() const
+    {
+        return _noise_on.load(std::memory_order_relaxed);
+    }
+
+    float test_noise_dbfs() const
+    {
+        return _noise_dbfs.load(std::memory_order_relaxed);
     }
 
     std::shared_ptr<const std::vector<EqBand>> eq_bands() const
@@ -3632,6 +3650,13 @@ private:
     HissReducer        _hiss;                       // process thread only
     bool               _hiss_applied_enabled  = false;
     int                _hiss_applied_strength = 50;
+
+    // Developer test noise, handed over the same way (set_test_noise()).
+    std::atomic<bool>  _noise_on{false};
+    std::atomic<float> _noise_dbfs{-60.0f};
+    TestNoise          _noise;                      // process thread only
+    bool               _noise_applied_on   = false;
+    float              _noise_applied_dbfs = -60.0f;
 
     // ── Configuration ────────────────────────────────────────────────────────
     mutable std::mutex _config_mutex;
@@ -4050,6 +4075,9 @@ public:
     // Switch hiss reduction on or off for one input and set its Strength
     // (an integer 0 to 100; anything else is refused).
     std::string api_set_hiss_reduction(int input_index, bool enabled, int strength);
+
+    // Developer test noise on one input: on at level_dbfs (-80 to -30), or off.
+    std::string api_set_test_noise(int input_index, bool off, float level_dbfs);
 
     // Enable or disable automatic output trimming.
     // Enabling resets the current auto-trim attenuation to 0.0 dB.

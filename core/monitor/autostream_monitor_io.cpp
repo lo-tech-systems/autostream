@@ -674,6 +674,7 @@ InputChannel::InputChannel(int               index,
 {
     _status.index = index;
     _hiss.configure(AudioMonitor::output_rate_hz());
+    _noise.configure(AudioMonitor::output_rate_hz());
 }
 
 InputChannel::~InputChannel()
@@ -730,6 +731,13 @@ void InputChannel::set_hiss_reduction(bool enabled, int strength)
     _hiss_strength.store(k, std::memory_order_relaxed);
     _hiss_enabled.store(enabled, std::memory_order_relaxed);
     LOG_DEBUG("[input%d] Hiss reduction %s, strength %d", _index, enabled ? "on" : "off", k);
+}
+
+void InputChannel::set_test_noise(bool on, float level_dbfs)
+{
+    _noise_dbfs.store(level_dbfs, std::memory_order_relaxed);
+    _noise_on.store(on, std::memory_order_relaxed);
+    LOG_DEBUG("[input%d] Test noise %s at %.1f dBFS", _index, on ? "on" : "off", level_dbfs);
 }
 
 void InputChannel::set_gain(float gain_db)
@@ -2013,6 +2021,22 @@ void InputChannel::apply_output_chain(int out_frames)
         int total_samples = out_frames * 2;
         for (int s = 0; s < total_samples; ++s)
             _float_out[s] *= gain;
+    }
+
+    // ── Developer test noise ──────────────────────────────────
+    // After gain so it is a level at the point hiss reduction measures, and
+    // ahead of it so the filter has hiss to work on. Off and settled costs
+    // one branch.
+    {
+        const float level = _noise_dbfs.load(std::memory_order_relaxed);
+        const bool  on    = _noise_on.load(std::memory_order_relaxed);
+        if (on != _noise_applied_on || (on && level != _noise_applied_dbfs))
+        {
+            _noise.set_target(on, level);
+            _noise_applied_on   = on;
+            _noise_applied_dbfs = level;
+        }
+        _noise.process(_float_out.data(), static_cast<size_t>(out_frames));
     }
 
     // ── Hiss reduction ────────────────────────────────────────
