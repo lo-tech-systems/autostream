@@ -699,37 +699,64 @@ class TestBtServicesEnableDisable:
         assert "fail" in msg.lower()
 
 
+_ADMIN_LOG = "2026-01-01T00:00:00+00:00 INFO "
+ON_CHANGED = _ADMIN_LOG + "bt-onboard-on: removed dtoverlay=disable-bt\nreboot-required\n"
+ON_SAME = _ADMIN_LOG + "bt-onboard-on: dtoverlay=disable-bt already absent (no change)\nno-change\n"
+OFF_CHANGED = _ADMIN_LOG + "bt-onboard-off: restored dtoverlay=disable-bt\nreboot-required\n"
+OFF_SAME = _ADMIN_LOG + "bt-onboard-off: dtoverlay=disable-bt already present (no change)\nno-change\n"
+
+
 class TestBtOnboardSet:
     def test_enable_calls_bt_onboard_on_verb(self):
-        ok = MagicMock(returncode=0, stdout="reboot-required\n")
+        ok = MagicMock(returncode=0, stdout=ON_CHANGED)
         with patch.object(su, "run_admin_cmd", return_value=ok) as m_admin:
-            result, msg = su.bt_onboard_set(True)
+            result, msg, reboot = su.bt_onboard_set(True)
         m_admin.assert_called_once_with(["bt-onboard-on"], timeout=30.0)
         assert result is True
         assert "reboot" in msg.lower()
+        assert reboot is True
 
     def test_disable_calls_bt_onboard_off_verb(self):
-        ok = MagicMock(returncode=0, stdout="reboot-required\n")
+        ok = MagicMock(returncode=0, stdout=OFF_CHANGED)
         with patch.object(su, "run_admin_cmd", return_value=ok) as m_admin:
-            result, msg = su.bt_onboard_set(False)
+            result, msg, reboot = su.bt_onboard_set(False)
         m_admin.assert_called_once_with(["bt-onboard-off"], timeout=30.0)
         assert result is True
         assert "reboot" in msg.lower()
+        assert reboot is True
 
-    def test_no_change_omits_reboot_language(self):
-        ok = MagicMock(returncode=0, stdout="no-change\n")
+    @pytest.mark.parametrize("enabled,stdout,text", [
+        (True, ON_SAME, "Onboard Bluetooth already enabled."),
+        (False, OFF_SAME, "Onboard Bluetooth already disabled."),
+    ])
+    def test_no_change_omits_reboot_language(self, enabled, stdout, text):
+        ok = MagicMock(returncode=0, stdout=stdout)
         with patch.object(su, "run_admin_cmd", return_value=ok):
-            result, msg = su.bt_onboard_set(True)
-        assert result is True
-        assert "reboot" not in msg.lower()
-        assert "already" in msg.lower()
+            assert su.bt_onboard_set(enabled) == (True, text, False)
 
     def test_admin_failure_returns_false(self):
         fail = MagicMock(returncode=1, stdout="")
         with patch.object(su, "run_admin_cmd", return_value=fail):
-            result, msg = su.bt_onboard_set(True)
+            result, msg, reboot = su.bt_onboard_set(True)
         assert result is False
         assert "fail" in msg.lower()
+        assert reboot is False
+
+    def test_the_answer_is_the_last_line_whatever_the_log_says(self):
+        ok = MagicMock(
+            returncode=0, stdout=_ADMIN_LOG + "bt-onboard-on: no-change here\nreboot-required\n")
+        with patch.object(su, "run_admin_cmd", return_value=ok):
+            _result, _msg, reboot = su.bt_onboard_set(True)
+        assert reboot is True
+
+    def test_an_unexpected_answer_is_taken_as_a_change(self, caplog):
+        ok = MagicMock(returncode=0, stdout="")
+        with patch.object(su, "run_admin_cmd", return_value=ok), caplog.at_level("WARNING"):
+            result, msg, reboot = su.bt_onboard_set(True)
+        assert (result, reboot) == (True, True)
+        assert msg == "Onboard Bluetooth enabled; a reboot is required to take effect."
+        assert len([r for r in caplog.records
+                    if r.levelname == "WARNING" and "unexpected admin answer" in r.getMessage()]) == 1
 
 
 # ---------------------------------------------------------------------------

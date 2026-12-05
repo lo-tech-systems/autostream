@@ -312,8 +312,9 @@ def send_bluetooth_onboard_post_json(handler, json_obj) -> None:
     """POST /api/bluetooth/onboard {"enabled": bool}.
 
     Edits ``dtoverlay=disable-bt`` in config.txt via ``bt_onboard_set()``.
-    On success, ``reboot_required: true`` tells the frontend to drive the
-    existing reboot holding-page flow -- this handler does not reboot.
+    When config.txt changed, ``reboot_required: true`` tells the frontend
+    to drive the existing reboot holding-page flow; a request that changed
+    nothing has no ``reboot_required``. This handler does not reboot.
 
     Turning the radio on is refused on a board whose power hardware leaves
     it on the mini UART (``onboard_radio_refused``), so the API cannot do
@@ -337,13 +338,13 @@ def send_bluetooth_onboard_post_json(handler, json_obj) -> None:
         return
 
     try:
-        ok, message = bt_onboard_set(enabled)
+        ok, message, reboot_required = bt_onboard_set(enabled)
     except Exception as e:
         logging.exception("send_bluetooth_onboard_post_json: bt_onboard_set failed")
         common.send_json(handler, 200, {"ok": False, "message": str(e)})
         return
     resp: dict = {"ok": bool(ok), "message": str(message)}
-    if ok:
+    if ok and reboot_required:
         resp["reboot_required"] = True
     common.send_json(handler, 200, resp)
 

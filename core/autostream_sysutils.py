@@ -1058,23 +1058,26 @@ def bt_services_disable() -> tuple[bool, str]:
     return False, "Failed to disable Bluetooth services."
 
 
-def bt_onboard_set(enabled: bool) -> tuple[bool, str]:
+def bt_onboard_set(enabled: bool) -> tuple[bool, str, bool]:
     """Toggle the onboard Bluetooth radio (config.txt dtoverlay=disable-bt).
 
     Calls `sudo autostream_admin bt-onboard-on|bt-onboard-off`. The change
     only takes effect after a reboot, which this function does not perform
     -- the caller drives the existing reboot holding-page flow. Returns
-    (ok, human-readable message); the message notes whether a reboot is
-    actually required (idempotent calls that changed nothing do not need one).
+    (ok, human-readable message, reboot_required). The admin answers
+    ``reboot-required`` when it changed config.txt and ``no-change`` when
+    it did not, as its last line of output; only a change needs a reboot.
+    An answer that is neither is taken as a change, as before.
     """
     verb = "bt-onboard-on" if enabled else "bt-onboard-off"
     state = "enabled" if enabled else "disabled"
     p = run_admin_cmd([verb], timeout=30.0)
     if p.returncode != 0:
         logger.warning("bt_onboard_set: admin call failed (rc=%s, verb=%s)", p.returncode, verb)
-        return False, f"Failed to set onboard Bluetooth ({state})."
-
-    out = (p.stdout or "").strip()
-    if out == "reboot-required":
-        return True, f"Onboard Bluetooth {state}; a reboot is required to take effect."
-    return True, f"Onboard Bluetooth already {state}."
+        return False, f"Failed to set onboard Bluetooth ({state}).", False
+    answer = _admin_answer(p)
+    if answer == "no-change":
+        return True, f"Onboard Bluetooth already {state}.", False
+    if answer != "reboot-required":
+        logger.warning("bt_onboard_set: unexpected admin answer %r (verb=%s)", answer, verb)
+    return True, f"Onboard Bluetooth {state}; a reboot is required to take effect.", True

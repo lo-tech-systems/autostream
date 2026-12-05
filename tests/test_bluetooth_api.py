@@ -466,7 +466,8 @@ class TestBluetoothOnboardPost:
         handler = _make_handler()
         with patch("webui.system.bluetooth.bluetooth_installed", return_value=True), \
              patch("webui.system.bluetooth.onboard_radio_refused", return_value="refused"), \
-             patch("webui.system.bluetooth.bt_onboard_set", return_value=(True, "onboard off")) as m_set:
+             patch("webui.system.bluetooth.bt_onboard_set",
+                   return_value=(True, "onboard off", True)) as m_set:
             send_bluetooth_onboard_post_json(handler, {"enabled": False})
         assert _response(handler)[1]["ok"] is True
         m_set.assert_called_once_with(False)
@@ -475,7 +476,8 @@ class TestBluetoothOnboardPost:
         from webui.system.bluetooth import send_bluetooth_onboard_post_json
         handler = _make_handler()
         with patch("webui.system.bluetooth.bluetooth_installed", return_value=True), \
-             patch("webui.system.bluetooth.bt_onboard_set", return_value=(True, "onboard on")) as m_set:
+             patch("webui.system.bluetooth.bt_onboard_set",
+                   return_value=(True, "onboard on", True)) as m_set:
             send_bluetooth_onboard_post_json(handler, {"enabled": True})
         code, body = _response(handler)
         assert code == 200
@@ -487,7 +489,8 @@ class TestBluetoothOnboardPost:
         from webui.system.bluetooth import send_bluetooth_onboard_post_json
         handler = _make_handler()
         with patch("webui.system.bluetooth.bluetooth_installed", return_value=True), \
-             patch("webui.system.bluetooth.bt_onboard_set", return_value=(True, "onboard off")):
+             patch("webui.system.bluetooth.bt_onboard_set",
+                   return_value=(True, "onboard off", True)):
             send_bluetooth_onboard_post_json(handler, {"enabled": False})
         _, body = _response(handler)
         assert body["reboot_required"] is True
@@ -496,11 +499,26 @@ class TestBluetoothOnboardPost:
         from webui.system.bluetooth import send_bluetooth_onboard_post_json
         handler = _make_handler()
         with patch("webui.system.bluetooth.bluetooth_installed", return_value=True), \
-             patch("webui.system.bluetooth.bt_onboard_set", return_value=(False, "sudo failed")):
+             patch("webui.system.bluetooth.bt_onboard_set",
+                   return_value=(False, "sudo failed", False)):
             send_bluetooth_onboard_post_json(handler, {"enabled": True})
         _, body = _response(handler)
         assert body["ok"] is False
         assert "reboot_required" not in body
+
+    @pytest.mark.parametrize("enabled,text", [
+        (True, "Onboard Bluetooth already enabled."),
+        (False, "Onboard Bluetooth already disabled."),
+    ])
+    def test_no_change_needs_no_reboot(self, enabled, text):
+        from webui.system.bluetooth import send_bluetooth_onboard_post_json
+        handler = _make_handler()
+        with patch("webui.system.bluetooth.bluetooth_installed", return_value=True), \
+             patch("webui.system.bluetooth.bt_onboard_set", return_value=(True, text, False)):
+            send_bluetooth_onboard_post_json(handler, {"enabled": enabled})
+        code, body = _response(handler)
+        assert code == 200
+        assert body == {"ok": True, "message": text}
 
     @pytest.mark.parametrize("bad", ["true", 1, None, "yes"])
     def test_non_bool_enabled_rejected(self, bad):
