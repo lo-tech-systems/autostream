@@ -210,56 +210,6 @@ var pageData = (function () {
           _btBufferSet(Math.max(lim.min, Math.min(lim.max, next)));
         }
 
-        // -- SD card health monitoring row (shares this card) --------------
-        var sdHealthState = pageData.sd_health;
-
-        function showSdHealthModal() {
-          var msg = document.getElementById('sdHealthModalMsg');
-          if (msg) {
-            msg.textContent = (sdHealthState && sdHealthState.check === 'hung')
-              ? 'This function has previously resulted in a system hang and the card may not be supported. Do you wish to continue?'
-              : "Querying the card's health uses a manufacturer command that may cause unsupported cards to become unresponsive. If the card stops responding, the system will restart automatically. Continue?";
-          }
-          var m = document.getElementById('sdHealthModal');
-          if (m) m.classList.add('show');
-        }
-
-        function hideSdHealthModal() {
-          var m = document.getElementById('sdHealthModal');
-          if (m) m.classList.remove('show');
-        }
-
-        function confirmSdHealthEnable() {
-          hideSdHealthModal();
-          var sel = document.getElementById('sdHealthMethod');
-          var method = sel ? sel.value : 'auto';
-          var btn = document.getElementById('sdHealthActionBtn');
-          var prevLabel = btn ? btn.textContent : '';
-          if (btn) { btn.disabled = true; btn.textContent = 'Checking card\u2026'; }
-          settingsTransact('/api/sdcard-health/enable', {method: method}, {
-            onSuccess: function() { window.location.reload(); },
-            onError: function(d) {
-              if (btn) { btn.disabled = false; btn.textContent = prevLabel; }
-              var msg = (d && d.reason) ? d.reason
-                : (d && d.error === 'hung') ? 'A query of this card did not complete and locked the system up; the card may not be supported.'
-                : (d && d.error === 'tool_missing') ? 'The SD card health tool is not installed.'
-                : 'The card health check failed.';
-              showInfoModal('SD Card Health', msg);
-            }
-          });
-        }
-
-        function sdHealthDisable() {
-          if (!window.confirm('Stop monitoring this card\'s health?')) return;
-          var btn = document.getElementById('sdHealthActionBtn');
-          var prevLabel = btn ? btn.textContent : '';
-          if (btn) { btn.disabled = true; btn.textContent = 'Disabling\u2026'; }
-          settingsTransact('/api/sdcard-health/disable', {}, {
-            onSuccess: function() { window.location.reload(); },
-            onError: function() { if (btn) { btn.disabled = false; btn.textContent = prevLabel; } }
-          });
-        }
-
         function _btApplyStatus(body) {
           if (!body) return;
           btServicesEnabled = !!body.services_enabled;

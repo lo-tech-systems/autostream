@@ -3,8 +3,8 @@
 
 Copyright (c) 2025-2026 Lo-tech Systems Limited. All rights reserved.
 
-Input 3's Bluetooth rows and audio buffer on the Setup page, the Bluetooth
-gates and text helpers the input cards read, and the SD card health rows.
+Input 3's Bluetooth rows and audio buffer on the Setup page, and the Bluetooth
+gates and text helpers the input cards read.
 """
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ from autostream_bluetooth_protocol import (
     WINDOW_OPEN,
 )
 from autostream_config import BLUETOOTH_INPUT_INDEX
-from autostream_sysutils import SDCARD_HEALTH_METHODS, get_effective_memory_info
+from autostream_sysutils import get_effective_memory_info
 from webui.common import settings_card_html
 from webui.session_state import WebUIState
 from webui.browser.setup import context
@@ -227,73 +227,6 @@ def _setup_compute_bluetooth_state(state: WebUIState) -> dict:
         "bt_always_discoverable": bt_always_discoverable,
         "bt_paired_row_text": bt_paired_row_text,
     }
-
-
-def _date_only(stamp) -> str:
-    """The YYYY-MM-DD part of an ISO timestamp, or the text as given when it
-    does not start with a date."""
-    text = str(stamp or "").strip()
-    if len(text) >= 10 and text[4] == "-" and text[7] == "-" and text[:4].isdigit():
-        return text[:10]
-    return text or "unknown"
-
-
-def _sdcard_health_status_line(sd_health: dict) -> str:
-    if not sd_health.get("tool_present"):
-        return "Tool not installed"
-    if not sd_health.get("timer_enabled"):
-        return "Not monitored"
-    percent = sd_health.get("health_percent")
-    if sd_health.get("check") == "passed" and percent is not None:
-        when = _date_only(sd_health.get("last_sampled_at") or sd_health.get("at"))
-        return f"Monitored, {percent} % endurance remaining, last checked {when}"
-    return "Not monitored"
-
-
-def _sdcard_health_card_line(sd_health: dict) -> str:
-    card = sd_health.get("card") or {}
-    name = str(card.get("name") or "").strip()
-    manfid = card.get("manfid")
-    if not name or manfid is None:
-        return "support unknown"
-    line = f"{name}, manufacturer 0x{manfid:02x}"
-    if card.get("likely_supported"):
-        line += ", likely supported"
-    return line
-
-
-def _setup_sdcard_health_row_html(sd_health: dict) -> str:
-    """SD card health monitoring row in the System card."""
-    tool_present = bool(sd_health.get("tool_present"))
-    timer_enabled = bool(sd_health.get("timer_enabled"))
-    method = str(sd_health.get("method") or "auto")
-    if method not in SDCARD_HEALTH_METHODS:
-        method = "auto"
-
-    status_line = html.escape(_sdcard_health_status_line(sd_health))
-    card_line = html.escape(_sdcard_health_card_line(sd_health))
-
-    method_options = "".join(
-        f'<option value="{m}"{" selected" if m == method else ""}>{m}</option>'
-        for m in sorted(SDCARD_HEALTH_METHODS)
-    )
-    controls_disabled = "" if tool_present else " disabled"
-    button_label = "Disable" if timer_enabled else "Enable"
-    button_onclick = "sdHealthDisable()" if timer_enabled else "showSdHealthModal()"
-
-    return f"""
-      <div id="sdHealthRow" style="margin-top:1.25rem;padding-top:1rem;border-top:1px solid var(--color-border-nav);">
-        <p style="margin:0 0 0.35rem;font-weight:600;">SD card health monitoring</p>
-        <p id="sdHealthStatusLine" style="margin:0 0 0.35rem;">{status_line}</p>
-        <p id="sdHealthCardLine" style="margin:0 0 0.5rem;font-size:0.8rem;color:#888;">{card_line}</p>
-        <div style="display:flex;align-items:center;gap:0.5rem;">
-          <select id="sdHealthMethod"{" disabled" if timer_enabled or not tool_present else ""}>
-            {method_options}
-          </select>
-          <button type="button" id="sdHealthActionBtn" class="pill-btn small" style="flex:0 0 auto;"{controls_disabled}
-            onclick="{button_onclick}">{button_label}</button>
-        </div>
-      </div>"""
 
 
 def _bluetooth_rows_html(ctx: context.SetupCtx) -> str:
