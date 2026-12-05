@@ -48,6 +48,7 @@ STATIC_FILES = {
     "hd-actions.js": _JS,
     "hd-paint.js": _JS,
     "hd-bell.js": _JS,
+    "hd-software.js": _JS,
     "login.js": _JS,
     "theme.css": _CSS,
     "logo.png": _PNG,

@@ -9,6 +9,7 @@ import {
 } from "./hd-tables.js";
 import { responseFilters, eqLabel } from "./hd-eq.js";
 import { bellBadge, bellCard } from "./hd-bell.js";
+import { softwareRows, softwareCard } from "./hd-software.js";
 import { pending, clockRate, clockPosition, reportedPosition } from "./hd-state.js";
 import { speakerRows, masterVolume, nowPlaying, playing, activeInput } from "/static/shared/state_view.js";
 import { CHIP, INPUT_TYPE_LABELS, START_FAILURE, AUTO_START_PILL, AUTO_START_CONFIRM } from "/static/shared/texts.js";
@@ -205,7 +206,8 @@ function derivePower(dial, local) {
 }
 
 // The one modal card to show, if any: the shut-down card first (the person
-// has just asked for it), then the Auto-Start question (asked for too),
+// has just asked for it), then the software update or restart question and
+// the Auto-Start question (asked for too),
 // then the PIN recovery confirmation, a speaker's PIN, a speaker that could
 // not start, the not-allowed notice, then the status the dial is in, then the
 // card of a bell the person has opened.
@@ -214,6 +216,8 @@ function deriveModal(dial, p, focus, local) {
     if (power) {
         return Object.assign({ key: "power", source: "", severity: "warning", progress: null, kind: "notice" }, POWER_CARDS[power]);
     }
+    const software = softwareCard(local);
+    if (software) { return software; }
     if (local.autoStartAsked) { return Object.assign({ message: AUTO_START_CONFIRM }, AUTO_START_CARD); }
     if (dial.recovery.active && !dial.recovery.confirmed) {
         return {
@@ -311,7 +315,10 @@ export function derive(dial, focused, local) {
         eq: eq,
         settings: settings,
         hidePointer: !!panel.kiosk && isLoopbackHost(local.host),
-        sheet: { open: local.sheetOpen, info: deriveInfo(local.info), canPower: !local.offline && !derivePower(dial, local) },
+        sheet: {
+            open: local.sheetOpen, info: deriveInfo(local.info), canPower: !local.offline && !derivePower(dial, local),
+            software: softwareRows(dial, local)
+        },
         modal: modal,
         // Something on the page changes with the clock.
         live: replay.ticking || !!(modal && modal.timed)

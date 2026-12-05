@@ -335,6 +335,10 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--color-accen
     background: transparent; color: var(--color-text-secondary); cursor: pointer;
 }
 .seg button[aria-pressed="true"] { background: var(--color-surface-selected); color: var(--color-text-strong); }
+/* The Software update and Restart rows under the screen settings */
+.sheet h2.sheet-sub { margin-top: 12px; }
+.software-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.software-version { color: var(--color-text-dim); font-size: 0.87em; font-variant-numeric: tabular-nums; }
 .info { display: flex; flex-direction: column; gap: 6px; margin: 0; padding-right: var(--row-h); font-size: 0.9em; }
 .info-row { display: grid; grid-template-columns: 7.5em 1fr; gap: 10px; }
 .info-row dt { color: var(--color-text-dim); }

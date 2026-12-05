@@ -15,7 +15,6 @@ from typing import Callable
 
 from dial_core_state import ActionResult
 from dial_values import is_int
-from dial_warning_text import NOWIFI_WARNING_ID
 
 ACTION_NAME_RE = re.compile(r"^[a-z_]{1,32}$")
 ID_MAX = 128
@@ -76,12 +75,18 @@ class Context:
 
 
 def _dial_restart(ctx: Context, args: dict) -> ActionResult:
-    """The No-WiFi card's Restart: taken only while the No-WiFi warning is
-    active."""
-    if not ctx.core.warnings.is_active(NOWIFI_WARNING_ID):
-        return ActionResult(False, "wrong_state")
+    """Restart the dial: the No-WiFi card's Restart and the pull-down's, which
+    the page confirms first. The reboot request keeps its own rate gate."""
     if not ctx.core.request_dial_reboot():
         return ActionResult(False, "wrong_state")
+    return ActionResult(True)
+
+
+def _dial_update_check(ctx: Context, args: dict) -> ActionResult:
+    """The pull-down's Check for update. The outcome arrives in the state's
+    update_check, so a check refused as fresh or already running, or one
+    whose thread did not start (published as failed), is not an error here."""
+    ctx.core.check_for_update()
     return ActionResult(True)
 
 
@@ -139,8 +144,14 @@ ACTIONS: "dict[str, tuple[dict, Callable[[Context, dict], ActionResult]]]" = {
     ),
     "dial_restart": ({}, _dial_restart),
     "dial_shutdown": ({}, _dial_shutdown),
+    "dial_update_check": ({}, _dial_update_check),
+    "dial_update": ({}, lambda c, a: c.core.start_update()),
     "presence": ({}, _presence),
 }
+
+# Actions whose call can take a few seconds (the update start runs the admin
+# helper); the server runs them on a worker thread and answers within a bound.
+BLOCKING_ACTIONS = frozenset({"dial_update"})
 
 
 def prepare(name: str, body: dict):

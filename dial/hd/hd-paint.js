@@ -17,6 +17,7 @@ import { make, setText, makeIcon, BELL_ICON, setLevel, syncList, els } from "./h
 import { ui, dragging } from "./hd-state.js";
 import { paintGraph } from "./hd-eq.js";
 import { openBell, paintDialBell } from "./hd-bell.js";
+import { paintSoftware } from "./hd-software.js";
 import { trackDrag } from "./hd-requests.js";
 import {
     onAppliance,
@@ -249,6 +250,7 @@ function paintSheet(vm) {
         { id: String(seconds), seconds: seconds, label: sleepLabel(seconds), on: st.sleepAfter === seconds }
     )), createSleepChoice);
     els.power.disabled = !vm.sheet.canPower;
+    paintSoftware(vm.sheet.software);
     syncList(els.info, vm.sheet.info.rows, createInfoRow);
     paintNote(els.infoNote, vm.sheet.info.note);
 }

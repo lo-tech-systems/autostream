@@ -1,5 +1,5 @@
 {
-  "v": 4,
+  "v": 5,
   "started": false,
   "polling": true,
   "dial": {
@@ -34,6 +34,13 @@
   "network": null,
   "sd_health": null,
   "update": null,
+  "update_check": {
+    "state": "idle",
+    "installed": "",
+    "candidate": "",
+    "channel": "",
+    "checked_at": 0.0
+  },
   "panel": {
     "asleep": false,
     "brightness": 80,

@@ -1,7 +1,7 @@
-"""Playwright tests for three things the HD page does on a person's request:
+"""Playwright tests for four things the HD page does on a person's request:
 the title shown while an appliance plays without naming the track, the replay
-buttons held down until the appliance has answered, and the pull-down's
-Shut down button with its confirmation.
+buttons held down until the appliance has answered, the pull-down's Shut down
+button with its confirmation, and its Software update and Restart rows.
 
 Like the other page tests these run against the production HdServer over a
 FakeCore, and check what the page sends on the wire. Without Playwright or its
@@ -33,7 +33,7 @@ if _PLAYWRIGHT_INSTALLED:
     from playwright.sync_api import expect
 
 import hd_scenarios as hs  # noqa: E402
-from dial_core_state import NowPlaying, PowerState, TransportRequest  # noqa: E402
+from dial_core_state import NowPlaying, PowerState, TransportRequest, UpdateCheck  # noqa: E402
 
 LOUNGE, KITCHEN, NOW = hs.LOUNGE, hs.KITCHEN, hs.NOW
 
@@ -572,3 +572,158 @@ class TestPowerButton:
         assert box["x"] + box["width"] <= size[0] and box["y"] + box["height"] <= size[1]
         for button in page.locator(SHUT_DOWN).all():
             assert button.bounding_box()["height"] >= 44
+
+
+# ---------------------------------------------------------------------------
+# The pull-down's Software update and Restart rows
+# ---------------------------------------------------------------------------
+
+def with_check(state, installed="0.8.0", candidate="", channel="stable"):
+    return scenario("playing_artwork", update_check=UpdateCheck(state, installed, candidate, channel, NOW - 5))
+
+
+UPDATE_BTN, RESTART_BTN = "#update-btn", "#restart-btn"
+
+
+class TestSoftwareRows:
+    @pytest.mark.parametrize("size", SIZES, ids=size_id)
+    def test_the_rows_sit_in_the_pull_down_within_the_screen(self, page, hd, size):
+        open_page(page, hd, size)
+        open_sheet(page)
+        for selector in (UPDATE_BTN, RESTART_BTN, "#update-version"):
+            expect(page.locator(selector)).to_be_visible()
+        sheet = page.locator("#sheet").bounding_box()
+        assert sheet["y"] + sheet["height"] <= size[1]
+        assert page.evaluate(
+            "[document.documentElement.scrollWidth, document.documentElement.scrollHeight]") == list(size)
+
+    def test_before_any_check_it_shows_the_dials_version_and_offers_a_check(self, page, hd):
+        open_page(page, hd)
+        open_sheet(page)
+        expect(page.locator("#update-version")).to_have_text("Version 0.8.0")
+        expect(page.locator("#update-status")).to_have_text("")
+        expect(page.locator(UPDATE_BTN)).to_have_text("Check for update")
+        expect(page.locator(UPDATE_BTN)).to_be_enabled()
+        expect(page.locator(RESTART_BTN)).to_have_text("Restart")
+
+    def test_a_check_is_sent_at_once_with_no_question(self, page, hd):
+        sent = watch_actions(page)
+        open_page(page, hd)
+        open_sheet(page)
+        page.locator(UPDATE_BTN).click()
+        page.wait_for_timeout(300)
+        expect(modal_card(page)).to_be_hidden()
+        assert sent == [("dial_update_check", {})]
+        assert ("check_for_update", (), {}) in hd.core.calls
+
+    @pytest.mark.parametrize("state,status,enabled", [
+        ("checking", "Checking...", False),
+        ("up_to_date", "Up to date", True),
+        ("failed", "Could not check", True),
+    ])
+    def test_the_status_line_follows_the_check(self, page, hd, state, status, enabled):
+        hd.show(with_check(state))
+        open_page(page, hd)
+        open_sheet(page)
+        expect(page.locator("#update-status")).to_have_text(status)
+        expect(page.locator("#update-version")).to_have_text("Version 0.8.0, stable")
+        expect(page.locator(UPDATE_BTN)).to_have_text("Check for update")
+        assert page.locator(UPDATE_BTN).is_enabled() is enabled
+
+    def test_an_available_release_is_offered_by_name(self, page, hd):
+        hd.show(with_check("available", candidate="0.8.1"))
+        open_page(page, hd)
+        open_sheet(page)
+        expect(page.locator("#update-status")).to_have_text("0.8.1 is available")
+        expect(page.locator(UPDATE_BTN)).to_have_text("Update to 0.8.1")
+
+    def test_update_asks_first_and_cancel_sends_nothing(self, page, hd):
+        sent = watch_actions(page)
+        hd.show(with_check("available", candidate="0.8.1"))
+        open_page(page, hd)
+        open_sheet(page)
+        page.locator(UPDATE_BTN).click()
+        expect(page.locator("#card-title")).to_have_text("Update this dial?")
+        assert page.locator("#card-message").inner_text().strip()
+        assert [b.inner_text() for b in page.locator(SHUT_DOWN).all()] == ["Cancel", "Update"]
+        page.locator(SHUT_DOWN, has_text="Cancel").click()
+        expect(modal_card(page)).to_be_hidden()
+        expect(page.locator("#sheet")).to_be_visible()
+        page.wait_for_timeout(200)
+        assert sent == []
+
+    def test_confirming_sends_one_update_and_closes_the_pull_down(self, page, hd):
+        sent = watch_actions(page)
+        hd.show(with_check("available", candidate="0.8.1"))
+        open_page(page, hd)
+        open_sheet(page)
+        page.locator(UPDATE_BTN).click()
+        page.locator(SHUT_DOWN, has_text="Update").click()
+        expect(page.locator("#sheet")).to_be_hidden()
+        expect(modal_card(page)).to_be_hidden()
+        page.wait_for_timeout(300)
+        assert sent == [("dial_update", {})]
+        assert ("start_update", (), {}) in hd.core.calls
+
+    def test_the_start_shows_a_wait_until_the_dial_answers(self, page, hd):
+        held = []
+        page.route("**/api/v1/actions/dial_update", lambda route: held.append(route))
+        hd.show(with_check("available", candidate="0.8.1"))
+        open_page(page, hd)
+        open_sheet(page)
+        page.locator(UPDATE_BTN).click()
+        page.locator(SHUT_DOWN, has_text="Update").click()
+        expect(page.locator("#card-title")).to_have_text("Starting the update...")
+        expect(page.locator(SHUT_DOWN)).to_have_count(0)
+        page.mouse.click(5, 5)
+        page.wait_for_timeout(200)
+        expect(page.locator("#card-title")).to_have_text("Starting the update...")
+        held[0].fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True}))
+        expect(modal_card(page)).to_be_hidden()
+
+    @pytest.mark.parametrize("reason,toast", [
+        ("in_progress", "An update is already running."),
+        ("cooldown", "Try again in a moment."),
+        ("scheduler_failed", "Could not start the update."),
+    ])
+    def test_a_refused_start_says_why(self, page, hd, reason, toast):
+        answer(page, "dial_update", {"ok": False, "error": reason}, 409)
+        hd.show(with_check("available", candidate="0.8.1"))
+        open_page(page, hd)
+        open_sheet(page)
+        page.locator(UPDATE_BTN).click()
+        page.locator(SHUT_DOWN, has_text="Update").click()
+        expect(page.locator("#toast")).to_have_text(toast)
+        expect(modal_card(page)).to_be_hidden()
+        expect(page.locator("#sheet")).to_be_visible()
+
+    def test_restart_asks_first_and_the_dimmed_area_cancels(self, page, hd):
+        sent = watch_actions(page)
+        open_page(page, hd)
+        open_sheet(page)
+        page.locator(RESTART_BTN).click()
+        expect(page.locator("#card-title")).to_have_text("Restart this dial?")
+        assert [b.inner_text() for b in page.locator(SHUT_DOWN).all()] == ["Cancel", "Restart"]
+        page.mouse.click(5, 5)
+        expect(modal_card(page)).to_be_hidden()
+        page.wait_for_timeout(200)
+        assert sent == []
+
+    def test_confirming_the_restart_sends_it_with_no_warning_active(self, page, hd):
+        sent = watch_actions(page)
+        open_page(page, hd)
+        open_sheet(page)
+        page.locator(RESTART_BTN).click()
+        page.locator(SHUT_DOWN, has_text="Restart").click()
+        expect(page.locator("#toast")).to_have_text("Restarting...")
+        expect(page.locator("#sheet")).to_be_hidden()
+        assert sent == [("dial_restart", {})]
+        assert ("request_dial_reboot", (), {}) in hd.core.calls
+
+    def test_a_refused_restart_says_so(self, page, hd):
+        answer(page, "dial_restart", {"ok": False, "error": "wrong_state"}, 409)
+        open_page(page, hd)
+        open_sheet(page)
+        page.locator(RESTART_BTN).click()
+        page.locator(SHUT_DOWN, has_text="Restart").click()
+        expect(page.locator("#toast")).to_have_text("Not possible right now.")

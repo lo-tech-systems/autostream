@@ -34,7 +34,7 @@ from dial_config import (
 )
 from autostream_peer_client import PeerReply
 from dial_hd_actions import (
-    ACTION_NAME_RE, ACTIONS, HD_INTENTS, Context, InvalidArgument, integer, prepare,
+    ACTION_NAME_RE, ACTIONS, BLOCKING_ACTIONS, HD_INTENTS, Context, InvalidArgument, integer, prepare,
 )
 from dial_hd_backdrop import BackdropStore
 from dial_hd_session import SESSION_TTL_S, DevListener, SessionStore
@@ -54,6 +54,9 @@ MAX_REQUEST_LINE = 1024
 # timeout; above the peer client's own read, so a slow appliance usually
 # answers for itself.
 INTENT_ANSWER_S = 6.0
+# How long a blocking action's route waits for its call: above the update
+# helper's own timeout, below the page's request timeout.
+ACTION_ANSWER_S = 7.0
 APPLIANCE_ID_MAX = 64
 
 # Required on every POST; a cross-site form cannot set it and a cross-origin
@@ -76,7 +79,7 @@ DEV_PUBLIC_STATIC = ("hd.css", "theme.css", "logo.png", "login.js")
 INFO_CACHE_S = 10.0
 PANEL_ACTIONS = ("wake", "sleep", "activity")
 # Actions only the dial's own screen may take, never the development listener.
-LOCAL_ONLY_ACTIONS = frozenset({"presence", "dial_shutdown"})
+LOCAL_ONLY_ACTIONS = frozenset({"presence", "dial_shutdown", "dial_restart", "dial_update_check", "dial_update"})
 SETTINGS_KEYS = ("brightness", "sleep_after_s")
 
 # Refusal reason from a core action to an HTTP status. An unlisted reason
@@ -104,6 +107,24 @@ def _intent_reply(reply: PeerReply) -> dict:
         "ok": reply.ok, "error": reply.error, "version": reply.version, "boot": reply.boot,
         "result": dict(reply.result), "retry_after_s": reply.retry_after_s,
     }
+
+
+def _call_within(fn, seconds: float, name: str):
+    """Run *fn* on a worker thread and wait up to *seconds*: (finished,
+    [its result]), the list empty when it raised or has not finished."""
+    done = threading.Event()
+    outcome: list = []
+
+    def run() -> None:
+        try:
+            outcome.append(fn())
+        except Exception:
+            logging.debug("hd %s failed", name, exc_info=True)
+        finally:
+            done.set()
+
+    threading.Thread(target=run, daemon=True, name="dial-hd-" + name).start()
+    return done.wait(seconds), outcome
 
 
 def _session_cookie(token: str, max_age: int) -> str:
@@ -426,7 +447,15 @@ class HdServer:
         except InvalidArgument as e:
             handler.send_json(400, {"ok": False, "error": "invalid_" + e.field})
             return
-        result = call(self._ctx, args)
+        if rest in BLOCKING_ACTIONS:
+            finished, outcome = _call_within(lambda: call(self._ctx, args), ACTION_ANSWER_S, "action")
+            if not outcome:
+                handler.send_json(504 if not finished else 500,
+                                  {"ok": False, "error": "no_answer" if not finished else "internal_error"})
+                return
+            result = outcome[0]
+        else:
+            result = call(self._ctx, args)
         if result.accepted:
             reply = {"ok": True}
             if result.token is not None:
@@ -457,19 +486,10 @@ class HdServer:
         ):
             handler.send_json(400, {"ok": False, "error": "invalid_args"})
             return
-        done = threading.Event()
-        outcome: list = []
-
-        def run() -> None:
-            try:
-                outcome.append(self._core.submit_intent(appliance_id, rest, args, pin_entry=True))
-            except Exception:
-                logging.debug("hd intent failed", exc_info=True)
-            finally:
-                done.set()
-
-        threading.Thread(target=run, daemon=True, name="dial-hd-intent").start()
-        if not done.wait(INTENT_ANSWER_S):
+        finished, outcome = _call_within(
+            lambda: self._core.submit_intent(appliance_id, rest, args, pin_entry=True), INTENT_ANSWER_S, "intent",
+        )
+        if not finished:
             handler.send_json(504, _intent_reply(PeerReply(False, "timeout", None, None, {}, None)))
         elif outcome:
             handler.send_json(200, _intent_reply(outcome[0]))

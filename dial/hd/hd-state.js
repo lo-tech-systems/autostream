@@ -26,7 +26,8 @@ export const ui = {
     // The keypad's own buffer (the digits live nowhere else), the request
     // it was typed for, and the request the person turned away.
     pin: { forKey: null, digits: "", dismissedAt: null },
-    pinShown: false
+    pinShown: false,
+    software: { asked: null, sending: false }   // the pull-down's question being asked, and an update start on its way
 };
 export const PIN_IDLE = { forKey: null, digits: "" };
 export const pending = new Pending();

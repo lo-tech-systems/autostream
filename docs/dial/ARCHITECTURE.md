@@ -120,8 +120,9 @@ Every module in `dial/` is listed, in groups.
 | `dial_hd_backdrop.py` | `BackdropStore`: the page's blurred backdrops, rendered on first request on the handler thread and kept in memory, one per artwork key and one for the logo. |
 | `dial_hd_events.py` | `ChangeHub`: turns the core's change signals into a sequence number, builds each state body once per change and feeds the event stream. |
 | `dial_hd_state.py` | `build_parts()`: the pure function that turns a core snapshot into the page's two state parts, `dial` and `focused`. |
-| `dial_hd_actions.py` | The page's actions as one table onto core methods, with the argument checks: focus, volume set and step, mute, putting away a start failure, closing a status card, restart, shutdown and presence. |
+| `dial_hd_actions.py` | The page's actions as one table onto core methods, with the argument checks: focus, volume set and step, mute, putting away a start failure, closing a status card, restart, shutdown, the software update check and start, and presence. |
 | `dial/hd/hd-bell.js` | The HD page's warning bells: the dial's own in the APPLIANCES header, the card that pages through a bell's warnings, and the "Dial is healthy" card. It sits beside the page's other modules (`hd-paint.js`, `hd-actions.js` and the rest). |
+| `dial/hd/hd-software.js` | The pull-down's Software update and Restart rows and the cards that confirm them. |
 | `dial_hd_panel.py` | `HdPanel`: the HD dial's sleep, wake and brightness, and the sysfs backlight writes. |
 | `dial_hd_ddc.py` | The HDMI panel's backlight over DDC/CI through i2c-dev: the packet codec, panel detection, and `DdcBacklight`, which has the same interface as the sysfs backlight and applies levels on its own worker thread. |
 

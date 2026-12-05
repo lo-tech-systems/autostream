@@ -792,14 +792,17 @@ HD = stub.REPO_ROOT / "dial" / "hd"
 # The HD page's modules -> the most non-blank lines each may have.
 HD_CEILINGS = {
     "hd.js": 90,
-    # The keypad's words and rules now come with the dial's PIN prompt
-    "hd-tables.js": 170,
+    # The keypad's words and rules now come with the dial's PIN prompt; the
+    # sentences for a refused update start and a dial that did not answer.
+    "hd-tables.js": 175,
     "hd-dom.js": 75,
-    "hd-state.js": 150,
+    # The pull-down's software question and update start.
+    "hd-state.js": 152,
     # The graph's paint step and the page's one-off priming, so the first
     # opening slides in like every later one.
     "hd-eq.js": 160,
-    "hd-derive.js": 300,
+    # The software rows and card from their module.
+    "hd-derive.js": 305,
     "hd-requests.js": 130,
     # Volume minus and plus: their handler and bindings; the keypad sends its
     # PIN with the switch-on it was opened for; the mute button's resume.
@@ -809,6 +812,9 @@ HD_CEILINGS = {
     # The warning bells: the dial bell's button, each row bell's count and the
     # card that pages through a bell's warnings; one feature, so one module.
     "hd-bell.js": 70,
+    # The pull-down's Software update and Restart rows and their cards; one
+    # feature, so one module.
+    "hd-software.js": 95,
 }
 
 
@@ -825,10 +831,11 @@ def test_every_hd_page_module_has_a_ceiling():
 # The dial's Python modules behind the HD page -> the most non-blank lines each may have;
 # guidance: raise for a cohesive module, lower when one shrinks.
 HD_PY_CEILINGS = {
-    # The PIN prompt block the keypad card reads
-    "dial_hd_state.py": 345,
+    # The PIN prompt block the keypad card reads, and the update check block
+    "dial_hd_state.py": 350,
     "dial_hd_actions.py": 145,
-    "dial_hd_server.py": 700,
+    # Blocking actions answered from a worker thread, shared with the intents.
+    "dial_hd_server.py": 720,
     "dial_hd_session.py": 143,
     "dial_hd_static.py": 187,
     "dial_hd_events.py": 285,

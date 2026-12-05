@@ -167,11 +167,12 @@ class TestActionTable:
         assert set(hda.ACTIONS) == {
             "focus", "volume_set", "volume_step", "mute_toggle",
             "start_failure_dismiss", "status_close", "dial_restart", "dial_shutdown", "presence",
+            "dial_update_check", "dial_update",
         }
 
     def test_the_valid_table_covers_every_core_calling_action(self):
         covered = {row[0] for row in VALID}
-        assert covered == set(hda.ACTIONS) - {"dial_restart", "dial_shutdown", "presence"}
+        assert covered == set(hda.ACTIONS) - {"dial_restart", "dial_shutdown", "presence", "dial_update_check", "dial_update"}
 
     @pytest.mark.parametrize("name,body,field", [
         ("focus", {"appliance_id": 5}, "appliance_id"),
@@ -428,12 +429,11 @@ class TestRefusalSentences:
     REPO = os.path.join(os.path.dirname(__file__), "..")
     # The page meets none of these: two reach it under the appliance's names,
     # and it sends only the intents it knows.
-    # Nor the dial's own update check and start: the check's refusals are
-    # never shown (its outcome is published), and the page does not start
-    # an update yet.
+    # Nor the dial's own update check's: its outcome is published, and the
+    # page's action takes any check request as done.
     DROPPED = {
         "unauthorized", "no_capability", "not_polling", "not_focused", "unknown_intent",
-        "checking", "fresh", "failed", "in_progress", "cooldown", "scheduler_failed",
+        "checking", "fresh", "failed",
     }
 
     def _sentences(self):
@@ -447,6 +447,7 @@ class TestRefusalSentences:
         reasons = {
             http.UNREACHABLE, http.TIMEOUT, http.BAD_REPLY, "backoff", "protocol_mismatch",
             "dial_not_authorized", "unknown_appliance", "wrong_state", "no_record", "local_only",
+            "no_answer",
         }
         sentences = self._sentences()
         assert not [r for r in sorted(reasons) if not sentences.get(r)]
@@ -465,11 +466,11 @@ class TestRefusalSentences:
 
 
 class TestDialRestart:
-    def test_refused_while_the_no_wifi_warning_is_not_active(self, server, core):
+    def test_accepted_with_no_warning_active(self, server, core):
         response, data = act(server, "dial_restart")
-        assert response.status == 409
-        assert error_of(data) == "wrong_state"
-        assert ("request_dial_reboot", (), {}) not in core.calls
+        assert response.status == 200
+        assert json.loads(data) == {"ok": True}
+        assert core.calls == [("request_dial_reboot", (), {})]
 
     def test_accepted_while_the_no_wifi_warning_is_active(self, server, core):
         core.warnings.set_active("nowifi")
@@ -477,30 +478,84 @@ class TestDialRestart:
         assert response.status == 200
         assert ("request_dial_reboot", (), {}) in core.calls
 
-    def test_refused_when_only_another_warning_is_active(self, server, core):
-        core.warnings.set_active("sdhealth", ("failing", 2))
-        response, data = act(server, "dial_restart")
-        assert response.status == 409
-        assert ("request_dial_reboot", (), {}) not in core.calls
-
-    def test_accepted_with_other_warnings_active_too(self, server, core):
-        core.warnings.set_active("sdhealth", ("failing", 2))
-        core.warnings.set_active("nowifi")
-        response, _ = act(server, "dial_restart")
-        assert response.status == 200
-
     def test_refused_when_the_reboot_request_is_not_taken(self, make_server, core):
+        # The reboot request's own rate gate refuses a second restart.
         core.reboot_result = False
-        core.warnings.set_active("nowifi")
         response, data = act(make_server(), "dial_restart")
         assert response.status == 409
         assert error_of(data) == "wrong_state"
 
     def test_takes_no_arguments(self, server, core):
-        core.warnings.set_active("nowifi")
         response, data = act(server, "dial_restart", {"now": True})
         assert response.status == 400
         assert ("request_dial_reboot", (), {}) not in core.calls
+
+
+class TestDialUpdateCheck:
+    def test_asks_the_core_for_a_check(self, server, core):
+        response, data = act(server, "dial_update_check")
+        assert response.status == 200
+        assert json.loads(data) == {"ok": True}
+        assert core.calls == [("check_for_update", (), {})]
+
+    @pytest.mark.parametrize("reason", ["fresh", "checking", "failed"])
+    def test_a_check_the_core_does_not_start_is_not_an_error(self, server, core, reason):
+        # The outcome is in the published update_check either way.
+        core.set_result("check_for_update", ActionResult(False, reason))
+        response, data = act(server, "dial_update_check")
+        assert response.status == 200
+        assert json.loads(data) == {"ok": True}
+
+    def test_takes_no_arguments(self, server, core):
+        response, _ = act(server, "dial_update_check", {"force": True})
+        assert response.status == 400
+        assert core.calls == []
+
+
+class TestDialUpdate:
+    def test_starts_the_update_through_the_core(self, server, core):
+        response, data = act(server, "dial_update")
+        assert response.status == 200
+        assert json.loads(data) == {"ok": True}
+        assert core.calls == [("start_update", (), {})]
+
+    @pytest.mark.parametrize("reason", ["in_progress", "cooldown", "scheduler_failed"])
+    def test_a_refusal_comes_back_with_its_reason(self, server, core, reason):
+        core.set_result("start_update", ActionResult(False, reason))
+        response, data = act(server, "dial_update")
+        assert response.status == 409
+        assert error_of(data) == reason
+
+    def test_the_start_runs_off_the_request_thread(self, server, core):
+        threads = []
+        core.on_call = lambda method, a, k: threads.append(threading.current_thread().name)
+        act(server, "dial_update")
+        assert threads == ["dial-hd-action"]
+
+    def test_a_start_that_does_not_answer_in_time_is_a_504(self, server, core):
+        release = threading.Event()
+        core.on_call = lambda method, a, k: release.wait(5)
+        try:
+            with patch.object(hds, "ACTION_ANSWER_S", 0.2):
+                response, data = act(server, "dial_update")
+        finally:
+            release.set()
+        assert response.status == 504
+        assert error_of(data) == "no_answer"
+
+    def test_a_start_that_raises_is_a_500(self, server, core):
+        def boom(*_a, **_k):
+            raise RuntimeError("helper")
+        core.start_update = boom
+        response, data = act(server, "dial_update")
+        assert response.status == 500
+        assert error_of(data) == "internal_error"
+
+    def test_other_actions_answer_on_the_request_thread(self, server, core):
+        threads = []
+        core.on_call = lambda method, a, k: threads.append(threading.current_thread().name)
+        act(server, "dial_update_check")
+        assert threads and threads[0] != "dial-hd-action"
 
 
 class TestDialShutdown:

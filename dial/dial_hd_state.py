@@ -34,7 +34,7 @@ STATUS_CLOSE_ACTION = "status_close"
 
 # The version of the `dial` part, bumped for a change in its shape. The page does
 # not check it: it is there for whoever reads the stream.
-DIAL_PART_VERSION = 4
+DIAL_PART_VERSION = 5
 
 # The appliance's own parts the `focused` part passes through; the page reads
 # nothing else of the appliance's state.
@@ -271,6 +271,15 @@ def _update_block(view) -> dict | None:
     }
 
 
+def _update_check_block(check) -> dict:
+    """The latest check for a newer release of the dial's own software, as the
+    pull-down's Software update row shows it."""
+    return {
+        "state": check.state, "installed": check.installed, "candidate": check.candidate,
+        "channel": check.channel, "checked_at": _round(check.checked_at, 3),
+    }
+
+
 def _panel_block(panel: "Mapping | None", settings: "Mapping | None") -> dict:
     panel = panel or {}
     settings = settings or {}
@@ -370,6 +379,7 @@ def _dial_part(
         "network": _network_block(snapshot.network),
         "sd_health": _sd_health_block(snapshot.sd_health),
         "update": _update_block(snapshot.update),
+        "update_check": _update_check_block(snapshot.update_check),
         "panel": _panel_block(panel, settings),
         "recovery": _recovery_block(recovery),
         "power": _power_block(snapshot),

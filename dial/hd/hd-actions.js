@@ -7,6 +7,7 @@ import { els } from "./hd-dom.js";
 import { ui, PIN_IDLE, pending, press, hold, clockPosition, reportedPosition, hooks } from "./hd-state.js";
 import { post, submit, sendDrag, get, followPointer, forgetLane, trackDrag } from "./hd-requests.js";
 import { nextEntry } from "./hd-bell.js";
+import { SOFTWARE_ACTIONS } from "./hd-software.js";
 
 // ---- Actions from the page ------------------------------------------
 
@@ -154,7 +155,7 @@ function loadInfo() {
 }
 
 // What each button on a modal card does.
-export const CARD_ACTIONS = {
+export const CARD_ACTIONS = Object.assign({
     status_close: (card) => {
         post("status_close", { status_id: card.key });
         hooks.render();
@@ -186,6 +187,7 @@ export const CARD_ACTIONS = {
         ui.bell = null;
         ui.autoStartAsked = false;
         ui.power = Object.assign({}, ui.power, { asked: false });
+        if (!ui.software.sending) { ui.software = { asked: null, sending: false }; }
         hooks.render();
     },
     start_failure_ok: (card) => {
@@ -197,7 +199,7 @@ export const CARD_ACTIONS = {
         ui.pin = Object.assign({}, ui.pin, PIN_IDLE, { dismissedAt: card.pin.requestedAt });
         hooks.render();
     }
-};
+}, SOFTWARE_ACTIONS);
 
 els.master.addEventListener("input", () => onMasterLevel(Number(els.master.value), false));
 els.master.addEventListener("change", () => onMasterLevel(Number(els.master.value), true));

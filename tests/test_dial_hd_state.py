@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "dial"))
 import hd_scenarios as hs
 from hd_fake_core import FakeCore
 from dial_appliance_warnings import APPLIANCE_WARNINGS_MAX, appliance_warning_entries
-from dial_core_state import PIN_WINDOW_S, ActionResult
+from dial_core_state import PIN_WINDOW_S, ActionResult, UpdateCheck
 from dial_hd_state import STRING_MAX, build_parts
 
 GOLDEN_DIR = Path(__file__).parent / "golden" / "hd_state"
@@ -168,6 +168,16 @@ class TestShape:
         assert _state("nothing_playing")["power"] == {"state": "idle", "changed_at": 0.0}
         assert _state("power_requested")["power"] == {"state": "requested", "changed_at": hs.NOW - 1}
         assert _state("power_failed")["power"] == {"state": "failed", "changed_at": hs.NOW - 1}
+
+    def test_the_update_check_is_published_for_the_software_row(self):
+        assert _state("nothing_playing")["update_check"] == {
+            "state": "idle", "installed": "", "candidate": "", "channel": "", "checked_at": 0.0}
+        scenario = hs.SCENARIOS["nothing_playing"]
+        check = UpdateCheck("available", "0.8.0", "0.8.1", "stable", hs.NOW - 2.12345)
+        snapshot = dataclasses.replace(scenario.snapshot, update_check=check)
+        assert dataclasses.replace(scenario, snapshot=snapshot).state()["update_check"] == {
+            "state": "available", "installed": "0.8.0", "candidate": "0.8.1", "channel": "stable",
+            "checked_at": round(hs.NOW - 2.12345, 3)}
 
     def test_recovery_takes_a_tuple_or_a_mapping(self):
         assert _state("recovery_pending")["recovery"] == {"active": True, "confirmed": False}

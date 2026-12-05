@@ -24,6 +24,7 @@ from dial_warnings import WarningManager
 # intents go through submit_intent, below.
 ACTION_METHODS = (
     "set_focus", "close_status", "volume_step", "volume_set", "mute_toggle", "dismiss_start_failure",
+    "check_for_update", "start_update",
 )
 
 

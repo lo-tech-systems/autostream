@@ -427,6 +427,14 @@ class TestPresenceIsLocalOnly:
         assert json.loads(data) == {"ok": False, "error": "local_only"}
         assert core.calls == []
 
+    @pytest.mark.parametrize("name", ["dial_restart", "dial_update_check", "dial_update"])
+    def test_a_signed_in_remote_session_cannot_restart_or_update_the_dial(self, dev, core, name):
+        cookie = signed_in(dev)
+        response, data = api(dev, "/api/v1/actions/" + name, cookie, method="POST", body={})
+        assert response.status == 403
+        assert json.loads(data) == {"ok": False, "error": "local_only"}
+        assert core.calls == []
+
     def test_the_dials_own_listener_takes_the_shutdown(self, server, core):
         response, data = post(server.port, "/api/v1/actions/dial_shutdown", {})
         assert response.status == 200
@@ -512,7 +520,8 @@ class TestLogin:
     def test_the_cookie_opens_everything(self, dev, core):
         cookie = signed_in(dev)
         assert api(dev, "/", cookie)[0].status == 200
-        for name in ("hd.js", "hd-tables.js", "hd-dom.js", "hd-state.js", "hd-eq.js", "hd-derive.js", "hd-requests.js", "hd-actions.js", "hd-paint.js", "hd-bell.js"):
+        for name in ("hd.js", "hd-tables.js", "hd-dom.js", "hd-state.js", "hd-eq.js", "hd-derive.js", "hd-requests.js", "hd-actions.js", "hd-paint.js", "hd-bell.js",
+                     "hd-software.js"):
             assert api(dev, "/static/" + name, cookie)[0].status == 200
         key = core.snapshot().artwork.key
         assert api(dev, "/api/v1/artwork/%s" % key, cookie)[0].status == 200

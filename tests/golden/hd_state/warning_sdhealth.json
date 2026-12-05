@@ -1,5 +1,5 @@
 {
-  "v": 4,
+  "v": 5,
   "started": true,
   "polling": true,
   "dial": {
@@ -65,6 +65,13 @@
     "percent": 18
   },
   "update": null,
+  "update_check": {
+    "state": "idle",
+    "installed": "",
+    "candidate": "",
+    "channel": "",
+    "checked_at": 0.0
+  },
   "panel": {
     "asleep": false,
     "brightness": 80,

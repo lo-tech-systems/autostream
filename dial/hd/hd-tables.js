@@ -50,7 +50,12 @@ export const DIAL_REFUSALS = {
     bad_reply: "The appliance's answer could not be read.",
     backoff: "The appliance is not answering. The dial keeps trying.",
     protocol_mismatch: "That appliance needs an update.",
-    dial_not_authorized: "This dial is not allowed on that appliance."
+    dial_not_authorized: "This dial is not allowed on that appliance.",
+    no_answer: "The dial did not answer in time.",
+    // A refused start of the dial's own update
+    in_progress: "An update is already running.",
+    cooldown: "Try again in a moment.",
+    scheduler_failed: "Could not start the update."
 };
 export const FALLBACK_REFUSAL = "That did not work.";
 export const OFFLINE_REFUSAL = "No connection to the dial.";
