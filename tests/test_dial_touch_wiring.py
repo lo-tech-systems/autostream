@@ -500,3 +500,24 @@ class TestBuildTouchSourceLayoutWiring:
             mm_per_px=mm_per_px_for_size(effective_diagonal_inches(profile, 2.8), profile.width, profile.height),
         )
         assert captured["machine_kwargs"]["metrics"] == expected_metrics
+
+
+class TestTapLog:
+    """At debug level a tap logs the zone and the screen it reached, but a
+    keypad key is never named, so a PIN cannot reach the log."""
+
+    def test_a_tap_logs_its_zone_and_screen(self, caplog):
+        w = _wiring()
+        w._display._screen = "settings"
+        with caplog.at_level("DEBUG"):
+            w.on_zone_tap(TouchZone.LIST_BACK, None)
+        assert "list_back" in caplog.text and "settings" in caplog.text
+
+    def test_keypad_keys_are_never_named(self, caplog):
+        w = _wiring()
+        w._display._screen = "pin"
+        with caplog.at_level("DEBUG"):
+            for zone in PIN_KEY_ZONES.values():
+                w.on_zone_tap(zone, None)
+        assert "pin_key" not in caplog.text and "pin_ok" not in caplog.text
+        assert caplog.text.count("keypad key") == len(PIN_KEY_ZONES)

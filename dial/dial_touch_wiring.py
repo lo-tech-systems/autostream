@@ -37,6 +37,9 @@ from typing import Callable
 
 from dial_touch_layout import BELL_ZONES, CARD_BUTTON_ZONES, CARD_ROLE_ZONES, PIN_KEY_ZONES, TouchZone
 
+# The keypad's keys, which a tap log must never name.
+_KEYPAD_ZONES = frozenset(PIN_KEY_ZONES.values())
+
 
 class TouchWiring:
     """The touch source's callbacks, bound to one display and one core."""
@@ -132,6 +135,13 @@ class TouchWiring:
     def on_zone_tap(self, zone, index) -> None:
         self._confirm()
         self._display.notify_touch_activity()
+        if logging.getLogger().isEnabledFor(logging.DEBUG):
+            # Which zone a tap reached on which screen, to tell a tap that
+            # landed on the wrong control from a screen going the wrong way.
+            # A keypad key is never named: that would log a PIN.
+            name = "keypad key" if zone in _KEYPAD_ZONES else getattr(zone, "value", zone)
+            logging.debug("dial touch: tap on %s (row %s) on screen %s", name, index,
+                          getattr(self._display, "_screen", "?"))
         action = self._zone_actions.get(zone)
         if action is not None:
             action(zone, index)
