@@ -26,6 +26,7 @@
 #include "autostream_monitor.h"
 #include "test_log_capture.h"
 
+#include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <cmath>
@@ -574,8 +575,9 @@ static void test_backlog_capacity_is_reserved_up_front()
 // repeated inside one window write one line, and the rest are counted.
 // ---------------------------------------------------------------------------
 
-static std::int64_t g_fixed_clock_ns = 1000000000;
-static std::int64_t fixed_clock_ns() { return g_fixed_clock_ns; }
+// Atomic: the logger thread reads it while a test moves it on.
+static std::atomic<std::int64_t> g_fixed_clock_ns{1000000000};
+static std::int64_t fixed_clock_ns() { return g_fixed_clock_ns.load(); }
 
 static int count_lines_containing(const std::vector<std::string>& lines, const char* needle)
 {
