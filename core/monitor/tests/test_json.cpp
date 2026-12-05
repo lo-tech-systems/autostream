@@ -54,7 +54,7 @@ static void test_wrong_type_reads_as_absent()
 {
     auto v = json_parse(R"({"codec":null,"x":"y","n":"5","b":1,"i":2.5,"big":3e9,"whole":30.0})");
     CHECK(v.has_value(), "absent: parses");
-    // The review's own case: the old search read "y" for codec.
+    // The old text search read "y" for codec here.
     CHECK(!json_string(*v, "codec"), "absent: null is not a string");
     CHECK(!json_number(*v, "n"), "absent: a string is not a number");
     CHECK(!json_bool(*v, "b"), "absent: 1 is not a bool");

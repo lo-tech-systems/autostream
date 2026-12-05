@@ -674,7 +674,7 @@ static void test_write_back_rule()
     CHECK(!wb.gain && !wb.meta && !wb.fade_end, "the impossible cell writes nothing");
 }
 
-// The H1 wedge: a fade to zero ordered mid-mix used to be overwritten, leaving
+// The wedge: a fade to zero ordered mid-mix used to be overwritten, leaving
 // the target at 0 with no ramp, so the source never reached zero gain.
 static void test_a_fade_ordered_mid_mix_completes()
 {
