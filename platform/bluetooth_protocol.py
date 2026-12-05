@@ -25,7 +25,7 @@ import re
 
 # The daemon's version: the status reply's "version", and what the About
 # page shows while the daemon is not running.
-BLUETOOTH_SERVICE_VERSION = "0.7.2"
+BLUETOOTH_SERVICE_VERSION = "0.7.3"
 
 DEFAULT_SOCKET_PATH = "/run/autostream-bluetooth/bluetooth.sock"
 
