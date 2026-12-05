@@ -16,6 +16,8 @@
 //   - RateEstimator rate detector: steps to the standard rate a device really
 //     delivers (flag on), reports it (flag off), and ignores jitter, stalls,
 //     xruns and gaps.
+//   - RateEstimator on a rate-servoed loopback: a slow ramp or a step of up
+//     to 500 ppm stays locked, never steps and is followed.
 //
 // Build (on Linux, from repo root):
 //   g++ -std=c++17 -O2 -I core/monitor \
@@ -1250,6 +1252,65 @@ static void test_matching_off_published_values_equal_the_servo_alone()
 }
 
 // ---------------------------------------------------------------------------
+// A loopback cable steered by the Bluetooth rate servo.  The pump moves the
+// cable's rate by at most 5 ppm a second and never beyond 500 ppm, so the
+// estimator sees a slow ramp inside the nominal's class: it must stay
+// locked, never step, and follow the true rate.
+// ---------------------------------------------------------------------------
+
+// Feed 512-frame reads while the true rate follows rate_at(t).  Returns
+// false if the lock was ever lost after the first second.
+template <class RateAt>
+static bool feed_steered(RateEstimator& est, double seconds, double& t, RateAt rate_at)
+{
+    bool locked = true;
+    const double end = t + seconds;
+    while (t < end)
+    {
+        t += 512.0 / rate_at(t);
+        est.feed(512, t);
+        if (t > 1.0 && est.lock_state() != RateLockState::Locked)
+            locked = false;
+    }
+    return locked;
+}
+
+static void test_servo_ramp_on_a_loopback_stays_locked_and_is_followed()
+{
+    RateEstimator est;
+    est.reset(44100, 44100);
+    est.set_dynamic_rate_matching(true);
+    double t = 0.0;
+    prime(est, t);
+    const double top = 44100.0 * (1.0 + 300e-6);
+    auto rate_at = [&](double s) {
+        return s < 60.0 ? 44100.0 + (top - 44100.0) * s / 60.0 : top;
+    };
+    bool locked = feed_steered(est, 180.0, t, rate_at);
+    CHECK_CLOSE(est.estimated_input_rate(), top, 50e-6 * top,
+                "published rate within 50 ppm of the cable 120 s after the ramp");
+    locked = feed_steered(est, 180.0, t, rate_at) && locked;
+    CHECK(locked, "a servo ramp never loses the lock");
+    CHECK(est.relock_count() == 0, "a servo ramp is not a step");
+    CHECK(est.mismatch_rate() == 0, "a servo ramp is not a mismatch");
+}
+
+static void test_servo_limit_step_on_a_loopback_stays_locked()
+{
+    RateEstimator est;
+    est.reset(44100, 44100);
+    est.set_dynamic_rate_matching(true);
+    double t = 0.0;
+    prime(est, t);
+    const double high = 44100.0 * (1.0 + 500e-6);
+    bool locked = feed_steered(est, 30.0, t, [](double) { return 44100.0; });
+    locked = feed_steered(est, 300.0, t, [&](double) { return high; }) && locked;
+    CHECK(locked, "a 500 ppm step stays locked");
+    CHECK(est.relock_count() == 0, "a 500 ppm step is not a step of the nominal");
+    CHECK_CLOSE(est.estimated_input_rate(), high, 50e-6 * high, "and is followed");
+}
+
+// ---------------------------------------------------------------------------
 // Two inputs at different rates.  Each input owns its estimator, so one
 // input's rate, flag, lock state and steps never show in the other.  The two
 // capture threads read in wall-clock order, so the helper feeds whichever
@@ -2023,6 +2084,8 @@ int main()
     test_low_negotiated_rate_locks();
     test_stale_evidence_is_not_used_after_a_gap();
     test_matching_off_published_values_equal_the_servo_alone();
+    test_servo_ramp_on_a_loopback_stays_locked_and_is_followed();
+    test_servo_limit_step_on_a_loopback_stays_locked();
 
     // RateEstimator, two inputs at different rates
     test_two_honest_inputs_at_different_native_rates_lock_without_mismatch();
