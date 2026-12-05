@@ -531,6 +531,9 @@ class OutputAuthority:
         self._retry_n = 0
         self._fail_count = 0
         self._read_retry_at = 0.0
+        # The clock at the first read of the current spell of timeouts and
+        # 503s; 0.0 outside a spell
+        self._unresponsive_since = 0.0
         self._next_safety_read: Optional[float] = None
         self._boot_id: Optional[str] = None
         self._boot_changed = False
@@ -809,6 +812,19 @@ class OutputAuthority:
         its hello."""
         with self._lock:
             return self._model.session_rows
+
+    def unresponsive_for(self) -> float:
+        """How long the player's API has answered the authority's reads with
+        a timeout or a 503 only: seconds since the first such read of the
+        current spell, 0.0 when the last read succeeded or was refused."""
+        with self._lock:
+            since = self._unresponsive_since
+        return self._clock() - since if since else 0.0
+
+    def request_read(self) -> None:
+        """Ask the worker to read the player's outputs at its next turn, as a
+        change report would."""
+        self.on_outputs_changed()
 
     def _member_unit_locked(self, m: _Member) -> Optional[UnitState]:
         """The unit a member stands for: by id, else by exact name."""
@@ -1841,6 +1857,13 @@ class OutputAuthority:
             )
             if not (result.error_code == "timeout" and exempt):
                 self._fail_count += 1
+            unresponsive = (result.error_code == "timeout" or result.status == 503) and not exempt
+            if unresponsive:
+                if self._unresponsive_since == 0.0:
+                    self._unresponsive_since = now
+            else:
+                # Refused or reset: the player is down or restarting, not wedged
+                self._unresponsive_since = 0.0
             self._retry_n += 1
             self._read_retry_at = now + _READ_BACKOFF_S[min(self._retry_n - 1, len(_READ_BACKOFF_S) - 1)]
             self._dirty = True
@@ -1857,6 +1880,7 @@ class OutputAuthority:
                 # Back after an unreachable spell: look at the channel again.
                 self._force_probe = True
             self._fail_count = 0
+            self._unresponsive_since = 0.0
             self._retry_n = 0
             self._dirty = False
             self._exempt_off = False

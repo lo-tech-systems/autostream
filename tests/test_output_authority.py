@@ -3403,6 +3403,51 @@ class TestOutputStateEvents:
         assert ew.fb.calls == []
 
 
+class TestUnresponsive:
+    def fail(self, w, ts, **result):
+        w.fb.list_result = ListOutputsResult(ok=False, error="x", **result)
+        w.a.on_outputs_changed()
+        for t in ts:
+            w.a.step(now=T0 + t)
+
+    def test_timeouts_are_measured_from_the_first_one(self, w):
+        assert w.a.unresponsive_for() == 0.0
+        self.fail(w, (0, 0.5, 1.5), error_code="timeout")
+        w.t[0] = T0 + 25
+        assert w.a.unresponsive_for() == 25.0
+
+    def test_a_503_answer_counts(self, w):
+        self.fail(w, (2,), error_code="http_error", status=503)
+        w.t[0] = T0 + 22
+        assert w.a.unresponsive_for() == 20.0
+
+    def test_another_failure_does_not_count(self, w):
+        self.fail(w, (0,), error_code="http_error", status=500)
+        w.t[0] = T0 + 25
+        assert w.a.unresponsive_for() == 0.0
+
+    def test_a_refused_connection_ends_the_spell(self, w):
+        self.fail(w, (0,), error_code="timeout")
+        self.fail(w, (0.5,), error_code="request_failed")
+        w.t[0] = T0 + 25
+        assert w.a.unresponsive_for() == 0.0
+
+    def test_a_good_read_ends_the_spell(self, w):
+        self.fail(w, (0,), error_code="timeout")
+        w.fb.list_result = None
+        w.fb.rows = [row(1)]
+        w.a.step(now=T0 + 0.5)
+        w.t[0] = T0 + 25
+        assert w.a.unresponsive_for() == 0.0
+
+    def test_a_request_to_read_makes_the_worker_read(self, w):
+        w.fb.rows = [row(1)]
+        before = w.fb.reads
+        w.a.request_read()
+        w.a.step(now=T0)
+        assert w.fb.reads == before + 1
+
+
 class TestReadingWithEvents:
     def test_changed_reads_are_coalesced_to_one_a_second_with_events(self, ew):
         before = ew.fb.reads

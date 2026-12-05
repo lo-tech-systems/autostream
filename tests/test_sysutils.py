@@ -1073,3 +1073,32 @@ class TestLogLifecycle:
 
         root.handlers = [Broken()]
         su.log_lifecycle("still fine %s", "x")
+
+
+class TestProcessRunning:
+    @staticmethod
+    def _proc(tmp_path, entries):
+        for name, comm in entries.items():
+            d = tmp_path / name
+            d.mkdir()
+            if comm is not None:
+                (d / "comm").write_text(comm, encoding="utf-8")
+        return tmp_path
+
+    def test_a_process_of_that_name_is_found(self, tmp_path):
+        proc = self._proc(tmp_path, {"1": "systemd\n", "123": "owntone\n"})
+        assert su.process_running("owntone", proc=proc) is True
+
+    def test_a_longer_name_is_not_the_same_process(self, tmp_path):
+        proc = self._proc(tmp_path, {"123": "owntone-mini\n"})
+        assert su.process_running("owntone", proc=proc) is False
+
+    def test_no_process_directories_means_not_running(self, tmp_path):
+        assert su.process_running("owntone", proc=tmp_path) is False
+
+    def test_an_entry_that_is_not_a_process_is_skipped(self, tmp_path):
+        proc = self._proc(tmp_path, {"self": "owntone\n", "5": None})
+        assert su.process_running("owntone", proc=proc) is False
+
+    def test_a_missing_root_is_not_running(self, tmp_path):
+        assert su.process_running("owntone", proc=tmp_path / "nothing") is False

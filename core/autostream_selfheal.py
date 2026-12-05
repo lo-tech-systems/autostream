@@ -22,7 +22,8 @@ from autostream_player_service import (
     retry_pending_format_reconcile,
 )
 from autostream_state import Origin
-from autostream_sysutils import run_admin_cmd
+from autostream_state.outputs import get_authority
+from autostream_sysutils import process_running, run_admin_cmd
 
 
 # ── Self-heal status cache ───────────────────────────────────────────────────
@@ -72,9 +73,13 @@ class OwntoneHangWatchdog:
     loop supplies an owntone_reachable_fn so the (cheap but non-zero cost)
     reachability probe is only ever made when the stall threshold has
     already been exceeded, not on every poll.
+
+    A second trigger, maybe_fire_unresponsive, covers a player whose API stops
+    answering while its process lives; both share one rate limit.
     """
 
     STALL_THRESHOLD_SECONDS = 20.0
+    API_UNRESPONSIVE_SECONDS = 20.0
     RESTART_RATE_LIMIT_SECONDS = 600.0  # once per 10 minutes, hard
 
     def __init__(self) -> None:
@@ -113,6 +118,26 @@ class OwntoneHangWatchdog:
             # already handles recovery; this watchdog stands down.
             return False
 
+        self._last_restart_at = now
+        self.restart_count += 1
+        return True
+
+    def maybe_fire_unresponsive(self, *, session_active: bool, unresponsive_for: float,
+                                now: float, owntone_alive_fn) -> bool:
+        """The second trigger: the player's API has answered the output
+        authority's reads with timeouts or 503s for API_UNRESPONSIVE_SECONDS
+        during a session, while the owntone process is alive. A dead or
+        restarting process is the service manager's to bring back, not ours.
+        Shares the rate limit and the count with the FIFO trigger. As with
+        maybe_fire, a True result must be acted on."""
+        if not session_active:
+            return False
+        if unresponsive_for < self.API_UNRESPONSIVE_SECONDS:
+            return False
+        if (now - self._last_restart_at) < self.RESTART_RATE_LIMIT_SECONDS:
+            return False
+        if not owntone_alive_fn():
+            return False
         self._last_restart_at = now
         self.restart_count += 1
         return True
@@ -162,24 +187,40 @@ def _fire_owntone_hang_restart(base_url: str, stalled_seconds: float) -> None:
         "requesting a supervised restart.",
         stalled_seconds,
     )
+    _request_owntone_restart("OwnTone-hang watchdog")
+
+
+def _fire_owntone_unresponsive_restart(unresponsive_for: float) -> None:
+    """The API trigger's restart: the same supervised request as the FIFO one."""
+    logging.warning(
+        "OwnTone API watchdog: the player has not answered for %.0f s while its process is alive; "
+        "requesting a supervised restart.",
+        unresponsive_for,
+    )
+    _request_owntone_restart("OwnTone API watchdog")
+
+
+def _request_owntone_restart(label: str) -> None:
+    """Ask autostream_admin for restart-owntone on the task pool, under the
+    single-flight key, and say who asked in the log lines."""
 
     def _worker() -> None:
         try:
             p = run_admin_cmd(["restart-owntone"], timeout=20.0)
             if p.returncode != 0:
                 logging.error(
-                    "OwnTone-hang watchdog: restart-owntone failed (rc=%s): %s",
-                    p.returncode, (p.stderr or "").strip(),
+                    "%s: restart-owntone failed (rc=%s): %s",
+                    label, p.returncode, (p.stderr or "").strip(),
                 )
             else:
-                logging.warning("OwnTone-hang watchdog: restart-owntone requested.")
+                logging.warning("%s: restart-owntone requested.", label)
         except Exception:
-            logging.exception("OwnTone-hang watchdog: restart-owntone raised")
+            logging.exception("%s: restart-owntone raised", label)
 
     if not runtime._task_pool.submit("owntone-restart", _worker):
         logging.debug(
-            "OwnTone-hang watchdog: restart-owntone already in flight; "
-            "skipping duplicate request."
+            "%s: restart-owntone already in flight; skipping duplicate request.",
+            label,
         )
 
 
@@ -189,8 +230,12 @@ def maybe_run_owntone_hang_watchdog(
     session_active: bool,
     owntone_base_url: str,
     now: float,
+    unresponsive_for: float = 0.0,
 ) -> None:
-    """Poll-loop wiring for OwntoneHangWatchdog: check, and act if it fires."""
+    """Poll-loop wiring for OwntoneHangWatchdog: check, and act if it fires.
+
+    unresponsive_for is how long the output authority's reads have been
+    answered with timeouts or 503s only (0.0 when they are answered)."""
     fifo_status = status.get("fifo") if isinstance(status, dict) else None
 
     def _reachable() -> bool:
@@ -198,7 +243,12 @@ def maybe_run_owntone_hang_watchdog(
             return False
         if not autostream_state.store().snapshot().outputs.connected:
             return False
-        return bool(list_outputs(owntone_base_url, timeout=2).ok)
+        if list_outputs(owntone_base_url, timeout=2).ok:
+            return True
+        # The player is not answering: the authority reads it now, so a spell
+        # is measured from here rather than from its next safety read
+        get_authority().request_read()
+        return False
 
     should_fire = watchdog.maybe_fire(
         session_active=session_active,
@@ -206,11 +256,22 @@ def maybe_run_owntone_hang_watchdog(
         now=now,
         owntone_reachable_fn=_reachable,
     )
+    should_fire_api = False
+    if not should_fire:
+        should_fire_api = watchdog.maybe_fire_unresponsive(
+            session_active=session_active,
+            unresponsive_for=unresponsive_for,
+            now=now,
+            owntone_alive_fn=lambda: process_running("owntone"),
+        )
     _set_owntone_selfheal_state(
         watchdog_armed=isinstance(fifo_status, dict),
         watchdog_restart_count=watchdog.restart_count,
         watchdog_last_restart_at=watchdog._last_restart_at,
     )
+    if should_fire_api:
+        _fire_owntone_unresponsive_restart(unresponsive_for)
+        return
     if not should_fire:
         return
     stalled_seconds = 0.0

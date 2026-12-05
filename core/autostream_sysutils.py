@@ -341,6 +341,25 @@ def run_admin_cmd(
     return run_cmd(cmd, timeout=timeout, log_cmd=log_cmd)
 
 
+def process_running(name: str, proc: "Path | str" = "/proc") -> bool:
+    """Whether a process whose command name is *name* exists, read from the
+    comm files under /proc (readable by any user). A process that exits
+    while the scan runs is skipped."""
+    try:
+        entries = list(Path(proc).iterdir())
+    except OSError:
+        return False
+    for entry in entries:
+        if not entry.name.isdigit():
+            continue
+        try:
+            if (entry / "comm").read_text(encoding="utf-8", errors="replace").strip() == name:
+                return True
+        except OSError:
+            continue
+    return False
+
+
 # ---------------------------------------------------------------------------
 # Startup system diagnostics
 # ---------------------------------------------------------------------------

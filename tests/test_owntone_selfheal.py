@@ -302,6 +302,42 @@ class TestCarryForwardHangWatchdog:
         assert rebuilt._last_restart_at == float("-inf")
 
 
+class TestApiUnresponsiveTrigger:
+    def _fire(self, wd, **kw):
+        args = dict(session_active=True, unresponsive_for=20.0, now=1000.0, owntone_alive_fn=lambda: True)
+        args.update(kw)
+        return wd.maybe_fire_unresponsive(**args)
+
+    def test_below_twenty_seconds_does_not_fire_or_look_for_the_process(self):
+        calls = []
+        wd = _OwntoneHangWatchdog()
+        assert self._fire(wd, unresponsive_for=19.9, owntone_alive_fn=lambda: calls.append(1) or True) is False
+        assert calls == []
+
+    def test_no_session_does_not_fire(self):
+        assert self._fire(_OwntoneHangWatchdog(), session_active=False) is False
+
+    def test_a_missing_process_does_not_fire(self):
+        wd = _OwntoneHangWatchdog()
+        assert self._fire(wd, owntone_alive_fn=lambda: False) is False
+        assert wd.restart_count == 0
+
+    def test_twenty_seconds_with_the_process_alive_fires_and_counts(self):
+        wd = _OwntoneHangWatchdog()
+        assert self._fire(wd) is True
+        assert wd.restart_count == 1
+
+    def test_the_rate_limit_is_shared_with_the_fifo_trigger(self):
+        wd = _OwntoneHangWatchdog()
+        assert wd.maybe_fire(session_active=True, fifo_status={"stalled_seconds": 99.0},
+                             now=940.0, owntone_reachable_fn=lambda: True) is True
+        assert self._fire(wd, now=1000.0) is False
+        wd = _OwntoneHangWatchdog()
+        assert self._fire(wd, now=940.0) is True
+        assert wd.maybe_fire(session_active=True, fifo_status={"stalled_seconds": 99.0},
+                             now=1000.0, owntone_reachable_fn=lambda: True) is False
+
+
 class TestMaybeRunOwntoneHangWatchdogWiring:
     def test_fires_restart_command_via_run_admin_cmd(self):
         FakeStore().outputs([])
@@ -341,6 +377,44 @@ class TestMaybeRunOwntoneHangWatchdogWiring:
         with patch("autostream_selfheal.run_admin_cmd") as mock_admin:
             _maybe_run_owntone_hang_watchdog(wd, status, False, BASE_URL, 1000.0)
         mock_admin.assert_not_called()
+
+    def _run_pool_now(self, mock_submit):
+        def _run_now(key, fn, *args, **kwargs):
+            fn(*args, **kwargs)
+            return True
+        mock_submit.side_effect = _run_now
+
+    def test_an_unresponsive_player_with_its_process_alive_is_restarted(self):
+        FakeStore().outputs([])
+        wd = _OwntoneHangWatchdog()
+        fake_result = MagicMock(returncode=0, stderr="")
+        with patch("autostream_selfheal.process_running", return_value=True), \
+             patch("autostream_selfheal.run_admin_cmd", return_value=fake_result) as mock_admin, \
+             patch.object(runtime._task_pool, "submit") as mock_submit:
+            self._run_pool_now(mock_submit)
+            _maybe_run_owntone_hang_watchdog(wd, {}, True, BASE_URL, 1000.0, unresponsive_for=25.0)
+        mock_admin.assert_called_once_with(["restart-owntone"], timeout=20.0)
+        assert _selfheal_state()["watchdog_restart_count"] == 1
+
+    def test_an_unresponsive_player_whose_process_is_gone_is_left_alone(self):
+        wd = _OwntoneHangWatchdog()
+        with patch("autostream_selfheal.process_running", return_value=False), \
+             patch("autostream_selfheal.run_admin_cmd") as mock_admin:
+            _maybe_run_owntone_hang_watchdog(wd, {}, True, BASE_URL, 1000.0, unresponsive_for=25.0)
+        mock_admin.assert_not_called()
+        assert wd.restart_count == 0
+
+    def test_a_stalled_fifo_whose_probe_fails_asks_the_authority_to_read(self):
+        FakeStore().outputs([])
+        wd = _OwntoneHangWatchdog()
+        status = {"fifo": {"stalled_seconds": wd.STALL_THRESHOLD_SECONDS + 5}}
+        with patch("autostream_selfheal.list_outputs", return_value=SimpleNamespace(ok=False)), \
+             patch("autostream_selfheal.get_authority") as mock_authority, \
+             patch("autostream_selfheal.run_admin_cmd") as mock_admin:
+            _maybe_run_owntone_hang_watchdog(wd, status, True, BASE_URL, 1000.0)
+        mock_authority.return_value.request_read.assert_called_once_with()
+        mock_admin.assert_not_called()
+        assert wd.restart_count == 0
 
 
 # ── Composition: stall -> watchdog -> owntone back with zero outputs -> reconcile ──

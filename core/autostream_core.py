@@ -692,6 +692,7 @@ def run_autostream(config_path: str, start_webui=None, settings=None) -> None:
                     session_source is not None,
                     cfg.owntone.base_url,
                     time.time(),
+                    unresponsive_for=get_authority().unresponsive_for(),
                 )
 
                 # ── Multi-input coordination ──────────────────────────────────
