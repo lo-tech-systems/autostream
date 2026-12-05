@@ -1,6 +1,38 @@
 # Changelog
 
-## Unreleased
+## Version 0.8.0-beta.3 - 2026-11-25
+
+Update every appliance and every dial together, as for 0.8.0-beta.2. The
+update rebuilds owntone-mini (now 1.6.2), which takes a long time on a Pi
+Zero 2 W.
+
+### Highlights
+
+- A speaker that drops out is tried again by the player with one shared,
+  growing wait, and the appliance takes over only when the player gives up.
+- owntone-mini keeps its settings safely, so a power cut can no longer leave
+  a half-written file, and it is restarted if it stops answering.
+- owntone-mini's web API is tighter: no cross-site access unless you ask for
+  it, JSON only, and every refusal says what was wrong.
+- The 2.8 inch dial has round buttons, a keypad for speaker and dial PINs, a
+  settings menu and its own software updates.
+
+### Speakers
+
+- changed: a speaker that drops out while it plays is tried again by the
+  appliance's player itself, 2 and 3 seconds later, and speakers that drop out
+  together are retried together on a growing gap. Only when the player gives up
+  does autostream step in: an Auto-Start speaker is switched on again after 10,
+  then 20, then every 40 seconds, the count starting afresh after 10 seconds of
+  playing, so a poor link is not hammered; any other speaker is switched off
+  with a Could not start notice.
+- new: if the player stops answering for 20 seconds during a session while its
+  process is still running, autostream restarts it (at most once every 10
+  minutes), as it already does when the audio pipe to it is stuck.
+- changed: the player's refusals are read by name from its replies, so the
+  reason shown is the player's own.
+
+### The dial
 
 - changed: on dials with a 2.8 inch screen, the controls are round
   buttons in a familiar mobile style, drawn as light glass over the artwork.
@@ -55,18 +87,13 @@
 - fixed: when a wrong PIN for an Apple TV was reported just before the reply to
   it, the dialog for the new PIN did not say that the last one was not
   accepted.
-- changed: a speaker that drops out while it plays is tried again by the
-  appliance's player itself, 2 and 3 seconds later, and speakers that drop out
-  together are retried together on a growing gap. Only when the player gives up
-  does autostream step in: an Auto-Start speaker is switched on again after 10,
-  then 20, then every 40 seconds, the count starting afresh after 10 seconds of
-  playing, so a poor link is not hammered; any other speaker is switched off
-  with a Could not start notice.
-- new: if the player stops answering for 20 seconds during a session while its
-  process is still running, autostream restarts it (at most once every 10
-  minutes), as it already does when the audio pipe to it is stuck.
-- changed: the player's refusals are read by name from its replies, so the
-  reason shown is the player's own.
+
+### System
+
+- changed: owntone-mini 1.6.2. Its settings now live in
+  `/var/lib/owntone-mini/`; the installer moves an existing settings file
+  there and leaves the old path as a link to it, and a factory reset or an
+  uninstall clears the new directory too.
 
 ## Version 0.8.0-beta.2 - 2026-11-22
 
