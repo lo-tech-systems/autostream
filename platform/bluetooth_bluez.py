@@ -31,6 +31,8 @@ DEVICE_IFACE = "org.bluez.Device1"
 MEDIA_TRANSPORT_IFACE = "org.bluez.MediaTransport1"
 OBJECT_MANAGER_IFACE = "org.freedesktop.DBus.ObjectManager"
 PROPERTIES_IFACE = "org.freedesktop.DBus.Properties"
+AGENT_MANAGER_PATH = "/org/bluez"
+AGENT_MANAGER_IFACE = "org.bluez.AgentManager1"
 
 # Every D-Bus call is bounded (family convention, cf. wifi_nm.NMClient).
 DEFAULT_CALL_TIMEOUT = 10.0      # adapter/property/discovery calls
@@ -319,6 +321,11 @@ def _plain(value):
     return str(value) if not isinstance(value, (str, type(None))) else value
 
 
+def _is_does_not_exist(error: Exception) -> bool:
+    """True when *error* is BlueZ's DoesNotExist: the object is already gone."""
+    return "DoesNotExist" in str(error).replace(" ", "")
+
+
 class BluezClient:
     """All BlueZ D-Bus interaction for the autostream_bluetooth daemon.
 
@@ -525,7 +532,7 @@ class BluezClient:
         *on_success*, not *on_error* -- an absent device is the goal state
         either way."""
         def _on_error(e: Exception) -> None:
-            if "DoesNotExist" in str(e).replace(" ", ""):
+            if _is_does_not_exist(e):
                 on_success()
             else:
                 on_error(e)
@@ -553,7 +560,7 @@ class BluezClient:
             on_result(bool(value))
 
         def _on_error(e: Exception) -> None:
-            if "DoesNotExist" in str(e).replace(" ", ""):
+            if _is_does_not_exist(e):
                 on_result(False)
             else:
                 on_error(e)
@@ -589,7 +596,7 @@ class BluezClient:
                 self._device_path(mac), timeout=self._call_timeout
             )
         except self._dbus.exceptions.DBusException as e:
-            if "DoesNotExist" not in str(e).replace(" ", ""):
+            if not _is_does_not_exist(e):
                 raise
 
     def remove_cached_devices(self, keep_macs) -> int:

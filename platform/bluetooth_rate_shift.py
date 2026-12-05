@@ -35,7 +35,6 @@ import sys
 from typing import Optional, Tuple
 
 CONTROL_NAME = b"PCM Rate Shift 100000"
-NEUTRAL_VALUE = 100000
 
 # snd_ctl_elem_iface_t: CARD 0, HWDEP 1, MIXER 2, PCM 3.
 SND_CTL_ELEM_IFACE_PCM = 3

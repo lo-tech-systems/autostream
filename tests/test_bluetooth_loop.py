@@ -239,3 +239,14 @@ def test_recovery_log_independent_incidents(caplog):
         log.ok(203.0)
     assert len(caplog.records) == 1
     assert "recovered after 1 failure(s) (down for 3s)" in caplog.records[0].getMessage()
+
+
+class TestLogThrottle:
+    def test_the_first_call_is_due_then_once_per_interval(self):
+        t = loop_mod.LogThrottle(30.0)
+        assert [t.due(n) for n in (100.0, 110.0, 129.9, 130.0, 131.0, 160.0)] == [
+            True, False, False, True, False, True]
+
+    def test_each_throttle_keeps_its_own_interval(self):
+        a, b = loop_mod.LogThrottle(30.0), loop_mod.LogThrottle(30.0)
+        assert a.due(0.0) and b.due(5.0) and not a.due(20.0) and not b.due(20.0)

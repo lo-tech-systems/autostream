@@ -970,8 +970,8 @@ class BluetoothService:
             agent_class = agent_mod.build_agent_class(dbus)
             self._agent = agent_class(dbus.SystemBus(), agent_mod.AGENT_PATH, policy)
         agent_manager = dbus.Interface(
-            dbus.SystemBus().get_object("org.bluez", "/org/bluez"),
-            "org.bluez.AgentManager1",
+            dbus.SystemBus().get_object(bluez_mod.BLUEZ_SERVICE, bluez_mod.AGENT_MANAGER_PATH),
+            bluez_mod.AGENT_MANAGER_IFACE,
         )
         try:
             agent_manager.RegisterAgent(agent_mod.AGENT_PATH, agent_mod.AGENT_CAPABILITY,

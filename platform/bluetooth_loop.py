@@ -14,10 +14,14 @@ the loop via ``GLib.idle_add`` and either returns immediately
 ``GLib.idle_add``, imported lazily so this module stays importable without
 PyGObject installed) so tests can supply a fake scheduler and exercise the
 bridge without a real main loop running anywhere.
+
+It also holds the two log helpers the daemon's modules share:
+``RecoveryLog`` and ``LogThrottle``.
 """
 from __future__ import annotations
 
 import logging
+import math
 import threading
 from typing import Any, Callable, Optional
 
@@ -30,10 +34,9 @@ class RecoveryLog:
     """Emits one WARNING when a failing condition clears, so an operator
     reading WARN-level logs sees the recovery, not just the failure stream.
 
-    Shared by the bluetooth daemon's retry loops (BlueZ adapter attach,
-    loopback playback open, ...) -- lives here rather than in each retry
-    site's own module since every bluetooth daemon module already imports
-    this one, and the daemon must not import from core/.
+    Shared by the daemon's retry loops (BlueZ adapter attach, loopback
+    playback open). A copy of ``RecoveryLog`` in core/autostream_runtime.py,
+    kept the same by hand: the daemon must not import from core/.
     """
 
     def __init__(self, subject: str):
@@ -55,6 +58,22 @@ class RecoveryLog:
                 self._subject, self._count, now - self._first_failure_at)
         self._failing = False
         self._count = 0
+
+
+class LogThrottle:
+    """At most one log line per interval: ``due(now)`` is True, and starts
+    a new interval, once *interval_s* has passed since it was last True
+    (so the first call is always True). *now* is the caller's clock."""
+
+    def __init__(self, interval_s: float) -> None:
+        self._interval_s = interval_s
+        self._last = -math.inf
+
+    def due(self, now: float) -> bool:
+        if now - self._last < self._interval_s:
+            return False
+        self._last = now
+        return True
 
 
 class LoopCallTimeout(Exception):

@@ -55,6 +55,8 @@ from array import array
 from dataclasses import dataclass, field
 from typing import Optional
 
+import bluetooth_loop as loop_mod
+
 BYTES_PER_SAMPLE = 2  # S16_LE
 
 # What must still be queued when a stall is declared: the observed ring
@@ -320,11 +322,11 @@ class FeedMachine:
 
         self._capture_opened_at: Optional[float] = None
         self._last_data_at: Optional[float] = None
-        self._last_stall_info = -math.inf
+        self._stall_info_log = loop_mod.LogThrottle(STALL_INFO_THROTTLE_S)
         self._pair_level = logging.INFO
-        self._last_underrun_log = -math.inf
-        self._last_backlog_log = -math.inf
-        self._last_skip_log = -math.inf
+        self._underrun_log = loop_mod.LogThrottle(UNDERRUN_LOG_THROTTLE_S)
+        self._backlog_log = loop_mod.LogThrottle(BACKLOG_LOG_THROTTLE_S)
+        self._skip_log = loop_mod.LogThrottle(BACKLOG_LOG_THROTTLE_S)
         self._meter_start: Optional[float] = None
         self._meter_frames = 0
         self._wake_log: list = []
@@ -463,11 +465,7 @@ class FeedMachine:
         self.stalls += 1
         self.stalled_since = obs.now
         self._meter_start = None
-        if obs.now - self._last_stall_info >= STALL_INFO_THROTTLE_S:
-            self._last_stall_info = obs.now
-            self._pair_level = logging.INFO
-        else:
-            self._pair_level = logging.DEBUG
+        self._pair_level = logging.INFO if self._stall_info_log.due(obs.now) else logging.DEBUG
         plan.log.append((
             self._pair_level,
             "bluetooth pump: capture stalled: no audio for %d ms; %d ms of silence "
@@ -519,8 +517,7 @@ class FeedMachine:
         self.underruns += 1
         plan.servo_action = SERVO_HOLD
         self.fader.arm()
-        if obs.now - self._last_underrun_log >= UNDERRUN_LOG_THROTTLE_S:
-            self._last_underrun_log = obs.now
+        if self._underrun_log.due(obs.now):
             plan.log.append((
                 logging.WARNING,
                 "bluetooth pump: loopback underrun: pump late by more than %d ms; ring "
@@ -642,8 +639,7 @@ class FeedMachine:
         """Discard the oldest audio down to half the cap (``_drop_head``)."""
         self._drop_head(self.pending_frames - self.g.pending_max_frames // 2)
         self.backlog_skips += 1
-        if now - self._last_skip_log >= BACKLOG_LOG_THROTTLE_S:
-            self._last_skip_log = now
+        if self._skip_log.due(now):
             self._wake_log.append((logging.DEBUG,
                                    "bluetooth pump: source backlog over %d s; oldest audio cut "
                                    "(%d since start)", (PENDING_MAX_SECONDS, self.backlog_skips)))
@@ -666,8 +662,7 @@ class FeedMachine:
             self._meter_start = None
         backlog_ms = self.g.ms(self.pending_frames)
         if (self.state == FEED_AUDIO and backlog_ms > BACKLOG_LOG_MS
-                and self._now - self._last_backlog_log >= BACKLOG_LOG_THROTTLE_S):
-            self._last_backlog_log = self._now
+                and self._backlog_log.due(self._now)):
             plan.log.append((logging.DEBUG,
                              "bluetooth pump: source backlog %d ms (latency %d ms); the rate "
                              "servo is trimming it", (backlog_ms, self.g.ms(plan.level))))

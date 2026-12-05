@@ -61,7 +61,6 @@ DEFAULT_PLAYBACK_DEVICE = "hw:CARD=ASBT,DEV=0"
 DEFAULT_RATE = 44100
 DEFAULT_CHANNELS = 2
 DEFAULT_PERIOD_FRAMES = 512
-BYTES_PER_SAMPLE = 2  # S16_LE
 
 # Rate-follow fallback: if opening BlueALSA capture at
 # the rate the transport claims (or the pump's currently-expected rate) fails,
@@ -241,13 +240,13 @@ class LoopbackPump:
         # closes it before the new one is opened.
         self._capture_device: Optional[str] = None
         self._capture_retry_at = 0.0
-        self._last_stall_log = -math.inf
+        self._stall_log = loop_mod.LogThrottle(STALL_LOG_THROTTLE_SECONDS)
         # Pacing for the next playback open after a refused one (see
         # PLAYBACK_PIN_RETRY_SECONDS), and a separate log throttle so the
         # mismatch warning stays visible without spamming. Whether the pump is
         # locked out is _playback_state.
         self._playback_retry_at = 0.0
-        self._last_pin_log = -math.inf
+        self._pin_log = loop_mod.LogThrottle(STALL_LOG_THROTTLE_SECONDS)
         self._pin_recovery_log = loop_mod.RecoveryLog("bluetooth loopback playback open")
 
         self._geometry: Optional[feed_mod.Geometry] = None
@@ -448,10 +447,8 @@ class LoopbackPump:
         return "; ".join(problems) if problems else None
 
     def _log_pin(self, msg: str, *args) -> None:
-        now = self._clock()
-        if now - self._last_pin_log >= STALL_LOG_THROTTLE_SECONDS:
+        if self._pin_log.due(self._clock()):
             logger.warning(msg, *args)
-            self._last_pin_log = now
 
     def _open_playback(self, alsaaudio, log_level: int = logging.INFO):
         """Open, verify, and prefill the loopback playback PCM.
@@ -847,10 +844,8 @@ class LoopbackPump:
     # ---- the wake loop ----
 
     def _log_stall(self, msg: str, *args) -> None:
-        now = self._clock()
-        if now - self._last_stall_log >= STALL_LOG_THROTTLE_SECONDS:
+        if self._stall_log.due(self._clock()):
             logger.warning(msg, *args)
-            self._last_stall_log = now
 
     def _run(self) -> None:
         while not self._stop_event.is_set():

@@ -174,7 +174,9 @@ def consume_nowplaying_republish() -> bool:
 
 class RecoveryLog:
     """Emits one WARNING when a failing condition clears, so an operator
-    reading WARN-level logs sees the recovery, not just the failure stream."""
+    reading WARN-level logs sees the recovery, not just the failure stream.
+    The Bluetooth daemon has a copy in platform/bluetooth_loop.py, which
+    must change with this one."""
 
     def __init__(self, subject: str):
         self._subject = subject
