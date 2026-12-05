@@ -306,6 +306,15 @@ class FeedMachine:
         event = self._classify(obs, level)
         handler = _FEED_TABLE.get((self.state, event)) or _TICK_HANDLERS[self.state]
         plan = Plan(state=self.state, event=event, level=level)
+        if obs.overrun:
+            # The capture ring was overwritten, so the next chunk follows a
+            # hole. The -32 is often the first read of a wake, with nothing
+            # read before it, so it is handled whatever the event; this
+            # wake's data (if any) precedes the hole and is not faded.
+            self.fader.arm()
+            self.capture_overruns += 1
+            plan.log.append((logging.DEBUG, "bluetooth pump: capture overrun (%d since start)",
+                             (self.capture_overruns,)))
         handler(self, obs, plan, ring)
         plan.state = self.state
         plan.sleep_s = self._sleep_for(plan.level)
@@ -384,12 +393,6 @@ class FeedMachine:
 
     def _audio_data(self, obs, plan, ring) -> None:
         self._write_pending(plan)
-        if obs.overrun:
-            # The capture ring was overwritten: the next chunk follows a hole.
-            self.fader.arm()
-            self.capture_overruns += 1
-            plan.log.append((logging.DEBUG, "bluetooth pump: capture overrun (%d since start)",
-                             (self.capture_overruns,)))
         plan.servo_action = SERVO_SAMPLE
 
     def _audio_tick(self, obs, plan, ring) -> None:

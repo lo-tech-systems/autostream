@@ -346,6 +346,13 @@ class TestTransitions:
         plan = m.step(obs(0.31, data=audio(P, 1000)))
         assert frame_values(plan.write)[0] == 0
 
+    def test_an_overrun_on_a_wake_without_data_still_fades_the_next_chunk(self):
+        m = in_audio(value=1000)
+        plan = step(m, obs(0.3, overrun=True))
+        assert plan.event == fm.EV_TICK and m.capture_overruns == 1
+        plan = m.step(obs(0.31, data=audio(P, 1000)))
+        assert frame_values(plan.write)[0] == 0
+
 
 class TestPendingCap:
     def test_a_backlog_past_the_cap_is_cut_to_half_with_a_faded_join(self):

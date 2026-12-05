@@ -15,18 +15,17 @@ writes (e.g. closing DEV=0 between transports) would stall the monitor's
 ``snd_pcm_readi`` instead of reading clean silence. The zero-fill path must
 therefore never close the playback handle.
 
-The playback ring is pre-filled with zero periods on every (re)open as a
-jitter cushion for bursty A2DP delivery. The number of periods is derived
-from a configurable buffer size in milliseconds (``buffer_ms``,
-``set_buffer_ms()``), rounded *up* to whole ALSA periods at the rate the
-playback PCM is being opened at: ``ceil(buffer_ms * rate / 1000 /
-period_frames)``. The ALSA ring itself is requested a few periods larger
-than the prefill so writes have somewhere to land; if the device negotiates
-a smaller ring than requested, the prefill is clamped to what actually fits
-and the effective value is logged (never surfaced to callers — the caller
-only ever sees the ``buffer_ms`` it configured). A ``set_buffer_ms()`` call
-takes effect on the next (re)open (rate change, recovery, or startup) —
-never by force-reopening a stream already in progress.
+Both handles are nonblocking and the pump never waits on either: each wake
+is one sleep, a drain of the capture, one look at the playback ring and one
+write, planned by the feed machine (``bluetooth_feed.py``). The machine
+holds the ring at a target level derived from a configurable buffer in
+milliseconds (``buffer_ms``, ``set_buffer_ms()``), which is both the delay
+the Bluetooth input adds and how late the source may run before a gap. The
+ALSA ring is requested a few periods larger than the target so writes have
+somewhere to land; if the device negotiates a smaller ring, the target is
+clamped to what fits and the effective value is logged (never surfaced to
+callers). A ``set_buffer_ms()`` call takes effect on the next (re)open (a
+rate change or startup), never by force-reopening a stream in progress.
 
 ``python3-alsaaudio`` is imported lazily (inside ``start()``, not at module
 import time) because dev machines and the WSL test runner do not have it
@@ -40,6 +39,7 @@ import threading
 import time
 from typing import Callable, Optional
 
+import bluetooth_feed as feed_mod
 import bluetooth_loop as loop_mod
 
 logger = logging.getLogger(__name__)
@@ -56,20 +56,28 @@ BYTES_PER_SAMPLE = 2  # S16_LE
 # by far the common A2DP case; 48 kHz is the other one BlueZ negotiates).
 CAPTURE_RATE_FALLBACKS = (44100, 48000)
 
-# Throttle for the "capture stalled/failed to open" warning so a persistently
+# Throttle for the capture open/read failure warnings so a persistently
 # absent/misbehaving transport does not spam the log every ~12ms period.
 STALL_LOG_THROTTLE_SECONDS = 30.0
 
-# Configurable audio buffer: nominal milliseconds, rounded up to whole
-# periods at apply time (see module docstring / compute_prefill_periods()).
+# Configurable audio buffer: nominal milliseconds, the level the feed holds
+# (see module docstring / bluetooth_feed.Geometry).
 DEFAULT_BUFFER_MS = 200
 MIN_BUFFER_MS = 100
 MAX_BUFFER_MS = 500
 
-# The ALSA ring is requested this many periods larger than the computed
-# prefill, so writes past the prefill have headroom before catching the
-# read/write pointer.
-PLAYBACK_RING_HEADROOM_PERIODS = 4
+# The ALSA ring is requested this many periods larger than the target, so
+# the pump writes ahead of the cable's clock.
+PLAYBACK_HEADROOM_PERIODS = feed_mod.PLAYBACK_HEADROOM_PERIODS
+
+# The BlueALSA capture ring. Every wake drains it, so it only has to cover
+# the pump's own wake interval; 16 periods is cheap insurance against the
+# pump thread being held up (a long GIL hold or a GC pause).
+CAPTURE_RING_PERIODS = 16
+
+# Pace of capture open retries: each open is a D-Bus exchange with
+# bluealsad, so a missing transport is not asked for every period.
+CAPTURE_REOPEN_PACE_S = 0.5
 
 # Retry pacing for a loopback playback open refused over a parameter
 # mismatch (see _open_playback): the shared snd-aloop cable takes its
@@ -79,17 +87,17 @@ PLAYBACK_RING_HEADROOM_PERIODS = 4
 # the pump responsive to the cable freeing up without busy-spinning.
 PLAYBACK_PIN_RETRY_SECONDS = 2.0
 
-# Pacing of loopback reopens after write failures in quick succession, as
-# happens while nothing reads the loopback yet: the first reopen after a
-# clean run is immediate (a real underrun is a few milliseconds of silence),
-# then each further failure waits the next of these before reopening. A run
-# of writes longer than the last step without a failure starts over.
-RECOVERY_BACKOFF_SECONDS = (1.0, 2.0, 4.0, 8.0)
-
 # ALSA rate negotiation can report a timer-derived neighbour of the real
 # rate (e.g. 47999 for a 48000 cable); treat rates within this distance as
 # equal when verifying granted parameters.
 RATE_MATCH_TOLERANCE_HZ = 2
+
+# pyalsaaudio's PCM state for an underrun; exported by the module as
+# PCM_STATE_XRUN.
+PCM_STATE_XRUN = 4
+
+# What the feed needs from pyalsaaudio (all present in 0.10.0).
+REQUIRED_PCM_METHODS = ("state", "htimestamp", "info")
 
 
 def compute_prefill_periods(buffer_ms: int, rate: int, period_frames: int) -> int:
@@ -98,7 +106,8 @@ def compute_prefill_periods(buffer_ms: int, rate: int, period_frames: int) -> in
     Pure function shared by the pump and its tests so the rounding rule
     lives in exactly one place: ``ceil(buffer_ms * rate / 1000 /
     period_frames)`` (e.g. 200 ms @ 44100 Hz / 512-frame periods -> 18
-    periods; 200 ms @ 48000 Hz -> 19 periods).
+    periods; 200 ms @ 48000 Hz -> 19 periods). The playback ring is
+    requested this many periods plus the headroom.
     """
     return math.ceil(buffer_ms * rate / 1000 / period_frames)
 
@@ -115,6 +124,15 @@ def _import_alsaaudio():
     return alsaaudio
 
 
+def missing_alsaaudio_features(alsaaudio) -> list:
+    """The pyalsaaudio features the feed needs that *alsaaudio* lacks."""
+    missing = [] if hasattr(alsaaudio, "PCM_NONBLOCK") else ["PCM_NONBLOCK"]
+    pcm_class = getattr(alsaaudio, "PCM", None)
+    missing += [f"PCM.{name}()" for name in REQUIRED_PCM_METHODS
+                if not hasattr(pcm_class, name)]
+    return missing
+
+
 def bluealsa_capture_device(mac: str) -> str:
     """The BlueALSA capture PCM name for a connected A2DP source."""
     return f"bluealsa:DEV={mac},PROFILE=a2dp"
@@ -126,7 +144,9 @@ class LoopbackPump:
     ``set_active_source()`` is called by the ``AudioSourceMachine`` below as
     transports come and go and devices are adopted — the pump never polls
     for transport state. ``alsaaudio_module`` is injectable for tests; production
-    code imports the real python3-alsaaudio lazily in ``start()``.
+    code imports the real python3-alsaaudio lazily in ``start()``. ``clock``
+    and ``sleep`` are injectable so tests can run the wake loop on
+    simulated time.
     """
 
     def __init__(
@@ -137,6 +157,8 @@ class LoopbackPump:
         period_frames: int = DEFAULT_PERIOD_FRAMES,
         buffer_ms: int = DEFAULT_BUFFER_MS,
         alsaaudio_module=None,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self._playback_device = playback_device
         self._rate = rate
@@ -144,6 +166,8 @@ class LoopbackPump:
         self._period_frames = period_frames
         self._buffer_ms = buffer_ms
         self._alsaaudio = alsaaudio_module  # resolved (real or fake) at start()
+        self._clock = clock
+        self._sleep = sleep
 
         self._lock = threading.Lock()
         self._active_capture_device: Optional[str] = None
@@ -157,27 +181,32 @@ class LoopbackPump:
         self._stop_event = threading.Event()
         self._playback_pcm = None
         self._capture_pcm = None
-        self._last_stall_log = 0.0
+        # The device the open capture handle reads, so a change of source
+        # closes it before the new one is opened.
+        self._capture_device: Optional[str] = None
+        self._capture_retry_at = 0.0
+        self._last_stall_log = -math.inf
         # Parameter-mismatch retry state: monotonic time before which
-        # _write_playback() must not attempt another open after a refused
-        # one (see PLAYBACK_PIN_RETRY_SECONDS), and a separate log throttle
-        # so the mismatch warning stays visible without spamming.
+        # another playback open must not be attempted after a refused one
+        # (see PLAYBACK_PIN_RETRY_SECONDS), and a separate log throttle so
+        # the mismatch warning stays visible without spamming.
         self._playback_retry_at = 0.0
-        self._last_pin_log = 0.0
+        self._last_pin_log = -math.inf
         self._pin_recovery_log = loop_mod.RecoveryLog("bluetooth loopback playback open")
-        # Write-failure reopen pacing (RECOVERY_BACKOFF_SECONDS): kept apart
-        # from the parameter-mismatch retry so a paced reopen never reads as
-        # a lockout to the coordinator.
-        self._recovery_step = 0
-        self._last_recovery_at: Optional[float] = None
-        self._recovery_retry_at = 0.0
+
+        self._geometry: Optional[feed_mod.Geometry] = None
+        self._feed: Optional[feed_mod.FeedMachine] = None
+        self._next_sleep = period_frames / float(rate or DEFAULT_RATE)
+        self._pump_error: Optional[str] = None
+        self._status: dict = {}
+        self._publish()
 
     # ---- control surface (called from bluetooth_service on bluez callbacks) ----
 
     def set_active_source(self, capture_device: Optional[str], rate: Optional[int] = None) -> None:
         """Set (or, with None, clear) the BlueALSA capture device to copy from.
 
-        None reverts the pump to zero-fill on the next iteration; the current
+        None reverts the pump to zero-fill on the next wake; the current
         capture handle (if any) is closed by the pump thread itself, never
         here, so this call never blocks on ALSA I/O.
         """
@@ -237,14 +266,34 @@ class LoopbackPump:
         with self._lock:
             return self._active_capture_device is not None
 
+    def status(self) -> dict:
+        """The snapshot the pump thread published at the end of its last
+        wake (thread-safe; a reference, never mutated after publishing)."""
+        with self._lock:
+            return self._status
+
     # ---- lifecycle ----
 
     def start(self) -> None:
+        """Open the loopback and start the pump thread. A pyalsaaudio
+        without what the feed needs leaves the pump stopped with
+        ``pump_error`` set, so the daemon keeps pairing and its socket
+        alive without audio rather than crash-looping."""
         if self._thread is not None:
             raise RuntimeError("LoopbackPump.start() called twice")
         alsaaudio = self._alsaaudio or _import_alsaaudio()
         self._alsaaudio = alsaaudio
-        self._playback_pcm = self._open_playback(alsaaudio)
+        missing = missing_alsaaudio_features(alsaaudio)
+        if missing:
+            self._pump_error = "python3-alsaaudio {} lacks {}".format(
+                getattr(alsaaudio, "__version__", "(unknown version)"), ", ".join(missing))
+            logger.error("bluetooth pump: %s; Bluetooth audio is unavailable", self._pump_error)
+            self._publish()
+            return
+        playback = self._open_playback(alsaaudio)
+        with self._lock:
+            self._playback_pcm = playback
+        self._publish()
         self._stop_event.clear()
         self._thread = threading.Thread(target=self._run, name="bt-pump", daemon=True)
         self._thread.start()
@@ -260,33 +309,14 @@ class LoopbackPump:
                 self._playback_pcm.close()
             except Exception:
                 pass
-            self._playback_pcm = None
+            with self._lock:
+                self._playback_pcm = None
 
-    # ---- internals ----
-
-    def _query_negotiated_periods(self, pcm) -> Optional[int]:
-        """Best-effort read of the periods ALSA actually granted for *pcm*,
-        via pyalsaaudio's ``PCM.info()`` where available. Returns ``None``
-        when undeterminable (older pyalsaaudio without ``info()``, or an
-        unexpected return shape) — callers then assume the requested count
-        was honoured rather than guessing at a clamp."""
-        try:
-            info = pcm.info()
-        except AttributeError:
-            return None
-        except Exception:
-            return None
-        if not isinstance(info, dict):
-            return None
-        periods = info.get("periods")
-        if isinstance(periods, int) and not isinstance(periods, bool) and periods > 0:
-            return periods
-        return None
+    # ---- opening the loopback ----
 
     def _verify_playback_params(self, pcm, granted_rate, granted_format, alsaaudio):
         """Compare what the device actually granted against what was
-        requested. Ground truth is ``pcm.info()`` where available (same
-        graceful-degradation contract as _query_negotiated_periods()); the
+        requested. Ground truth is ``pcm.info()`` where available; the
         ``setrate()``/``setformat()`` return values are the fallback for
         pyalsaaudio builds whose ``info()`` lacks rate/format fields. When
         neither source can prove a mismatch, the open is trusted.
@@ -329,7 +359,7 @@ class LoopbackPump:
         return "; ".join(problems) if problems else None
 
     def _log_pin(self, msg: str, *args) -> None:
-        now = time.monotonic()
+        now = self._clock()
         if now - self._last_pin_log >= STALL_LOG_THROTTLE_SECONDS:
             logger.warning(msg, *args)
             self._last_pin_log = now
@@ -341,7 +371,7 @@ class LoopbackPump:
         requested rate/format (the shared cable is currently pinned by its
         other end at incompatible parameters). None means "do not write":
         the caller-visible pump state is 'not holding the loopback', and
-        _write_playback() retries on PLAYBACK_PIN_RETRY_SECONDS pacing until
+        the wake loop retries on PLAYBACK_PIN_RETRY_SECONDS pacing until
         the cable frees up. This is the one deliberate exception to the
         never-close-DEV=0 rule -- writing through a mismatched open would
         deliver noise to the capture side, which is strictly worse than the
@@ -349,11 +379,11 @@ class LoopbackPump:
         """
         with self._lock:
             buffer_ms = self._buffer_ms
-        prefill_periods = compute_prefill_periods(buffer_ms, self._rate, self._period_frames)
-        requested_periods = prefill_periods + PLAYBACK_RING_HEADROOM_PERIODS
+        requested_periods = (compute_prefill_periods(buffer_ms, self._rate, self._period_frames)
+                             + PLAYBACK_HEADROOM_PERIODS)
 
         pcm = alsaaudio.PCM(
-            alsaaudio.PCM_PLAYBACK, alsaaudio.PCM_NORMAL,
+            alsaaudio.PCM_PLAYBACK, alsaaudio.PCM_NONBLOCK,
             device=self._playback_device, periods=requested_periods,
         )
         try:
@@ -369,7 +399,7 @@ class LoopbackPump:
             mismatch = f"parameter negotiation failed ({e})"
 
         if mismatch:
-            self._pin_recovery_log.fail(time.monotonic())
+            self._pin_recovery_log.fail(self._clock())
             self._log_pin(
                 "bluetooth pump: loopback playback open refused -- %s on '%s'; "
                 "the loopback is held at incompatible parameters by its other "
@@ -380,112 +410,88 @@ class LoopbackPump:
                 pcm.close()
             except Exception:
                 pass
-            self._playback_retry_at = time.monotonic() + PLAYBACK_PIN_RETRY_SECONDS
+            self._playback_retry_at = self._clock() + PLAYBACK_PIN_RETRY_SECONDS
             return None
 
-        self._pin_recovery_log.ok(time.monotonic())
+        self._pin_recovery_log.ok(self._clock())
 
-        # If the device negotiated a smaller ring than requested, clamp the
-        # prefill to what actually fits rather than write into the read
-        # pointer. Never surfaced beyond this log line — callers only see the
-        # nominal buffer_ms they configured.
-        negotiated = self._query_negotiated_periods(pcm)
-        effective_prefill = prefill_periods
-        if negotiated is not None and negotiated < prefill_periods:
-            effective_prefill = negotiated
+        try:
+            info = pcm.info()
+        except Exception:
+            info = {}
+        geometry = feed_mod.Geometry.from_open(
+            info, buffer_ms, self._rate, self._period_frames, self._channels)
+        # A smaller ring than requested clamps the target to what fits. Never
+        # surfaced beyond this log line: callers only see the buffer_ms they
+        # configured.
         logger.log(
             log_level,
-            "bluetooth pump: loopback playback opened at %d Hz (buffer_ms=%d -> "
-            "prefill=%d periods, requested ring=%d periods%s)",
-            self._rate, buffer_ms, effective_prefill, requested_periods,
-            "" if negotiated is None else f", negotiated ring={negotiated} periods",
+            "bluetooth pump: loopback playback opened at %d Hz (buffer_ms=%d -> target %d "
+            "frames%s, ring %d frames)",
+            self._rate, buffer_ms, geometry.target_frames,
+            " (clamped to the negotiated ring)" if geometry.target_clamped else "",
+            geometry.ring_frames,
         )
 
-        # Pre-fill the playback ring so Bluetooth delivery jitter has a
-        # cushion to eat into.  Without this the write cadence exactly
-        # matches the capture cadence, the ring drains to empty on the first
-        # late A2DP packet, and the next write raises EPIPE ("Broken pipe
-        # [hw:CARD=ASBT,DEV=0]").
-        zero = self._zero_period()
-        for _ in range(effective_prefill):
-            try:
-                pcm.write(zero)
-            except Exception:
-                break
+        # Prefill the ring to the target in one nonblocking write: in
+        # PREPARED the whole ring is free, and the monitor's capture clock
+        # runs from the first moment.
+        try:
+            pcm.write(bytes(geometry.target_frames * geometry.frame_bytes))
+        except Exception as e:
+            logger.debug("bluetooth pump: loopback prefill failed: %s", e)
+        self._install_geometry(geometry)
         return pcm
 
-    def _recover_playback(self, error: Exception) -> None:
-        """Reopen the playback PCM after an unrecoverable write error
-        (typically an EPIPE underrun).  The brief close/reopen stalls the
-        loopback capture clock for a few ms — unavoidable, and far better
-        than the pump thread dying.  The reopen may itself be refused on a
-        parameter mismatch (None), in which case the pump drops into the
-        paused/retrying state instead of holding a handle it must not
-        write to.
+    def _install_geometry(self, geometry: feed_mod.Geometry) -> None:
+        self._geometry = geometry
+        if self._feed is None:
+            self._feed = feed_mod.FeedMachine(geometry)
+        else:
+            self._feed.retarget(geometry)
 
-        Failures in quick succession are paced by RECOVERY_BACKOFF_SECONDS
-        and logged at debug: with nothing reading the loopback the writes
-        fail every second or two, which is expected rather than news."""
+    def _retry_playback(self) -> None:
+        """While no verified playback handle exists (open refused over a
+        parameter mismatch), retry no more often than
+        PLAYBACK_PIN_RETRY_SECONDS; the wake's sleep keeps real-time pace."""
+        if self._clock() < self._playback_retry_at:
+            return
+        playback = self._open_playback(self._alsaaudio)
+        with self._lock:
+            self._playback_pcm = playback
+
+    def _maybe_reopen_playback(self, rate: int) -> None:
+        """Reopen the loopback playback PCM at *rate* if it differs from the
+        rate it is currently open at (rate follow).
+
+        A brief close/reopen exactly at transport-start, while the pump is
+        about to resume writing (now at the new rate), is acceptable and
+        unavoidable: ALSA PCMs cannot change sample rate without being
+        reopened. The feed waits for audio again on the new geometry.
+        """
+        if rate == self._playback_rate:
+            return
+        logger.info(
+            "bluetooth pump: reopening loopback playback at %d Hz (was %d Hz)",
+            rate, self._playback_rate,
+        )
         try:
-            if self._playback_pcm is not None:
-                self._playback_pcm.close()
+            self._playback_pcm.close()
         except Exception:
             pass
-        now = time.monotonic()
-        if (self._last_recovery_at is None
-                or now - self._last_recovery_at > RECOVERY_BACKOFF_SECONDS[-1]):
-            self._recovery_step = 0
-        self._last_recovery_at = now
-        step = self._recovery_step
-        self._recovery_step += 1
-        if step == 0:
-            logger.debug("bluetooth pump: loopback playback write failed (%s); reopening", error)
-            self._playback_pcm = self._open_playback(self._alsaaudio, logging.DEBUG)
-            return
-        wait = RECOVERY_BACKOFF_SECONDS[min(step, len(RECOVERY_BACKOFF_SECONDS)) - 1]
-        logger.debug(
-            "bluetooth pump: loopback playback write failed (%s); reopening in %.0fs",
-            error, wait,
-        )
-        self._playback_pcm = None
-        self._recovery_retry_at = now + wait
+        self._rate = rate
+        playback = self._open_playback(self._alsaaudio)
+        with self._lock:
+            self._playback_pcm = playback
+            if playback is not None:
+                self._playback_rate = rate
 
-    def _write_playback(self, data: bytes) -> None:
-        """Write to the loopback, recovering (reopen + prefill) on ALSA
-        errors such as underrun EPIPE instead of letting the exception kill
-        the pump thread.
-
-        While no verified playback handle exists (open refused over a
-        parameter mismatch), this drops the period instead: a retry open is
-        attempted no more often than PLAYBACK_PIN_RETRY_SECONDS, and the
-        drop sleeps for roughly one period so the surrounding loop keeps
-        real-time pace without busy-spinning."""
-        if self._playback_pcm is None:
-            if time.monotonic() >= max(self._playback_retry_at, self._recovery_retry_at):
-                if self._recovery_retry_at:
-                    # A paced reopen: the clean run is counted from here.
-                    self._last_recovery_at = time.monotonic()
-                    self._playback_pcm = self._open_playback(self._alsaaudio, logging.DEBUG)
-                else:
-                    self._playback_pcm = self._open_playback(self._alsaaudio)
-                self._recovery_retry_at = 0.0
-            if self._playback_pcm is None:
-                time.sleep(self._period_frames / float(self._rate or DEFAULT_RATE))
-                return
-        try:
-            self._playback_pcm.write(data)
-        except Exception as e:
-            self._recover_playback(e)
-            if self._playback_pcm is None:
-                return
-            try:
-                self._playback_pcm.write(data)
-            except Exception:
-                pass
+    # ---- the capture ----
 
     def _open_capture(self, alsaaudio, device: str, rate: int):
         pcm = alsaaudio.PCM(
-            alsaaudio.PCM_CAPTURE, alsaaudio.PCM_NORMAL, device=device
+            alsaaudio.PCM_CAPTURE, alsaaudio.PCM_NONBLOCK, device=device,
+            periods=CAPTURE_RING_PERIODS,
         )
         pcm.setchannels(self._channels)
         pcm.setrate(rate)
@@ -515,31 +521,26 @@ class LoopbackPump:
         assert last_exc is not None
         raise last_exc
 
-    def _maybe_reopen_playback(self, rate: int) -> None:
-        """Reopen the loopback playback PCM at *rate* if it differs from the
-        rate it is currently open at (rate follow).
-
-        The "never close DEV=0" rule (module docstring) only matters while
-        capture is absent — the loopback capture side's clock stalls without
-        a writer. A brief close/reopen exactly at transport-start, while we
-        are about to immediately resume writing (now at the new rate), is
-        acceptable and unavoidable: ALSA PCMs cannot change sample rate
-        without being reopened.
-        """
-        if rate == self._playback_rate:
+    def _maybe_open_capture(self, device: str, rate: int, now: float) -> None:
+        if now < self._capture_retry_at:
             return
-        logger.info(
-            "bluetooth pump: reopening loopback playback at %d Hz (was %d Hz)",
-            rate, self._playback_rate,
-        )
         try:
-            self._playback_pcm.close()
+            pcm, opened_rate = self._open_capture_with_fallback(self._alsaaudio, device, rate)
+        except Exception as e:
+            self._log_stall("Failed to open BlueALSA capture %s: %s", device, e)
+            self._capture_retry_at = now + CAPTURE_REOPEN_PACE_S
+            return
+        with self._lock:
+            self._capture_pcm = pcm
+        self._capture_device = device
+        logger.info("bluetooth pump: capture opened device=%s rate=%d", device, opened_rate)
+        try:
+            info = pcm.info()
+            logger.debug("bluetooth pump: capture ring %s frames (%s periods)",
+                         info.get("buffer_size"), info.get("periods"))
         except Exception:
             pass
-        self._rate = rate
-        self._playback_pcm = self._open_playback(self._alsaaudio)
-        if self._playback_pcm is not None:
-            self._playback_rate = rate
+        self._maybe_reopen_playback(opened_rate)
 
     def _close_capture(self) -> None:
         if self._capture_pcm is not None:
@@ -547,13 +548,63 @@ class LoopbackPump:
                 self._capture_pcm.close()
             except Exception:
                 pass
-            self._capture_pcm = None
+            with self._lock:
+                self._capture_pcm = None
+        self._capture_device = None
 
-    def _zero_period(self) -> bytes:
-        return b"\x00" * (self._period_frames * self._channels * BYTES_PER_SAMPLE)
+    def _read_capture(self, device: Optional[str]):
+        """Drain the capture: up to a ring's worth of nonblocking reads,
+        stopping when it is empty. Returns (data, overrun, error)."""
+        pcm = self._capture_pcm
+        if pcm is None:
+            return b"", False, None
+        chunks = []
+        overrun = False
+        error = None
+        for _ in range(CAPTURE_RING_PERIODS + 1):
+            try:
+                length, data = pcm.read()
+            except Exception as e:
+                self._log_stall("BlueALSA capture read failed on %s: %s", device, e)
+                error = str(e) or type(e).__name__
+                break
+            if length < 0:
+                # -EPIPE: the capture ring overran; reading on continues.
+                overrun = True
+                break
+            if length == 0 or not data:
+                break
+            chunks.append(data)
+        return b"".join(chunks), overrun, error
+
+    # ---- the playback ring ----
+
+    def _observe_ring(self):
+        """(ring level in frames or None, xrun). In XRUN the avail figure
+        is garbage and the next write empties the ring anyway."""
+        pcm = self._playback_pcm
+        try:
+            if pcm.state() == getattr(self._alsaaudio, "PCM_STATE_XRUN", PCM_STATE_XRUN):
+                return None, True
+            avail = pcm.htimestamp()[2]
+        except Exception:
+            return None, False
+        size = self._geometry.ring_frames
+        return max(0, min(size, size - int(avail))), False
+
+    def _write_playback(self, data: bytes) -> int:
+        """One nonblocking write; returns the frames the ring accepted."""
+        try:
+            n = self._playback_pcm.write(data)
+        except Exception as e:
+            self._log_stall("bluetooth pump: loopback playback write failed: %s", e)
+            return 0
+        return n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else 0
+
+    # ---- the wake loop ----
 
     def _log_stall(self, msg: str, *args) -> None:
-        now = time.monotonic()
+        now = self._clock()
         if now - self._last_stall_log >= STALL_LOG_THROTTLE_SECONDS:
             logger.warning(msg, *args)
             self._last_stall_log = now
@@ -567,56 +618,76 @@ class LoopbackPump:
                 # loopback capture clock for the monitor. Log (throttled),
                 # back off briefly, carry on.
                 self._log_stall("pump step failed: %s", e)
-                time.sleep(0.05)
+                self._sleep(0.05)
 
     def _step(self) -> None:
-        """One pump iteration: exposed separately from ``_run`` so tests can
-        drive it deterministically (one call == one period) without a real
-        background thread or a real blocking ALSA device.
+        """One wake: sleep, drain the capture, look at the ring, ask the
+        feed machine, carry out its plan, publish the status. Exposed
+        separately from ``_run`` so tests can drive it deterministically
+        (one call == one wake) without a real background thread.
         """
+        self._sleep(self._next_sleep)
+        self._next_sleep = self._period_frames / float(self._rate or DEFAULT_RATE)
+        if self._playback_pcm is None:
+            self._retry_playback()
+            self._publish()
+            return
+
         with self._lock:
             wanted_device = self._active_capture_device
             wanted_rate = self._capture_rate
+        # An open capture on another device than the one wanted reads as
+        # the source clearing, so the feed closes it before opening the new.
+        capture_open = self._capture_pcm is not None
+        source_wanted = wanted_device is not None and (
+            not capture_open or self._capture_device == wanted_device)
 
-        if wanted_device is None:
-            # No transport: zero-fill. Never close the playback handle — the
-            # loopback capture side's clock depends on it staying open.
+        data, overrun, error = self._read_capture(self._capture_device)
+        ring_level, xrun = self._observe_ring()
+        now = self._clock()
+        plan = self._feed.step(feed_mod.Observation(
+            now=now, source_wanted=source_wanted, capture_open=capture_open,
+            ring_level=ring_level, xrun=xrun, data=data, overrun=overrun,
+            capture_error=error,
+        ))
+        for level, msg, args in plan.log:
+            logger.log(level, msg, *args)
+
+        if plan.write:
+            self._feed.written(self._write_playback(plan.write), plan.write_is_pending)
+        if plan.close_capture:
             self._close_capture()
-            self._write_playback(self._zero_period())
-            return
+            if error is not None:
+                self._capture_retry_at = now + CAPTURE_REOPEN_PACE_S
+        if plan.open_capture and source_wanted and self._capture_pcm is None:
+            self._maybe_open_capture(wanted_device, wanted_rate, now)
+        self._next_sleep = plan.sleep_s
+        self._publish()
 
-        if self._capture_pcm is None:
-            try:
-                self._capture_pcm, opened_rate = self._open_capture_with_fallback(
-                    self._alsaaudio, wanted_device, wanted_rate
-                )
-            except Exception as e:
-                self._log_stall("Failed to open BlueALSA capture %s: %s", wanted_device, e)
-                self._write_playback(self._zero_period())
-                return
-            logger.info(
-                "bluetooth pump: capture opened device=%s rate=%d", wanted_device, opened_rate,
-            )
-            self._maybe_reopen_playback(opened_rate)
+    # ---- status ----
 
-        try:
-            length, data = self._capture_pcm.read()
-        except Exception as e:
-            self._log_stall("BlueALSA capture read failed on %s: %s", wanted_device, e)
-            self._close_capture()
-            self._write_playback(self._zero_period())
-            return
+    def _publish(self) -> None:
+        if self._feed is not None:
+            snapshot = self._feed.status()
+        else:
+            snapshot = {
+                "feed": feed_mod.FEED_IDLE, "level_ms": None,
+                "target_ms": self._buffer_ms, "backlog_ms": 0, "stalls": 0,
+                "underruns": 0, "open_xruns": 0, "capture_overruns": 0,
+                "backlog_skips": 0, "stalled_for_ms": None,
+            }
+        if self._playback_pcm is None:
+            snapshot["level_ms"] = None
+        snapshot.update(self._servo_status())
+        snapshot["pump_error"] = self._pump_error
+        with self._lock:
+            self._status = snapshot
 
-        if length <= 0 or not data:
-            # Stall/EOF (device dropped mid-stream): revert to zeros without
-            # closing DEV=0 (see module docstring); drop the capture handle so the next
-            # iteration retries opening it if the source is still "active".
-            self._log_stall("BlueALSA capture stalled/EOF on %s (len=%s)", wanted_device, length)
-            self._close_capture()
-            self._write_playback(self._zero_period())
-            return
-
-        self._write_playback(data)
+    def _servo_status(self) -> dict:
+        return {
+            "servo": "unavailable", "servo_ppm": 0.0, "source_ppm": None,
+            "rate_shift": None, "servo_disabled_reason": None,
+        }
 
 
 # ---------------------------------------------------------------------------

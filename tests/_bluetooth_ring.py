@@ -86,7 +86,35 @@ class FakeRateShift:
         self.closed = True
 
 
-class FakePlaybackPcm:
+class _PcmParams:
+    """pyalsaaudio's parameter setters, recorded. ``granted_rate`` and
+    ``granted_format_name`` stand for a device that grants something other
+    than what was asked (a loopback cable pinned by its other end)."""
+
+    granted_rate: Optional[int] = None
+    granted_format_name: Optional[str] = None
+    channels_set = None
+    rate_set = None
+    format_set = None
+    periodsize_set = None
+
+    def setchannels(self, n):
+        self.channels_set = n
+
+    def setrate(self, r):
+        self.rate_set = r
+        if hasattr(self, "rate") and self.granted_rate is None:
+            self.rate = r
+        return self.granted_rate
+
+    def setformat(self, f):
+        self.format_set = f
+
+    def setperiodsize(self, p):
+        self.periodsize_set = p
+
+
+class FakePlaybackPcm(_PcmParams):
     """The loopback playback end. ``record`` keeps every accepted byte
     (short tests); long simulations count frames only."""
 
@@ -150,7 +178,8 @@ class FakePlaybackPcm:
 
     def info(self) -> dict:
         return {"buffer_size": self.buffer_size, "period_size": self.periodsize,
-                "periods": self.periods, "rate": self.rate, "format_name": "S16_LE"}
+                "periods": self.periods, "rate": self.granted_rate or self.rate,
+                "format_name": self.granted_format_name or "S16_LE"}
 
     @property
     def fill(self) -> int:
@@ -180,7 +209,7 @@ class FakePlaybackPcm:
         self.closed = True
 
 
-class FakeCapturePcm:
+class FakeCapturePcm(_PcmParams):
     """The BlueALSA capture. ``source`` yields ``(at_s, frames)``
     deliveries in time order; each arrives in a ring of ``periods *
     periodsize`` frames. A delivery that does not fit overruns: the next
@@ -259,6 +288,73 @@ class FakeCapturePcm:
 
     def close(self) -> None:
         self.closed = True
+
+
+class FakeAlsa:
+    """A fake pyalsaaudio module over the simulated ring and capture.
+    ``sources[device]`` is the capture's deliveries, or a callable taking
+    the open time and returning them; every handle opened is kept in
+    ``opened``."""
+
+    PCM_PLAYBACK = "playback"
+    PCM_CAPTURE = "capture"
+    PCM_NORMAL = 0
+    PCM_NONBLOCK = 1
+    PCM_FORMAT_S16_LE = "s16le"
+    PCM_STATE_XRUN = PCM_STATE_XRUN
+    __version__ = "fake"
+
+    def __init__(self, clock: FakeClock, *, periodsize: int = 512, record: bool = True,
+                 rate_shift: Optional[FakeRateShift] = None) -> None:
+        self.clock = clock
+        self.periodsize = periodsize
+        self.record = record
+        self.rate_shift = rate_shift
+        self.opened: list = []
+        self.sources: dict = {}
+        self.open_capture_should_fail: Optional[Exception] = None
+        self.playback_grant_rate: Optional[int] = None
+        self.playback_grant_format_name: Optional[str] = None
+        self.playback_periods_granted: Optional[int] = None
+        world = self
+
+        class PCM:
+            state = FakePlaybackPcm.state
+            htimestamp = FakePlaybackPcm.htimestamp
+            info = FakePlaybackPcm.info
+
+            def __new__(cls, kind, mode, device="default", periods=None):
+                return world._open(kind, mode, device, periods)
+
+        self.PCM = PCM
+
+    def _open(self, kind, mode, device, periods):
+        if kind == self.PCM_CAPTURE:
+            if self.open_capture_should_fail is not None:
+                raise self.open_capture_should_fail
+            source = self.sources.get(device, ())
+            if callable(source):
+                source = source(self.clock.now)
+            pcm = FakeCapturePcm(self.clock, periods=periods or 4, periodsize=self.periodsize,
+                                 source=source, record=self.record)
+        else:
+            pcm = FakePlaybackPcm(self.clock, periods=self.playback_periods_granted or periods,
+                                  periodsize=self.periodsize, record=self.record,
+                                  rate_shift=self.rate_shift)
+            pcm.granted_rate = self.playback_grant_rate
+            pcm.granted_format_name = self.playback_grant_format_name
+        pcm.kind = kind
+        pcm.mode = mode
+        pcm.device = device
+        pcm.periods_requested = periods
+        self.opened.append(pcm)
+        return pcm
+
+    def playbacks(self) -> list:
+        return [p for p in self.opened if p.kind == self.PCM_PLAYBACK]
+
+    def captures(self) -> list:
+        return [p for p in self.opened if p.kind == self.PCM_CAPTURE]
 
 
 def a2dp_source(*, start_s: float, end_s: float, ppm: float = 0.0, rate: int = 44100,
