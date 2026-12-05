@@ -166,6 +166,11 @@ class AudioMonitor:
         self.detected_hz: float = 0.0
         self.negotiated_hz: int = 0
         self.rate_lock: str = "locked"
+        # The monitor's view of the input's device: "failed" when its capture
+        # gave up (the monitor retries it), and "offline" delivery when it is
+        # open but sending nothing. An older monitor reports neither.
+        self.lifecycle: str = ""
+        self.delivery: str = "flowing"
         self.relock_count: int = 0
         self.rate_mismatch_hz: int = 0
         # None until a status poll says: an older monitor never reports the
@@ -246,6 +251,8 @@ class AudioMonitor:
         the rate, not the lock string, is what the banner and the log follow.
         """
         started = bool(status_entry.get("started", True))
+        self.lifecycle = str(status_entry.get("lifecycle", "") or "")
+        self.delivery = str(status_entry.get("delivery", "flowing") or "flowing")
         self.negotiated_hz = int(status_entry.get("negotiated_hz", 0) or 0)
         if "rate_lock" in status_entry and not started:
             self.rate_lock = ""

@@ -43,6 +43,11 @@ RATE_MATCHING_NOTE_DEFAULT = (
 )
 SAMPLE_RATE_LABEL = "Current Source Sample Rate:"
 SAMPLE_RATE_TEXT_NOT_RUNNING = f"{SAMPLE_RATE_LABEL} not running"
+# The device is open but sending nothing (an S/PDIF adapter whose source is
+# off, say): not a fault, so said plainly.
+SAMPLE_RATE_TEXT_OFFLINE = f"{SAMPLE_RATE_LABEL} offline (no signal from the device)"
+# The device failed; the monitor retries it while the input is on.
+SAMPLE_RATE_TEXT_FAILED = f"{SAMPLE_RATE_LABEL} device failed, retrying"
 MISSING_RATE_TEXTS = (RATE_MATCHING_NOTE_DEFAULT, SAMPLE_RATE_TEXT_NOT_RUNNING)
 
 

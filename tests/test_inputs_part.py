@@ -181,3 +181,25 @@ def test_the_publish_reads_connected_inside_its_lock():
         first.join(5)
         second.join(5)
     assert inputs().rate_texts(1)[1] == "Current Source Sample Rate: 48 kHz"
+
+
+def test_a_device_sending_nothing_reads_as_offline():
+    # Some S/PDIF adapters send nothing while their source is off: not a fault
+    make_monitor(1)._ingest_status(locked_status(lifecycle="running", delivery="offline"))
+    core._set_monitor_runtime_info(connected=True)
+    assert inputs().rate_texts(1)[1] == state.SAMPLE_RATE_TEXT_OFFLINE
+    assert "offline" in state.SAMPLE_RATE_TEXT_OFFLINE
+
+
+def test_a_failed_device_reads_as_failed_even_when_not_started():
+    # After a failed restart the input is not started, which would otherwise
+    # read as "not running"
+    make_monitor(1)._ingest_status(locked_status(lifecycle="failed", started=False))
+    core._set_monitor_runtime_info(connected=True)
+    assert inputs().rate_texts(1)[1] == state.SAMPLE_RATE_TEXT_FAILED
+
+
+def test_an_older_monitor_without_the_fields_reads_as_before():
+    make_monitor(1)._ingest_status(locked_status())
+    core._set_monitor_runtime_info(connected=True)
+    assert inputs().rate_texts(1)[1] == "Current Source Sample Rate: 48 kHz"

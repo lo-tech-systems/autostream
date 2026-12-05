@@ -37,7 +37,13 @@ def _rate_matching_note_for(mon: Optional["AudioMonitor"]) -> str:
 
 
 def _sample_rate_text_for(mon: Optional["AudioMonitor"], connected: bool) -> str:
-    if mon is None or not connected or not mon.rate_lock:
+    if mon is None or not connected:
+        return autostream_state.SAMPLE_RATE_TEXT_NOT_RUNNING
+    if mon.lifecycle == "failed":
+        return autostream_state.SAMPLE_RATE_TEXT_FAILED
+    if mon.delivery == "offline":
+        return autostream_state.SAMPLE_RATE_TEXT_OFFLINE
+    if not mon.rate_lock:
         return autostream_state.SAMPLE_RATE_TEXT_NOT_RUNNING
     # A non-breaking space keeps each rate with its unit when the line wraps
     # on a narrow screen; autostream_state.format_khz itself keeps its plain space.
