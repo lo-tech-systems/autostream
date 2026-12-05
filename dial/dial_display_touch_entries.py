@@ -8,9 +8,9 @@ read and write these manager fields, all set up in DialDisplay.__init__:
 
     _backend_open, _config, _controls, _core, _display_sleeping, _eq,
     _get_info_rows, _info, _info_gather_seq, _info_value, _info_value_hint,
-    _info_value_hint_over, _info_value_index, _info_value_return, _layout,
+    _info_value_hint_over, _info_value_index, _layout,
     _lock, _mm_per_px, _noncomposited_generation, _output_detail,
-    _output_open_id, _outputs, _outputs_return, _overlay_signal,
+    _output_open_id, _outputs, _overlay_signal,
     _overlay_snapshot, _overlay_snapshot_lock, _page_request, _picker,
     _policy_of, _press_hold, _pressed, _repeat_close_reveal, _repeat_layout_shown,
     _repeat_line, _repeat_screen, _screen, _screen_request, _selector,
@@ -256,8 +256,7 @@ class _TouchEntriesMixin:
     def close_list(self) -> None:
         """Touch-thread entry (dial_touch_wiring's on_zone_tap, for a LIST_BACK
         tap): pop back from whichever list-chassis screen is open — to its
-        policy row's back_to, or for the outputs list to the main page it
-        was opened from (see _back_target())."""
+        policy row's back_to, or the screen its state names (see _back_target())."""
         self._request_back(self._screen)
 
     def list_page(self, delta: int) -> None:
@@ -658,23 +657,14 @@ class _TouchEntriesMixin:
     # ---- lock-free helpers: plain reads and a request write, from the touch thread ----
 
     def _back_target(self, screen: str) -> str:
-        """Where a back/close from *screen* goes: the outputs list returns
-        to the main page that opened it (self._outputs_return, recorded by
-        _open_outputs_locked()); the info page to the settings menu on the
-        tiers that have one; every other screen to its policy row's
-        back_to. Lock-free plain reads."""
-        if screen == "outputs":
-            return self._outputs_return
-        if screen == "pin":
-            return self._pin_back_to()
-        if screen == "info" and self._settings_tier():
-            # Opened from the settings menu, which these tiers have.
-            return "settings"
-        if screen == "info_value":
-            view = self._info_value
-            if view is not None and view.hint is not None:
-                return self._info_value_return
-        return self._policy_of(screen).back_to
+        """Where a back/close from *screen* goes: the screen its state
+        record names (back_to, set by the opener from where the screen was
+        opened: the outputs list's page, the keypad's purpose's screen, the
+        settings menu for the info page, the screen a hint is over), else its
+        policy row's back_to. Lock-free plain reads."""
+        policy = self._policy_of(screen)
+        state = getattr(self, policy.state_attr) if policy.state_attr is not None else None
+        return getattr(state, "back_to", "") or policy.back_to
 
     def _request_back(self, screen: str) -> None:
         """Lock-free request to leave *screen* for _back_target(screen)."""

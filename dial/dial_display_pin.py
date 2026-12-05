@@ -166,6 +166,7 @@ def _speaker_opens(display, reading: PinReading, now: float) -> bool:
         return False
     display._output_detail = OutputDetailState(
         appliance_id=prompt.appliance_id, output_id=prompt.output_id, opened_at=now,
+        page=outputs.back_to or "main",
     )
     return True
 
@@ -413,13 +414,6 @@ class _PinKeypadMixin:
         self._screen_request = "pin"
         self._overlay_signal.set()
 
-    def _pin_back_to(self) -> str:
-        """The screen the keypad closes to: its purpose's. Plain reads."""
-        state = self._pin
-        if state is None:
-            return self._policy_of("pin").back_to
-        return _PIN_PURPOSES[state.purpose].back_to
-
     def _pin_reading(self, now: float) -> "PinReading | None":
         """What the open keypad's purpose says now, or None with no keypad
         open or nothing left to answer. Plain reads."""
@@ -444,7 +438,7 @@ class _PinKeypadMixin:
         purpose = _PIN_PURPOSES[name]
         now = time.monotonic()
         state = PinScreenState(purpose=name, step=next(iter(purpose.steps)), digits="", key="", opened_at=now,
-                               stepped_at=now)
+                               stepped_at=now, back_to=purpose.back_to)
         reading = purpose.read(self, state, now)
         if reading is None or not purpose.opens(self, reading, now):
             return False
@@ -462,7 +456,7 @@ class _PinKeypadMixin:
         reading = self._pin_reading(time.monotonic())
         self._pin_shown = _face(reading)
         if reading is None:
-            self._screen_request = self._pin_back_to()
+            self._screen_request = self._back_target("pin")
             self._overlay_signal.set()
             return
         live = keys_live(reading)

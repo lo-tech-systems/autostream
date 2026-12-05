@@ -70,11 +70,16 @@ class ApplianceScreenState:
     the page opens, from the last-published roster snapshot, and never
     rebuilt while it stays open: what the page shows (the repeat store's
     record, the EQ readings, the outputs rows) comes fresh from the core's
-    snapshot on every repaint."""
+    snapshot on every repaint.
+
+    back_to: the screen a back from the page goes to, set by its opener ("" for
+        the policy row's own). The outputs list is opened from any of the main
+        pages and closes back to the one it came from."""
     appliance_id: str
     service_name: str
     opened_at: float
     first: int = 0
+    back_to: str = ""
 
 
 @dataclass(frozen=True)
@@ -89,10 +94,13 @@ class InfoState:
     """Immutable snapshot of the info page's rows and position. rows: all
     seven fields (the same "every row, sliced at paint time" shape
     ListScreenState uses); first: the first row on screen; opened_at: what
-    SELECTOR_TIMEOUT_SECONDS counts down from."""
+    SELECTOR_TIMEOUT_SECONDS counts down from; back_to: where a back goes,
+    set by the opener ("" for the policy row's own; the settings menu on the
+    tiers that have one, which the page is opened from)."""
     rows: tuple[InfoRow, ...]
     first: int
     opened_at: float
+    back_to: str = ""
 
 
 # The seven info fields, shown at once and filled in within about a second
@@ -111,20 +119,28 @@ class InfoValueState:
     hint: (label, text) when the view was opened from the appliance
     selector to explain an unauthorised row (see selector_pick) instead of
     showing an info field; such a view ignores index and its back returns to
-    the selector."""
+    the screen it opened over.
+
+    back_to: where a back goes, set by the opener: the screen a hint was
+    opened over, "" (the policy row's own, the info list) for an info field."""
     index: int
     opened_at: float
     hint: "tuple[str, str] | None" = None
+    back_to: str = ""
 
 
 @dataclass(frozen=True)
 class OutputDetailState:
     """The per-output page: the output it was opened for. Its row is read
     from the outputs state at every paint, so a level change or a
-    disappearance shows without this being rebuilt."""
+    disappearance shows without this being rebuilt.
+
+    page: the main page the speakers list was opened from, where the page
+        goes when its inactivity timeout lapses (a back goes to the list)."""
     appliance_id: str
     output_id: str
     opened_at: float
+    page: str = "main"
 
 
 # The PIN keypad's purposes (see dial_display_pin): a speaker's PIN, and the
@@ -148,7 +164,8 @@ class PinScreenState:
     held: digits an earlier step carried forward (the new dial PIN, for its
         confirmation), held and dropped like digits.
     note: the line the last OK left for this step ("" for none).
-    stepped_at: when this step began (monotonic)."""
+    stepped_at: when this step began (monotonic).
+    back_to: the screen the keypad closes to, its purpose's, set by the opener."""
     purpose: str
     step: str
     digits: str
@@ -157,6 +174,7 @@ class PinScreenState:
     held: str = ""
     note: str = ""
     stepped_at: float = 0.0
+    back_to: str = ""
 
 
 def pin_digits(state: PinScreenState, key: str) -> str:

@@ -751,10 +751,10 @@ class TestOutputsReturnToOpeningPage:
 
     def test_other_screens_return_to_main(self):
         display = _make_outputs_display()
-        display._outputs_return = "eq"
         display._screen = "selector"
         display._open_outputs_locked()
-        assert display._outputs_return == "main"
+        assert display._outputs.back_to == "main"
+        assert display._back_target("outputs") == "main"
 
     def test_detail_page_keeps_the_opening_page(self):
         display = _make_outputs_display()
@@ -762,7 +762,7 @@ class TestOutputsReturnToOpeningPage:
         display._open_outputs_locked()
         display._screen = "output"
         display._open_outputs_locked()
-        assert display._outputs_return == "repeat"
+        assert display._outputs.back_to == "repeat"
 
     def test_detail_back_still_goes_to_the_list(self):
         display = _make_outputs_display()

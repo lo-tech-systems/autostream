@@ -336,7 +336,7 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
         #                                released press's requests until it has been shown.
         #   _screen and every state attribute (_selector, _picker, _info, _info_value,
         #   _repeat_screen, _outputs, _eq, _output_detail, _restarting,
-        #   _warning_screen, _warnings_page), _info_value_return, _outputs_return,
+        #   _warning_screen, _warnings_page),
         #   _repeat_layout_shown
         #                                written under _lock: the repaint thread, the idle
         #                                tick, and the HTTP thread (update_config). The
@@ -492,8 +492,6 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
         self._info_value_hint: tuple[str, str] | None = None
         # The screens the pending hint may open over; reset by _open_info_value_locked.
         self._info_value_hint_over: tuple[str, ...] = _HINT_OVER_DEFAULT
-        # The screen a hint view returns to: the one it opened over.
-        self._info_value_return: str = "selector"
         # Zero-arg callable -> tuple[InfoRow, ...], wired by set_info_provider()
         # after the HTTP server exists. None: _gather_info() uses the placeholders.
         self._get_info_rows = None
@@ -545,10 +543,6 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
         # a DOTS tap, read by consume_repeat_close_reveal()): tells the touch side
         # to reveal the main screen's volume overlay on return.
         self._repeat_close_reveal = False
-        # The page the outputs list goes back to ("main", "repeat" or "eq"),
-        # recorded by _open_outputs_locked() and kept across the per-output detail
-        # page. See _back_target().
-        self._outputs_return = "main"
         # Pending touch-thread requests: plain str/int writes, folded into the
         # screen state by _apply_screen_requests_locked. None: no request.
         self._screen_request: str | None = None

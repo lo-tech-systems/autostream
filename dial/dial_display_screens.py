@@ -7,8 +7,8 @@ read and write these manager fields, all set up in DialDisplay.__init__:
 
     _backend_open, _controls, _core, _display_sleeping, _eq, _idle_started_at,
     _info, _info_value, _info_value_hint, _info_value_hint_over,
-    _info_value_index, _info_value_return, _lock, _output_detail,
-    _output_open_id, _outputs, _outputs_return, _overlay_signal,
+    _info_value_index, _lock, _output_detail,
+    _output_open_id, _outputs, _overlay_signal,
     _page_request, _press_hold, _pressed, _repeat_line, _repeat_screen,
     _restarting, _screen, _screen_request, _touch_activity_pending, _warning_screen,
     _warnings_next, _warnings_page
@@ -40,7 +40,7 @@ class _ScreenOpenersMixin:
     # 5. Repaint thread: request folding and openers
     #
     # Thread: repaint, HTTP (under self._lock).
-    # Owns: _screen and every state attribute, _outputs_return, _info_value_return
+    # Owns: _screen and every state attribute
     # ---------------------------------------------------------------------------
 
     def _apply_touch_activity_locked(self) -> bool:
@@ -109,17 +109,19 @@ class _ScreenOpenersMixin:
                 if request == self._back_target(previous_screen):
                     # The screen it closes to has nothing to show any more.
                     self._close_secondary_locked()
-            if previous_screen in ("outputs", "output") and request in ("repeat", "eq"):
-                # Back from the outputs screens to the page that opened
-                # them. That page may have nothing left to show (the replay
-                # was dropped, the EQ capability went away): fall back to
-                # main rather than leave the list up. Either way the
-                # outputs screens' own state goes with them.
+            if (
+                request in _PAGE_ORDER and previous_screen not in _PAGE_ORDER
+                and self._policy_of(previous_screen).bound_to_appliance
+            ):
+                # A return from an appliance's own secondary screens (its
+                # speakers) to a main page. That page may have nothing left
+                # to show (the replay was dropped, the EQ capability went
+                # away): fall back to main rather than leave the screen up.
+                # When it opened, the screens the secondary one was reached
+                # through go with it.
                 if opened:
-                    self._outputs = None
-                    self._output_detail = None
-                    self._output_open_id = None
-                else:
+                    self._drop_chain_locked(previous_screen)
+                elif self._screen == previous_screen:
                     self._close_secondary_locked()
 
         if self._screen != previous_screen:
@@ -162,6 +164,16 @@ class _ScreenOpenersMixin:
                         self._list_scroll.start(self._screen, active.first if shown is None else shown, now)
                     setattr(self, policy.state_attr, dataclasses.replace(active, first=new_first))
 
+    def _drop_chain_locked(self, screen: str) -> None:
+        """Clear the state of *screen* and of every screen it is reached
+        through (each policy row's back_to, up to main): the speaker's page
+        and the speakers list under it. Caller holds self._lock."""
+        while screen != "main":
+            policy = self._policy_of(screen)
+            if policy.state_attr is not None:
+                setattr(self, policy.state_attr, None)
+            screen = policy.back_to
+
     def _check_secondary_timeout(self) -> None:
         """Close the screen showing after its own inactivity timeout
         (ScreenPolicy.inactivity_timeout_s; a screen with none is never closed from here). Runs as a
@@ -178,14 +190,27 @@ class _ScreenOpenersMixin:
         if state is None:
             return
         if time.monotonic() - state.opened_at >= policy.inactivity_timeout_s:
-            if self._screen in ("outputs", "output") and self._outputs_return != "main":
+            target = self._timeout_target(state)
+            if target != "main":
                 # Timing out of the outputs screens goes back to the main
                 # page they were opened from, like closing the list does.
                 if self._screen_request is None:
-                    self._request_back("outputs")
+                    self._screen_request = target
+                    self._overlay_signal.set()
                 return
             with self._lock:
                 self._close_secondary_locked()
+
+    @staticmethod
+    def _timeout_target(state) -> str:
+        """The screen a screen goes to when its inactivity timeout lapses:
+        main, except that the speakers list and a speaker's page go to the
+        main page the list was opened from (their records hold it). Pure."""
+        if isinstance(state, OutputDetailState):
+            return state.page
+        if isinstance(state, ApplianceScreenState):
+            return state.back_to or "main"
+        return "main"
 
     def _close_secondary_locked(self) -> None:
         """Pop to the main screen from any secondary screen. Caller holds self._lock. Called from
@@ -238,6 +263,7 @@ class _ScreenOpenersMixin:
         first = self._info.first if (self._screen == "info_value" and self._info is not None) else 0
         self._info = InfoState(
             rows=rows, first=first, opened_at=time.monotonic(),
+            back_to="settings" if self._settings_tier() else "",
         )
         self._screen = "info"
         return True
@@ -259,8 +285,7 @@ class _ScreenOpenersMixin:
         if hint is not None:
             if self._screen not in over:
                 return False
-            self._info_value_return = self._screen
-            self._info_value = InfoValueState(index=0, opened_at=time.monotonic(), hint=hint)
+            self._info_value = InfoValueState(index=0, opened_at=time.monotonic(), hint=hint, back_to=self._screen)
             self._screen = "info_value"
             return True
         state, index = self._info, self._info_value_index
@@ -315,12 +340,16 @@ class _ScreenOpenersMixin:
             return False
         if self._screen in _PAGE_ORDER:
             # Opened from one of the three main pages: close back to it.
-            # (Coming back up from the per-output detail page keeps the
-            # page the list was first opened from.)
-            self._outputs_return = self._screen
-        elif self._screen != "output":
-            self._outputs_return = "main"
-        self._outputs = ApplianceScreenState(entry.appliance_id, entry.service_name, time.monotonic())
+            back_to = self._screen
+        elif self._screen == "output" and self._outputs is not None:
+            # Coming back up from the per-output detail page keeps the page
+            # the list was first opened from.
+            back_to = self._outputs.back_to
+        else:
+            back_to = "main"
+        self._outputs = ApplianceScreenState(
+            entry.appliance_id, entry.service_name, time.monotonic(), back_to=back_to,
+        )
         self._screen = "outputs"
         return True
 
@@ -340,6 +369,7 @@ class _ScreenOpenersMixin:
             return False
         self._output_detail = OutputDetailState(
             appliance_id=state.appliance_id, output_id=output_id, opened_at=time.monotonic(),
+            page=state.back_to or "main",
         )
         self._screen = "output"
         return True
