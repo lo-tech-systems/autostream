@@ -278,6 +278,7 @@ function paintModal(card) {
     setText(els.cardTitle, card.title);
     setText(els.cardMessage, card.message);
     setText(els.cardDetail, card.detail || "");
+    els.cardDots.hidden = !card.busy;
     els.cardSource.hidden = !card.source;
     setText(els.cardSourceText, card.source);
     els.cardProgress.hidden = card.progress === null;

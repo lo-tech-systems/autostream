@@ -56,6 +56,17 @@ def _alert_pulse_level(now: float) -> float:
     step = math.floor(now / ALERT_PULSE_STEP_S + 1e-6) * ALERT_PULSE_STEP_S
     return 0.5 - 0.5 * math.cos(2.0 * math.pi * (step % ALERT_PULSE_PERIOD_S) / ALERT_PULSE_PERIOD_S)
 
+# A busy card's three dots: the bright one steps left to right once a
+# second. The repaint loop wakes onto each step (the busy_dots timer);
+# only the strip the dots sit in changes, so only that is sent.
+BUSY_DOT_STEP_S = 1.0
+BUSY_DOT_COUNT = 3
+
+
+def busy_dot(now: float) -> int:
+    """Which of the busy dots is bright at *now*."""
+    return int(now / BUSY_DOT_STEP_S + 1e-6) % BUSY_DOT_COUNT
+
 # The "Restarting..." screen is meant to end when the reboot takes the panel
 # down. If the reboot request itself failed (nginx down, helper refused),
 # fall back to main after this long so the dial is never stuck on it.

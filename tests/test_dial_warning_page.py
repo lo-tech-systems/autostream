@@ -254,7 +254,10 @@ def test_the_wifi_setup_text_is_never_cut_short(wid, note, name, width, height, 
         body_font = rounds._load_font(metrics.font_body)
         small_font = rounds._load_font(round(metrics.font_body * rounds._DETAIL_SCALE))
         title_font = rounds._load_font(round(metrics.font_body * rounds._TITLE_SCALE))
-        assert len(rounds._wrap_words(draw, card.title, title_font, inner)) == 1
+        # A busy card's whole text is its title, which a Large panel's bigger type may wrap onto two lines.
+        title_lines = rounds._wrap_words(draw, card.title, title_font, inner)
+        assert len(title_lines) <= (2 if card.busy else 1)
+        assert " ".join(title_lines) == card.title
         assert len(rounds._wrap_words(draw, card.message, body_font, inner)) <= 2
         assert len(rounds._wrap_words(draw, card.detail, small_font, inner)) <= 2
         return
@@ -263,4 +266,5 @@ def test_the_wifi_setup_text_is_never_cut_short(wid, note, name, width, height, 
     shown = " ".join(text for text, *_ in cards._plan_warning_text(draw, layout.message, body, metrics) if text)
     assert "…" not in shown
     # (A long name may be broken across lines, so compare without the spaces.)
-    assert shown.startswith("Wi-Fi setup ") and card.message.split()[-1] in shown.replace(" ", "")
+    assert shown.startswith(card.title + " " if card.message else card.title)
+    assert not card.message or card.message.split()[-1] in shown.replace(" ", "")

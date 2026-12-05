@@ -431,6 +431,16 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--color-accen
 .card.has-source,
 .card.has-source.sev-warning,
 .card.has-source.sev-critical { border-top: 1px solid var(--color-border-card); }
+/* Three dots under a card's text while something takes a while: the bright one steps left to right */
+.busy-dots { display: flex; justify-content: center; gap: 0.7em; margin-top: 4px; }
+.busy-dots[hidden] { display: none; }
+.busy-dots i {
+    width: 0.5em; height: 0.5em; border-radius: 50%; background: var(--color-text-strong); opacity: 0.3;
+    animation: busy-dot 3.06s steps(1, end) infinite;
+}
+.busy-dots i:nth-child(2) { animation-delay: 1.02s; }
+.busy-dots i:nth-child(3) { animation-delay: 2.04s; }
+@keyframes busy-dot { 0% { opacity: 1; } 33.3% { opacity: 0.3; } }
 .progress { height: 10px; border-radius: 999px; background: var(--color-control-off); overflow: hidden; }
 .progress[hidden] { display: none; }
 .progress-bar { height: 100%; width: var(--fill, 0%); background: var(--color-accent); transition: width 300ms ease; }
@@ -483,6 +493,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--color-accen
 
 @media (prefers-reduced-motion: reduce) {
     .sheet, .eq, .scrim, .sleep, .progress-bar { transition: none; }
+    .busy-dots i { animation: none; }
+    .busy-dots i:first-child { opacity: 1; }
 }
 
 /* The dial's own touchscreen shows no pointer. */

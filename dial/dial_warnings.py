@@ -90,6 +90,8 @@ class WarningDescriptor:
       surface; "" for a warning (a warning shows on the warnings page).
     priority: higher wins when more than one status is due at once; a
       warning has none (a bell orders by severity, then registry order).
+    busy: something is under way that can take a while; its card shows three
+      cycling dots under the text.
     A descriptor with no buttons has a touch-inert page.
     """
     id: str
@@ -106,6 +108,7 @@ class WarningDescriptor:
     screen: str = ""
     priority: int = 0
     detail_for: "object | None" = None
+    busy: bool = False
 
     def title_text(self, reading) -> str:
         """The readout-size line for *reading*: title_for's when it gives

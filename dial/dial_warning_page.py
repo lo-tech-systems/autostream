@@ -42,6 +42,7 @@ class Card:
     status_id: str = ""
     severity: str = ""
     detail: str = ""
+    busy: bool = False    # something is under way that can take a while: three dots cycle under the text
 
 
 @dataclass(frozen=True)
@@ -165,4 +166,5 @@ def status_card(desc: WarningDescriptor, reading) -> Card:
         status_id=desc.id,
         severity=desc.severity(reading),
         detail=desc.detail_text(reading),
+        busy=desc.busy,
     )

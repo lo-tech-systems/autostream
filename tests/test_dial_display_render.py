@@ -1829,6 +1829,18 @@ class TestComposeRestarting:
         bbox_mid = (min(ink_x) + max(ink_x)) / 2
         assert abs(bbox_mid - width / 2) <= max(6, width * 0.08)
 
+    def test_the_dots_step_between_phases_on_the_round_tier_and_the_compact_one_has_none(self, compositor):
+        m = _RICH_METRICS
+        gap, y = bl.px(m, 14), m.height // 2 + bl.px(m, 21)
+        frames = [compositor.compose_restarting(m.width, m.height, lit, rotate=False, bgr=False, metrics=m).convert("RGB")
+                  for lit in (0, 1)]
+        for lit, frame in enumerate(frames):
+            levels = [frame.getpixel((m.width // 2 + (i - 1) * gap, y))[0] for i in range(3)]
+            assert levels[lit] == 255 and all(v == 80 for i, v in enumerate(levels) if i != lit)
+        tiny = [compositor.compose_restarting(160, 128, lit, rotate=False, bgr=False, metrics=_TINY_160x128)
+                for lit in (0, 1)]
+        assert list(tiny[0].getdata()) == list(tiny[1].getdata())
+
     def test_font_failure_leaves_the_flat_fill(self, compositor):
         with patch("dial_display_render_cards._load_font", return_value=None):
             frame = compositor.compose_restarting(160, 128, rotate=False, bgr=False, metrics=_TINY_160x128)
@@ -3072,7 +3084,7 @@ class TestApplianceWarningText:
         metrics = metrics_at(width, height, mm, layout_key)
         rect = warning_layout_for(width, height, buttons=1, metrics=metrics).message
         body = Body(BODY_WARNING, title="Wi-Fi setup", line=name, buttons=("Cancel",),
-                    detail="Connect your phone to this network to choose one.")
+                    detail="Connect your phone to this network to continue setup.")
         draw = ImageDraw.Draw(Image.new("RGB", (width, height)))
         plan = _plan_warning_text(draw, rect, body, metrics)
         assert name in [text for text, _font, _size, _colour in plan]

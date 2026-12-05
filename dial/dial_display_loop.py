@@ -18,7 +18,7 @@ import time
 
 from dial_display_controls import DEADLINE_PAD_S
 from dial_values import clamp
-from dial_display_support import WIFI_FLASH_HALF_PERIOD_S, ALERT_PULSE_STEP_S
+from dial_display_support import WIFI_FLASH_HALF_PERIOD_S, ALERT_PULSE_STEP_S, BUSY_DOT_STEP_S
 
 
 class _RepaintLoopMixin:
@@ -194,6 +194,25 @@ class _RepaintLoopMixin:
             return None
         step = ALERT_PULSE_STEP_S
         return (math.floor(time.monotonic() / step) + 1) * step + DEADLINE_PAD_S
+
+    def _busy_dots_showing(self) -> bool:
+        """True while a screen with cycling dots is on (a busy card, or the restarting screen): the
+        only time the loop has to wake for them. Plain reads (a stale read costs one extra repaint,
+        which sends nothing when the frame is unchanged)."""
+        if not self._backend_open or self._display_sleeping:
+            return False
+        if self._screen == "restarting":
+            return True
+        if self._screen != "settings_card" and self._warning_screen is None:
+            return False
+        card = self._screen_card()
+        return card is not None and card.busy
+
+    def _busy_dots_deadline(self) -> "float | None":
+        """The dots' next step while they are on screen, so the repaint loop wakes onto it."""
+        if not self._busy_dots_showing():
+            return None
+        return (math.floor(time.monotonic() / BUSY_DOT_STEP_S) + 1) * BUSY_DOT_STEP_S + DEADLINE_PAD_S
 
     def _list_scroll_deadline(self) -> "float | None":
         """When the next frame of a list's scroll slide, or its settled frame, is due."""

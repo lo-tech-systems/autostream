@@ -462,16 +462,16 @@ class DialDisplayCompositor:
         )
 
     def compose_restarting(
-        self, width: int, height: int, *, rotate: bool, bgr: bool,
+        self, width: int, height: int, dot_lit: "int | None" = None, *, rotate: bool, bgr: bool,
         metrics: LayoutMetrics,
     ):
         """Build the "Restarting..." frame: a flat chassis fill with the
-        one string centred, identical on every tier (see
-        BODY_CENTRED_LABEL). Shown from a Restart tap until the reboot
+        one string centred (on the round tiers over three dots, dot_lit the
+        bright one, None for the quiet fade; the compact tier draws none). Shown from a Restart tap until the reboot
         takes the panel down. Never raises: a font failure leaves the flat
         fill alone. metrics: see compose()."""
         return self._compose_centred_label(
-            width, height, RESTARTING_TEXT, rotate=rotate, bgr=bgr, metrics=metrics,
+            width, height, RESTARTING_TEXT, rotate=rotate, bgr=bgr, metrics=metrics, dot_lit=dot_lit,
         )
 
     def compose_starting(
@@ -490,7 +490,7 @@ class DialDisplayCompositor:
 
     def _compose_centred_label(
         self, width: int, height: int, text: str, *, rotate: bool, bgr: bool,
-        metrics: LayoutMetrics,
+        metrics: LayoutMetrics, dot_lit: "int | None" = None,
     ):
         """One string centred on a flat chassis fill, identical on every
         tier — the shared body of compose_restarting()/compose_starting()
@@ -498,7 +498,7 @@ class DialDisplayCompositor:
         as always."""
         return _compose_screen(
             None, width, height,
-            lambda w, h, m: (round_frames.status_frame(text) if m.round_buttons
+            lambda w, h, m: (round_frames.status_frame(text, dot_lit) if m.round_buttons
                              else Frame(BG_CHASSIS, body=Body(BODY_CENTRED_LABEL, line=text))),
             rotate=rotate, bgr=bgr, metrics=metrics,
         )

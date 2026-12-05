@@ -421,15 +421,15 @@ def card_frame(view: WarningView, width: int, height: int, metrics: LayoutMetric
     return Frame(
         background=BG_CHASSIS,
         body=Body(BODY_CARD, title=view.title, line=view.message, detail=view.detail, source=view.source,
-                  severity=view.severity, percent=view.percent, card_roles=roles),
+                  severity=view.severity, percent=view.percent, card_roles=roles, dot_lit=view.dot_lit),
         buttons=buttons_for(specs, view.pressed_zone),
     )
 
 
-def status_frame(text: str) -> Frame:
+def status_frame(text: str, dot_lit: "int | None" = None) -> Frame:
     """The starting and restarting screens: the word over three quiet dots
     in a card filling the panel; nothing to tap."""
-    return Frame(background=BG_CHASSIS, body=Body(BODY_STATUS_CARD, line=text))
+    return Frame(background=BG_CHASSIS, body=Body(BODY_STATUS_CARD, line=text, dot_lit=dot_lit))
 
 
 def alert_cell(width: int, height: int, metrics: LayoutMetrics) -> Rect:

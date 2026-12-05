@@ -50,6 +50,7 @@
     "message": "Installing",
     "detail": "",
     "progress": 40,
+    "busy": false,
     "buttons": []
   },
   "network": {

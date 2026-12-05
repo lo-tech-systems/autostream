@@ -431,12 +431,13 @@ class TestWarnings:
     def test_the_wifi_setup_statuses_name_the_hotspot_and_carry_their_buttons(self, status_id, buttons):
         state = self._setup_status(status_id, ("autostream-dial_1A2B", ""))
         status = state["status"]
-        assert status["id"] == status_id and status["title"] == "Wi-Fi setup" and status["severity"] == "info"
+        assert status["id"] == status_id and status["severity"] == "info"
         assert status["buttons"] == buttons and status["progress"] is None
+        assert status["busy"] is (status_id == "wifi_setup_reconnecting")
         if status_id == "wifi_setup_reconnecting":
-            assert status["message"] == "Reconnecting to your Wi-Fi..."
+            assert (status["title"], status["message"]) == ("Reconnecting to Wi-Fi", "")
         else:
-            assert status["message"] == "autostream-dial_1A2B"
+            assert (status["title"], status["message"]) == ("Wi-Fi setup", "autostream-dial_1A2B")
         assert state["bell"] == {"severity": None, "entries": []}
 
     def test_a_status_carries_its_detail_line(self):

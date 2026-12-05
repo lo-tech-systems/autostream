@@ -346,6 +346,42 @@ class TestCardText:
         # Centred on the box, the block clears the source line (or the foot).
         assert (box[1] + box[3]) / 2 + block / 2 <= cb.foot - bl.px(metrics, 28 if source else 0) + 1
 
+    @pytest.mark.parametrize("which", ["starting", "reconnecting"])
+    def test_the_busy_card_keeps_its_text_and_dots_inside_the_card(self, case, which):
+        _name, _key, width, height, metrics = case
+        if which == "starting":
+            card = wifi_setup_card(SettingsCardState(step=SETTINGS_WIFI_SETUP, note="", starting=True, opened_at=0.0),
+                                   UpdateCheck(UPDATE_CHECK_AVAILABLE, "0.8.0", "0.8.1", "stable", 1.0))
+        else:
+            desc = next(d for d in WARNING_DESCRIPTORS if d.id == "wifi_setup_reconnecting")
+            card = status_card(desc, ("x", "reconnecting"))
+        assert card.busy and card_roles(card.buttons) == ""
+        body = views.Body(views.BODY_CARD, title=card.title, dot_lit=1, card_roles="")
+        cb = bl.card_buttons(width, height, metrics, action=False)
+        box, room = _card_text_box(metrics, body, cb), _card_text_room(metrics, body, cb)
+        strip = bl.px(metrics, 24)
+        draw = ImageDraw.Draw(Image.new("RGB", (width, height)))
+        parts, gap = _card_text_block(draw, metrics, body, room - strip,
+                                      cb.card[2] - cb.card[0] - 2 * bl.px(metrics, 12))
+        # The title may wrap on a small panel, but it is whole and the block fits above the dots.
+        assert " ".join(line for line, _font, _colour in parts) == card.title, parts
+        block = _block_height(parts, gap)
+        assert block <= room - strip
+        dots_y = (box[1] + box[3] - strip) / 2 + block / 2 + bl.px(metrics, 16)
+        assert dots_y + bl.px(metrics, 3) <= cb.foot
+
+    def test_the_restarting_screens_dots_sit_under_its_word_inside_the_card(self, case):
+        _name, _key, width, height, metrics = case
+        if not metrics.round_buttons:
+            pytest.skip("the compact tier draws no dots")
+        gap, y = bl.px(metrics, 14), height // 2 + bl.px(metrics, 21)
+        for lit in range(3):
+            frame = DialDisplayCompositor().compose_restarting(
+                width, height, lit, rotate=False, bgr=False, metrics=metrics).convert("RGB")
+            levels = [frame.getpixel((width // 2 + (i - 1) * gap, y))[0] for i in range(3)]
+            assert levels[lit] == 255 and all(v == 80 for i, v in enumerate(levels) if i != lit), levels
+            assert y + bl.px(metrics, 3) < height - bl.px(metrics, 6)
+
     @pytest.mark.parametrize("status_id", ["wifi_setup", "wifi_setup_recovery", "wifi_setup_first_run"])
     def test_the_setup_cards_always_show_the_hotspot_name_in_full(self, case, status_id):
         _name, _key, width, height, metrics = case

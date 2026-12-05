@@ -270,8 +270,46 @@ class TestWifiSetupStatus:
         assert len(asked) == 1
         assert display._screen == "wifi_setup_reconnecting"
         view = _painted(display)
-        assert view.message == "Reconnecting to your Wi-Fi..." and view.buttons == ()
+        assert (view.title, view.message, view.buttons) == ("Reconnecting to Wi-Fi", "", ())
+        assert view.dot_lit is not None
         assert display.touch_surface().surface == "wifi_setup_reconnecting"
+
+    def test_the_dots_timer_runs_for_the_reconnecting_status_and_stops_after(self):
+        display = _rig()
+        on_network_view(display, _setup_view())
+        _fold(display)
+        assert display._busy_dots_deadline() is None
+        display.core._wifi_setup_cancel = lambda cb: True
+        tap_card(display, 0)
+        display._drain_effects()
+        _fold(display)
+        assert display._screen == "wifi_setup_reconnecting"
+        assert display._busy_dots_deadline() is not None
+        display._overlay_signal.clear()
+        display.fire_timer_for_tests("busy_dots")
+        assert display._overlay_signal.is_set()
+        with display._lock:
+            display._display_sleeping = True
+        assert display._busy_dots_deadline() is None
+
+    def test_the_timer_runs_for_the_restarting_screen_only_and_paints_its_dots(self):
+        display = _rig()
+        _lose_wifi(display)
+        assert display._busy_dots_deadline() is None
+        open_warnings_page(display)
+        with patch("dial_network.request_reboot"):
+            tap_card(display, 1)
+        _fold(display)
+        assert display._screen == "restarting" and display._busy_dots_deadline() is not None
+        lit = []
+        compose = display._compositor.compose_restarting
+        with patch.object(display._compositor, "compose_restarting",
+                          side_effect=lambda *a, **k: lit.append(a[2]) or compose(*a, **k)):
+            for now in (10.2, 11.2, 12.2, 13.2):
+                with patch("dial_display_painters.time.monotonic", return_value=now):
+                    with display._lock:
+                        display._display_restarting_locked()
+        assert sorted(set(lit[:3])) == [0, 1, 2] and lit[3] == lit[0]
 
     def test_a_refused_cancel_brings_the_button_back_with_the_reason(self):
         display = _rig()

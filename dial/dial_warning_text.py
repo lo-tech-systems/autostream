@@ -170,10 +170,6 @@ def _wifi_setup_message_for(reading) -> str:
     return wifi_setup_message(_reading_part(reading, 0))
 
 
-def _wifi_setup_reconnecting_message_for(_reading) -> str:
-    return WIFI_SETUP_RECONNECTING_TEXT
-
-
 def _wifi_setup_severity(reading) -> str:
     return SEVERITY_WARNING if _reading_part(reading, 1) in (SETUP_NOTE_FAILED, SETUP_NOTE_BUSY) else SEVERITY_INFO
 
@@ -291,8 +287,8 @@ WARNING_DESCRIPTORS: tuple[WarningDescriptor, ...] = (
     # to tap until it has either rejoined (setup ends) or given up.
     WarningDescriptor(
         id=WIFI_SETUP_RECONNECTING_ID, kind=KIND_STATUS, priority=180, screen=WIFI_SETUP_RECONNECTING_ID,
-        title=WIFI_SETUP_TITLE, message_for=_wifi_setup_reconnecting_message_for,
-        severity_for=_info_severity, buttons=(), interrupting=True,
+        title=WIFI_SETUP_RECONNECTING_TEXT, message_for=None,
+        severity_for=_info_severity, buttons=(), interrupting=True, busy=True,
     ),
     WarningDescriptor(
         id=WIFI_SETUP_RECOVERY_ID, kind=KIND_STATUS, priority=180, screen=WIFI_SETUP_RECOVERY_ID,

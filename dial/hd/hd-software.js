@@ -15,7 +15,7 @@ const STATUS_TEXT = { checking: "Checking...", up_to_date: "Up to date", failed:
 const NO_CHECK = { state: "idle", installed: "", candidate: "", channel: "" };
 const STARTING_TEXT = "Starting the update...";
 const RESTARTING_TEXT = "Restarting...";
-const WIFI_STARTING_TEXT = "Starting Wi-Fi setup...";
+const WIFI_STARTING_TEXT = "Starting Wi-Fi setup mode";
 const WIFI_FAILED_TEXT = "Could not start Wi-Fi setup.";
 // How long a Wi-Fi setup the dial accepted may take to show as the dial's own
 // screen before the page says it did not happen.
@@ -40,7 +40,7 @@ const CARDS = {
         buttons: [cancel, { id: "wifi_setup", label: "Continue", act: "wifi_setup" }]
     },
     starting: { title: STARTING_TEXT, message: "", closable: false, buttons: [] },
-    wifi_starting: { title: WIFI_STARTING_TEXT, message: "", closable: false, buttons: [] }
+    wifi_starting: { title: WIFI_STARTING_TEXT, message: "", closable: false, buttons: [], busy: true }
 };
 
 const checkOf = (dial) => dial.update_check || NO_CHECK;

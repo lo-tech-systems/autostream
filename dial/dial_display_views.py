@@ -434,6 +434,9 @@ class WarningView:
     # under the finger by its zone (CARD_CLOSE, CARD_NEXT, CARD_ACTION).
     actions: tuple[str, ...] = ()
     pressed_zone: "TouchZone | None" = None
+    # The one of three dots under the text that is bright, None for no dots
+    # (the display's clock at compose time picks it, see busy_dot()).
+    dot_lit: "int | None" = None
 
 
 # Background sources for _new_frame(): where a frame's base image comes
@@ -536,6 +539,7 @@ class Body:
     digits: str = ""               # BODY_PIN_CARD: the digits typed, one per box
     length: int = 0                # BODY_PIN_CARD: how many boxes
     failed: bool = False           # BODY_PIN_CARD: the line is a refusal (red, and red boxes while none typed)
+    dot_lit: "int | None" = None   # BODY_CARD: three dots under the text, this one bright (None: no dots)
 
 
 # Button shapes (see Button): a circle, or a stretched button with two half

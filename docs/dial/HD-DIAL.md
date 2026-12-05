@@ -265,7 +265,7 @@ already running, or one was started a moment ago, a short message says so.
 **Wi-Fi setup** is for moving the dial to another network. **Change** asks
 **Wi-Fi setup**, **Switch to Wi-Fi setup mode to change network?**; choose
 **Continue** to go ahead or **Cancel** to leave things as they are. The card
-reads **Starting Wi-Fi setup...** while the dial asks its network manager, and
+reads **Starting Wi-Fi setup mode** while the dial asks its network manager, and
 then the pull-down closes and the dial's Wi-Fi setup screen takes over: the
 name of its hotspot to join from a phone, with a **Cancel** button that rejoins
 the previous network. That screen is described for the small screen under

@@ -155,7 +155,7 @@ function deriveEq(p, focus, usable, local) {
 function statusCard(s) {
     return {
         key: s.id, source: "", title: s.title, message: s.message, detail: s.detail || "", severity: s.severity,
-        progress: typeof s.progress === "number" ? s.progress : null,
+        progress: typeof s.progress === "number" ? s.progress : null, busy: !!s.busy,
         buttons: s.buttons.map((b, i) => ({ id: i + ":" + b.action, label: b.label, act: b.action })),
         closable: false, kind: "notice"
     };

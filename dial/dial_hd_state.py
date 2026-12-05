@@ -240,6 +240,7 @@ def _status_block(snapshot, descriptors: dict) -> dict | None:
         "message": _call(descriptor.message_text, state.reading) or "",
         "detail": _call(descriptor.detail_text, state.reading) or "",
         "progress": _card_progress(_call(descriptor.progress, state.reading)),
+        "busy": descriptor.busy,
         "buttons": [
             {"label": b.label, "action": STATUS_CLOSE_ACTION if b.action == ACTION_CLOSE else b.action}
             for b in descriptor.buttons

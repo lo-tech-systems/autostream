@@ -78,7 +78,7 @@ export const els = {
     sleepNow: $("sleep-now"), power: $("power"), info: $("info"), infoNote: $("info-note"),
     eqPage: $("eq"), eqClose: $("eq-close"), eqReset: $("eq-reset"), eqFor: $("eq-for"),
     eqBands: $("eq-bands"), eqGraph: $("eq-graph"), eqNote: $("eq-note"),
-    modal: $("modal"), card: $("card"), cardTitle: $("card-title"), cardMessage: $("card-message"), cardDetail: $("card-detail"),
+    modal: $("modal"), card: $("card"), cardTitle: $("card-title"), cardMessage: $("card-message"), cardDetail: $("card-detail"), cardDots: $("card-dots"),
     cardSource: $("card-source"), cardSourceText: $("card-source-text"), cardProgress: $("card-progress"), cardBar: $("card-bar"),
     cardButtons: $("card-buttons"), sleep: $("sleep"),
     cardPinBoxes: $("card-pin-boxes"), cardPinError: $("card-pin-error"), cardPinPad: $("card-pin-pad")

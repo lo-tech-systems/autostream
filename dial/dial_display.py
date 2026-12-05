@@ -541,6 +541,7 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
             _Timer("controls_shown", self._controls_shown_deadline, self._controls_shown_fire),
             _Timer("wifi_flash", self._wifi_flash_deadline, self._wifi_flashing),
             _Timer("alert_pulse", self._alert_pulse_deadline, self._pulse_drawn),
+            _Timer("busy_dots", self._busy_dots_deadline, self._busy_dots_showing),
             _Timer("due_status", _no_deadline, self._request_due_status),
             _Timer("reveal", self._reveal_deadline, self._reveal_fire),
             _Timer("list_scroll", self._list_scroll_deadline, self._list_scroll_fire),

@@ -461,9 +461,18 @@ def _body_card(img: Image.Image, metrics: LayoutMetrics, body: Body) -> None:
         _text_centre(draw, (card[0], cb.foot - bl.px(metrics, 28), card[2], cb.foot - bl.px(metrics, 4)),
                      body.source, _load_font(round(metrics.font_body * _DETAIL_SCALE)), SECONDARY_TEXT_RGB)
     box = _card_text_box(metrics, body, cb)
+    room = _card_text_room(metrics, body, cb)
+    if body.dot_lit is not None:
+        # The dots take a strip under the text, which moves up to make room.
+        strip = bl.px(metrics, _BUSY_STRIP)
+        box = (box[0], box[1], box[2], box[3] - strip)
+        room -= strip
     width = card[2] - card[0] - 2 * bl.px(metrics, _ROW_INSET)
-    parts, gap = _card_text_block(draw, metrics, body, _card_text_room(metrics, body, cb), width)
+    parts, gap = _card_text_block(draw, metrics, body, room, width)
     _draw_centred_lines(img, parts, box, gap)
+    if body.dot_lit is not None:
+        y = round((box[1] + box[3]) / 2 + _block_height(parts, gap) / 2) + bl.px(metrics, _BUSY_DOTS_BELOW)
+        _draw_dots(draw, metrics, (card[0] + card[2]) // 2, y, body.dot_lit)
     if body.percent is not None:
         _draw_progress(img, metrics, card, box[3], body.percent)
 
@@ -494,6 +503,10 @@ def _text_centre(draw, rect, text, font, colour) -> None:
 # The starting and restarting screens' three quiet dots: their radius, gap
 # and shades (reference px).
 _DOT_SHADES = (255, 150, 80)
+# A card's busy dots: the strip under its text that the text makes room for,
+# and how far under the text the dots' centres sit (reference px).
+_BUSY_STRIP = 24
+_BUSY_DOTS_BELOW = 16
 
 
 def _body_status_card(img: Image.Image, metrics: LayoutMetrics, body: Body) -> None:
@@ -506,10 +519,16 @@ def _body_status_card(img: Image.Image, metrics: LayoutMetrics, body: Body) -> N
     cx, cy = metrics.width // 2, metrics.height // 2
     font = _load_font(round(metrics.font_body * _TITLE_SCALE))
     _text_centre(draw, (card[0], cy - bl.px(metrics, 30), card[2], cy + bl.px(metrics, 10)), body.line, font, GLYPH_RGB)
+    _draw_dots(draw, metrics, cx, cy + bl.px(metrics, 21), body.dot_lit)
+
+
+def _draw_dots(draw, metrics: LayoutMetrics, cx: int, y: int, lit: "int | None") -> None:
+    """Three dots centred on (*cx*, *y*): the quiet fade of the starting
+    screen, or with *lit* the one bright and the other two dim."""
     r, gap = bl.px(metrics, 3), bl.px(metrics, 14)
-    for i, shade in enumerate(_DOT_SHADES):
+    for i, fade in enumerate(_DOT_SHADES):
+        shade = fade if lit is None else _DOT_SHADES[0] if i == lit else _DOT_SHADES[2]
         x = cx + (i - 1) * gap
-        y = cy + bl.px(metrics, 21)
         draw.ellipse([x - r, y - r, x + r, y + r], fill=(shade, shade, shade))
 
 

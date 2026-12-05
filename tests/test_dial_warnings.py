@@ -306,7 +306,9 @@ class TestTheTable:
     def test_the_reconnecting_status_has_no_button_and_says_so(self):
         desc = WARNING_BY_ID["wifi_setup_reconnecting"]
         assert desc.buttons == () and desc.priority == 180 and desc.interrupting
-        assert desc.message_text(("x", "reconnecting")) == "Reconnecting to your Wi-Fi..."
+        assert desc.title_text(("x", "reconnecting")) == "Reconnecting to Wi-Fi"
+        assert desc.message_text(("x", "reconnecting")) == "" and desc.busy
+        assert not any(d.busy for d in WARNING_BY_ID.values() if d.id != "wifi_setup_reconnecting")
 
     def test_the_status_for_a_note_is_chosen_by_purpose_first(self):
         from dial_network import SetupView

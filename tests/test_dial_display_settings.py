@@ -29,6 +29,7 @@ import dial_button_layout as bl
 import dial_display_round_frames as round_frames
 import dial_display_settings as settings
 import dial_display_state as dds
+from dial_display_support import BUSY_DOT_STEP_S
 from dial_core_state import (
     UPDATE_CHECK_AVAILABLE, UPDATE_CHECK_CHECKING, UPDATE_CHECK_FAILED, UPDATE_CHECK_IDLE,
     UPDATE_CHECK_UP_TO_DATE, ActionResult, UpdateCheck,
@@ -533,7 +534,87 @@ class TestWifiSetupRow:
         state = display._settings_card
         assert state.step == dds.SETTINGS_WIFI_SETUP and state.starting
         card = _card(display)
-        assert card.message == "Starting Wi-Fi setup..." and [a for _, a in card.buttons] == [ACTION_BACK]
+        assert (card.title, card.message, card.buttons) == ("Starting Wi-Fi setup mode", "", ())
+        assert display._card_surface_of(card) == SURFACE_CARD_ROLES[""]
+
+    def test_a_tap_on_the_starting_card_leaves_it_up(self):
+        display = self._card_up()
+        with patch.object(display.core, "request_wifi_setup", return_value=True):
+            _tap(display, TouchZone.CARD_ACTION)
+        _tap(display, TouchZone.CARD_CLOSE)
+        assert display._settings_card is not None and display._settings_card.starting
+
+    def test_only_the_starting_card_is_busy(self):
+        display = self._card_up()
+        assert not _card(display).busy
+        with patch.object(display.core, "request_wifi_setup", return_value=True):
+            _tap(display, TouchZone.CARD_ACTION)
+        assert _card(display).busy
+        assert not any(settings.update_card(dds.SettingsCardState(step=dds.SETTINGS_UPDATE, note="", starting=s,
+                                                                   opened_at=0.0), CHECKED).busy
+                       for s in (False, True))
+
+    def test_the_dots_timer_runs_only_while_the_busy_card_is_up(self):
+        display = self._card_up()
+        display._overlay_signal.clear()
+        assert display._busy_dots_deadline() is None
+        display.fire_timer_for_tests("busy_dots")
+        assert not display._overlay_signal.is_set()
+        with patch.object(display.core, "request_wifi_setup", return_value=True):
+            _tap(display, TouchZone.CARD_ACTION)
+        with patch("dial_display_loop.time.monotonic", return_value=100.0):
+            due = display._busy_dots_deadline()
+        assert 100.0 < due <= 100.0 + BUSY_DOT_STEP_S + 0.01
+        display.fire_timer_for_tests("busy_dots")
+        assert display._overlay_signal.is_set()
+        display._settings_card = None
+        display._screen = "main"
+        assert display._busy_dots_deadline() is None
+
+    def test_the_dots_step_once_a_second(self):
+        from dial_display_support import busy_dot
+        assert BUSY_DOT_STEP_S == 1.0
+        assert [busy_dot(t) for t in (0.1, 1.1, 2.1, 3.1)] == [0, 1, 2, 0]
+
+    def test_the_painted_dot_follows_the_displays_clock(self):
+        display = self._card_up()
+        with patch.object(display.core, "request_wifi_setup", return_value=True):
+            _tap(display, TouchZone.CARD_ACTION)
+        views = []
+        compose = display._compositor.compose_warning
+        with patch.object(display._compositor, "compose_warning",
+                          side_effect=lambda *a, **k: views.append(k.get("view", a[2] if len(a) > 2 else None))
+                          or compose(*a, **k)):
+            for now in (102.17, 103.17, 104.17, 105.17):
+                with patch("dial_display_painters.time.monotonic", return_value=now):
+                    with display._lock:
+                        display._display_card_locked()
+        lit = [v.dot_lit for v in views]
+        assert len(lit) == 4 and sorted(set(lit[:3])) == [0, 1, 2] and lit[3] == lit[0]
+
+    def test_the_dots_render_with_one_bright_at_each_phase(self):
+        from PIL import ImageChops
+        from dial_display_compositor import DialDisplayCompositor
+        frames = []
+        for lit in range(3):
+            view = WarningView(title="Starting Wi-Fi setup mode", dot_lit=lit)
+            frames.append(DialDisplayCompositor().compose_warning(320, 240, view, rotate=False, bgr=False,
+                                                                  metrics=RICH).convert("RGB"))
+        box = ImageChops.difference(frames[0], frames[1]).getbbox()
+        assert box is not None
+        # Only the dots' strip changes between phases, and it is under the text.
+        assert ImageChops.difference(frames[0], frames[2]).getbbox()[1] == box[1]
+        assert box[3] - box[1] <= bl.px(RICH, 8)
+        y, gap = (box[1] + box[3]) // 2, bl.px(RICH, 14)
+        for lit, frame in enumerate(frames):
+            levels = [frame.getpixel((160 + (i - 1) * gap, y))[0] for i in range(3)]
+            assert levels[lit] == 255
+            assert all(v == 80 for i, v in enumerate(levels) if i != lit), levels
+        # The text sits above the dots, and a card without them draws none.
+        plain = DialDisplayCompositor().compose_warning(320, 240, WarningView(title="Starting Wi-Fi setup mode"),
+                                                        rotate=False, bgr=False, metrics=RICH).convert("RGB")
+        assert ImageChops.difference(plain, frames[0]).getbbox() is not None
+        assert [plain.getpixel((160 + (i - 1) * gap, y))[0] for i in range(3)] == [plain.getpixel((160, y))[0]] * 3
 
     def test_continue_never_does_network_io_on_the_touch_thread(self):
         display = self._card_up()

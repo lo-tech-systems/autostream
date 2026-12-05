@@ -718,10 +718,48 @@ class TestSoftwareRows:
         page.locator(WIFI_BTN).click()
         page.locator(SHUT_DOWN, has_text="Continue").click()
         expect(page.locator("#sheet")).to_be_hidden()
-        expect(page.locator("#card-title")).to_have_text("Starting Wi-Fi setup...")
+        expect(page.locator("#card-title")).to_have_text("Starting Wi-Fi setup mode")
         expect(page.locator(SHUT_DOWN)).to_have_count(0)
         assert sent == [("dial_wifi_setup", {})]
         assert ("request_wifi_setup", (), {}) in hd.core.calls
+
+    def test_the_starting_card_shows_three_cycling_dots_and_the_confirm_card_none(self, page, hd):
+        open_page(page, hd)
+        open_sheet(page)
+        page.locator(WIFI_BTN).click()
+        expect(page.locator("#card-title")).to_have_text("Wi-Fi setup")
+        expect(page.locator("#card-dots")).to_be_hidden()
+        page.locator(SHUT_DOWN, has_text="Continue").click()
+        expect(page.locator("#card-dots")).to_be_visible()
+        expect(page.locator("#card-dots i")).to_have_count(3)
+        names = page.locator("#card-dots i").evaluate_all("els => els.map(e => getComputedStyle(e).animationName)")
+        assert names == ["busy-dot"] * 3
+        # One dot is bright at a time: sampled together the three differ.
+        lit = page.locator("#card-dots i").evaluate_all("els => els.map(e => +getComputedStyle(e).opacity)")
+        assert sorted(lit)[-1] == 1 and sorted(lit)[0] < 1
+
+    def test_the_reconnecting_status_shows_the_dots_on_a_three_second_cycle(self, page, hd):
+        base = hs.SCENARIOS["nothing_playing"]
+        hd.show(base.with_snapshot(
+            warnings=hs.warning_states({"wifi_setup_reconnecting": ("autostream-dial_1A2B", "reconnecting")}),
+            due_status_id="wifi_setup_reconnecting"))
+        open_page(page, hd)
+        expect(page.locator("#card-title")).to_have_text("Reconnecting to Wi-Fi")
+        expect(page.locator("#card-message")).to_have_text("")
+        expect(page.locator("#card-dots")).to_be_visible()
+        style = page.locator("#card-dots i").evaluate_all(
+            "els => els.map(e => [getComputedStyle(e).animationDuration, getComputedStyle(e).animationDelay])")
+        assert style == [["3.06s", "0s"], ["3.06s", "1.02s"], ["3.06s", "2.04s"]]
+
+    def test_the_dots_hold_still_under_reduced_motion(self, page, hd):
+        page.emulate_media(reduced_motion="reduce")
+        open_page(page, hd)
+        open_sheet(page)
+        page.locator(WIFI_BTN).click()
+        page.locator(SHUT_DOWN, has_text="Continue").click()
+        expect(page.locator("#card-dots")).to_be_visible()
+        names = page.locator("#card-dots i").evaluate_all("els => els.map(e => getComputedStyle(e).animationName)")
+        assert names == ["none"] * 3
 
     @pytest.mark.parametrize("reason,toast", [
         ("network_busy", "Network busy. Try again in a moment."),

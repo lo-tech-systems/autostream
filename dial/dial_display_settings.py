@@ -164,9 +164,10 @@ _UPDATE_BUTTONS = {
 _BACK = (CLOSE_TEXT, ACTION_BACK)
 
 
-def _card(title: str, message: str, buttons: tuple, detail: str = "", severity: str = "") -> Card:
+def _card(title: str, message: str, buttons: tuple, detail: str = "", severity: str = "",
+          busy: bool = False) -> Card:
     return Card(title=title, message=message, source="", percent=None, buttons=buttons, detail=detail,
-                severity=severity)
+                severity=severity, busy=busy)
 
 
 def _update_status(check: UpdateCheck) -> str:
@@ -201,9 +202,11 @@ def update_confirm_card(state: SettingsCardState, check: UpdateCheck) -> Card:
 def wifi_setup_card(state: SettingsCardState, check: UpdateCheck) -> Card:
     """The Wi-Fi setup confirmation: the question (or what the request is
     doing, or the note a refused one left, in the warning colour), the round X
-    and one wide Continue; no Continue while the request is on its way."""
+    and one wide Continue. While the request is on its way the card has no
+    buttons at all: the dial is about to leave the network, and there is
+    nothing a tap could sensibly undo."""
     if state.starting:
-        return _card(WIFI_SETUP_CONFIRM_TITLE, WIFI_SETUP_STARTING_TEXT, (_BACK,))
+        return _card(WIFI_SETUP_STARTING_TEXT, "", (), busy=True)
     return _card(WIFI_SETUP_CONFIRM_TITLE, state.note or WIFI_SETUP_CONFIRM_TEXT,
                  (_BACK, (WIFI_SETUP_CONTINUE_TEXT, ACTION_WIFI_SETUP)), severity="warning" if state.note else "")
 

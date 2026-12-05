@@ -67,6 +67,7 @@ from dial_layout_metrics import (
 from dial_touch_layout import CARD_BUTTON_ZONES
 from dial_display_support import (
     _alert_pulse_level,
+    busy_dot,
     _HIDDEN_OVERLAY,
     IDLE_ARTIST_TEXT,
     _REPEAT_LAYOUTS,
@@ -483,14 +484,14 @@ class _PaintersMixin:
             pressed=CARD_BUTTON_ZONES.index(zone) if zone in CARD_BUTTON_ZONES else None,
             percent=card.percent, source=card.source, severity=card.severity,
             detail=card.detail, actions=tuple(action for _, action in card.buttons),
-            pressed_zone=zone,
+            pressed_zone=zone, dot_lit=busy_dot(time.monotonic()) if card.busy else None,
         )
         self._paint_locked(self._compositor.compose_warning, after=(view,))
 
     def _display_restarting_locked(self) -> None:
         """Compose and push the "Restarting..." frame. Caller holds
         self._lock."""
-        self._paint_locked(self._compositor.compose_restarting)
+        self._paint_locked(self._compositor.compose_restarting, after=(busy_dot(time.monotonic()),))
 
     def _display_starting_locked(self) -> None:
         """Compose and push the "Starting..." frame and mark it as what is

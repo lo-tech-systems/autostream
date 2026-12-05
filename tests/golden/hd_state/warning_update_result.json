@@ -50,6 +50,7 @@
     "message": "Version 0.8.0",
     "detail": "",
     "progress": null,
+    "busy": false,
     "buttons": [
       {
         "label": "Close",
