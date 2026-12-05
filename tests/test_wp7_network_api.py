@@ -28,6 +28,7 @@ if _CORE not in sys.path:
     sys.path.insert(0, _CORE)
 
 from webui.system.network import send_network_roaming_json
+from webui.system.network import send_network_txpower_json
 from webui.system.network import send_network_setup_json
 from webui.system.network import send_network_status_json
 from webui.system.network import build_network_card_presentation
@@ -655,6 +656,64 @@ class TestSendNetworkSetupJson:
 
 
 # ---------------------------------------------------------------------------
+# send_network_txpower_json()
+# ---------------------------------------------------------------------------
+
+class TestSendNetworkTxPowerJson:
+    def _call(self, body, watcher_status: int = 200, watcher_data: dict | None = None,
+              watcher_exc: Exception | None = None):
+        if watcher_data is None:
+            watcher_data = {"ok": True}
+        handler = _make_handler()
+        captured = {"forwarded": []}
+
+        def fake_request(method, path, payload=None):
+            if watcher_exc is not None:
+                raise watcher_exc
+            captured["forwarded"].append((method, path, payload))
+            return watcher_status, watcher_data
+
+        def fake_send_json(h, code, data):
+            captured["code"] = code
+            captured["data"] = data
+
+        def fake_error(h, code, msg):
+            captured["code"] = code
+            captured["error"] = msg
+
+        with patch("autostream_watcher_client.watcher_request", side_effect=fake_request), \
+             patch("webui.common.send_json", side_effect=fake_send_json), \
+             patch("webui.common.send_browser_api_error", side_effect=fake_error):
+            send_network_txpower_json(handler, body)
+        return captured
+
+    @pytest.mark.parametrize("level", ["low", "medium", "high"])
+    def test_forwards_the_exact_action_without_the_csrf_token(self, level):
+        result = self._call({"level": level, "csrf_token": "tok"})
+        assert result["forwarded"] == [
+            ("POST", "/network_control", {"action": "set_wifi_txpower", "level": level})]
+        assert result["code"] == 200
+        assert result["data"] == {"ok": True, "level": level}
+
+    @pytest.mark.parametrize("body", [
+        {}, {"level": "max"}, {"level": 20}, {"level": None}, {"level": ["high"]},
+        {"level": "high", "extra": 1}, "not a dict",
+    ])
+    def test_bad_requests_are_rejected_without_forwarding(self, body):
+        result = self._call(body)
+        assert result["code"] == 400
+        assert result["forwarded"] == []
+
+    def test_watcher_busy_is_409(self):
+        assert self._call({"level": "low"}, watcher_status=409)["code"] == 409
+
+    def test_watcher_failure_is_503(self):
+        assert self._call({"level": "low"}, watcher_status=200,
+                          watcher_data={"ok": False})["code"] == 503
+        assert self._call({"level": "low"}, watcher_exc=OSError("refused"))["code"] == 503
+
+
+# ---------------------------------------------------------------------------
 # send_network_roaming_json()
 # ---------------------------------------------------------------------------
 
@@ -943,3 +1002,30 @@ class TestSetupPageNetworkCard:
         assert "setRoamingManagement" in self.PAGE_SRC
         # Failure path re-syncs from status rather than inventing new error UI.
         assert self.PAGE_SRC.count("refreshNetworkAdapterInfo()") >= 2
+
+    def test_txpower_select_present_with_three_levels(self):
+        assert 'id="networkTxPower"' in self.PAGE_SRC
+        assert 'onchange="setWifiTxPower(this.value)"' in self.PAGE_SRC
+        for text in ("Low (6 dBm)", "Medium (12 dBm)", "High (20 dBm)"):
+            assert text in self.PAGE_SRC
+        assert "Built-in Wi-Fi only." in self.PAGE_SRC
+
+    def test_txpower_follows_status_except_while_focused(self):
+        assert "_applyTxPower(j.radio)" in self.PAGE_SRC
+        assert "document.activeElement !== sel" in self.PAGE_SRC
+        assert "sel.disabled = !radio.builtin_present" in self.PAGE_SRC
+
+    def test_txpower_endpoint_fetch_js_present(self):
+        assert "/api/network/txpower" in self.PAGE_SRC
+
+    def test_txpower_change_shows_an_applying_modal_with_a_timeout(self):
+        assert 'id="txPowerModal"' in self.PAGE_SRC
+        assert "_showTxPowerModal('Applying" in self.PAGE_SRC
+        assert "var TXPOWER_TIMEOUT_MS = 15000;" in self.PAGE_SRC
+        # Confirmation comes from the status snapshot, not the POST reply.
+        assert "radio.txpower === p.level" in self.PAGE_SRC
+        assert "was not confirmed within" in self.PAGE_SRC
+
+    def test_txpower_select_holds_the_requested_level_while_pending(self):
+        assert "if (_txPowerPending) {" in self.PAGE_SRC
+        assert "sel.value = _txPowerApplied" in self.PAGE_SRC

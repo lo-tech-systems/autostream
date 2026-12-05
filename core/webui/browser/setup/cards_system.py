@@ -38,6 +38,15 @@ def _setup_network_card_html() -> str:
               <span>Manage USB adapter roaming</span>
             </div>
             <div style="font-size:0.75rem;color:#888;margin-top:0.25rem;">This may improve connection stability for some USB adapters.</div>
+            <div style="display:flex;align-items:center;gap:.75rem;margin-top:.75rem;">
+              <span style="flex:1;">Wi-Fi transmit power</span>
+              <select id="networkTxPower" name="network_txpower" onchange="setWifiTxPower(this.value)">
+                <option value="low">Low (6 dBm)</option>
+                <option value="medium" selected>Medium (12 dBm)</option>
+                <option value="high">High (20 dBm)</option>
+              </select>
+            </div>
+            <div id="networkTxPowerHint" style="font-size:0.75rem;color:#888;margin-top:0.25rem;">Built-in Wi-Fi only. Higher can help when the router is far away; lower can reduce interference with nearby devices.</div>
             <button type="button" class="pill-btn small" style="width:100%;margin-top:0.5rem;" onclick="changeWifiNetwork()">Change Wi-Fi Network</button>
             <p id="networkSetupMsg" style="margin:0.5rem 0 0;font-size:0.8rem;color:var(--color-text-muted,#888);"></p>
           </div>

@@ -25,6 +25,7 @@ startup:
 | `platform/wifi_policy.py` | Pure decision core: `Mode`, `HotspotPurpose`, `PURPOSE_TABLE`, `next_mode`, recovery ladder, BSSID roam selection. |
 | `platform/wifi_loop.py` | Ordered monitor-loop phases and `step_*` handlers. |
 | `platform/wifi_linkstats.py` | The debug-level link-statistics line: `iw` station figures and the gateway round-trip time. |
+| `platform/wifi_txpower.py` | The built-in radio's transmit power: applies the chosen level and reads back what the radio reports. |
 | `platform/wifi_activation.py` | Single-slot activation worker, activation jobs/results, loop-thread success/failure tails. |
 | `platform/wifi_adoption.py` | USB failure fallback, runtime USB adoption, recovery-hotspot rejoin, reconnect-saved episodes, BSSID survey/roam orchestration. |
 | `platform/wifi_recovery.py` | Dead-PHY detection, reset/quarantine/no-IP ledgers, guarded reboot persistence, per-adapter recovery facts. |
@@ -267,6 +268,22 @@ state and scan results, not pins. The one behaviour scoped to the managed
 case is the pin-implicated retry heuristic, which only fires when an
 activation failure can be attributed to a stale BSSID pin.
 
+**Transmit power preference**: the built-in radio's transmit power is a
+user-facing preference with three levels, low (6 dBm), medium (12 dBm, the
+default) and high (20 dBm), set from the Network card on the Setup page's
+System panel. USB adapters are never touched. The level is kept in
+`/etc/autostream-network.json` beside the roaming preference, and both
+preferences are kept whether or not a Wi-Fi network is configured. Two places
+apply it. The `99-wlan-fix` NetworkManager dispatcher reads the level from
+that file each time a wireless interface comes up. It matches the value
+against the three names and treats anything else as medium. The watcher
+applies a new level straight away when it changes, after saving it, and once
+at startup. While the setup hotspot runs, a low setting is raised to medium,
+so the recovery hotspot stays easy to reach. The status snapshot's `radio`
+block reports the level, whether there is a built-in radio, and the power the
+radio itself reports (read with `iw dev <ifname> info` at most every 30 s),
+since the driver may clamp the request.
+
 **Persistent fault state**: the per-adapter no-IP and reset/quarantine ledgers are
 persisted to `/var/lib/autostream/adapter-fault-state.json` (wall-clock
 timestamps, translated back to the monotonic clock and pruned by the rolling
@@ -317,6 +334,17 @@ genuinely dead handover still condemns within the usual debounce window.
 reset until re-enabled - persisted across restarts), `enable_adapter`, and
 `clear_adapter` (clear an adapter's fault ledgers after replacement).
 
+**Quick control actions between passes**: a non-disruptive action
+(`set_log_level`, the manual adapter actions, `set_roaming_management`,
+`set_wifi_txpower`) queued while the loop sleeps between passes wakes the
+sleep, is applied straight away and the status snapshot is republished, so
+the WebUI can confirm the change within a second or two. The rest of the
+interval is then slept as usual, so the pass cadence and its debounce counts
+do not change. Disruptive actions (`start_setup`, `reconnect_saved`,
+`manual_ap`) still wait for the next pass. The Setup page shows "Applying..."
+for a transmit power change until the status reports the new level, and
+reports a failure if that has not happened within 15 seconds.
+
 **Guarded reboot domains** - every request passes one shared guard (a persistent
 cross-boot cap of **3 reboots per 24 h** plus an in-process throttle):
 - **Gateway-down**: connected client but gateway unreachable for **30 min**.
@@ -356,7 +384,8 @@ plus the OS captive-portal probe endpoints (`/generate_204`, `/ncsi.txt`,
 **Privileged loopback control (loopback source AND per-boot token):**
 `GET /version`, `GET /network_status`, `POST /network_control`
 (actions: `start_setup`, `reconnect_saved`, `set_log_level`, `disable_adapter`,
-`enable_adapter`, `clear_adapter`), `POST /request_ap_mode`.
+`enable_adapter`, `clear_adapter`, `set_roaming_management`,
+`set_wifi_txpower`), `POST /request_ap_mode`.
 `POST /request_ap_mode` queues the compatibility `manual_ap` action internally.
 
 **Log levels:** `fatal`, `log`, `warning`, `info` (default), `debug`, `spam`.

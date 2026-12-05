@@ -73,6 +73,7 @@
           }
           if (pendingEl) pendingEl.style.display = j.usb_adoption_pending ? '' : 'none';
           if (roamingEl) roamingEl.checked = !!(j.roaming && j.roaming.managed);
+          _applyTxPower(j.radio);
           if (j.ap_ssid) {
             var ssidEl = document.getElementById('wifiHotspotSsid');
             if (ssidEl) ssidEl.textContent = j.ap_ssid;
@@ -126,6 +127,129 @@
             }
           } catch (e) {
             refreshNetworkAdapterInfo();
+          }
+        }
+
+        // Built-in radio transmit power. A change shows an "Applying..."
+        // modal that stays up until the watcher's status reports the new
+        // level (it applies it within a second or two), or reports a failure
+        // after TXPOWER_TIMEOUT_MS. While a change is pending the status
+        // poller leaves the select showing the requested level; otherwise it
+        // follows the status, except while the select has focus so a choice
+        // in progress is not snapped back.
+        var TXPOWER_TIMEOUT_MS = 15000;
+        var TXPOWER_CONFIRM_POLL_MS = 1000;
+        var _txPowerBaseHint = 'Built-in Wi-Fi only. Higher can help when the router is far away; lower can reduce interference with nearby devices.';
+        var _txPowerApplied = '';   // last level the status reported
+        var _txPowerPending = null; // {level, deadline} while a change is being applied
+        function _applyTxPower(radio) {
+          var sel = document.getElementById('networkTxPower');
+          var hint = document.getElementById('networkTxPowerHint');
+          if (!sel || !radio) return;
+          if (radio.txpower) _txPowerApplied = radio.txpower;
+          if (_txPowerPending) {
+            _checkTxPowerPending(radio);
+            return;
+          }
+          if (document.activeElement !== sel && radio.txpower) sel.value = radio.txpower;
+          sel.disabled = !radio.builtin_present;
+          if (!hint) return;
+          if (!radio.builtin_present) {
+            hint.textContent = 'No built-in Wi-Fi radio.';
+          } else if (typeof radio.reported_dbm === 'number') {
+            hint.textContent = _txPowerBaseHint + ' The radio reports ' + Math.round(radio.reported_dbm) + ' dBm.';
+          } else {
+            hint.textContent = _txPowerBaseHint;
+          }
+        }
+        function _showTxPowerModal(text, done) {
+          var modal = document.getElementById('txPowerModal');
+          var msg = document.getElementById('txPowerModalMsg');
+          var ft = document.getElementById('txPowerModalFt');
+          if (msg) msg.textContent = text;
+          if (ft) ft.style.display = done ? '' : 'none';
+          if (modal) modal.classList.add('show');
+        }
+        function closeTxPowerModal() {
+          var modal = document.getElementById('txPowerModal');
+          if (modal) modal.classList.remove('show');
+          refreshNetworkAdapterInfo();
+        }
+        // Ends a pending change: closes the modal on a clean success, or
+        // leaves it open with a message and an OK button.
+        function _finishTxPower(message) {
+          _txPowerPending = null;
+          var sel = document.getElementById('networkTxPower');
+          if (sel) sel.disabled = false;
+          if (message) {
+            _showTxPowerModal(message, true);
+          } else {
+            closeTxPowerModal();
+          }
+        }
+        function _failTxPower(message) {
+          var sel = document.getElementById('networkTxPower');
+          if (sel && _txPowerApplied) sel.value = _txPowerApplied;
+          _finishTxPower(message);
+        }
+        function _checkTxPowerPending(radio) {
+          var p = _txPowerPending;
+          if (!p) return;
+          if (radio.txpower === p.level) {
+            var wanted = radio.txpower_dbm;
+            var got = radio.reported_dbm;
+            if (typeof got === 'number' && Math.round(got) !== wanted) {
+              _finishTxPower('Saved. The radio reports ' + Math.round(got) + ' dBm rather than ' + wanted + ' dBm.');
+            } else {
+              _finishTxPower('');
+            }
+          } else if (Date.now() >= p.deadline) {
+            _failTxPower('The change was not confirmed within ' + (TXPOWER_TIMEOUT_MS / 1000) + ' seconds. Please try again.');
+          }
+        }
+        async function _pollTxPowerConfirm() {
+          if (!_txPowerPending) return;
+          try {
+            var r = await fetch('/api/network/status', {
+              credentials: 'same-origin',
+              cache: 'no-store',
+              headers: { 'X-CSRF-Token': (window.__CSRF || '') }
+            });
+            var j = await r.json().catch(function() { return null; });
+            if (r.ok && j && j.radio) _applyNetworkStatus(j);
+          } catch (e) { /* the deadline below still applies */ }
+          if (!_txPowerPending) return;
+          if (Date.now() >= _txPowerPending.deadline) {
+            _failTxPower('The change was not confirmed within ' + (TXPOWER_TIMEOUT_MS / 1000) + ' seconds. Please try again.');
+            return;
+          }
+          setTimeout(_pollTxPowerConfirm, TXPOWER_CONFIRM_POLL_MS);
+        }
+        async function setWifiTxPower(level) {
+          var sel = document.getElementById('networkTxPower');
+          if (sel) { sel.blur(); sel.disabled = true; }
+          _txPowerPending = { level: level, deadline: Date.now() + TXPOWER_TIMEOUT_MS };
+          _showTxPowerModal('Applying…', false);
+          try {
+            var r = await fetch('/api/network/txpower', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-Token': (window.__CSRF || '')
+              },
+              body: JSON.stringify({ level: level, csrf_token: (window.__CSRF || '') })
+            });
+            var j = await r.json().catch(function() { return {}; });
+            if (r.ok && j && j.ok === true) {
+              setTimeout(_pollTxPowerConfirm, TXPOWER_CONFIRM_POLL_MS);
+            } else if (r.status === 409) {
+              _failTxPower('A network change is already in progress. Please try again shortly.');
+            } else {
+              _failTxPower('Could not change the transmit power. Please try again.');
+            }
+          } catch (e) {
+            _failTxPower('Network error. Please try again.');
           }
         }
 

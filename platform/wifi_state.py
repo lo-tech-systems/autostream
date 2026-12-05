@@ -124,7 +124,8 @@ class AdoptionState:
     is the global "manage USB adapter roaming" preference that gates BSSID
     pin/survey/roam and per-BSSID accounting; loaded from the persisted
     network state at startup and updated by the ``set_roaming_management``
-    control action.
+    control action.  ``wifi_txpower`` is the built-in radio's transmit power
+    level, loaded and updated the same way (``set_wifi_txpower``).
     """
     using_builtin_fallback: bool = False
     pending_usb_adoption_mac: Optional[str] = None
@@ -139,6 +140,7 @@ class AdoptionState:
     known_usb_macs: set = field(default_factory=set)
     empty_scan_streaks: dict = field(default_factory=dict)
     roaming_managed: bool = False
+    wifi_txpower: str = "medium"
 
 
 @dataclass

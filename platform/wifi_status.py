@@ -63,6 +63,8 @@ class StatusContext:
     resolve_hotspot_adapter: Callable
     hotspot_station_count: Callable
     _adapter_recovery_facts: Callable
+    # (ifname, now) -> the transmit power the radio reports in dBm, or None.
+    reported_txpower_dbm: Optional[Callable] = None
 
 
 def _effective_log_level_name(ctx) -> str:
@@ -261,6 +263,7 @@ def build_network_status_snapshot(ctx, adapters: Optional[list] = None,
         active_mac = ctx.STATE.active_client_mac
         using_fallback = ctx.ADOPTION_STATE.using_builtin_fallback
         roaming_managed = ctx.ADOPTION_STATE.roaming_managed
+        txpower_level = ctx.ADOPTION_STATE.wifi_txpower
         empty_scan_streaks = dict(ctx.ADOPTION_STATE.empty_scan_streaks)
         in_setup = ctx.STATE.setup_mode
         dead_ifname = ctx.RECOVERY_STATE.dead_adapter_ifname
@@ -558,7 +561,29 @@ def build_network_status_snapshot(ctx, adapters: Optional[list] = None,
         "roaming": {
             "managed": bool(roaming_managed),
         },
+        "radio": _radio_block(ctx, adapters, txpower_level, now_monotonic),
         "adapters": adapter_records,
+    }
+
+
+def _radio_block(ctx, adapters: list, level: str, now: float) -> dict:
+    """The built-in radio's transmit power: the chosen level and what the radio reports.
+
+    ``builtin_present`` is False when there is no built-in radio to apply the
+    level to (USB-only, or the onboard radio disabled).
+    """
+    builtin = next((a.ifname for a in adapters if getattr(a, "is_builtin", False)), "")
+    reported = None
+    if builtin and ctx.reported_txpower_dbm is not None:
+        try:
+            reported = ctx.reported_txpower_dbm(builtin, now)
+        except Exception:
+            reported = None
+    return {
+        "txpower": level,
+        "txpower_dbm": wifi_net.TXPOWER_LEVELS_MBM.get(level, 0) // 100,
+        "builtin_present": bool(builtin),
+        "reported_dbm": reported,
     }
 
 

@@ -94,6 +94,14 @@ Zero 2 W.
   bit rates, retries, throughput sent and gateway round-trip time every pass,
   so a link that is up but too poor for several speakers shows in the logs.
   The watcher is now version 1.2.0.
+- new: Setup, System, Network has a Wi-Fi transmit power setting for the
+  built-in radio: Low (6 dBm), Medium (12 dBm, the previous fixed value and
+  still the default) or High (20 dBm). High can help an appliance a long way
+  from the router. USB Wi-Fi adapters are not affected, and the setup hotspot
+  never runs below Medium. The card shows the power the radio reports, and a
+  change shows "Applying..." until the appliance confirms it.
+- changed: the Network card's settings (roaming management, transmit power)
+  now take effect within a second or two instead of up to 15 seconds.
 - changed: owntone-mini 1.6.2. Its settings now live in
   `/var/lib/owntone-mini/`; the installer moves an existing settings file
   there and leaves the old path as a link to it, and a factory reset or an

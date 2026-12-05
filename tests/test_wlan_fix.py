@@ -1,5 +1,6 @@
 """The NetworkManager dispatcher script that turns Wi-Fi power saving off and
-sets the transmit power, and the packages it needs.
+sets the built-in radio's transmit power from the persisted level, and the
+packages it needs.
 
 The script calls `iw` for both settings, so both installers must put `iw` on the
 device: if it is missing the script only logs that the setting is "not
@@ -11,6 +12,7 @@ Copyright (c) 2025-2026 Lo-tech Systems Limited. All rights reserved.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -40,8 +42,19 @@ class TestPackagesCarryTheTool:
     def test_the_script_uses_iw_alone(self):
         text = SCRIPT.read_text(encoding="utf-8")
         assert "iwconfig" not in text
-        assert re.search(r"^\s*iw dev \"\$IFACE\" set txpower fixed 1200", text, re.M)
+        assert re.search(r'^\s*iw dev "\$IFACE" set txpower fixed "\$MBM"', text, re.M)
         assert re.search(r"^iw \"\$IFACE\" set power_save off", text, re.M)
+
+    def test_the_level_table_matches_the_watcher(self):
+        sys.path.insert(0, str(REPO_ROOT / "core"))
+        import autostream_wifi_network as wifi_net
+        text = SCRIPT.read_text(encoding="utf-8")
+        table = dict(re.findall(r"^\s*(low|high)\)\s+MBM=(\d+)", text, re.M))
+        assert table == {"low": "600", "high": "2000"}
+        assert re.search(r"^\s*\*\)\s+MBM=1200", text, re.M)
+        assert {k: str(v) for k, v in wifi_net.TXPOWER_LEVELS_MBM.items()} == {
+            "low": "600", "medium": "1200", "high": "2000"}
+        assert wifi_net.DEFAULT_TXPOWER == "medium"
 
     def test_no_installer_asks_for_the_deprecated_wireless_tools(self):
         for path in (APPLIANCE_INSTALLER, DIAL_INSTALLER, DIAL_HELPERS):
@@ -106,16 +119,80 @@ class TestDispatcherScript:
 
     @staticmethod
     def _copy_for(net: Path, text: str | None = None) -> Path:
-        """A copy of the script that looks in NET instead of /sys/class/net."""
+        """A copy of the script that looks in NET instead of /sys/class/net, and
+        reads the network state file beside it instead of the one in /etc."""
         text = SCRIPT.read_text(encoding="utf-8") if text is None else text
         copy = net.parent / "wlan-fix"
-        copy.write_text(text.replace("/sys/class/net", str(net)), encoding="utf-8")
+        text = text.replace("/sys/class/net", str(net))
+        text = text.replace("/etc/autostream-network.json",
+                            str(net.parent / "autostream-network.json"))
+        copy.write_text(text, encoding="utf-8")
         return copy
 
-    def _run(self, net, shims, *args):
+    def _run(self, net, shims, *args, connection_id: str | None = None):
         env = {"PATH": f"{shims}{os.pathsep}/usr/bin:/bin"}
+        if connection_id is not None:
+            env["CONNECTION_ID"] = connection_id
         return subprocess.run(["bash", str(self._copy_for(net)), *args], capture_output=True,
                               text=True, timeout=30, env=env)
+
+    @staticmethod
+    def _state_file(net: Path, text: str) -> None:
+        (net.parent / "autostream-network.json").write_text(text, encoding="utf-8")
+
+    def _txpower_calls(self, trace: Path) -> list[str]:
+        return [c for c in self._calls(trace) if c.startswith("iw dev") and "txpower" in c]
+
+    @pytest.mark.parametrize("level,mbm", [("low", "600"), ("medium", "1200"), ("high", "2000")])
+    def test_the_level_saved_by_the_watcher_is_applied(self, tmp_path, level, mbm):
+        sys.path.insert(0, str(REPO_ROOT / "core"))
+        import autostream_wifi_network as wifi_net
+        net, shims, trace = self._world(tmp_path)
+        wifi_net.save_network_state(
+            wifi_net.NetworkState(connection_name="Home", wifi_txpower=level),
+            state_path=str(net.parent / "autostream-network.json"),
+            legacy_path=str(tmp_path / "ssid"))
+        assert self._run(net, shims, "wlan0", "up").returncode == 0
+        assert self._txpower_calls(trace) == [f"iw dev wlan0 set txpower fixed {mbm}"]
+
+    def test_compact_json_is_read_too(self, tmp_path):
+        net, shims, trace = self._world(tmp_path)
+        self._state_file(net, json.dumps({"schema_version": 1, "connection_name": "Home",
+                                          "wifi_txpower": "high"}, separators=(",", ":")))
+        assert self._run(net, shims, "wlan0", "up").returncode == 0
+        assert self._txpower_calls(trace) == ["iw dev wlan0 set txpower fixed 2000"]
+
+    @pytest.mark.parametrize("text", [
+        '{"schema_version": 1, "wifi_txpower": "max"}',
+        '{"schema_version": 1, "wifi_txpower": "high; reboot"}',
+        '{"schema_version": 1, "wifi_txpower": 20}',
+        '{"schema_version": 1}',
+        "not json at all",
+        "",
+    ])
+    def test_anything_unexpected_gives_twelve_dbm(self, tmp_path, text):
+        net, shims, trace = self._world(tmp_path)
+        self._state_file(net, text)
+        assert self._run(net, shims, "wlan0", "up").returncode == 0
+        assert self._txpower_calls(trace) == ["iw dev wlan0 set txpower fixed 1200"]
+
+    def test_the_hotspot_never_runs_below_medium(self, tmp_path):
+        net, shims, trace = self._world(tmp_path)
+        self._state_file(net, '{"schema_version": 1, "wifi_txpower": "low"}')
+        assert self._run(net, shims, "wlan0", "up", connection_id="Hotspot").returncode == 0
+        assert self._txpower_calls(trace) == ["iw dev wlan0 set txpower fixed 1200"]
+
+    def test_the_hotspot_keeps_high(self, tmp_path):
+        net, shims, trace = self._world(tmp_path)
+        self._state_file(net, '{"schema_version": 1, "wifi_txpower": "high"}')
+        assert self._run(net, shims, "wlan0", "up", connection_id="Hotspot").returncode == 0
+        assert self._txpower_calls(trace) == ["iw dev wlan0 set txpower fixed 2000"]
+
+    def test_a_usb_adapter_is_untouched_whatever_the_level(self, tmp_path):
+        net, shims, trace = self._world(tmp_path, usb=True)
+        self._state_file(net, '{"schema_version": 1, "wifi_txpower": "high"}')
+        assert self._run(net, shims, "wlan0", "up").returncode == 0
+        assert self._txpower_calls(trace) == []
 
     def _calls(self, trace: Path) -> list[str]:
         return trace.read_text(encoding="utf-8").splitlines()

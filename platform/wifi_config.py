@@ -274,11 +274,7 @@ def _resolve_committed_uuid(ctx: ConfigContext, state: "wifi_net.NetworkState") 
         return ""
     try:
         wifi_net.save_network_state(
-            wifi_net.NetworkState(
-                connection_name=state.connection_name,
-                connection_uuid=resolved,
-                roaming_managed=state.roaming_managed,
-            ),
+            wifi_net.with_connection(state, state.connection_name, resolved),
             state_path=ctx.NETWORK_STATE_PATH,
             legacy_path=ctx.CONFIGURED_SSID,
         )

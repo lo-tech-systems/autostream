@@ -60,6 +60,7 @@ import urllib.request
 from enum import Enum
 from functools import partial
 from typing import Optional
+import dataclasses
 from dataclasses import dataclass, field
 
 from autostream_sysutils import run_cmd, prime_gateway, reboot_system, get_system_hostname
@@ -130,6 +131,9 @@ import wifi_loop
 
 # The debug-level Wi-Fi link-statistics line (station figures, gateway RTT).
 import wifi_linkstats
+
+# Transmit power of the built-in radio (apply on change, read back for status).
+import wifi_txpower
 
 
 _DIAL_MODE = os.environ.get('APP_DIAL_MODE', '') == '1'
@@ -303,6 +307,7 @@ LOG_LEVEL_TTL_MAX = 3600
 _NON_DISRUPTIVE_ACTIONS = {
     "set_log_level", "clear_adapter", "disable_adapter", "enable_adapter",
     "set_roaming_management",
+    "set_wifi_txpower",
 }
 
 
@@ -532,6 +537,14 @@ _IW: Optional[str] = shutil.which("iw")
 LINK_STATS = wifi_linkstats.LinkStatsSampler(
     run=run_cmd, iw=_IW, ping=shutil.which("ping"),
     gateway_for=lambda ifname: wifi_net.default_gateway_ipv4(ifname),
+)
+
+# The built-in radio's transmit power: applied when the preference changes and
+# once at startup (the 99-wlan-fix dispatcher applies it on every interface up),
+# and read back for the status snapshot.  USB adapters are never passed in.
+RADIO_POWER = wifi_txpower.BuiltinRadioPower(
+    run=run_cmd, iw=_IW,
+    builtin_ifnames=lambda: [a.ifname for a in wifi_net.discover_adapters() if a.is_builtin],
 )
 
 
@@ -882,10 +895,11 @@ def _commit_network_state(conn_name: str, conn_uuid: str = "") -> None:
             conn_uuid = ""
     with state_lock:
         roaming_managed = ADOPTION_STATE.roaming_managed
+        txpower = ADOPTION_STATE.wifi_txpower
     try:
         wifi_net.save_network_state(
             wifi_net.NetworkState(connection_name=conn_name, connection_uuid=conn_uuid,
-                                  roaming_managed=roaming_managed),
+                                  roaming_managed=roaming_managed, wifi_txpower=txpower),
             state_path=NETWORK_STATE_PATH,
             legacy_path=CONFIGURED_SSID,
         )
@@ -1308,9 +1322,7 @@ def _set_roaming_management(managed: bool) -> None:
             ADOPTION_STATE.bssid_roam_candidate = {}
     try:
         wifi_net.save_network_state(
-            wifi_net.NetworkState(connection_name=state.connection_name,
-                                  connection_uuid=state.connection_uuid,
-                                  roaming_managed=managed),
+            dataclasses.replace(state, roaming_managed=managed),
             state_path=NETWORK_STATE_PATH,
             legacy_path=CONFIGURED_SSID,
         )
@@ -1319,6 +1331,44 @@ def _set_roaming_management(managed: bool) -> None:
     if not managed and state.connection_uuid:
         nm.set_bssid(state.connection_uuid, "")
     logger.info("Roaming management set to %s", managed)
+
+
+def _set_wifi_txpower(level: str) -> None:
+    """Persist, then apply, a new transmit power level for the built-in radio.
+
+    Persisting first means an interface coming up in between already gets the
+    new level from the dispatcher instead of the old one.  The apply is
+    best-effort: a radio that is down gets the level from the dispatcher when
+    it comes up.
+    """
+    state = get_configured_network_state()
+    with state_lock:
+        ADOPTION_STATE.wifi_txpower = level
+        hotspot = STATE.setup_mode
+    try:
+        wifi_net.save_network_state(
+            dataclasses.replace(state, wifi_txpower=level),
+            state_path=NETWORK_STATE_PATH,
+            legacy_path=CONFIGURED_SSID,
+        )
+    except Exception as e:
+        logger.error("Could not persist Wi-Fi transmit power preference: %s", e)
+    logger.info("Wi-Fi transmit power preference set to %s (%d dBm)",
+                level, wifi_txpower.level_dbm(level))
+    RADIO_POWER.apply(level, hotspot=hotspot)
+
+
+def load_wifi_txpower_at_startup() -> None:
+    """Load the transmit power preference and apply it once.
+
+    Covers a watcher restart (an update, for instance) when no interface comes
+    up and so the dispatcher does not run.
+    """
+    state = get_configured_network_state()
+    with state_lock:
+        ADOPTION_STATE.wifi_txpower = state.wifi_txpower
+        hotspot = STATE.setup_mode
+    RADIO_POWER.apply(state.wifi_txpower, hotspot=hotspot)
 
 
 def load_roaming_management_at_startup() -> None:
@@ -1379,6 +1429,13 @@ def process_control_action(action: str, params: Optional[dict] = None) -> None:
         elif action == "set_roaming_management":
             _set_roaming_management(bool(params.get("managed")))
             result = "ok"
+        elif action == "set_wifi_txpower":
+            level = params.get("level")
+            if level in wifi_net.TXPOWER_LEVELS_MBM:
+                _set_wifi_txpower(level)
+                result = "ok"
+            else:
+                result = "failed"
         else:
             result = "failed"
     except Exception as e:
@@ -1609,9 +1666,15 @@ def _sleep_monitor_interval() -> None:
     """Sleep NETWORK_MONITOR_INTERVAL; while a fast reconnect phase is running,
     wake every DEVICE_WAIT_POLL_INTERVAL to look at the Wi-Fi device state.
 
+    A non-disruptive control action (a WebUI preference change, say) queued
+    during the sleep is applied straight away and the status snapshot
+    republished, so the WebUI can confirm the change within a second or two
+    instead of waiting for the next pass.
+
     The pass cadence is unchanged (the whole interval is still slept, and the
     passes, with their debounce counters, run at the same rate); the extra wake-ups
-    only reconnect sooner when the device becomes available.
+    only reconnect sooner when the device becomes available and apply quick
+    control actions sooner.
     """
     deadline = time.monotonic() + NETWORK_MONITOR_INTERVAL
     while True:
@@ -1620,11 +1683,49 @@ def _sleep_monitor_interval() -> None:
             return
         with state_lock:
             waiting = STATE.device_wait_until is not None
-        if not waiting:
-            time.sleep(remaining)
-            return
-        time.sleep(min(remaining, wifi_policy.DEVICE_WAIT_POLL_INTERVAL))
-        wifi_loop.poll_device_wait(LOOP_CTX, time.monotonic())
+        slice_ = min(remaining, wifi_policy.DEVICE_WAIT_POLL_INTERVAL) if waiting else remaining
+        if _wait_for_quick_control_action(slice_):
+            _apply_quick_control_action()
+            continue
+        if waiting:
+            wifi_loop.poll_device_wait(LOOP_CTX, time.monotonic())
+
+
+def _quick_control_action_pending() -> Optional[bool]:
+    """True when a non-disruptive control action is queued, False when a
+    disruptive one is (it waits for the next pass), None when nothing is."""
+    if not control_action_event.is_set():
+        return None
+    with state_lock:
+        action = CONTROL_STATE.pending_control_action
+    if not action:
+        return None
+    return action in _NON_DISRUPTIVE_ACTIONS
+
+
+def _wait_for_quick_control_action(timeout: float) -> bool:
+    """Sleep up to *timeout*; return True early when a non-disruptive control
+    action is queued.  A queued disruptive action does not cut the sleep short."""
+    pending = _quick_control_action_pending()
+    if pending:
+        return True
+    if pending is False or control_action_event.is_set():
+        # A disruptive action, or a set event with nothing queued: no early
+        # wake, and no spinning on an event that stays set.
+        time.sleep(timeout)
+        return False
+    if control_action_event.wait(timeout):
+        return bool(_quick_control_action_pending())
+    return False
+
+
+def _apply_quick_control_action() -> None:
+    """Apply the queued non-disruptive control action between passes and
+    republish the status snapshot.  The step itself never consumes a
+    disruptive action here: _wait_for_quick_control_action only returns True
+    for a non-disruptive one, and both run on this thread."""
+    wifi_loop.step_control_action(LOOP_CTX, None)
+    LOOP_CTX.publish_network_status()
 
 
 def request_guarded_reboot(now: float, reason: str, *, domain: str, target=None) -> bool:
@@ -2100,6 +2201,7 @@ def build_contexts() -> None:
         resolve_hotspot_adapter=resolve_hotspot_adapter,
         hotspot_station_count=hotspot_station_count,
         _adapter_recovery_facts=partial(wifi_recovery.adapter_recovery_facts, RECOVERY_CTX),
+        reported_txpower_dbm=RADIO_POWER.reported_dbm,
     )
 
     # The avahi/mDNS block (hostname-drift repair + address-set re-announce
@@ -2238,6 +2340,10 @@ if __name__ == "__main__":
         load_roaming_management_at_startup()
     except Exception as e:
         logger.warning("Could not reconcile roaming-management preference at startup: %s", e)
+    try:
+        load_wifi_txpower_at_startup()
+    except Exception as e:
+        logger.warning("Could not apply the Wi-Fi transmit power preference at startup: %s", e)
 
     # First, remove any lingering Hotspot connection and stale nginx flag that
     # would otherwise force the Pi to setup mode even though the WiFi is probably

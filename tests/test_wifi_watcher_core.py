@@ -1144,6 +1144,176 @@ class TestCommitNetworkStateClearsBssidState:
             watcher._commit_network_state("NewHome", "uuid-new")
         assert saved["state"].roaming_managed is True
 
+    def test_commit_preserves_current_wifi_txpower_preference(self, watcher):
+        watcher.ADOPTION_STATE.wifi_txpower = "high"
+        saved = {}
+        with patch.object(watcher.wifi_net, "resolve_connection_uuid_for_name", return_value="uuid-new"), \
+             patch.object(watcher.wifi_net, "save_network_state",
+                          side_effect=lambda state, **kw: saved.__setitem__("state", state)):
+            watcher._commit_network_state("NewHome", "uuid-new")
+        assert saved["state"].wifi_txpower == "high"
+
+
+class TestSetWifiTxPower:
+    """The set_wifi_txpower control action: persist first, then apply."""
+
+    def test_persists_then_applies_and_keeps_the_rest_of_the_state(self, watcher):
+        state = watcher.wifi_net.NetworkState(connection_name="Home", connection_uuid="uuid-1",
+                                              roaming_managed=True)
+        order = []
+        saved = {}
+
+        def _save(s, **kw):
+            order.append("save")
+            saved["state"] = s
+
+        with patch.object(watcher, "get_configured_network_state", return_value=state), \
+             patch.object(watcher.wifi_net, "save_network_state", side_effect=_save), \
+             patch.object(watcher.RADIO_POWER, "apply",
+                          side_effect=lambda level, hotspot=False: order.append(("apply", level, hotspot))):
+            watcher.process_control_action("set_wifi_txpower", {"level": "high"})
+        assert order == ["save", ("apply", "high", False)]
+        assert watcher.ADOPTION_STATE.wifi_txpower == "high"
+        assert saved["state"] == watcher.wifi_net.NetworkState(
+            connection_name="Home", connection_uuid="uuid-1", roaming_managed=True,
+            wifi_txpower="high")
+        assert watcher.CONTROL_STATE.last_control_result == "ok"
+
+    def test_the_hotspot_state_is_passed_to_the_apply(self, watcher):
+        watcher.STATE.setup_mode = True
+        with patch.object(watcher, "get_configured_network_state",
+                          return_value=watcher.wifi_net.NetworkState()), \
+             patch.object(watcher.wifi_net, "save_network_state"), \
+             patch.object(watcher.RADIO_POWER, "apply") as apply:
+            watcher.process_control_action("set_wifi_txpower", {"level": "low"})
+        apply.assert_called_once_with("low", hotspot=True)
+
+    def test_an_unknown_level_is_refused_and_nothing_changes(self, watcher):
+        with patch.object(watcher.wifi_net, "save_network_state") as save, \
+             patch.object(watcher.RADIO_POWER, "apply") as apply:
+            watcher.process_control_action("set_wifi_txpower", {"level": "max"})
+        save.assert_not_called()
+        apply.assert_not_called()
+        assert watcher.ADOPTION_STATE.wifi_txpower == "medium"
+        assert watcher.CONTROL_STATE.last_control_result == "failed"
+
+    def test_persist_failure_still_applies(self, watcher):
+        with patch.object(watcher, "get_configured_network_state",
+                          return_value=watcher.wifi_net.NetworkState()), \
+             patch.object(watcher.wifi_net, "save_network_state", side_effect=OSError("disk full")), \
+             patch.object(watcher.RADIO_POWER, "apply") as apply:
+            watcher.process_control_action("set_wifi_txpower", {"level": "low"})
+        apply.assert_called_once()
+        assert watcher.ADOPTION_STATE.wifi_txpower == "low"
+        assert watcher.CONTROL_STATE.last_control_result == "ok"
+
+    def test_roaming_change_keeps_the_txpower_level(self, watcher):
+        state = watcher.wifi_net.NetworkState(connection_name="Home", connection_uuid="uuid-1",
+                                              wifi_txpower="low")
+        saved = {}
+        with patch.object(watcher, "get_configured_network_state", return_value=state), \
+             patch.object(watcher.wifi_net, "save_network_state",
+                          side_effect=lambda s, **kw: saved.__setitem__("state", s)), \
+             patch.object(watcher.nm, "set_bssid"):
+            watcher.process_control_action("set_roaming_management", {"managed": True})
+        assert saved["state"].wifi_txpower == "low"
+
+    def test_startup_loads_and_applies_the_saved_level(self, watcher):
+        state = watcher.wifi_net.NetworkState(connection_name="Home", wifi_txpower="high")
+        with patch.object(watcher, "get_configured_network_state", return_value=state), \
+             patch.object(watcher.RADIO_POWER, "apply") as apply:
+            watcher.load_wifi_txpower_at_startup()
+        assert watcher.ADOPTION_STATE.wifi_txpower == "high"
+        apply.assert_called_once_with("high", hotspot=False)
+
+    def test_is_a_non_disruptive_action(self, watcher):
+        assert "set_wifi_txpower" in watcher._NON_DISRUPTIVE_ACTIONS
+
+
+class _Clock:
+    def __init__(self, t: float = 1000.0):
+        self.t = t
+
+    def __call__(self) -> float:
+        return self.t
+
+    def sleep(self, seconds: float) -> None:
+        self.t += seconds
+
+
+class TestQuickControlActionBetweenPasses:
+    """A non-disruptive control action queued during the inter-pass sleep is
+    applied straight away; the pass cadence is unchanged."""
+
+    def _sleep_with(self, watcher, clock, wait):
+        with patch("time.monotonic", clock), patch("time.sleep", clock.sleep), \
+             patch.object(watcher.control_action_event, "wait", side_effect=wait), \
+             patch.object(watcher.LOOP_CTX, "publish_network_status") as publish, \
+             patch.object(watcher.LOOP_CTX, "process_control_action") as process:
+            watcher._sleep_monitor_interval()
+        return publish, process
+
+    def test_a_quick_action_is_applied_early_and_the_interval_still_runs_out(self, watcher):
+        clock = _Clock()
+        start = clock.t
+        calls = []
+
+        def wait(timeout):
+            calls.append(timeout)
+            if len(calls) == 1:
+                clock.sleep(2.0)
+                with watcher.state_lock:
+                    watcher.CONTROL_STATE.pending_control_action = "set_wifi_txpower"
+                    watcher.CONTROL_STATE.pending_control_params = {"level": "high"}
+                watcher.control_action_event.set()
+                return True
+            clock.sleep(timeout)
+            return False
+
+        publish, process = self._sleep_with(watcher, clock, wait)
+        process.assert_called_once_with("set_wifi_txpower", {"level": "high"})
+        publish.assert_called_once_with()
+        assert not watcher.control_action_event.is_set()
+        assert clock.t == pytest.approx(start + watcher.NETWORK_MONITOR_INTERVAL)
+        assert calls[1] == pytest.approx(watcher.NETWORK_MONITOR_INTERVAL - 2.0)
+
+    def test_a_disruptive_action_waits_for_the_next_pass(self, watcher):
+        clock = _Clock()
+        start = clock.t
+        with watcher.state_lock:
+            watcher.CONTROL_STATE.pending_control_action = "start_setup"
+        watcher.control_action_event.set()
+        wait = MagicMock(side_effect=AssertionError("must not wait on a set event"))
+        publish, process = self._sleep_with(watcher, clock, wait)
+        process.assert_not_called()
+        publish.assert_not_called()
+        assert watcher.CONTROL_STATE.pending_control_action == "start_setup"
+        assert clock.t == pytest.approx(start + watcher.NETWORK_MONITOR_INTERVAL)
+        watcher.control_action_event.clear()
+
+    def test_a_set_event_with_nothing_queued_does_not_spin(self, watcher):
+        clock = _Clock()
+        start = clock.t
+        watcher.control_action_event.set()
+        wait = MagicMock(side_effect=AssertionError("must not wait on a set event"))
+        publish, process = self._sleep_with(watcher, clock, wait)
+        process.assert_not_called()
+        assert clock.t == pytest.approx(start + watcher.NETWORK_MONITOR_INTERVAL)
+        watcher.control_action_event.clear()
+
+    def test_nothing_queued_sleeps_the_whole_interval(self, watcher):
+        clock = _Clock()
+        start = clock.t
+
+        def wait(timeout):
+            clock.sleep(timeout)
+            return False
+
+        publish, process = self._sleep_with(watcher, clock, wait)
+        process.assert_not_called()
+        publish.assert_not_called()
+        assert clock.t == pytest.approx(start + watcher.NETWORK_MONITOR_INTERVAL)
+
 
 class TestSetRoamingManagement:
     """R-1 design item 4 — the set_roaming_management control action."""

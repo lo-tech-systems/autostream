@@ -377,6 +377,43 @@ class TestBuildNetworkStatusSnapshot:
             snap = watcher.wifi_status.build_network_status_snapshot(watcher.STATUS_CTX, [], wired_connected=False, wired_ok=False)
         assert snap["roaming"] == {"managed": True}
 
+    def test_radio_block_without_a_built_in_radio(self, watcher):
+        watcher.ADOPTION_STATE.wifi_txpower = "high"
+        with patch.object(watcher.wifi_net, "list_interface_addresses", return_value={}), \
+             patch.object(watcher.STATUS_CTX, "resolve_hotspot_adapter", return_value=None), \
+             patch.object(watcher.STATUS_CTX, "reported_txpower_dbm") as reported:
+            snap = watcher.wifi_status.build_network_status_snapshot(watcher.STATUS_CTX, [], wired_connected=False, wired_ok=False)
+        assert snap["radio"] == {"txpower": "high", "txpower_dbm": 20,
+                                 "builtin_present": False, "reported_dbm": None}
+        reported.assert_not_called()
+
+    def test_radio_block_reads_back_the_built_in_radio_only(self, watcher):
+        usb = _adapter(watcher, "wlan1", "aa:bb:cc:dd:ee:01", is_usb=True)
+        builtin = _adapter(watcher, "wlan0", "aa:bb:cc:dd:ee:02", is_builtin=True)
+        with patch.object(watcher.wifi_net, "list_interface_addresses", return_value={}), \
+             patch.object(watcher.wifi_net, "read_link_down", return_value=False), \
+             patch.object(watcher.wifi_net, "read_operstate", return_value="up"), \
+             patch.object(watcher.wifi_net, "default_gateway_ipv4", return_value=""), \
+             patch.object(watcher.STATUS_CTX, "resolve_hotspot_adapter", return_value=None), \
+             patch.object(watcher.STATUS_CTX, "reported_txpower_dbm", return_value=12.0) as reported, \
+             patch("time.monotonic", return_value=500.0):
+            snap = watcher.wifi_status.build_network_status_snapshot(watcher.STATUS_CTX, [usb, builtin], wired_connected=False, wired_ok=False)
+        reported.assert_called_once_with("wlan0", 500.0)
+        assert snap["radio"] == {"txpower": "medium", "txpower_dbm": 12,
+                                 "builtin_present": True, "reported_dbm": 12.0}
+
+    def test_a_failed_read_back_does_not_break_the_snapshot(self, watcher):
+        builtin = _adapter(watcher, "wlan0", "aa:bb:cc:dd:ee:02", is_builtin=True)
+        with patch.object(watcher.wifi_net, "list_interface_addresses", return_value={}), \
+             patch.object(watcher.wifi_net, "read_link_down", return_value=False), \
+             patch.object(watcher.wifi_net, "read_operstate", return_value="up"), \
+             patch.object(watcher.wifi_net, "default_gateway_ipv4", return_value=""), \
+             patch.object(watcher.STATUS_CTX, "resolve_hotspot_adapter", return_value=None), \
+             patch.object(watcher.STATUS_CTX, "reported_txpower_dbm", side_effect=OSError("boom")):
+            snap = watcher.wifi_status.build_network_status_snapshot(watcher.STATUS_CTX, [builtin], wired_connected=False, wired_ok=False)
+        assert snap["radio"]["reported_dbm"] is None
+        assert snap["radio"]["builtin_present"] is True
+
     def test_last_activation_failure_null_when_none(self, watcher):
         usb = _adapter(watcher, "wlan0", self.MAC, is_usb=True)
         snap = self._snapshot_for_usb(watcher, usb, now=1000.0, healthy=False)

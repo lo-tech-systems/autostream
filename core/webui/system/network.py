@@ -9,6 +9,7 @@ Contents:
   - send_network_status_json           -- GET /api/network/status
   - send_network_setup_json            -- POST /api/network/setup
   - send_network_roaming_json          -- POST /api/network/roaming
+  - send_network_txpower_json          -- POST /api/network/txpower
 """
 
 from __future__ import annotations
@@ -408,6 +409,35 @@ def send_network_roaming_json(handler, json_obj: dict) -> None:
         return
     common.send_browser_api_error(handler, 503, "Network service unavailable")
 
+
+_TXPOWER_LEVELS = frozenset({"low", "medium", "high"})
+
+
+def send_network_txpower_json(handler, json_obj: dict) -> None:
+    """POST /api/network/txpower — proxy the built-in radio's transmit power level to the watcher."""
+    if not isinstance(json_obj, dict):
+        common.send_browser_api_error(handler, 400, "JSON object required")
+        return
+    level = json_obj.get("level")
+    extra = set(json_obj.keys()) - {"level", "csrf_token"}
+    if not isinstance(level, str) or level not in _TXPOWER_LEVELS or extra:
+        common.send_browser_api_error(handler, 400, "Invalid request")
+        return
+    try:
+        status, data = watcher_client.watcher_request(
+            "POST", "/network_control", {"action": "set_wifi_txpower", "level": level}
+        )
+    except Exception:
+        common.send_browser_api_error(handler, 503, "Network service unavailable")
+        return
+    if status == 200 and isinstance(data, dict) and data.get("ok"):
+        common.send_json(handler, 200, {"ok": True, "level": level})
+        return
+    if status == 409:
+        common.send_browser_api_error(handler, 409, "A network change is already in progress")
+        return
+    common.send_browser_api_error(handler, 503, "Network service unavailable")
+
 # -----------------------------------------------------------------------------
 # Route-table adapters
 # -----------------------------------------------------------------------------
@@ -423,3 +453,7 @@ def _route_post_network_setup(handler, state, body_str):
 
 def _route_post_network_roaming(handler, state, body_str):
     send_network_roaming_json(handler, common._route_post_json_obj(handler))
+
+
+def _route_post_network_txpower(handler, state, body_str):
+    send_network_txpower_json(handler, common._route_post_json_obj(handler))

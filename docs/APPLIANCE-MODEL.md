@@ -28,7 +28,9 @@ Autostream assumes exclusive control of all wireless interfaces via
 
 - **NetworkManager conf** (`/etc/NetworkManager/conf.d/`): disables Wi-Fi
   power-saving (`wifi.powersave = 2`); enables mDNS/Avahi integration;
-  installs a `99-wlan-fix` dispatcher hook applied on every interface event. Dials get the power-saving file and the dispatcher hook, but not the mDNS setting.
+  installs a `99-wlan-fix` dispatcher hook applied on every interface event,
+  which also sets the built-in radio's transmit power to the level chosen on
+  the Setup page (12 dBm unless changed). Dials get the power-saving file and the dispatcher hook, but not the mDNS setting.
 - **dnsmasq** (`autostream_dnsmasq.service`): started on demand by the Wi-Fi
   watcher to serve captive-portal DNS during hotspot/setup mode. The system
   `dnsmasq.service` is disabled.

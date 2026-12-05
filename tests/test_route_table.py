@@ -298,6 +298,7 @@ _BROWSER_POST_EXPECTED = [
     ("/api/align/discard",              AuthRequirement.FULL, False, False),
     ("/api/network/setup",              AuthRequirement.FULL, False, False),
     ("/api/network/roaming",            AuthRequirement.FULL, False, False),
+    ("/api/network/txpower",            AuthRequirement.FULL, False, False),
     ("/api/bluetooth/pair_window",      AuthRequirement.FULL, False, False),
     ("/api/bluetooth/pair",             AuthRequirement.FULL, False, False),
     ("/api/bluetooth/forget",           AuthRequirement.FULL, False, False),

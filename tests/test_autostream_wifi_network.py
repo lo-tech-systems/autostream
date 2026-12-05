@@ -173,6 +173,80 @@ def test_save_always_writes_roaming_managed_key(paths):
 
 
 # ---------------------------------------------------------------------------
+# wifi_txpower persistence: absent or unknown -> medium; kept when unconfigured
+# ---------------------------------------------------------------------------
+
+def test_wifi_txpower_absent_key_defaults_medium(paths):
+    _write(paths["state_path"], json.dumps({
+        "schema_version": 1, "connection_name": "Home", "connection_uuid": "u-1",
+    }))
+    assert wifi_net.load_network_state(**paths).wifi_txpower == "medium"
+
+
+@pytest.mark.parametrize("level", ["low", "medium", "high"])
+def test_wifi_txpower_round_trips(paths, level):
+    wifi_net.save_network_state(
+        wifi_net.NetworkState(connection_name="Home", connection_uuid="u-1", wifi_txpower=level),
+        **paths,
+    )
+    data = json.loads(Path(paths["state_path"]).read_text(encoding="utf-8"))
+    assert data["wifi_txpower"] == level
+    assert wifi_net.load_network_state(**paths).wifi_txpower == level
+
+
+@pytest.mark.parametrize("raw", ["max", "HIGH", 20, None, ["high"], {"level": "high"}])
+def test_wifi_txpower_unknown_value_treated_as_medium(paths, raw):
+    _write(paths["state_path"], json.dumps({
+        "schema_version": 1, "connection_name": "Home", "connection_uuid": "u-1",
+        "wifi_txpower": raw,
+    }))
+    assert wifi_net.load_network_state(**paths).wifi_txpower == "medium"
+
+
+def test_preferences_survive_an_unconfigured_state_file(paths):
+    _write(paths["state_path"], json.dumps({
+        "schema_version": 1, "connection_name": "", "connection_uuid": "",
+        "roaming_managed": True, "wifi_txpower": "high",
+    }))
+    state = wifi_net.load_network_state(**paths)
+    assert state.is_configured is False
+    assert state.wifi_txpower == "high"
+    assert state.roaming_managed is True
+
+
+def test_preferences_of_an_unconfigured_file_carry_into_the_legacy_name(paths):
+    _write(paths["state_path"], json.dumps({
+        "schema_version": 1, "connection_name": "", "connection_uuid": "",
+        "wifi_txpower": "low",
+    }))
+    _write(paths["legacy_path"], "LegacyName\n")
+    state = wifi_net.load_network_state(**paths)
+    assert state.connection_name == "LegacyName"
+    assert state.wifi_txpower == "low"
+
+
+def test_legacy_migration_keeps_the_preferences_of_an_unconfigured_file(paths):
+    _write(paths["state_path"], json.dumps({
+        "schema_version": 1, "connection_name": "", "connection_uuid": "",
+        "roaming_managed": True, "wifi_txpower": "high",
+    }))
+    _write(paths["legacy_path"], "LegacyName\n")
+    migrated = wifi_net.migrate_legacy_state(resolve_uuid=False, **paths)
+    assert migrated.connection_name == "LegacyName"
+    data = json.loads(Path(paths["state_path"]).read_text(encoding="utf-8"))
+    assert data["wifi_txpower"] == "high"
+    assert data["roaming_managed"] is True
+
+
+def test_with_connection_keeps_the_preferences():
+    state = wifi_net.NetworkState(connection_name="A", connection_uuid="1",
+                                  roaming_managed=True, wifi_txpower="low")
+    moved = wifi_net.with_connection(state, "B", "2")
+    assert (moved.connection_name, moved.connection_uuid) == ("B", "2")
+    assert (moved.roaming_managed, moved.wifi_txpower) == (True, "low")
+
+
+# ---------------------------------------------------------------------------
 # 6. Successful connection updates both files
 # ---------------------------------------------------------------------------
 

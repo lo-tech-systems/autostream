@@ -30,7 +30,7 @@ import json
 import logging
 import os
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Optional
 
@@ -76,6 +76,12 @@ LEGACY_SSID_PATH = "/opt/autostream/ssid"
 
 SCHEMA_VERSION = 1
 
+# Transmit power of the built-in radio, by level, in the mBm (hundredths of a
+# dBm) that `iw` takes.  The NetworkManager dispatcher 99-wlan-fix carries the
+# same table and reads the level from the state file on every interface up.
+TXPOWER_LEVELS_MBM = {"low": 600, "medium": 1200, "high": 2000}
+DEFAULT_TXPOWER = "medium"
+
 
 # ---------------------------------------------------------------------------
 # Network state model
@@ -88,16 +94,31 @@ class NetworkState:
     ``connection_name`` empty means the appliance is unconfigured.  The state
     never contains credentials.  ``roaming_managed`` is the global "manage USB
     adapter roaming" preference (BSSID pin/survey/roam); default False means
-    NetworkManager/firmware roaming.  Absent in older files, which resolve to
-    False.
+    NetworkManager/firmware roaming.  ``wifi_txpower`` is the built-in radio's
+    transmit power level (a key of TXPOWER_LEVELS_MBM).  Both preferences are
+    absent in older files, which resolve to the defaults, and both are kept
+    whether or not a network is configured.
     """
     connection_name: str = ""
     connection_uuid: str = ""
     roaming_managed: bool = False
+    wifi_txpower: str = DEFAULT_TXPOWER
 
     @property
     def is_configured(self) -> bool:
         return bool(self.connection_name)
+
+
+def with_connection(state: NetworkState, name: str, uuid: str = "") -> NetworkState:
+    """*state* with a new connection identity and its preferences unchanged."""
+    return replace(state, connection_name=name, connection_uuid=uuid)
+
+
+def preferences_only(state: Optional[NetworkState]) -> NetworkState:
+    """An unconfigured state that keeps *state*'s preferences (defaults for None)."""
+    if state is None:
+        return NetworkState()
+    return with_connection(state, "", "")
 
 
 # ---------------------------------------------------------------------------
@@ -203,8 +224,11 @@ def _parse_network_json(raw: str) -> Optional[NetworkState]:
         return None
     roaming_raw = obj.get("roaming_managed", False)
     roaming_managed = roaming_raw if isinstance(roaming_raw, bool) else False
+    txpower_raw = obj.get("wifi_txpower", DEFAULT_TXPOWER)
+    wifi_txpower = (txpower_raw if isinstance(txpower_raw, str)
+                    and txpower_raw in TXPOWER_LEVELS_MBM else DEFAULT_TXPOWER)
     return NetworkState(connection_name=name.strip(), connection_uuid=uuid.strip(),
-                        roaming_managed=roaming_managed)
+                        roaming_managed=roaming_managed, wifi_txpower=wifi_txpower)
 
 
 def load_network_state(
@@ -219,11 +243,13 @@ def load_network_state(
       3. unconfigured.
 
     Invalid/unreadable JSON is logged and falls back to the legacy file rather
-    than declaring the appliance unconfigured.
+    than declaring the appliance unconfigured.  The preferences of a valid but
+    unconfigured network.json are kept in both fallbacks.
     """
     sp = state_path or NETWORK_STATE_PATH
     lp = legacy_path or LEGACY_SSID_PATH
 
+    parsed: Optional[NetworkState] = None
     if os.path.isfile(sp):
         raw: Optional[str]
         try:
@@ -243,11 +269,12 @@ def load_network_state(
             # An empty-but-valid network.json still means we should consult the
             # legacy file before declaring the appliance unconfigured.
 
+    unconfigured = preferences_only(parsed)
     legacy_name = _read_legacy_connection_name(lp)
     if legacy_name:
-        return NetworkState(connection_name=legacy_name, connection_uuid="")
+        return with_connection(unconfigured, legacy_name)
 
-    return NetworkState()
+    return unconfigured
 
 
 def save_network_state(
@@ -269,6 +296,7 @@ def save_network_state(
         "connection_name": state.connection_name,
         "connection_uuid": state.connection_uuid,
         "roaming_managed": state.roaming_managed,
+        "wifi_txpower": state.wifi_txpower,
     }
     _atomic_write(sp, json.dumps(payload, indent=2) + "\n", mode=0o644)
 
@@ -322,6 +350,8 @@ def migrate_legacy_state(
     lp = legacy_path or LEGACY_SSID_PATH
 
     # If network.json already carries a configured name, nothing to migrate.
+    # An unconfigured one still donates its preferences to the migrated state.
+    parsed: Optional[NetworkState] = None
     if os.path.isfile(sp):
         try:
             with open(sp, "r", encoding="utf-8") as f:
@@ -345,7 +375,7 @@ def migrate_legacy_state(
                 legacy_name,
             )
 
-    migrated = NetworkState(connection_name=legacy_name, connection_uuid=uuid)
+    migrated = with_connection(preferences_only(parsed), legacy_name, uuid)
     save_network_state(migrated, state_path=sp, legacy_path=lp, write_legacy=True)
     logger.info("Migrated legacy network state for connection '%s'", legacy_name)
     return migrated

@@ -326,6 +326,17 @@ def send_setup_page(
       <button type="button" class="btn modal-btn modal-btn-primary" onclick="confirmChangeWifiNetwork()">Continue</button>
     </div>
   </div>
+</div>
+<div id="txPowerModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="txPowerModalTitle">
+  <div class="panel modal-panel">
+    <div class="hdr modal-hdr" id="txPowerModalTitle">Wi-Fi transmit power</div>
+    <div class="bd modal-bd">
+      <p id="txPowerModalMsg">Applying&hellip;</p>
+    </div>
+    <div class="ft modal-ft" id="txPowerModalFt" style="display:none;">
+      <button type="button" class="btn modal-btn modal-btn-primary" onclick="closeTxPowerModal()">OK</button>
+    </div>
+  </div>
 </div>"""
     _bt_pairing_modal_div = ""
     if bt_enabled:

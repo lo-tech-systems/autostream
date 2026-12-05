@@ -651,3 +651,51 @@ class TestSetRoamingManagementControlRoute:
             environ_base={"REMOTE_ADDR": "10.0.0.5"},
         )
         assert rv.status_code == 403
+
+
+class TestSetWifiTxPowerControlRoute:
+    @staticmethod
+    def _post(client, mod, payload, addr="127.0.0.1"):
+        mod.wifi_web._control_token = "tok"
+        mod.CONTROL_STATE.pending_control_action = ""
+        mod.CONTROL_STATE.control_in_progress = False
+        return client.post(
+            "/network_control",
+            json=payload,
+            headers={mod.wifi_web.CONTROL_TOKEN_HEADER: "tok"},
+            environ_base={"REMOTE_ADDR": addr},
+        )
+
+    @staticmethod
+    def _clear(mod):
+        mod.CONTROL_STATE.pending_control_action = ""
+        mod.CONTROL_STATE.pending_control_params = {}
+        mod.control_action_event.clear()
+
+    @pytest.mark.parametrize("level", ["low", "medium", "high"])
+    def test_accepts_each_level(self, flask_client, level):
+        client, mod = flask_client
+        rv = self._post(client, mod, {"action": "set_wifi_txpower", "level": level})
+        assert rv.status_code == 200
+        assert mod.CONTROL_STATE.pending_control_action == "set_wifi_txpower"
+        assert mod.CONTROL_STATE.pending_control_params == {"level": level}
+        self._clear(mod)
+
+    @pytest.mark.parametrize("payload", [
+        {"action": "set_wifi_txpower"},
+        {"action": "set_wifi_txpower", "level": "max"},
+        {"action": "set_wifi_txpower", "level": 20},
+        {"action": "set_wifi_txpower", "level": ["high"]},
+        {"action": "set_wifi_txpower", "level": "high", "evil": 1},
+    ])
+    def test_rejects_bad_requests(self, flask_client, payload):
+        client, mod = flask_client
+        rv = self._post(client, mod, payload)
+        assert rv.status_code == 400
+        assert mod.CONTROL_STATE.pending_control_action == ""
+
+    def test_rejects_non_loopback(self, flask_client):
+        client, mod = flask_client
+        rv = self._post(client, mod, {"action": "set_wifi_txpower", "level": "high"},
+                        addr="10.0.0.5")
+        assert rv.status_code == 403

@@ -32,14 +32,30 @@ logger -t wlan-fix "Disabling Wi-Fi power_save on ${IFACE}"
 iw "$IFACE" set power_save off 2>/dev/null || \
     logger -t wlan-fix "power_save off not supported on ${IFACE} (ignored)"
 
-# The hard-coded transmit-power setting is known-good for the built-in radio
-# only.  Do not assume every USB adapter supports setting the transmit power.
-# 1200 is 12 dBm in the hundredths of a dBm that `iw` takes.
+# The transmit-power setting is for the built-in radio only.  Do not assume
+# every USB adapter supports setting the transmit power.
+#
+# The level (low, medium or high) is the preference the WebUI sets, persisted
+# by the Wi-Fi watcher in the network state file.  The value is matched against
+# a fixed list, and anything else (no file, no key, an unknown value) gives
+# medium.  The setup hotspot never runs below medium.  The figures are the
+# hundredths of a dBm that `iw` takes: 600, 1200 and 2000 are 6, 12 and 20 dBm.
+NETWORK_STATE=/etc/autostream-network.json
 IS_USB=0
 case "$(readlink -f "/sys/class/net/${IFACE}/device" 2>/dev/null)" in
     *"/usb"*) IS_USB=1 ;;
 esac
 if [ "$IS_USB" = "0" ]; then
-    iw dev "$IFACE" set txpower fixed 1200 2>/dev/null || \
+    LEVEL=$(sed -n 's/.*"wifi_txpower"[[:space:]]*:[[:space:]]*"\(low\|medium\|high\)".*/\1/p' \
+        "$NETWORK_STATE" 2>/dev/null | head -n 1)
+    if [ "$LEVEL" = "low" ] && [ "${CONNECTION_ID:-}" = "Hotspot" ]; then
+        LEVEL=medium
+    fi
+    case "$LEVEL" in
+        low)  MBM=600 ;;
+        high) MBM=2000 ;;
+        *)    MBM=1200 ;;
+    esac
+    iw dev "$IFACE" set txpower fixed "$MBM" 2>/dev/null || \
         logger -t wlan-fix "txpower set not supported on ${IFACE} (ignored)"
 fi

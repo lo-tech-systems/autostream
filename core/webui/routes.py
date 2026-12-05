@@ -1128,6 +1128,17 @@ register(
 
 register(
     Route(
+        path="/api/network/txpower",
+        methods=("POST",),
+        handler="webui.system.network._route_post_network_txpower",
+        auth=AuthRequirement.FULL,
+        kind="api",
+        allow_unconfigured=False,
+    )
+)
+
+register(
+    Route(
         path="/api/bluetooth/pair_window",
         methods=("POST",),
         handler="webui.system.bluetooth._route_post_bluetooth_pair_window",
