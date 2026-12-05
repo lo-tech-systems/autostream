@@ -154,13 +154,64 @@ EqChain::EqChain()
 
 void EqChain::set_bands(const std::vector<EqBand>& bands, float sample_rate)
 {
-    // Build the new immutable band list outside the mutex so the lock hold is
-    // as short as possible.
+    // Build the band list and compute the program outside the mutex; the
+    // mutex only serialises the stores (Published allows one writer at once).
     auto new_bands = std::make_shared<const std::vector<EqBand>>(bands);
+    const EqProgram program = make_eq_program(bands, sample_rate);
 
     std::lock_guard<std::mutex> lock(_mutex);
     _bands       = std::move(new_bands);
     _sample_rate = sample_rate;
+    _program.write(program);
+}
+
+EqProgram make_eq_program(const std::vector<EqBand>& bands, float sample_rate)
+{
+    EqProgram p;
+    for (const auto& band : bands)
+    {
+        if (eq_band_is_identity(band))
+            continue;
+        if (p.count == kMaxEqBands)
+            break;
+        BiquadFilter f;
+        f.configure(band, sample_rate);
+        p.band[p.count++] = f.coefficients();
+    }
+    return p;
+}
+
+void EqRunner::process(const EqChain& chain, float* samples, int n_frames)
+{
+    EqProgram next;
+    if (chain.program().read_if_changed(next, _seen))
+        adopt(next);
+    for (int i = 0; i < _count; ++i)
+        _filters[static_cast<size_t>(i)].process(samples, n_frames);
+}
+
+void EqRunner::adopt(const EqProgram& program)
+{
+    // The same number of bands: a slider moved, and band i is the same band,
+    // so its delay line carries on. Otherwise the bands may have shifted
+    // position, so every filter starts from zero.
+    const bool same_shape = program.count == _count;
+    for (int i = 0; i < program.count; ++i)
+    {
+        BiquadFilter& f = _filters[static_cast<size_t>(i)];
+        f.set_coefficients(program.band[i]);
+        if (!same_shape)
+            f.reset();
+    }
+    _count = program.count;
+}
+
+void EqRunner::reset()
+{
+    for (auto& f : _filters)
+        f.reset();
+    _count = 0;
+    _seen  = 0;
 }
 
 bool eq_band_is_identity(const EqBand& band)
@@ -207,57 +258,15 @@ OutputProcessor::OutputProcessor() = default;
 
 void OutputProcessor::set_bands(const std::vector<EqBand>& bands, float sample_rate)
 {
-    // Compute the quick-path flag before publishing bands so there is no
-    // window where _is_flat=true but the chain already holds non-flat bands.
-    // A band is considered "flat" only for Peak/LowShelf/HighShelf with 0 dB
-    // gain.  LowPass and HighPass are never flat regardless of parameters.
-    bool is_flat = true;
-    for (const auto& b : bands)
-    {
-        if (!eq_band_is_identity(b))
-        {
-            is_flat = false;
-            break;
-        }
-    }
-
+    // Publishes the program; the output thread's next block picks it up.
     _eq_chain.set_bands(bands, sample_rate);
-
-    // Store _is_flat after publishing to _eq_chain.  In the brief window
-    // between these two lines, _is_flat may still read true while _eq_chain
-    // already holds the new non-flat bands.  apply() would therefore skip
-    // filtering for at most one audio block (~23 ms) before seeing _is_flat=false
-    // and rebuilding _local_filters from the new bands.  This one-block lag is
-    // imperceptible in practice and is the same trade-off used by the per-input
-    // EqChain (see InputChannel::process_thread_func).
-    _is_flat.store(is_flat, std::memory_order_relaxed);
-    LOG_DEBUG("[output] set_bands: %zu band(s), flat=%s",
-              bands.size(), is_flat ? "true" : "false");
+    LOG_DEBUG("[output] set_bands: %zu band(s)", bands.size());
 }
 
 void OutputProcessor::apply(float* samples, int n_frames)
 {
-    // ── EQ path: skipped entirely when all bands are identity ─────────────────
-    if (!_is_flat.load(std::memory_order_relaxed))
-    {
-        std::lock_guard<std::mutex> lock(_apply_mutex);
-
-        // Lazy rebuild: compare shared_ptr addresses (no allocation).
-        // If set_bands() has published new bands since the last call, rebuild
-        // _local_filters with freshly zeroed delay-line state.  Filter state
-        // persists across input handoffs so the output stream is continuous.
-        auto latest = _eq_chain.get_bands();
-        if (latest != _current_bands)
-        {
-            _current_bands = latest;
-            _local_filters.clear();
-            if (latest)
-                build_eq_filters(*latest, _eq_chain.sample_rate(), _local_filters);
-        }
-
-        for (auto& filter : _local_filters)
-            filter.process(samples, n_frames);
-    }
+    // ── EQ: the published program; no bands when flat ─────────────────────────
+    _eq.process(_eq_chain, samples, n_frames);
 
     // ── Output gain (manual + auto-trim) ────────────────────────────────────
     // Compute and apply the effective output gain once per block.

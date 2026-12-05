@@ -922,11 +922,9 @@ bool InputChannel::start(std::string* error_out)
     _offline.store(false, std::memory_order_relaxed);
     logger_rate_rearm(log_key(LogKey::CaptureRingFull, _index));
 
-    // Reset per-channel EQ state.  Setting _current_eq_bands to nullptr forces
-    // process_thread_func() to rebuild _local_filters from scratch on the first
-    // block, ensuring the new session starts with zeroed delay-line state.
-    _local_filters.clear();
-    _current_eq_bands.reset();
+    // Reset per-channel EQ state: the new session starts with zeroed delay
+    // lines and reads the current program on its first block.
+    _eq_runner.reset();
 
     // Hiss reduction starts from silence too: rate re-derived (a no-op at
     // the usual one rate), envelope and filters cleared. The setting itself
@@ -2160,21 +2158,9 @@ void InputChannel::apply_output_chain(int out_frames)
     }
 
     // ── Apply per-channel EQ ──────────────────────────────────
-    // Check whether _eq_chain has published a new band list since
-    // the last block.  If so, rebuild local filters with freshly
-    // zeroed delay-line state, leaving out every band at 0 dB, so a
-    // flat EQ costs nothing and touches nothing. The shared_ptr
-    // comparison is a pointer equality check — no allocation.
-    auto latest_bands = _eq_chain.get_bands();
-    if (latest_bands != _current_eq_bands)
-    {
-        _current_eq_bands = latest_bands;
-        _local_filters.clear();
-        if (latest_bands)
-            build_eq_filters(*latest_bands, _eq_chain.sample_rate(), _local_filters);
-    }
-    for (auto& filter : _local_filters)
-        filter.process(_float_out.data(), out_frames);
+    // The program set_eq() last published (bands at 0 dB left out, so a
+    // flat EQ touches nothing); no lock, no allocation.
+    _eq_runner.process(_eq_chain, _float_out.data(), out_frames);
 
     // ── Accumulate session effective peak ─────────────────────
     // Scan the post-gain, post-input-EQ float samples.  Deferred

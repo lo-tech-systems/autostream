@@ -2837,8 +2837,7 @@ struct ReplayEngine::ReplaySessionCtx
 
     // ── Replay-owned DSP chain state -- see init_session()'s comment for
     // the loop-seam reset rule ──────────────────────────────────────────────
-    std::vector<BiquadFilter> replay_filters;
-    std::shared_ptr<const std::vector<EqBand>> replay_eq_bands_cache;
+    EqRunner                  replay_eq;        // the origin input's EQ program, own filter state
     HissReducer               hiss;             // configured by init_session(), reset with the filters
     TestNoise                 test_noise;       // developer noise, configured by init_session()
     RepeatController::LiveDspParams live_dsp;   // current pulled gain/EQ, refreshed once per
@@ -2874,10 +2873,9 @@ bool ReplayEngine::init_session(ReplaySessionCtx& ctx, CodecChoice codec, int ra
     ctx.hiss.configure(rate_hz);
     ctx.test_noise.configure(rate_hz);
 
-    // ctx.replay_filters/replay_eq_bands_cache hold this session's own
-    // BiquadFilter delay-line state, entirely separate from any
-    // InputChannel's -- default-constructed empty here (session start) and
-    // cleared again at each loop wrap in decode_next_slice(): filter state
+    // ctx.replay_eq holds this session's own filter delay-line state,
+    // entirely separate from any InputChannel's -- fresh here (session
+    // start) and reset again at each loop wrap in decode_next_slice(): filter state
     // must not carry across the loop seam, since the sample immediately
     // after the wrap is not continuous with the sample immediately before
     // it, so carrying delay-line state across that seam would smear a
@@ -2926,8 +2924,7 @@ ReplayEngine::decode_next_slice(ReplaySessionCtx& ctx, CodecChoice codec)
         // Reset the replay-owned EQ filter state at the loop seam
         // so no delay-line history carries from the end of the
         // recording into its own beginning.
-        ctx.replay_filters.clear();
-        ctx.replay_eq_bands_cache.reset();
+        ctx.replay_eq.reset();
         ctx.hiss.reset();
         ctx.gap_peak.reprime();
 
@@ -2948,12 +2945,9 @@ ReplayEngine::decode_next_slice(ReplaySessionCtx& ctx, CodecChoice codec)
     // (this call processes one reader.next() batch, typically a few
     // hundred ms to ~1 s of audio depending on codec/bitrate -- ~1 s
     // granularity is fine, and polling somewhat more often than that costs
-    // only a cheap function call + shared_ptr copy).
-    // Rebuild ctx.replay_filters only when the pulled band list's shared_ptr
-    // address has actually changed, mirroring InputChannel::process_
-    // thread_func's own _current_eq_bands change-detection (autostream_
-    // monitor_io.cpp) -- so an unchanged EQ setting costs nothing beyond the
-    // pointer compare. _session_origin_input is read directly (not passed
+    // only a cheap function call). The EQ is not part of this pull: the
+    // origin input's program is read by ctx.replay_eq on every slice, as the
+    // input's own process thread reads it. _session_origin_input is read directly (not passed
     // in) because it is fixed for the whole session -- see its own doc
     // comment: only written by request_start(), only read by this thread
     // once a session is active.
@@ -2961,14 +2955,6 @@ ReplayEngine::decode_next_slice(ReplaySessionCtx& ctx, CodecChoice codec)
     ctx.test_noise.set_target(ctx.live_dsp.test_noise_on, ctx.live_dsp.test_noise_dbfs);
     ctx.hiss.set_strength(static_cast<float>(ctx.live_dsp.hiss_strength));
     ctx.hiss.set_target(ctx.live_dsp.hiss_enabled);
-    if (ctx.live_dsp.eq_bands != ctx.replay_eq_bands_cache)
-    {
-        ctx.replay_eq_bands_cache = ctx.live_dsp.eq_bands;
-        ctx.replay_filters.clear();
-        if (ctx.replay_eq_bands_cache)
-            build_eq_filters(*ctx.replay_eq_bands_cache, ctx.live_dsp.eq_sample_rate,
-                             ctx.replay_filters);
-    }
 
     ctx.pcm_staging.clear();
     if (codec == CodecChoice::PcmS16)
@@ -3027,8 +3013,7 @@ bool ReplayEngine::seek_session(ReplaySessionCtx& ctx, CodecChoice codec,
     // Same loop-seam reset init_session()/decode_next_slice()'s wrap path
     // apply: filter delay-line state and the decoder's buffered bitstream
     // state must not carry across a discontinuous jump.
-    ctx.replay_filters.clear();
-    ctx.replay_eq_bands_cache.reset();
+    ctx.replay_eq.reset();
     ctx.hiss.reset();
     ctx.gap_peak.reprime();
     if (ctx.decoder && !ctx.decoder->reset())
@@ -3105,8 +3090,9 @@ ReplayEngine::PushResult ReplayEngine::process_slice(ReplaySessionCtx& ctx, cons
     ctx.test_noise.process(ctx.dsp_float_buf.data(), slice_frames);
     ctx.hiss.process(ctx.dsp_float_buf.data(), slice_frames);
 
-    for (auto& filter : ctx.replay_filters)
-        filter.process(ctx.dsp_float_buf.data(), static_cast<int>(slice_frames));
+    if (ctx.live_dsp.eq_chain)
+        ctx.replay_eq.process(*ctx.live_dsp.eq_chain, ctx.dsp_float_buf.data(),
+                              static_cast<int>(slice_frames));
 
     return push_paced(ctx.dsp_float_buf.data(), slice_frames);
 }

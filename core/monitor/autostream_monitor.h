@@ -145,6 +145,13 @@ struct EqBand
 // Operates on interleaved stereo float samples (left-right pairs).
 // =============================================================================
 
+// One biquad's normalised coefficients (a0 = 1).
+struct BiquadCoeffs
+{
+    float b0 = 1.0f, b1 = 0.0f, b2 = 0.0f;
+    float a1 = 0.0f, a2 = 0.0f;
+};
+
 class BiquadFilter
 {
 public:
@@ -156,6 +163,8 @@ public:
 
     // Set coefficients directly (b0, b1, b2, a1, a2 -- a0 assumed = 1).
     void set_coefficients(float b0, float b1, float b2, float a1, float a2);
+    void set_coefficients(const BiquadCoeffs& c) { set_coefficients(c.b0, c.b1, c.b2, c.a1, c.a2); }
+    BiquadCoeffs coefficients() const { return BiquadCoeffs{_b0, _b1, _b2, _a1, _a2}; }
 
     // Process n_frames of interleaved stereo float samples in-place.
     void process(float* samples, int n_frames);
@@ -174,20 +183,24 @@ private:
 
 
 // =============================================================================
-// EqChain
+// EqProgram, EqChain, EqRunner
 //
-// A thread-safe store for the current EQ band list.
+// An EQ setting reaches an audio thread as an EqProgram: the coefficients of
+// each band that is not flat, computed by the control thread that set it
+// (EqChain::set_bands()) and published without a lock (Published<T>). The
+// audio thread runs it with an EqRunner: a fixed array of filters, so no
+// allocation, trigonometry or lock happens on that thread.
 //
-// Design (copy-on-write via shared_ptr):
-//   - set_bands() builds a new immutable band list and swaps the shared_ptr
-//     under a very brief mutex hold.
-//   - get_bands() returns a copy of the shared_ptr (refcount increment, no
-//     allocation).  The caller owns a stable reference until it discards it.
-//
-// Each InputChannel maintains its own vector<BiquadFilter> with independent
-// delay-line state, updated lazily whenever get_bands() returns a new pointer.
-// This means the mutex is never held during audio processing.
+// EqChain also keeps the band list itself, for cold readers (get_bands()).
 // =============================================================================
+
+inline constexpr int kMaxEqBands = 16;   // validate_eq_bands() refuses more
+
+struct EqProgram
+{
+    uint8_t      count = 0;              // bands in use, flat ones left out
+    BiquadCoeffs band[kMaxEqBands];
+};
 
 class EqChain
 {
@@ -205,10 +218,14 @@ public:
     // The sample rate at which the current bands were configured.
     float sample_rate() const;
 
+    // The published program, for EqRunner.
+    const Published<EqProgram>& program() const { return _program; }
+
 private:
     mutable std::mutex                          _mutex;
     std::shared_ptr<const std::vector<EqBand>>  _bands;
     float                                        _sample_rate = 0.0f;
+    Published<EqProgram>                         _program;      // written under _mutex
 };
 
 // True for a band that leaves the audio as it is: a Peak, LowShelf or
@@ -222,6 +239,30 @@ bool eq_band_is_identity(const EqBand& band);
 // list is published, so a band moved off 0 dB is back from the next block.
 void build_eq_filters(const std::vector<EqBand>& bands, float sample_rate,
                       std::vector<BiquadFilter>& filters);
+
+// The same bands as an EqProgram: identity bands left out, at most
+// kMaxEqBands kept. Control threads.
+EqProgram make_eq_program(const std::vector<EqBand>& bands, float sample_rate);
+
+// Runs an EqChain's program on one audio thread. Picks a newly published
+// program up at the start of a block: with the same number of bands (a slider
+// moved) each filter keeps its state; otherwise every filter starts from zero.
+class EqRunner
+{
+public:
+    void process(const EqChain& chain, float* samples, int n_frames);
+
+    // Zero every filter and re-read the program on the next block (a new
+    // session, or a discontinuity such as a replay loop seam).
+    void reset();
+
+private:
+    void adopt(const EqProgram& program);
+
+    std::array<BiquadFilter, kMaxEqBands> _filters;
+    int      _count = 0;
+    uint32_t _seen  = 0;
+};
 
 
 // =============================================================================
@@ -251,20 +292,10 @@ struct OutputGainState
 //
 // Design notes:
 //
-//   Quick-path: _is_flat is true when the output EQ has no audible effect
-//   (empty band list, or every Peak/LowShelf/HighShelf band has gain_db == 0).
-//   apply() reads _is_flat with a relaxed atomic load before touching any mutex;
-//   when flat, no lock is acquired and no filter arithmetic is performed.
-//   At most one audio block (~23 ms) may pass without the new EQ taking effect
-//   after set_bands() is called — imperceptible in practice.
-//
-//   Filter state lifetime: _local_filters and _current_bands are protected by
-//   _apply_mutex.  Although only one InputChannel has _allow_capture = true at
-//   any instant, the brief handoff window during set_allow_capture() means two
-//   process threads could call apply() concurrently.  _apply_mutex closes that
-//   window without adding overhead on the quick-path (which never acquires it).
-//   The filter state persists across input handoffs so the output stream is
-//   continuous.
+//   EQ: set_bands() publishes an EqProgram (see EqChain); apply(), called by
+//   the output thread only, runs it with an EqRunner. A flat EQ is a program
+//   of no bands and costs one sequence load per block. The filter state
+//   persists across input handoffs so the output stream is continuous.
 //
 //   Output gain: after the EQ step, apply() multiplies every sample by the
 //   effective linear gain derived from manual_gain_db + auto_trim_db.  Both
@@ -292,23 +323,18 @@ class OutputProcessor
 public:
     OutputProcessor();
 
-    // Replace all output EQ bands.
-    // Recomputes _is_flat: true iff bands is empty or every band is a
-    // Peak/LowShelf/HighShelf type with gain_db == 0.0f.
-    // LowPass and HighPass bands always set _is_flat = false.
-    // Safe to call from any thread at any time.
+    // Replace all output EQ bands. Safe to call from any thread at any time;
+    // the output thread picks the change up at its next block.
     void set_bands(const std::vector<EqBand>& bands, float sample_rate);
 
     // Apply the output EQ, output gain, and auto-trim to n_frames of
     // interleaved stereo float samples in-place, then scan for clipping.
     // Signal chain within apply():
-    //   1. Output EQ (skipped when _is_flat is true)
+    //   1. Output EQ (no bands when flat)
     //   2. Effective output gain = manual_gain_db + auto_trim_db (skipped at 0)
     //   3. Clip scan (always runs; updates _clip_peak_linear)
     //   4. Auto-trim update (when enabled and clipping detected)
-    // Safe to call concurrently from two process threads (EQ step guarded by
-    // _apply_mutex; gain/clip/trim steps use only atomics); in practice only
-    // one is active at a time.
+    // The output thread only.
     void apply(float* samples, int n_frames);
 
     // Set the manual output gain applied after the output EQ.
@@ -362,16 +388,8 @@ private:
     // ── Band configuration ────────────────────────────────────────────────────
     EqChain _eq_chain;   // COW store; set_bands() publishes, apply() reads lazily
 
-    // ── Quick-path flag ───────────────────────────────────────────────────────
-    // Written by set_bands() with relaxed ordering after _eq_chain.set_bands().
-    // Read by apply() with relaxed ordering before acquiring _apply_mutex.
-    // A one-block lag on transition is acceptable (see class note above).
-    std::atomic<bool> _is_flat{true};
-
-    // ── Filter state (access under _apply_mutex) ──────────────────────────────
-    std::mutex                                  _apply_mutex;
-    std::vector<BiquadFilter>                   _local_filters;
-    std::shared_ptr<const std::vector<EqBand>>  _current_bands;
+    // ── Filter state (the output thread's own) ─────────────────────────────────
+    EqRunner _eq;
 
     // ── Manual output gain ────────────────────────────────────────────────────
     // Written by set_manual_gain() (control thread), read by apply() (process
@@ -2605,8 +2623,7 @@ public:
     struct LiveDspParams
     {
         float gain_linear = 1.0f;
-        std::shared_ptr<const std::vector<EqBand>> eq_bands;
-        float eq_sample_rate = 48000.0f;
+        const EqChain* eq_chain = nullptr;   // the origin input's; null if it is gone
         bool  hiss_enabled   = false;
         int   hiss_strength  = 60;
         bool  test_noise_on  = false;
@@ -3606,15 +3623,9 @@ public:
         return _noise_dbfs.load(std::memory_order_relaxed);
     }
 
-    std::shared_ptr<const std::vector<EqBand>> eq_bands() const
-    {
-        return _eq_chain.get_bands();
-    }
-
-    float eq_sample_rate() const
-    {
-        return _eq_chain.sample_rate();
-    }
+    // The input's EQ, for the replay of a recording made on it (which runs
+    // the program with its own EqRunner). The channel outlives any replay.
+    const EqChain& eq_chain() const { return _eq_chain; }
 
     // Returns true if start() has been called and stop() has not yet completed
     // (includes the case where the capture thread self-stopped after an ALSA
@@ -3824,9 +3835,8 @@ private:
     std::function<void()> _session_end_hook;
 
     // ── Per-input EQ (owned by this channel) ─────────────────────────────────
-    // set_eq() publishes new bands via EqChain::set_bands().  The process thread
-    // picks them up lazily via get_bands() without ever holding a lock during
-    // filter processing (see _local_filters / _current_eq_bands below).
+    // set_eq() publishes a program via EqChain::set_bands(); the process
+    // thread runs it with _eq_runner, taking no lock.
     EqChain   _eq_chain;
 
     // ── Per-input pre-amp gain ────────────────────────────────────────────────
@@ -4065,9 +4075,7 @@ private:
     int   _vu_history_count     = 0;      // number of valid bins (saturates at VU_HISTORY_BINS)
 
     // ── Per-channel EQ filter state (process thread only) ────────────────────
-    // Rebuilt lazily whenever _eq_chain publishes a new band list.
-    std::vector<BiquadFilter>                  _local_filters;
-    std::shared_ptr<const std::vector<EqBand>> _current_eq_bands;
+    EqRunner _eq_runner;
 
     // ── Thread control ────────────────────────────────────────────────────────
     std::atomic<bool> _running{false};

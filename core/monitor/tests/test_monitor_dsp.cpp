@@ -2051,6 +2051,108 @@ static void test_output_eq_stays_flat_for_zero_bands()
 // Entry point
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// EqRunner: the published program run on the audio thread
+// ---------------------------------------------------------------------------
+
+// In steady state the runner is bit-identical to the filters built from the
+// same bands (the old path), flat bands left out alike.
+static void test_eq_runner_matches_built_filters()
+{
+    const std::vector<EqBand> bands = {
+        make_band(EqBand::Type::LowShelf, 100.0f, 4.0f),
+        make_band(EqBand::Type::Peak, 1000.0f, 0.0f),     // flat: left out
+        make_band(EqBand::Type::Peak, 3000.0f, -6.0f),
+        make_band(EqBand::Type::HighPass, 30.0f, 0.0f),
+    };
+    EqChain chain;
+    chain.set_bands(bands, 48000.0f);
+    EqRunner runner;
+    std::vector<BiquadFilter> built;
+    build_eq_filters(bands, 48000.0f, built);
+
+    auto a = music(4096);
+    auto b = a;
+    for (int block = 0; block < 4; ++block)
+    {
+        runner.process(chain, a.data() + block * 2048, 1024);
+        for (auto& f : built)
+            f.process(b.data() + block * 2048, 1024);
+    }
+    CHECK(a == b, "runner: bit-identical to the built filters");
+
+    EqProgram p = make_eq_program(bands, 48000.0f);
+    CHECK(p.count == 3, "runner: the flat band is left out of the program");
+}
+
+static void test_eq_runner_flat_touches_nothing()
+{
+    EqChain chain;
+    chain.set_bands({make_band(EqBand::Type::Peak, 1000.0f, 0.0f)}, 48000.0f);
+    EqRunner runner;
+    auto a = music(1024);
+    const auto before = a;
+    runner.process(chain, a.data(), 1024);
+    CHECK(a == before, "runner: a flat EQ leaves the audio untouched");
+}
+
+// A slider move (same number of bands) keeps each filter's delay line; a
+// change in the number of bands starts them from zero.
+static void test_eq_runner_keeps_state_across_a_slider_move()
+{
+    EqChain chain;
+    chain.set_bands({make_band(EqBand::Type::Peak, 1000.0f, 6.0f)}, 48000.0f);
+    EqRunner runner;
+    auto a = music(2048);
+    runner.process(chain, a.data(), 1024);
+
+    // The reference: one filter, its coefficients changed without a reset.
+    BiquadFilter ref;
+    ref.configure(make_band(EqBand::Type::Peak, 1000.0f, 6.0f), 48000.0f);
+    auto b = music(2048);
+    ref.process(b.data(), 1024);
+
+    chain.set_bands({make_band(EqBand::Type::Peak, 1000.0f, 3.0f)}, 48000.0f);
+    runner.process(chain, a.data() + 2048, 1024);
+    BiquadFilter moved;
+    moved.configure(make_band(EqBand::Type::Peak, 1000.0f, 3.0f), 48000.0f);
+    ref.set_coefficients(moved.coefficients());
+    ref.process(b.data() + 2048, 1024);
+    CHECK(a == b, "runner: a slider move keeps the delay line");
+
+    // Two bands now: both start from zero.
+    const std::vector<EqBand> two = {make_band(EqBand::Type::Peak, 1000.0f, 3.0f),
+                                     make_band(EqBand::Type::Peak, 5000.0f, -3.0f)};
+    chain.set_bands(two, 48000.0f);
+    auto c = music(1024);
+    auto d = c;
+    runner.process(chain, c.data(), 1024);
+    std::vector<BiquadFilter> fresh;
+    build_eq_filters(two, 48000.0f, fresh);
+    for (auto& f : fresh)
+        f.process(d.data(), 1024);
+    CHECK(c == d, "runner: a new band count starts every filter from zero");
+
+    // reset(): zero state, and the program is read again.
+    runner.reset();
+    auto e = music(1024);
+    auto f2 = e;
+    runner.process(chain, e.data(), 1024);
+    std::vector<BiquadFilter> again;
+    build_eq_filters(two, 48000.0f, again);
+    for (auto& f : again)
+        f.process(f2.data(), 1024);
+    CHECK(e == f2, "runner: reset starts again from zero with the current program");
+}
+
+static void test_eq_program_caps_at_the_band_limit()
+{
+    std::vector<EqBand> many;
+    for (int i = 0; i < kMaxEqBands + 4; ++i)
+        many.push_back(make_band(EqBand::Type::Peak, 100.0f + 100.0f * i, 1.0f));
+    CHECK(make_eq_program(many, 48000.0f).count == kMaxEqBands, "program: at most kMaxEqBands");
+}
+
 int main()
 {
     logger_init(MonitorLogLevel::Warn);  // silence log output during tests
@@ -2084,6 +2186,10 @@ int main()
     test_eq_chain_sample_rate_stored();
     test_eq_chain_sample_rate_change_updates_rate();
     test_eq_chain_sample_rate_change_recomputes_coefficients();
+    test_eq_runner_matches_built_filters();
+    test_eq_runner_flat_touches_nothing();
+    test_eq_runner_keeps_state_across_a_slider_move();
+    test_eq_program_caps_at_the_band_limit();
 
     // RateEstimator
     test_rate_estimator_initial_ratio();
