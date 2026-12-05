@@ -27,11 +27,14 @@ ACTION_RESTART = "restart"
 # The settings menu's cards (the tiers with round buttons). Back steps the
 # card back (a confirmation to the card it asked from, a card to the menu)
 # and is drawn as the round X; Check asks the core for an update check;
-# Update asks for confirmation; Update now starts the update.
+# Update asks for confirmation; Update now starts the update; Done leaves a
+# card that only reports something, back to the menu (a wide button, unlike
+# Back).
 ACTION_BACK = "back"
 ACTION_CHECK = "check"
 ACTION_UPDATE = "update"
 ACTION_UPDATE_NOW = "update_now"
+ACTION_DONE = "done"
 
 # The two kinds of descriptor. A warning is a condition a person may want to
 # know about and can set aside; a status is what the dial is doing right now

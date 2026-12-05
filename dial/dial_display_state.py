@@ -196,10 +196,14 @@ class RestartingState:
 
 
 # The settings menu's cards (the tiers with round buttons), by step: the
-# software update card, its confirmation, and the restart's confirmation.
+# software update card, its confirmation, the restart's confirmation, and
+# what came of setting or changing the dial's PIN.
 SETTINGS_UPDATE = "update"
 SETTINGS_UPDATE_CONFIRM = "update_confirm"
 SETTINGS_RESTART = "restart"
+SETTINGS_PIN_CHANGED = "pin_changed"
+SETTINGS_PIN_SET = "pin_set"
+SETTINGS_PIN_FAILED = "pin_failed"
 
 
 @dataclass(frozen=True)

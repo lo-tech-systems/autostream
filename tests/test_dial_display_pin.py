@@ -39,7 +39,8 @@ from dial_layout_metrics import metrics_for
 from dial_pin_text import (
     DIAL_PIN_CHANGE_TITLE, DIAL_PIN_CHANGED_TEXT, DIAL_PIN_CONFIRM_INSTRUCTION, DIAL_PIN_CURRENT_INSTRUCTION,
     DIAL_PIN_MISMATCH_TEXT, DIAL_PIN_NEW_INSTRUCTION, DIAL_PIN_SAVE_FAILED_TEXT, DIAL_PIN_SET_DONE_TEXT,
-    DIAL_PIN_SET_TITLE, DIAL_PIN_WEB_UI_TEXT, DIAL_PIN_WRONG_TEXT, PIN_BUSY_TEXT, PIN_SPEAKER_INSTRUCTION,
+    DIAL_PIN_DONE_TEXT, DIAL_PIN_SAVE_FAILED_DETAIL, DIAL_PIN_SET_TITLE, DIAL_PIN_WEB_UI_TEXT,
+    DIAL_PIN_WRONG_TEXT, PIN_BUSY_TEXT, PIN_SPEAKER_INSTRUCTION,
     pin_wait_line,
 )
 from dial_test_support import FakeBackend, _roster_entry, make_display, on_outputs_result, seed_outputs, set_roster
@@ -47,6 +48,7 @@ from dial_touch_layout import (
     GEOMETRY_PIN, PIN_DELETE_KEY, PIN_KEY_ZONES, PIN_KEYS, PIN_OK_KEY, TouchZone, hit_test, zone_rects_for,
 )
 from dial_touch_surfaces import SURFACE_PIN
+from dial_warnings import ACTION_DONE
 
 RICH = metrics_for(320, 240, 0.1778)
 LARGE = metrics_for(640, 480, 0.127)
@@ -609,37 +611,39 @@ class TestDialPinSteps:
         assert (view.instruction, view.line, view.failed) == (DIAL_PIN_NEW_INSTRUCTION, DIAL_PIN_MISMATCH_TEXT, True)
         assert holder["cfg"].pin == "1357"
 
-    def test_a_match_saves_and_says_changed_then_closes_to_the_menu(self):
+    def test_a_match_saves_and_ends_on_the_changed_card_whose_done_returns_to_the_menu(self):
         display, holder = _dial_keypad()
         _ok(display, "1357")
         _ok(display, "4821")
         saved = _ok(display, "4821")
         assert [cfg.pin for cfg in saved] == ["4821"] and holder["cfg"].pin == "4821"
-        assert display._pin.step == "done" and display._pin.held == ""
-        view = _view(display)
-        assert (view.line, view.failed, view.keys_live, view.ok_live) == (DIAL_PIN_CHANGED_TEXT, False, False, False)
-        until = display._pin_reading(time.monotonic()).wake_at
-        assert display._pin_deadline() == pytest.approx(until + dpin.DEADLINE_PAD_S, abs=0.01)
-        with patch("time.monotonic", return_value=until + 0.01):
-            assert display._pin_fire() is True
-            assert _view(display) is None
-        assert display._screen_request == "settings"
+        assert display._screen_request == "settings_card"
         _fold(display)
-        assert display._screen == "settings" and display._pin is None
+        assert display._screen == "settings_card" and display._pin is None
+        card = display._settings_card_shown()
+        assert card.title == DIAL_PIN_CHANGED_TEXT
+        assert card.buttons == ((DIAL_PIN_DONE_TEXT, ACTION_DONE),)
+        display.card_button_tap(TouchZone.CARD_ACTION)
+        _fold(display)
+        assert display._screen == "settings"
 
-    def test_setting_a_first_pin_says_set(self):
+    def test_setting_a_first_pin_ends_on_the_set_card(self):
         display, holder = _dial_keypad(pin="")
         _ok(display, "4821")
         _ok(display, "4821")
         assert holder["cfg"].pin == "4821"
-        assert _view(display).line == DIAL_PIN_SET_DONE_TEXT
+        _fold(display)
+        assert display._settings_card_shown().title == DIAL_PIN_SET_DONE_TEXT
 
-    def test_a_failed_save_goes_back_to_a_new_pin(self):
+    def test_a_failed_save_ends_on_the_failed_card(self):
         display, holder = _dial_keypad(pin="")
         _ok(display, "4821")
         _ok(display, "4821", save=OSError("read-only"))
-        assert display._pin.step == "new" and holder["cfg"].pin == ""
-        assert _view(display).line == DIAL_PIN_SAVE_FAILED_TEXT
+        assert holder["cfg"].pin == ""
+        _fold(display)
+        card = display._settings_card_shown()
+        assert (card.title, card.detail) == (DIAL_PIN_SAVE_FAILED_TEXT, DIAL_PIN_SAVE_FAILED_DETAIL)
+        assert card.buttons == ((DIAL_PIN_DONE_TEXT, ACTION_DONE),)
 
     def test_every_transition_lands_on_a_step_of_the_change_purpose(self):
         steps = dpin._PIN_PURPOSES[dds.PIN_DIAL_CHANGE].steps

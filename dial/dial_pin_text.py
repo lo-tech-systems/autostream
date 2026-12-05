@@ -56,9 +56,12 @@ DIAL_PIN_CONFIRM_INSTRUCTION = "Enter it again"
 DIAL_PIN_WRONG_TEXT = "Wrong PIN"
 DIAL_PIN_MISMATCH_TEXT = "PINs did not match"
 DIAL_PIN_WEB_UI_TEXT = "Change this PIN in the web UI"
-DIAL_PIN_SAVE_FAILED_TEXT = "Could not save the PIN"
-DIAL_PIN_SET_DONE_TEXT = "PIN set"
-DIAL_PIN_CHANGED_TEXT = "PIN changed"
+# The card that ends setting or changing the PIN, with its one Done button.
+DIAL_PIN_CHANGED_TEXT = "PIN changed successfully"
+DIAL_PIN_SET_DONE_TEXT = "PIN set successfully"
+DIAL_PIN_SAVE_FAILED_TEXT = "Could not change the PIN"
+DIAL_PIN_SAVE_FAILED_DETAIL = "The new PIN could not be saved, so the PIN is as it was."
+DIAL_PIN_DONE_TEXT = "Done"
 
 
 def pin_wait_line(seconds: int) -> str:

@@ -41,6 +41,9 @@ from dial_core_state import (
 )
 from dial_display_state import (
     ListScreenState,
+    SETTINGS_PIN_CHANGED,
+    SETTINGS_PIN_FAILED,
+    SETTINGS_PIN_SET,
     SETTINGS_RESTART,
     SETTINGS_UPDATE,
     SETTINGS_UPDATE_CONFIRM,
@@ -69,7 +72,14 @@ from dial_settings_text import (
 )
 from dial_warning_page import Card
 from dial_warning_text import CLOSE_TEXT, RESTART_TEXT
-from dial_warnings import ACTION_BACK, ACTION_CHECK, ACTION_RESTART, ACTION_UPDATE, ACTION_UPDATE_NOW
+from dial_pin_text import (
+    DIAL_PIN_CHANGED_TEXT,
+    DIAL_PIN_DONE_TEXT,
+    DIAL_PIN_SAVE_FAILED_DETAIL,
+    DIAL_PIN_SAVE_FAILED_TEXT,
+    DIAL_PIN_SET_DONE_TEXT,
+)
+from dial_warnings import ACTION_BACK, ACTION_CHECK, ACTION_DONE, ACTION_RESTART, ACTION_UPDATE, ACTION_UPDATE_NOW
 
 
 # ---- the menu ---------------------------------------------------------------
@@ -173,6 +183,14 @@ def restart_card(state: SettingsCardState, check: UpdateCheck) -> Card:
     return _card(RESTART_CONFIRM_TITLE, "", (_BACK, (RESTART_TEXT, ACTION_RESTART)))
 
 
+def _pin_result(title: str, detail: str = "", severity: str = "") -> Callable:
+    """The card that ends setting or changing the dial's PIN: what came of
+    it, and one wide Done back to the menu."""
+    def card(state: SettingsCardState, check: UpdateCheck) -> Card:
+        return _card(title, "", ((DIAL_PIN_DONE_TEXT, ACTION_DONE),), detail=detail, severity=severity)
+    return card
+
+
 class CardStep(NamedTuple):
     """One step of the settings cards: its card, built from the card's state
     and the core's update check, and the step Back goes to on the same card
@@ -185,6 +203,9 @@ _CARD_STEPS = {
     SETTINGS_UPDATE: CardStep(update_card, None),
     SETTINGS_UPDATE_CONFIRM: CardStep(update_confirm_card, SETTINGS_UPDATE),
     SETTINGS_RESTART: CardStep(restart_card, None),
+    SETTINGS_PIN_CHANGED: CardStep(_pin_result(DIAL_PIN_CHANGED_TEXT), None),
+    SETTINGS_PIN_SET: CardStep(_pin_result(DIAL_PIN_SET_DONE_TEXT), None),
+    SETTINGS_PIN_FAILED: CardStep(_pin_result(DIAL_PIN_SAVE_FAILED_TEXT, DIAL_PIN_SAVE_FAILED_DETAIL, "warning"), None),
 }
 
 

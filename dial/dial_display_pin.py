@@ -42,6 +42,9 @@ from dial_display_state import (
     PIN_DIAL_CHANGE,
     PIN_DIAL_SET,
     PIN_SPEAKER,
+    SETTINGS_PIN_CHANGED,
+    SETTINGS_PIN_FAILED,
+    SETTINGS_PIN_SET,
     OutputDetailState,
     PinScreenState,
     pin_digits,
@@ -52,13 +55,10 @@ from dial_display_views import PinViewState
 from dial_pin_service import PANEL, VERIFY_OK, VERIFY_WAIT, VERIFY_WRONG
 from dial_pin_text import (
     DIAL_PIN_CHANGE_TITLE,
-    DIAL_PIN_CHANGED_TEXT,
     DIAL_PIN_CONFIRM_INSTRUCTION,
     DIAL_PIN_CURRENT_INSTRUCTION,
     DIAL_PIN_MISMATCH_TEXT,
     DIAL_PIN_NEW_INSTRUCTION,
-    DIAL_PIN_SAVE_FAILED_TEXT,
-    DIAL_PIN_SET_DONE_TEXT,
     DIAL_PIN_SET_TITLE,
     DIAL_PIN_WEB_UI_TEXT,
     DIAL_PIN_WRONG_TEXT,
@@ -189,7 +189,8 @@ def _speaker_dismiss(display, reading: PinReading) -> None:
 # ---- the dial's own PIN -----------------------------------------------------
 
 # The steps: the current PIN (only when one is set), a new one, the new one
-# again, and the moment that says it was done before the keypad closes.
+# again, and done, when the keypad has handed over to the settings card that
+# says what came of it.
 _CURRENT = "current"
 _NEW = "new"
 _CONFIRM = "confirm"
@@ -202,9 +203,7 @@ _MISMATCH = "mismatch"
 _SAVED = "saved"
 _NOT_SAVED = "not_saved"
 
-# How long the done step shows before the keypad closes to the menu, and how
-# long any other step waits for an OK before it closes on its own.
-_DONE_SHOWN_S = 1.5
+# How long a step waits for an OK before it closes on its own.
 _STEP_TIMEOUT_S = SETTINGS_CARD_TIMEOUT_SECONDS
 
 
@@ -242,18 +241,25 @@ _DIAL_PIN_STEPS = {
     (_NEW, _TYPED): (_CONFIRM, "", True),
     (_CONFIRM, _MISMATCH): (_NEW, DIAL_PIN_MISMATCH_TEXT, False),
     (_CONFIRM, _SAVED): (_DONE, "", False),
-    (_CONFIRM, _NOT_SAVED): (_NEW, DIAL_PIN_SAVE_FAILED_TEXT, False),
+    (_CONFIRM, _NOT_SAVED): (_DONE, "", False),
+}
+
+# The settings card a save ends on, by purpose and outcome.
+_DIAL_PIN_RESULTS = {
+    (PIN_DIAL_CHANGE, _SAVED): SETTINGS_PIN_CHANGED,
+    (PIN_DIAL_SET, _SAVED): SETTINGS_PIN_SET,
+    (PIN_DIAL_CHANGE, _NOT_SAVED): SETTINGS_PIN_FAILED,
+    (PIN_DIAL_SET, _NOT_SAVED): SETTINGS_PIN_FAILED,
 }
 
 
-def _dial_reader(title: str, done_text: str) -> Callable:
-    """The read of a dial PIN purpose with *title*, whose done step says
-    *done_text*."""
+def _dial_reader(title: str) -> Callable:
+    """The read of a dial PIN purpose with *title*. Done has nothing left to
+    show: the settings card has taken over."""
     def read(display, state: PinScreenState, now: float) -> "PinReading | None":
         service = display._pin_service
-        done = state.step == _DONE
-        ends = state.stepped_at + (_DONE_SHOWN_S if done else _STEP_TIMEOUT_S)
-        if service is None or now >= ends:
+        ends = state.stepped_at + _STEP_TIMEOUT_S
+        if service is None or now >= ends or state.step == _DONE:
             return None
         wait_s, wake_at, line, can_submit = 0, ends, state.note, True
         if state.step == _CURRENT:
@@ -264,10 +270,8 @@ def _dial_reader(title: str, done_text: str) -> Callable:
             elif not service.panel_can_type():
                 # A longer PIN from an older release: this keypad cannot type it.
                 line, can_submit = DIAL_PIN_WEB_UI_TEXT, False
-        elif done:
-            line = done_text
         return PinReading(
-            key=state.step, title=title, busy=done, wait_s=wait_s, line=line, failed=bool(line) and not done,
+            key=state.step, title=title, busy=False, wait_s=wait_s, line=line, failed=bool(line),
             wake_at=wake_at, subject=None, can_submit=can_submit,
         )
     return read
@@ -281,6 +285,9 @@ def _dial_opens(display, reading: PinReading, now: float) -> bool:
 def _dial_submit(display, reading: PinReading, state: PinScreenState, digits: str) -> PinNext:
     outcome = _DIAL_PIN_ACTS[state.step](display._pin_service, state, digits, time.monotonic())
     step, note, hold = _DIAL_PIN_STEPS[(state.step, outcome)]
+    result = _DIAL_PIN_RESULTS.get((state.purpose, outcome))
+    if result is not None:
+        display._ask_for_settings_card(result)
     return PinNext(step, held=digits if hold else "", note=note)
 
 
@@ -305,12 +312,12 @@ _PIN_PURPOSES = {
     # With a PIN set, from the current PIN; with none, from a new one.
     PIN_DIAL_CHANGE: PinPurpose(
         steps=_DIAL_PIN_INSTRUCTIONS,
-        opens=_dial_opens, read=_dial_reader(DIAL_PIN_CHANGE_TITLE, DIAL_PIN_CHANGED_TEXT),
+        opens=_dial_opens, read=_dial_reader(DIAL_PIN_CHANGE_TITLE),
         submit=_dial_submit, dismiss=_dial_dismiss, back_to="settings", follows_focus=False,
     ),
     PIN_DIAL_SET: PinPurpose(
         steps={step: text for step, text in _DIAL_PIN_INSTRUCTIONS.items() if step != _CURRENT},
-        opens=_dial_opens, read=_dial_reader(DIAL_PIN_SET_TITLE, DIAL_PIN_SET_DONE_TEXT),
+        opens=_dial_opens, read=_dial_reader(DIAL_PIN_SET_TITLE),
         submit=_dial_submit, dismiss=_dial_dismiss, back_to="settings", follows_focus=False,
     ),
 }

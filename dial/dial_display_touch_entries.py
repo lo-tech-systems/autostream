@@ -69,7 +69,8 @@ from dial_volume import (
     shown_volume,
 )
 from dial_warnings import (
-    ACTION_BACK, ACTION_CHECK, ACTION_CLOSE, ACTION_NEXT, ACTION_RESTART, ACTION_UPDATE, ACTION_UPDATE_NOW,
+    ACTION_BACK, ACTION_CHECK, ACTION_CLOSE, ACTION_DONE, ACTION_NEXT, ACTION_RESTART, ACTION_UPDATE,
+    ACTION_UPDATE_NOW,
 )
 from dial_display_support import _PAGE_ORDER, _HINT_OVER_DEFAULT, _card_surface
 
@@ -628,6 +629,8 @@ class _TouchEntriesMixin:
         ACTION_NEXT: _card_next, ACTION_CLOSE: _card_close, ACTION_RESTART: _card_restart,
         ACTION_BACK: _card_back, ACTION_CHECK: _card_check, ACTION_UPDATE: _card_update,
         ACTION_UPDATE_NOW: _card_update_now,
+        # Done leaves a card that only reports, as Back does from one.
+        ACTION_DONE: _card_back,
     }
 
     def _card_surface_of(self, card) -> str:
