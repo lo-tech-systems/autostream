@@ -222,7 +222,7 @@ def _body_list_card(img: Image.Image, metrics: LayoutMetrics, body: Body) -> Non
             _wash_row(img, rows[i], card, mask, PRESSED_FILL_RGB, PRESSED_FILL_ALPHA)
     draw = ImageDraw.Draw(img)
     inset = bl.px(metrics, _ROW_INSET)
-    for i in range(1, count):
+    for i in range(1, count if body.separators else 0):
         y = rows[i][1]
         draw.line([(card[0] + inset, y), (card[2] - 1, y)], fill=CARD_SEPARATOR_RGB, width=1)
     for i, row in enumerate(body.rows[:count]):

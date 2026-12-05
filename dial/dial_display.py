@@ -72,6 +72,7 @@ from dial_display_compositor import (
 from dial_display_views import OverlayState
 from dial_display_draw import _unfinish
 from dial_display_controls import ControlsReveal
+from dial_display_list_scroll import ListScroll
 from dial_display_repeat_line import RepeatLine
 from dial_display_backend import DisplayBackend, NoOpBackend, backend_factory_for
 from dial_display_profiles import layout_context_for
@@ -409,6 +410,8 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
 
         # The controls windows and the reveal slide (dial_display_controls).
         self._controls = ControlsReveal()
+        # A list's scroll slide (dial_display_list_scroll).
+        self._list_scroll = ListScroll()
 
         # ---- Screen state ------------------------------------------------
         # "main" is the now-playing screen; the other names are the keys of
@@ -498,6 +501,7 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
             _Timer("alert_pulse", self._alert_pulse_deadline, self._pulse_drawn),
             _Timer("due_status", _no_deadline, self._request_due_status),
             _Timer("reveal", self._reveal_deadline, self._reveal_fire),
+            _Timer("list_scroll", self._list_scroll_deadline, self._list_scroll_fire),
             # Last: its deadline drops a timer that has run out.
             _Timer("replay_timer", self._replay_timer_next, self._replay_timer_fire),
         )

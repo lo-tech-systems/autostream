@@ -205,6 +205,19 @@ class ListState:
     # playing (the replay picker), drawn with the orange play mark at the
     # right.
     row_plays: bool = False
+    # While the list slides after an up or down tap (the tiers whose lists
+    # scroll): every row of the list and where it is drawn; None when it is
+    # settled and `rows` are the ones on screen.
+    scroll: "ListScrollView | None" = None
+
+
+@dataclass(frozen=True)
+class ListScrollView:
+    """A list mid-scroll: *rows* are all of its rows (as ListState's rows
+    are), and *pos* is how far down it is drawn, in rows from the top,
+    fractional while it slides."""
+    rows: tuple
+    pos: float
 
 
 # The list titles the tiers with round buttons show in their header (the
@@ -495,6 +508,7 @@ class Body:
     pressed_index: "int | None" = None  # BODY_LIST_CARD: the row under the finger, washed inside the card
     card_roles: str = ""           # BODY_CARD: the roles its buttons fill (close, next, action; see dial_warning_page)
     card_alpha: "int | None" = None  # BODY_LIST_CARD: over the artwork, the card's opacity (0..255); None: solid
+    separators: bool = True        # BODY_LIST_CARD: the lines between rows (left out while the list slides)
 
 
 @dataclass(frozen=True)

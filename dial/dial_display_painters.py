@@ -347,6 +347,15 @@ class _PaintersMixin:
             self._compositor.compose_list, metrics=metrics, after=(list_state,), base=self._current_base_image,
             look=self._list_look(),
         )
+        if list_state.scroll is not None:
+            self._list_scroll.sent(time.monotonic())
+
+    def _list_scroll_pos_locked(self, state) -> "float | None":
+        """Where the open list *state* is drawn while it slides (see ListScroll), or None when it
+        is settled. Caller holds self._lock."""
+        if state is None:
+            return None
+        return self._list_scroll.position(self._screen, state.first, time.monotonic())
 
     def _build_row_list_state_locked(self, screen: str, width: int, height: int, metrics: "LayoutMetrics | None" = None) -> ListState:
         """Build the compositor's ListState for the current page of the row-list screen *screen*
@@ -357,6 +366,7 @@ class _PaintersMixin:
         list_state = list_state_for(
             getattr(self, self._policy_of(screen).state_attr), rows_per_page_for(width, height, metrics=metrics),
             placeholder, to_row, pressed=self._pressed,
+            scroll_pos=self._list_scroll_pos_locked(getattr(self, self._policy_of(screen).state_attr)),
         )
         # The header's title; the replay picker's rows each open a replay.
         title = PICKER_TITLE if screen == "picker" else SELECTOR_TITLE
@@ -378,7 +388,7 @@ class _PaintersMixin:
         to_row = (lambda row: (row.label, False)) if compact else (lambda row: (row.label, False, row.value))
         list_state = list_state_for(
             self._info, rows_per_page_for(width, height, metrics=metrics), "-",
-            to_row, pressed=self._pressed,
+            to_row, pressed=self._pressed, scroll_pos=self._list_scroll_pos_locked(self._info),
         )
         return dataclasses.replace(list_state, title=INFO_TITLE, plain_background=True)
 
@@ -402,7 +412,7 @@ class _PaintersMixin:
         rows = tuple(self._row_with_optimistic_locked(r) for r in offerable(held.rows)) if held is not None else ()
         list_state = list_state_for(
             state, rows_per_page_for(width, height, metrics=metrics), placeholder,
-            output_list_row, pressed=self._pressed, rows=rows,
+            output_list_row, pressed=self._pressed, rows=rows, scroll_pos=self._list_scroll_pos_locked(state),
         )
         return dataclasses.replace(list_state, title=OUTPUTS_TITLE)
 

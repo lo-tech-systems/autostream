@@ -84,6 +84,7 @@ from dial_display_band_frames import (
     _list_frame,
 )
 from dial_display_buttons import draw_button
+import dial_display_list_strip as list_strip
 import dial_display_round_frames as round_frames
 from dial_display_render_round import _BODY_RENDERERS as _ROUND_BODY_RENDERERS
 import dial_display_reveal
@@ -307,6 +308,17 @@ class DialDisplayCompositor:
         if metrics.round_buttons:
             ground = (None if state.plain_background
                       else round_frames.list_ground(base, width, height, metrics, look.ground_dim))
+            if state.scroll is not None:
+                # Mid-scroll: the rows slide over a static screen (see
+                # dial_display_list_strip).
+                sliding = list_strip.scrolling_frame(
+                    state, metrics, ground,
+                    lambda s, g: round_frames.list_frame(s, width, height, metrics, g, look.card_alpha),
+                    lambda frame: _compose_frame(ground, width, height, frame, rotate=False, bgr=False,
+                                                 metrics=metrics),
+                )
+                if sliding is not None:
+                    return _finish(sliding, rotate, bgr)
             return _compose_frame(
                 ground, width, height, round_frames.list_frame(state, width, height, metrics, ground, look.card_alpha),
                 rotate=rotate, bgr=bgr, metrics=metrics,
@@ -605,6 +617,7 @@ def _reset_render_caches() -> None:
     _glyph_tile.cache_clear()
     _halo_layer.cache_clear()
     round_frames.reset_ground()
+    list_strip.reset()
     _timer_fit.cache_clear()
     _reveal_layers.cache_clear()
     dial_display_reveal._reset_shrunk_base()

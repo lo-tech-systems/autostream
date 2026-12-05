@@ -195,6 +195,23 @@ class _RepaintLoopMixin:
         step = ALERT_PULSE_STEP_S
         return (math.floor(time.monotonic() / step) + 1) * step + DEADLINE_PAD_S
 
+    def _list_scroll_deadline(self) -> "float | None":
+        """When the next frame of a list's scroll slide, or its settled frame, is due."""
+        return self._list_scroll.deadline(time.monotonic())
+
+    def _list_scroll_fire(self) -> bool:
+        """True while a list's scroll slide is running, and once more the moment it has ended, so
+        the settled frame (with its separators) paints at once. One-shot at the end, by a
+        compare-and-clear under self._lock, as _reveal_fire does."""
+        scroll = self._list_scroll
+        started = scroll.started_at
+        if not started:
+            return False
+        if scroll.over(started, time.monotonic()):
+            with self._lock:
+                scroll.clear_if(started)
+        return True
+
     def _reveal_deadline(self) -> "float | None":
         """When the next frame of a reveal slide, or its settled frame, is due."""
         return self._controls.reveal_deadline(time.monotonic())

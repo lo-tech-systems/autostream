@@ -110,8 +110,9 @@ class _ScreenOpenersMixin:
             self._controls.show_compact(time.monotonic())
             # A hide window and any reveal slide belong to the screen they
             # started on; a screen change abandons both rather than
-            # resuming them later.
+            # resuming them later. So does a list's scroll slide.
             self._controls.abandon()
+            self._list_scroll.stop()
 
         policy = self._policy_of(self._screen)
         if delta and policy.paged:
@@ -124,6 +125,13 @@ class _ScreenOpenersMixin:
                 else:
                     new_first = self._clamp_first(wanted, row_count)
                 if new_first != active.first:
+                    if self._list_scrolls():
+                        # Slide from wherever the list is drawn now (part-way
+                        # through an earlier slide, or settled at its old
+                        # first row) to the new first row.
+                        now = time.monotonic()
+                        shown = self._list_scroll.position(self._screen, active.first, now)
+                        self._list_scroll.start(self._screen, active.first if shown is None else shown, now)
                     setattr(self, policy.state_attr, dataclasses.replace(active, first=new_first))
 
     def _check_secondary_timeout(self) -> None:

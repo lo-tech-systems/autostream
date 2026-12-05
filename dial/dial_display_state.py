@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 from dial_display_views import (
     DEFAULT_MARK,
+    ListScrollView,
     ListState,
     NEEDS_UPDATE_TEXT,
     NOT_AUTHORISED_TEXT,
@@ -188,7 +189,8 @@ def window_slice(rows: tuple, first: int, rows_per_page: int) -> tuple:
     return rows[first:first + rows_per_page]
 
 
-def list_state_for(state, rows_per_page: int, placeholder: str, to_row, pressed=None, rows=None) -> ListState:
+def list_state_for(state, rows_per_page: int, placeholder: str, to_row, pressed=None, rows=None,
+                   scroll_pos: "float | None" = None) -> ListState:
     """Build the compositor's ListState for the rows *state* shows, or a
     single non-selected *placeholder* row when there are no rows. *to_row*
     maps one row of *state* to the row tuple ListState carries. *rows*
@@ -196,16 +198,20 @@ def list_state_for(state, rows_per_page: int, placeholder: str, to_row, pressed=
     outputs list reads the core's). *pressed* is the (zone, index) pair
     from the unified pressed channel, passed through unchanged — the
     compositor resolves it against this screen's own geometry, so a zone
-    from another screen simply washes nothing."""
+    from another screen simply washes nothing. *scroll_pos*, while the list
+    slides, is where it is drawn (in rows from the top): every row is
+    passed with it, as ListState.scroll."""
     if rows is None and state is not None:
         rows = state.rows
     if state is None or not rows:
         return ListState(rows=((placeholder, False),), has_prev=False, has_next=False, pressed=pressed)
+    scroll = None if scroll_pos is None else ListScrollView(rows=tuple(to_row(row) for row in rows), pos=scroll_pos)
     return ListState(
         rows=tuple(to_row(row) for row in window_slice(rows, state.first, rows_per_page)),
         has_prev=state.first > 0,
         has_next=state.first + rows_per_page < len(rows),
         pressed=pressed,
+        scroll=scroll,
     )
 
 
