@@ -19,6 +19,8 @@ from dial_touch_zones import Rect, _split
 
 # The reference band height every number below is drawn at (320x240).
 _REFERENCE_BAND_PX = 48
+# The body text's size at that reference.
+_REFERENCE_FONT_PX = 18
 
 
 def unit(metrics: LayoutMetrics) -> float:
@@ -29,6 +31,14 @@ def unit(metrics: LayoutMetrics) -> float:
 def px(metrics: LayoutMetrics, value: float) -> int:
     """*value* reference pixels at this tier's scale, rounded."""
     return round(value * unit(metrics))
+
+
+def text_unit(metrics: LayoutMetrics) -> float:
+    """One reference pixel of a width that holds text. The band stops growing
+    past its physical cap while the body text keeps its size, so on a panel
+    set larger than it is the band shrinks under the same text; a width that
+    holds text follows whichever of the two is larger."""
+    return max(unit(metrics), metrics.font_body / _REFERENCE_FONT_PX)
 
 
 def button_d(metrics: LayoutMetrics) -> int:
@@ -236,9 +246,10 @@ def output_buttons(width: int, height: int, metrics: LayoutMetrics) -> OutputBut
 
 def repeat_capsule(width: int, height: int, metrics: LayoutMetrics) -> Placed:
     """The repeat page's one stretched button ("Repeat Play" and its
-    switch), centred in the bottom band; it reaches the whole band."""
+    switch), centred in the bottom band; it reaches the whole band. Its
+    width follows the label's text (see text_unit)."""
     d = button_d(metrics)
-    w = px(metrics, 196)
+    w = round(196 * text_unit(metrics))
     cy = height - metrics.band_h / 2
     x0, y0 = round(width / 2 - w / 2), round(cy - d / 2)
     return Placed((x0, y0, x0 + w, y0 + d), (0, height - metrics.band_h, width, height))

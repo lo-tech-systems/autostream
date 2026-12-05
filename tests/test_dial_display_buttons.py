@@ -214,6 +214,14 @@ class TestTheLayout:
         x0, y0, x1, y1 = placed.rect
         assert x1 - x0 == 196 and y0 >= 240 - 48 and y1 <= 240
 
+    def test_the_repeat_capsule_keeps_its_width_when_the_panel_is_set_larger(self):
+        # Set to 5 inches the band is capped below 48 px while the label's
+        # text keeps its size, so the capsule must not narrow with the band.
+        metrics = metrics_for(320, 240, mm_per_px=5.0 * 25.4 / 400, size_chosen=True)
+        assert metrics.band_h < 48 and metrics.font_body == 18
+        x0, y0, x1, y1 = bl.repeat_capsule(320, 240, metrics).rect
+        assert x1 - x0 == 196 and y1 <= 240
+
 
 class TestTouchAndDrawingAgree:
     """What the touch tables hit-test is what the screens draw: each round
