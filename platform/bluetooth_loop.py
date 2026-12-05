@@ -6,10 +6,8 @@ Copyright (c) 2026 Lo-tech Systems Limited. All rights reserved.
 The single thread-crossing point between the GLib main loop thread (the only
 thread allowed to touch dbus-python) and everything else (the control
 socket's connection threads, callers running in tests). ``LoopBridge``
-marshals a callable onto
-the loop via ``GLib.idle_add`` and either returns immediately
-(``call_soon``) or blocks the calling thread until it has run
-(``call_sync``).
+marshals a callable onto the loop via ``GLib.idle_add`` and blocks the calling
+thread until it has run (``call_sync``).
 A ``call_sync`` that times out before the loop starts it is cancelled and
 never runs; one the loop has started runs to the end and its result is
 dropped. ``LoopCallTimeout.started`` says which.
@@ -205,21 +203,6 @@ class LoopBridge:
             return
         if threading.get_ident() != self._loop_thread_id:
             raise RuntimeError("bluetooth_loop: expected to be called on the loop thread")
-
-    def call_soon(self, fn: Callable[..., Any], *args: Any) -> None:
-        """Schedule ``fn(*args)`` to run on the loop thread and return
-        immediately. The return value is discarded; an exception raised by
-        ``fn`` is logged and swallowed -- it must never propagate back into
-        GLib's dispatch loop, which would abort the process."""
-
-        def _run() -> bool:
-            try:
-                fn(*args)
-            except Exception:
-                logger.exception("bluetooth_loop: unhandled error in call_soon callback")
-            return False  # one-shot: do not re-arm
-
-        self._get_idle_add()(_run)
 
     def call_sync(
         self, fn: Callable[..., Any], *args: Any, timeout: float = DEFAULT_CALL_TIMEOUT,

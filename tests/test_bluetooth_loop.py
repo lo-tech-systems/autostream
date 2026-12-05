@@ -1,8 +1,8 @@
 """Tests for platform/bluetooth_loop.py's LoopBridge.
 
 A fake ``idle_add`` stands in for GLib: it hands the scheduled callback to a
-tiny worker thread so call_soon/call_sync exercise real cross-thread
-scheduling and blocking without any real main loop or PyGObject involved.
+tiny worker thread so call_sync exercises real cross-thread scheduling and
+blocking without any real main loop or PyGObject involved.
 """
 from __future__ import annotations
 
@@ -78,35 +78,6 @@ def fake_loop():
         time.sleep(0.01)
     yield loop
     loop.stop()
-
-
-def test_call_soon_executes_with_args(fake_loop):
-    bridge = loop_mod.LoopBridge(idle_add=fake_loop.idle_add)
-    seen = []
-    done = threading.Event()
-
-    def fn(a, b):
-        seen.append((a, b))
-        done.set()
-
-    bridge.call_soon(fn, 1, 2)
-    assert done.wait(timeout=2.0)
-    assert seen == [(1, 2)]
-
-
-def test_call_soon_swallows_exceptions(fake_loop):
-    bridge = loop_mod.LoopBridge(idle_add=fake_loop.idle_add)
-
-    def fn():
-        raise ValueError("boom")
-
-    # Must not raise here, and must not kill the fake loop thread.
-    bridge.call_soon(fn)
-
-    # Loop is still alive and can run further work afterwards.
-    marker = threading.Event()
-    bridge.call_soon(marker.set)
-    assert marker.wait(timeout=2.0)
 
 
 def test_call_sync_returns_value(fake_loop):
