@@ -89,6 +89,8 @@ _NO_ADAPTER_TEXT = (
     "No Bluetooth adapter found \u2014 plug in a USB adapter, or enable the onboard device below."
 )
 _NO_ADAPTER_REFUSED_TEXT = "No Bluetooth adapter found \u2014 plug in a USB adapter."
+# An adapter BlueZ has but the daemon could not put to use; it retries.
+_ADAPTER_BLOCKED_TEXT = "Not ready, retrying"
 
 # The onboard switch's help: why the board refuses the radio, by the reason
 # onboard_radio_refused gives, or else the advice to use a USB adapter.
@@ -111,10 +113,13 @@ def onboard_refused_text(reason: str) -> str:
 
 
 def _adapter_text(status: dict, onboard_refused: Optional[str]) -> str:
-    """The adapter row: a present adapter by its kind, else how to get one."""
+    """The adapter row: a present adapter by its kind, else a blocked one as
+    not ready, else how to get one."""
     if status.get("adapter_present"):
         kind = str(status.get("adapter_kind") or "")
         return _ADAPTER_ROW + _ADAPTER_KIND_TEXT.get(kind, _ADAPTER_OTHER_TEXT)
+    if status.get("adapter_blocked"):
+        return _ADAPTER_ROW + _ADAPTER_BLOCKED_TEXT
     return _ADAPTER_ROW + (_NO_ADAPTER_REFUSED_TEXT if onboard_refused else _NO_ADAPTER_TEXT)
 
 

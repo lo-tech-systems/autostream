@@ -26,6 +26,7 @@ _LONG = (
     "or enable the onboard device below."
 )
 _SHORT = "Adapter: No Bluetooth adapter found — plug in a USB adapter."
+_BLOCKED = "Adapter: Not ready, retrying"
 _ADVICE = (
     "A USB Bluetooth adapter is strongly recommended: Bluetooth audio can break up on the "
     "onboard radio while streaming over Wi-Fi. Changing this restarts the appliance."
@@ -46,6 +47,10 @@ CARD_CASES = [
     ("empty_status", {}, True, False, None),
     ("attaching_from_absent", {"adapter_present": False, "adapter_blocked": False},
      True, False, None),
+    ("blocked_or_attaching_from_blocked",
+     {"adapter_present": False, "adapter_blocked": True}, True, False, None),
+    ("blocked_refused", {"adapter_present": False, "adapter_blocked": True},
+     True, False, ONBOARD_REFUSED_POWER_BOARD),
     ("attached_usb_unpaired", {"adapter_present": True, "adapter_kind": "usb"},
      True, False, None),
     ("attached_onboard_connected",
@@ -92,6 +97,8 @@ _EXPECTED = {
     "daemon_down_services_on": _view(_LONG, controls=False, discoverable=None),
     "empty_status": _view(_LONG, controls=False),
     "attaching_from_absent": _view(_LONG, controls=False),
+    "blocked_or_attaching_from_blocked": _view(_BLOCKED, controls=False),
+    "blocked_refused": _view(_BLOCKED, controls=False, locked=True, help_text=_SENTENCE),
     "attached_usb_unpaired": _view("Adapter: USB adapter", controls=True),
     "attached_onboard_connected": _view(
         "Adapter: Onboard", controls=True, checked=True,
@@ -148,3 +155,11 @@ def test_every_refusal_reason_has_a_sentence():
         sentence = onboard_refused_text(reason)
         assert isinstance(sentence, str) and sentence
     assert "power board" in onboard_refused_text(ONBOARD_REFUSED_POWER_BOARD)
+
+
+def test_a_blocked_adapter_says_it_is_not_ready():
+    view = bluetooth_card_view(
+        {"adapter_present": False, "adapter_blocked": True},
+        services_enabled=True, onboard_enabled=False, onboard_refused=None)
+    assert view["adapter_text"] == "Adapter: Not ready, retrying"
+    assert view["controls_enabled"] is False

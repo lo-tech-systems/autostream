@@ -245,6 +245,9 @@ To remove the paired device itself (rather than just switching Bluetooth off), t
 **Adapter row says no adapter was found.**
 Plug in a USB Bluetooth adapter, it's picked up automatically, no restart needed. To use the Pi's built-in radio instead, turn on **Use onboard bluetooth device** (this restarts the appliance).
 
+**Adapter row says Not ready, retrying.**
+autostream has found a Bluetooth adapter but couldn't start it, and tries again every 30 seconds, so this often clears by itself. If it stays, unplug a USB adapter and plug it back in, or restart the appliance.
+
 **Your device doesn't show up on the pairing screen.**
 Make sure it's actually in pairing mode; many devices only stay in this mode for a short window (often around a minute), so open the pairing screen first and then put the device into pairing mode. Keep it close to the Pi while pairing; walls and distance can prevent it from appearing.
 
