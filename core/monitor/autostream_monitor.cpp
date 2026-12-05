@@ -1408,6 +1408,8 @@ std::string AudioMonitor::api_get_status()
             << "\"effective_peak_dbfs\":" << s.effective_peak_dbfs   << ","
             << "\"started\":"             << (s.is_started   ? "true" : "false") << ","
             << "\"running\":"             << (s.is_running   ? "true" : "false") << ","
+            << "\"lifecycle\":\""          << input_life_name(_lifecycle[i].state()) << "\","
+            << "\"wanted\":"              << (_lifecycle[i].wanted() ? "true" : "false") << ","
             << "\"track_change_seq\":"    << effective_track_change_seq << ","
             << "\"capture_overruns\":"    << _inputs[i]->capture_overruns()   << ","
             << "\"capture_ring_drops\":"  << _inputs[i]->capture_ring_drops() << ","

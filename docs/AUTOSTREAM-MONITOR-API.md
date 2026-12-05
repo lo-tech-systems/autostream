@@ -1310,6 +1310,8 @@ Success response:
       "effective_peak_dbfs":-9.1,
       "started":true,
       "running":true,
+      "lifecycle":"running",
+      "wanted":true,
       "capture_overruns":0,
       "capture_ring_drops":0,
       "read_gap_max_us":23400,
@@ -1608,6 +1610,17 @@ Per-input fields:
     stopped/cleaned up
 - `running`
   - whether the worker threads are actively running
+- `lifecycle`
+  - the input's lifecycle state: `stopped`, `starting`, `running`, `failed`
+    (its capture thread gave up after an unrecoverable ALSA error) or
+    `stopping`; `starting` and `stopping` are seen only while a start or stop
+    is in progress
+  - a `failed` input that is `wanted` is restarted by the monitor every
+    5 s until it starts again or is stopped
+- `wanted`
+  - whether the control plane last asked for the input to run (`start_input`
+    without a later `stop_input`); a `stop_input` always wins over the
+    monitor's own restart
 - `track_change_seq`
   - monotonic per-input counter incremented each time a possible track boundary
     is detected; a qualifying short gap followed by resumed audio constitutes one
