@@ -53,10 +53,19 @@ from dial_touch_layout import (  # noqa: E402
 from dial_compositor_support import (
     _COMPACT_128,
     _COMPACT_240,
+    _TINY_128x160,
+    _TINY_160x128,
+    _TINY_320x240,
     _has_near_white_pixel,
     _repeat_state,
 )
 from dial_compositor_support import compositor  # noqa: F401
+
+# Every panel shape the Tiny layout is drawn on: the square 240x240 and
+# 128x128, the 5:4 160x128 and its portrait 128x160 mounting, and the 4:3
+# 320x240 glass.
+_TINY_METRICS = [_COMPACT_240, _COMPACT_128, _TINY_160x128, _TINY_128x160, _TINY_320x240]
+_TINY_IDS = [f"{m.width}x{m.height}" for m in _TINY_METRICS]
 
 # ---------------------------------------------------------------------------
 # The main screen's three-way footer (FOOTER_VOLUME_MUTE): minus | plus |
@@ -78,7 +87,7 @@ def _two_dots_centers(box: tuple[int, int, int, int]) -> tuple[tuple[int, int], 
 
 
 class TestCompactDividers:
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_playing_screen_has_a_full_cross(self, compositor, metrics):
         c = compact_layout_for(metrics.width, metrics.height, metrics=metrics)
         base = Image.new("RGB", (metrics.width, metrics.height), (10, 10, 10))
@@ -91,7 +100,7 @@ class TestCompactDividers:
         assert result.getpixel((c.divider_x, 5)) == (255, 255, 255)
         assert result.getpixel((c.divider_x, metrics.height - 5)) == (255, 255, 255)
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_picker_screen_has_a_title_line_a_row_line_and_a_column_line_below_the_title(
         self, compositor, metrics,
     ):
@@ -107,7 +116,7 @@ class TestCompactDividers:
         # The column line never crosses into the title band itself.
         assert result.getpixel((p.divider_x, 2)) != (255, 255, 255)
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_repeat_enable_screen_has_a_vertical_divider_only_above_the_toggle_row(self, compositor, metrics):
         c = compact_layout_for(metrics.width, metrics.height, metrics=metrics)
         result = compositor.compose_repeat(
@@ -118,7 +127,7 @@ class TestCompactDividers:
         assert result.getpixel((c.divider_x, 5)) == (255, 255, 255)
         assert result.getpixel((c.divider_x, metrics.height - 5)) != (255, 255, 255)
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_repeat_replaying_screen_has_a_full_cross(self, compositor, metrics):
         c = compact_layout_for(metrics.width, metrics.height, metrics=metrics)
         base = Image.new("RGB", (metrics.width, metrics.height), (10, 10, 10))
@@ -134,7 +143,7 @@ class TestCompactDividers:
 
 
 class TestCompactPlayingScreen:
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_minus_and_plus_present_in_bl_and_br(self, compositor, metrics):
         c = compact_layout_for(metrics.width, metrics.height, metrics=metrics)
         base = Image.new("RGB", (metrics.width, metrics.height), (10, 10, 10))
@@ -145,7 +154,7 @@ class TestCompactPlayingScreen:
         assert _has_near_white_pixel(result.crop(c.bl))
         assert _has_near_white_pixel(result.crop(c.br))
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_dots_dimmed_when_inert_lit_when_active(self, compositor, metrics):
         base = Image.new("RGB", (metrics.width, metrics.height), (10, 10, 10))
         inert = compositor.compose(
@@ -159,7 +168,7 @@ class TestCompactPlayingScreen:
         c = compact_layout_for(metrics.width, metrics.height, metrics=metrics)
         assert list(inert.crop(c.tl).getdata()) != list(active.crop(c.tl).getdata())
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_dots_light_the_left_one_not_the_right(self, compositor, metrics):
         # The playing screen's own page-indicator state -- the LEFT dot,
         # unlike both repeat surfaces' back control (see
@@ -176,7 +185,7 @@ class TestCompactPlayingScreen:
         assert min(result.getpixel(left_centre)) > 200
         assert min(result.getpixel(right_centre)) < 200
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_muted_cell_is_a_solid_red_wash_with_a_white_glyph(self, compositor, metrics):
         c = compact_layout_for(metrics.width, metrics.height, metrics=metrics)
         base = Image.new("RGB", (metrics.width, metrics.height), (10, 10, 10))
@@ -198,7 +207,7 @@ class TestCompactPlayingScreen:
         # Unmuted: no wash.
         assert unmuted.getpixel((x0 + 2, y0 + 2)) != ALERT_RGB
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_everything_paused_shows_the_pause_sign_on_the_red_wash(self, compositor, metrics):
         c = compact_layout_for(metrics.width, metrics.height, metrics=metrics)
         base = Image.new("RGB", (metrics.width, metrics.height), (10, 10, 10))
@@ -234,7 +243,7 @@ class TestCompactPlayingScreen:
         )
         assert list(with_state.getdata()) == list(without_state.getdata())
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_pressed_up_washes_only_br(self, compositor, metrics):
         c = compact_layout_for(metrics.width, metrics.height, metrics=metrics)
         base = Image.new("RGB", (metrics.width, metrics.height), (10, 10, 10))
@@ -254,7 +263,7 @@ class TestCompactPicker:
     def test_title_string_is_replay(self):
         assert _COMPACT_PICKER_TITLE == "Replay"
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_title_text_lands_in_the_title_band(self, compositor, metrics):
         p = compact_picker_layout_for(metrics.width, metrics.height, metrics=metrics)
         state = ListState(rows=(("Kitchen", False, "1:23"),), has_prev=False, has_next=False)
@@ -275,7 +284,7 @@ class TestCompactPicker:
         # is drawn once, from a fixed rect, independent of row content.
         assert list(result.crop(p.title).getdata()) == list(blank.crop(p.title).getdata())
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_title_text_is_horizontally_centered_not_left_aligned(self, compositor, metrics):
         p = compact_picker_layout_for(metrics.width, metrics.height, metrics=metrics)
         state = ListState(rows=(("Kitchen", False, "1:23"),))
@@ -304,7 +313,7 @@ class TestCompactPicker:
         assert abs(actual_left - expected_left) <= 4
         assert actual_left > metrics.pad + 2
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_two_rows_land_in_row0_and_row1(self, compositor, metrics):
         p = compact_picker_layout_for(metrics.width, metrics.height, metrics=metrics)
         state = ListState(rows=(("Kitchen", False, "1:23"), ("Lounge", True, "4:56")), has_prev=False, has_next=False)
@@ -318,7 +327,7 @@ class TestCompactPicker:
         assert list(result.crop(p.row0).getdata()) != list(blank.crop(p.row0).getdata())
         assert list(result.crop(p.row1).getdata()) != list(blank.crop(p.row1).getdata())
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_current_row_gets_the_highlight_wash(self, compositor, metrics):
         p = compact_picker_layout_for(metrics.width, metrics.height, metrics=metrics)
         not_current = ListState(rows=(("Kitchen", False, "1:23"), ("Lounge", False, "4:56")))
@@ -328,7 +337,7 @@ class TestCompactPicker:
         assert list(a.crop(p.row0).getdata()) != list(b.crop(p.row0).getdata())
         assert list(a.crop(p.row1).getdata()) == list(b.crop(p.row1).getdata())
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_more_chevron_lit_iff_more_than_one_page(self, compositor, metrics):
         p = compact_picker_layout_for(metrics.width, metrics.height, metrics=metrics)
         one_page = ListState(rows=(("Kitchen", False, "1:23"),), has_prev=False, has_next=False)
@@ -337,7 +346,7 @@ class TestCompactPicker:
         b = compositor.compose_list(metrics.width, metrics.height, two_pages, rotate=False, bgr=False, metrics=metrics)
         assert list(a.crop(p.more).getdata()) != list(b.crop(p.more).getdata())
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_cancel_and_more_glyph_boxes_are_smaller_than_the_full_cell_box(self, metrics):
         p = compact_picker_layout_for(metrics.width, metrics.height, metrics=metrics)
         small = _compact_small_glyph_box(p.cancel)
@@ -346,7 +355,7 @@ class TestCompactPicker:
         full_side = full[2] - full[0]
         assert small_side < full_side
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_placeholder_row_lands_alone_in_row0(self, compositor, metrics):
         p = compact_picker_layout_for(metrics.width, metrics.height, metrics=metrics)
         blank = ListState(rows=(("", False, ""),))
@@ -356,7 +365,7 @@ class TestCompactPicker:
         assert list(a.crop(p.row0).getdata()) != list(b.crop(p.row0).getdata())
         assert list(a.crop(p.row1).getdata()) == list(b.crop(p.row1).getdata())
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_pressed_row1_washes_row1_only(self, compositor, metrics):
         p = compact_picker_layout_for(metrics.width, metrics.height, metrics=metrics)
         state = ListState(rows=(("Kitchen", False, "1:23"), ("Lounge", False, "4:56")))
@@ -369,7 +378,7 @@ class TestCompactPicker:
         assert list(unpressed.crop(p.row1).getdata()) != list(pressed.crop(p.row1).getdata())
         assert list(unpressed.crop(p.row0).getdata()) == list(pressed.crop(p.row0).getdata())
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_pressed_back_washes_cancel_only(self, compositor, metrics):
         p = compact_picker_layout_for(metrics.width, metrics.height, metrics=metrics)
         state = ListState(rows=(("Kitchen", False, "1:23"),))
@@ -429,7 +438,7 @@ class TestCompactListRowCentering:
     so its label centres on the whole cell instead; a row that carries one
     (every picker row) keeps today's upper-half placement unchanged."""
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_names_only_row_centres_its_label_on_the_whole_cell(self, metrics):
         cell = (0, 0, metrics.width, 100)
         img = Image.new("RGB", (metrics.width, 100))
@@ -441,7 +450,7 @@ class TestCompactListRowCentering:
         # Nearer the whole-cell centre (50) than the upper-half centre (25).
         assert abs(centre - 50) < abs(centre - 25)
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_row_with_secondary_still_spans_both_halves(self, metrics):
         # Byte-identical regression guard for the picker's own rows: the
         # label (upper half) and the secondary "m:ss" (lower half) are both
@@ -456,7 +465,7 @@ class TestCompactListRowCentering:
         assert lit_rows
         assert min(lit_rows) < 25 and max(lit_rows) > 75
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_empty_secondary_string_is_treated_as_no_secondary(self, metrics):
         # len(row) > 2 alone is not enough — an empty string secondary (as
         # opposed to one simply absent) must still get the whole-cell
@@ -475,7 +484,7 @@ class TestInfoListVariant:
     format under ListState.title/plain_background, and the rich/large
     chassis unchanged (see test_dial_display_render.TestComposeList's rich five-row test)."""
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_title_replaced_by_info(self, compositor, metrics):
         p = compact_picker_layout_for(metrics.width, metrics.height, metrics=metrics)
         replay = compositor.compose_list(
@@ -490,7 +499,7 @@ class TestInfoListVariant:
         assert _has_near_white_pixel(info.crop(p.title))
         assert list(replay.crop(p.title).getdata()) != list(info.crop(p.title).getdata())
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_plain_background_is_flat_chassis_even_with_a_base_given(self, compositor, metrics):
         base = Image.new("RGB", (metrics.width, metrics.height), (200, 150, 100))
         state = ListState(rows=(("Dial name", False, "Kitchen"),), title="Info", plain_background=True)
@@ -502,7 +511,7 @@ class TestInfoListVariant:
         # would show at the same corner (see test_base_is_dimmed_behind_when_given).
         assert result.getpixel((2, 2)) == LIST_BG_RGB
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_labels_upper_half_values_lower_half(self, compositor, metrics):
         p = compact_picker_layout_for(metrics.width, metrics.height, metrics=metrics)
         state = ListState(
@@ -515,7 +524,7 @@ class TestInfoListVariant:
         for cell in (p.row0, p.row1):
             assert list(result.crop(cell).getdata()) != list(empty.crop(cell).getdata())
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_compact_rows_are_names_only_and_still_draw(self, compositor, metrics):
         # The real compact info page shape as of the drill-in: (label,
         # False), no value — see _draw_compact_list_row's own whole-cell
@@ -528,7 +537,7 @@ class TestInfoListVariant:
         for cell in (p.row0, p.row1):
             assert list(result.crop(cell).getdata()) != list(empty.crop(cell).getdata())
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_no_row_is_ever_highlighted(self, compositor, metrics):
         # The info page never marks a row current — the manager always
         # passes checked=False; even if it somehow did, only the frame
@@ -572,7 +581,7 @@ class TestInfoValueView:
     drill-in — a flat chassis background, the field name small in the top
     band, the value large and centred below, wrapped or shrunk to fit."""
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_background_is_flat_chassis(self, compositor, metrics):
         from dial_display_palette import LIST_BG_RGB
         result = compositor.compose_info_value(
@@ -581,7 +590,7 @@ class TestInfoValueView:
         )
         assert result.getpixel((1, 1)) == LIST_BG_RGB
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_label_lands_in_the_label_band(self, compositor, metrics):
         layout = info_value_layout_for(metrics.width, metrics.height, metrics=metrics)
         result = compositor.compose_info_value(
@@ -590,7 +599,7 @@ class TestInfoValueView:
         )
         assert _has_near_white_pixel(result.crop(layout.label))
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_value_lands_in_the_value_rect(self, compositor, metrics):
         layout = info_value_layout_for(metrics.width, metrics.height, metrics=metrics)
         result = compositor.compose_info_value(
@@ -599,7 +608,7 @@ class TestInfoValueView:
         )
         assert _has_near_white_pixel(result.crop(layout.value))
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_value_is_horizontally_centred(self, compositor, metrics):
         layout = info_value_layout_for(metrics.width, metrics.height, metrics=metrics)
         result = compositor.compose_info_value(
@@ -618,7 +627,7 @@ class TestInfoValueView:
 
     @pytest.mark.parametrize(
         "metrics,value", [
-            (m, v) for m in (_COMPACT_240, _COMPACT_128)
+            (m, v) for m in _TINY_METRICS
             for v in ("10.0.0.5", "0.6.0-beta.4")
         ],
     )
@@ -636,7 +645,7 @@ class TestInfoValueView:
         assert used_font is font
         assert result.size == (metrics.width, metrics.height)
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_long_ssid_wraps_to_more_than_one_line_with_every_character_present(self, compositor, metrics):
         layout = info_value_layout_for(metrics.width, metrics.height, metrics=metrics)
         ssid = "MyHomeNetworkWithALongNameHere12"
@@ -653,7 +662,7 @@ class TestInfoValueView:
         )
         assert result.size == (metrics.width, metrics.height)
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_absurd_value_ends_in_ellipsis_and_stays_inside_the_rect(self, compositor, metrics):
         layout = info_value_layout_for(metrics.width, metrics.height, metrics=metrics)
         value = "A" * 200
@@ -688,7 +697,7 @@ class TestInfoValueView:
 
 
 class TestCompactRepeatEnable:
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_the_bottom_row_is_lit_while_armed_with_a_dark_label(self, compositor, metrics):
         c = compact_layout_for(metrics.width, metrics.height, metrics=metrics)
         disarmed = compositor.compose_repeat(
@@ -708,7 +717,7 @@ class TestCompactRepeatEnable:
         # Only the bottom row changes
         assert list(disarmed.crop(c.tl).getdata()) == list(armed.crop(c.tl).getdata())
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_repeat_play_label_fits_the_row_without_truncation(self, metrics):
         # The label is centred on the full bottom row with no control beside
         # it, so the whole row less its padding is the label's room
@@ -722,7 +731,7 @@ class TestCompactRepeatEnable:
         text_w = bbox[2] - bbox[0]
         assert text_w <= row_w - 2 * metrics.pad, (text_w, row_w)
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_repeat_play_label_renders_whole_not_ellipsised(self, compositor, metrics):
         # Belt-and-braces integration check alongside the geometry-level
         # test above: render the real frame and confirm the label's own
@@ -751,7 +760,7 @@ class TestCompactRepeatEnable:
         region = result.crop((probe_x, label_rect[1], label_rect[2], label_rect[3]))
         assert _has_near_white_pixel(region)
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_back_control_lights_the_right_dot_not_the_left(self, compositor, metrics):
         # The second dot marks the repeat pages -- distinct from the
         # playing screen's own first-lit dots tile (see TestCompactPlayingScreen).
@@ -770,7 +779,7 @@ class TestCompactRepeatEnable:
         left = _glyph_tile(GLYPH_TWO_DOTS, (0, GLYPH_RGB), 32, 32, 4)
         assert list(right.getdata()) != list(left.getdata())
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_nothing_drawn_in_the_dead_top_right_cell(self, compositor, metrics):
         from dial_display_palette import LIST_BG_RGB
         c = compact_layout_for(metrics.width, metrics.height, metrics=metrics)
@@ -786,7 +795,7 @@ class TestCompactRepeatEnable:
         assert all(px == expected for px in armed.crop(c.tr).getdata())
         assert all(px == expected for px in disarmed.crop(c.tr).getdata())
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_pressed_repeat_play_washes_the_bottom_row_only(self, compositor, metrics):
         c = compact_layout_for(metrics.width, metrics.height, metrics=metrics)
         unpressed = compositor.compose_repeat(
@@ -800,7 +809,7 @@ class TestCompactRepeatEnable:
         assert list(unpressed.crop(c.bottom_row).getdata()) != list(pressed.crop(c.bottom_row).getdata())
         assert list(unpressed.crop(c.tl).getdata()) == list(pressed.crop(c.tl).getdata())
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_pressed_dots_washes_tl_only(self, compositor, metrics):
         c = compact_layout_for(metrics.width, metrics.height, metrics=metrics)
         unpressed = compositor.compose_repeat(
@@ -816,7 +825,7 @@ class TestCompactRepeatEnable:
 
 
 class TestCompactRepeatReplaying:
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_time_drawn_in_tr(self, compositor, metrics):
         c = compact_layout_for(metrics.width, metrics.height, metrics=metrics)
         base = Image.new("RGB", (metrics.width, metrics.height), (10, 10, 10))
@@ -852,7 +861,7 @@ class TestCompactRepeatReplaying:
         c = compact_layout_for(metrics.width, metrics.height, metrics=metrics)
         assert list(with_full_line.crop(c.tr).getdata()) == list(position_only.crop(c.tr).getdata())
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_back_control_lights_the_right_dot_not_the_left(self, compositor, metrics):
         c = compact_layout_for(metrics.width, metrics.height, metrics=metrics)
         base = Image.new("RGB", (metrics.width, metrics.height), (10, 10, 10))
@@ -866,7 +875,7 @@ class TestCompactRepeatReplaying:
         assert min(result.getpixel(right_centre)) > 200
         assert min(result.getpixel(left_centre)) < 200
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_restart_and_stop_dimmed_when_disabled(self, compositor, metrics):
         c = compact_layout_for(metrics.width, metrics.height, metrics=metrics)
         base = Image.new("RGB", (metrics.width, metrics.height), (10, 10, 10))
@@ -883,7 +892,7 @@ class TestCompactRepeatReplaying:
         assert list(enabled.crop(c.bl).getdata()) != list(disabled.crop(c.bl).getdata())
         assert list(enabled.crop(c.br).getdata()) != list(disabled.crop(c.br).getdata())
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_stop_pressed_washes_br_while_fading_out(self, compositor, metrics):
         c = compact_layout_for(metrics.width, metrics.height, metrics=metrics)
         base = Image.new("RGB", (metrics.width, metrics.height), (10, 10, 10))
@@ -905,7 +914,7 @@ class TestCompactRepeatReplaying:
         )
         assert list(not_pressed.crop(c.br).getdata()) != list(fading_out.crop(c.br).getdata())
 
-    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128])
+    @pytest.mark.parametrize("metrics", _TINY_METRICS, ids=_TINY_IDS)
     def test_pressed_restart_resolves_against_the_replay_table(self, compositor, metrics):
         c = compact_layout_for(metrics.width, metrics.height, metrics=metrics)
         base = Image.new("RGB", (metrics.width, metrics.height), (10, 10, 10))

@@ -2523,3 +2523,40 @@ class TestArtworkBell:
 
 def ZoneTapZones(actions):
     return _tap_kinds(actions)
+
+
+# ---------------------------------------------------------------------------
+# The Tiny layout on every panel shape it is offered on: a tap in each cell
+# of the 2x2 reaches the state machine as that cell's zone.
+# ---------------------------------------------------------------------------
+
+_TINY_SHAPES = [
+    pytest.param(160, 128, 0.2231, id="160x128"),
+    pytest.param(128, 160, 0.2231, id="128x160"),
+    pytest.param(128, 128, 0.2021, id="128x128"),
+    pytest.param(240, 240, 0.0973, id="240x240"),
+    pytest.param(320, 240, 0.1778, id="320x240"),
+]
+
+
+class TestTinyCellsAcrossPanelShapes:
+    @pytest.mark.parametrize("width,height,mm", _TINY_SHAPES)
+    @pytest.mark.parametrize("cell,zone", [
+        ("bl", TouchZone.REPEAT_START), ("br", TouchZone.REPEAT_STOP),
+    ])
+    def test_the_replaying_cells_tap_restart_and_stop(self, width, height, mm, cell, zone):
+        metrics = metrics_at(width, height, mm, "tiny")
+        layout = compact_layout_for(width, height, metrics=metrics)
+        sm = TouchStateMachine(width, height, metrics=metrics)
+        sm.set_surface(SURFACE_REPEAT_REPLAY, True, now=0.0)
+        actions = sm.on_filter_event(press_event(_rect_center(getattr(layout, cell))), now=0.1)
+        assert next(a for a in actions if a.kind == ACTION_ZONE_TAP).zone == zone
+
+    @pytest.mark.parametrize("width,height,mm", _TINY_SHAPES)
+    def test_the_dots_cell_taps_the_dots_when_they_are_live(self, width, height, mm):
+        metrics = metrics_at(width, height, mm, "tiny")
+        layout = compact_layout_for(width, height, metrics=metrics)
+        sm = TouchStateMachine(width, height, metrics=metrics)
+        sm.set_surface(SURFACE_REPEAT_REPLAY, True, now=0.0, dots_active=True)
+        actions = sm.on_filter_event(press_event(_rect_center(layout.tl)), now=0.1)
+        assert next(a for a in actions if a.kind == ACTION_ZONE_TAP).zone == TouchZone.DOTS
