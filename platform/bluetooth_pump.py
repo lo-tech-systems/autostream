@@ -106,6 +106,11 @@ SERVO_WRITE_FAILURE_LIMIT = 3
 # the pump responsive to the cable freeing up without busy-spinning.
 PLAYBACK_PIN_RETRY_SECONDS = 2.0
 
+# How long stop() waits for the pump thread. A thread still running after
+# this keeps its handles: closing them under it could fault the write in
+# flight.
+STOP_JOIN_TIMEOUT_S = 5.0
+
 # ALSA rate negotiation can report a timer-derived neighbour of the real
 # rate (e.g. 47999 for a 48000 cable); treat rates within this distance as
 # equal when verifying granted parameters.
@@ -369,9 +374,17 @@ class LoopbackPump:
         self._thread.start()
 
     def stop(self) -> None:
+        """Stop the pump thread, then close the capture, the rate shift
+        control (left neutral) and the playback. A thread that does not stop
+        in time keeps its handles, and a later call tries again."""
         self._stop_event.set()
-        if self._thread is not None:
-            self._thread.join(timeout=5)
+        thread = self._thread
+        if thread is not None:
+            thread.join(timeout=STOP_JOIN_TIMEOUT_S)
+            if thread.is_alive():
+                logger.warning("bluetooth pump: the pump thread did not stop within %.0fs; "
+                               "leaving the loopback handles open", STOP_JOIN_TIMEOUT_S)
+                return
             self._thread = None
         self._close_capture()
         self._close_rate_shift()

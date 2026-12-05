@@ -11,6 +11,7 @@ from __future__ import annotations
 import itertools
 import logging
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -318,6 +319,55 @@ class TestStartGuards:
         assert pump_mod.missing_alsaaudio_features(FakeAlsa(FakeClock())) == []
         assert pump_mod.missing_alsaaudio_features(object()) == [
             "PCM_NONBLOCK", "PCM.state()", "PCM.htimestamp()", "PCM.info()"]
+
+
+class TestStop:
+    def _started(self, run):
+        clock = FakeClock()
+        rs = FakeRateShift()
+        fake = FakeAlsa(clock)
+        pump = pump_mod.LoopbackPump(alsaaudio_module=fake, clock=clock.monotonic,
+                                     sleep=clock.sleep, rate_shift_factory=lambda dev: rs)
+        pump._run = run
+        pump.start()
+        return pump, fake, rs
+
+    def test_stop_closes_the_handles_and_leaves_the_state_closed(self):
+        pump, fake, rs = self._started(lambda: None)
+        pump.stop()
+        assert fake.playbacks()[0].closed
+        assert rs.closed
+        assert pump._thread is None
+        assert pump._playback_state is pump_mod.PlaybackState.CLOSED
+        assert not pump.holds_loopback()
+        assert not pump.playback_locked_out()
+
+    def test_stop_leaves_the_handles_open_when_the_pump_thread_will_not_stop(
+            self, monkeypatch, caplog):
+        release = threading.Event()
+        monkeypatch.setattr(pump_mod, "STOP_JOIN_TIMEOUT_S", 0.05)
+        pump, fake, rs = self._started(lambda: release.wait(10))
+        capture = fake.PCM(fake.PCM_CAPTURE, fake.PCM_NONBLOCK, device=DEV_A, periods=16)
+        pump._capture_pcm = capture
+        try:
+            with caplog.at_level(logging.WARNING, logger="bluetooth_pump"):
+                pump.stop()
+            assert fake.playbacks()[0].closed is False
+            assert capture.closed is False
+            assert not rs.closed
+            assert rs.writes == [100000]
+            assert pump.holds_loopback()
+            assert pump._thread is not None
+            assert len([r for r in caplog.records if "did not stop within" in r.getMessage()]) == 1
+            release.set()
+            pump._thread.join(1)
+            pump.stop()
+            assert fake.playbacks()[0].closed
+            assert capture.closed
+            assert rs.closed
+            assert pump._thread is None
+        finally:
+            release.set()
 
 
 STATUS_KEYS = {
