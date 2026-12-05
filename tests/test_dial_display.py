@@ -1865,7 +1865,7 @@ class TestIdleReplayLogo:
         with display._lock:
             display.core.set_field_for_tests("idle_affordance", True)
             display._current_base_image = MagicMock()
-            with patch("dial_display.load_logo", return_value=MagicMock()) as ll:
+            with patch("dial_display_idle.load_logo", return_value=MagicMock()) as ll:
                 display._display_idle_locked()
         assert ll.call_args_list[0].args[0] == display._replay_logo_path
 
@@ -1876,7 +1876,7 @@ class TestIdleReplayLogo:
         with display._lock:
             display.core.set_field_for_tests("idle_affordance", True)
             display._current_base_image = base
-            with patch("dial_display.load_logo", return_value=None):
+            with patch("dial_display_idle.load_logo", return_value=None):
                 # Must not raise when the replay image cannot be loaded.
                 display._display_idle_locked()
 
@@ -1895,7 +1895,7 @@ class TestIdlePlainLogo:
         with display._lock:
             display.core.set_field_for_tests("idle_affordance", False)
             display._current_base_image = base
-            with patch("dial_display.load_logo") as ll:
+            with patch("dial_display_idle.load_logo") as ll:
                 display._display_idle_locked()
         ll.assert_not_called()
 

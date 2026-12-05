@@ -160,7 +160,7 @@ class TestAcceptedReplayFrame:
             mark = len(frames)
             with patch("dial_test_support.fetch_target_status",
                        return_value=_status_result(appliance_id=_REPLAY_AID)), \
-                 patch("dial_display.load_logo", side_effect=dd.load_logo) as load_logo:
+                 patch("dial_display_idle.load_logo", side_effect=dd.load_logo) as load_logo:
                 display.fold_for_tests()
                 with display._lock:
                     display._repaint_current_locked()

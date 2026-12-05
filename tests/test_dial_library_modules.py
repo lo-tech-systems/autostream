@@ -126,6 +126,9 @@ MANAGER_PARTS = {
     "dial_display_painters": {"dial_display_support"},
     "dial_display_panel": {"dial_display_support"},
     "dial_display_fold": {"dial_display_support"},
+    "dial_display_loop": {"dial_display_support"},
+    "dial_display_screens": {"dial_display_support"},
+    "dial_display_idle": {"dial_display_support"},
 }
 
 
