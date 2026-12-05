@@ -10,11 +10,14 @@
 // strongest setting) when it does not.
 //
 // Side-chain: a band-pass around 6 kHz on each channel, the larger channel's
-// mean power per 8-frame sub-block, then a one-pole mean-square follower
-// that attacks in 0.4 ms (the ear integrates over about 1 ms, so an onset is
-// never dulled) and releases over about 60 ms (decays pass through, noise
-// is shut out before it is heard). The level is capped at the fully-open
-// point, so the release starts from there whatever the treble level was.
+// mean power per 8-frame sub-block, averaged over the last four sub-blocks,
+// then a one-pole mean-square follower that attacks in 0.4 ms (the ear
+// integrates over about 1 ms, so an onset is never dulled) and releases over
+// about 60 ms, but only once the averaged power is well under the follower
+// (decays pass through, noise is shut out before it is heard, and the dips
+// between notes do not move the corner). The level is capped at the
+// fully-open point, so the release starts from there whatever the treble
+// level was.
 //
 // Control law, once per sub-block: the follower level in dBFS goes through
 // a soft knee to s in [0, 1]; s picks the corner on a log scale from a
@@ -89,6 +92,9 @@ public:
         _acc_l = _acc_r = 0.0f;
         _pos = 0;
         _p   = 0.0f;
+        for (float& r : _ring)
+            r = 0.0f;
+        _ring_pos = 0;
         _k   = _kt;
         update_strength();
         _fc    = _f_min;
@@ -241,6 +247,15 @@ private:
     static constexpr float  kKneeDb    = 6.0f;
     static constexpr float  kBlendFrom = 0.8f;
 
+    // Without these the corner follows every dip between notes and
+    // audibly modulates the music. The power is averaged over four
+    // sub-blocks (32 frames), and the follower releases only while that
+    // average is more than kDeadBandDb below it, so it acts as a peak hold
+    // for shallow dips while real decays and noise still shut the filter.
+    static constexpr int    kAvgSubBlocks = 4;
+    static constexpr int    kDeadBandDb   = 6;
+    static constexpr float  kDeadBandFactor = 0.25118864f;   // 10^(-kDeadBandDb / 10)
+
     float corner_to_g(float fc) const
     {
         const float g = std::tan(_pi_over_fs * std::min(fc, _fc_clamp));
@@ -260,7 +275,17 @@ private:
     // One sub-block's control law: envelope, knee, corner, blend.
     void control(float power)
     {
-        _p += (power > _p ? _c_attack : _c_release) * (power - _p);
+        // Detector power: the mean of the last kAvgSubBlocks sub-blocks.
+        _ring[_ring_pos] = power;
+        _ring_pos = (_ring_pos + 1) % kAvgSubBlocks;
+        power = 0.25f * (_ring[0] + _ring[1] + _ring[2] + _ring[3]);
+
+        // Attack at once; release only through the dead band below the
+        // follower, so a dip shallower than that holds the corner.
+        if (power > _p)
+            _p += _c_attack * (power - _p);
+        else if (power < _p * kDeadBandFactor)
+            _p += _c_release * (power - _p);
         if (_p > _p_ceil)
             _p = _p_ceil;
 
@@ -324,7 +349,7 @@ private:
     float _fc_clamp = 0, _pi_over_fs = 0;
 
     // Strength.
-    float _kt = 50.0f, _k = 50.0f;
+    float _kt = 60.0f, _k = 60.0f;
     float _T = 0, _log2_fmin = 0, _f_min = 0, _p_ceil = 0;
 
     // Side-chain and control state.
@@ -332,6 +357,8 @@ private:
     float  _acc_l = 0, _acc_r = 0;
     int    _pos = 0;
     float  _p = 0;
+    float  _ring[kAvgSubBlocks] = {0, 0, 0, 0};
+    int    _ring_pos = 0;
     float  _fc = 0;
     float  _s = 0;
     float  _w = 0;

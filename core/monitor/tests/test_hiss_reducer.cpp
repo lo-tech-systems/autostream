@@ -5,7 +5,8 @@
 //
 // Unit tests for HissReducer (autostream_hiss_reducer.h): bypass, the fixed
 // corner response, the detector and control law, attack and release timing,
-// stereo linking, clicks, block-size parity, silence and rate independence.
+// stereo linking, the four-block power average and the release dead band,
+// clicks, block-size parity, silence and rate independence.
 //
 // Build (on Linux, from repo root):
 //   g++ -std=c++17 -O2 -I core/monitor core/monitor/tests/test_hiss_reducer.cpp
@@ -376,7 +377,9 @@ static void test_detector_and_law()
 // Silence, then a 6 kHz tone `above_db` over the open point, starting
 // `offset` frames into a sub-block. Returns the milliseconds from the first
 // tone frame to the end of the sub-block after the one in which the target
-// first reaches s = 1 (the corner is interpolated across it), or -1.
+// first reaches s = 1 (the corner is interpolated across it), or -1. The
+// detector power is a four-sub-block mean, so an onset takes a little longer
+// than the follower's own 0.4 ms.
 static double open_time_ms(int fs, double above_db, int offset, bool* moved_first)
 {
     const float k = 50.0f;
@@ -411,11 +414,11 @@ static void test_attack()
             const double t1  = open_time_ms(fs, 1.0, offset, nullptr);
             char msg[128];
             std::snprintf(msg, sizeof(msg), "T4 fs=%d offset %d: +10 dB opens in %.3f ms", fs, offset, t10);
-            CHECK(t10 > 0 && t10 <= 0.5, msg);
+            CHECK(t10 > 0 && t10 <= 0.7, msg);
             if (offset <= 5)
                 CHECK(moved, "T4 the corner has moved at the first boundary after the onset");
             std::snprintf(msg, sizeof(msg), "T4 fs=%d offset %d: +1 dB opens in %.3f ms", fs, offset, t1);
-            CHECK(t1 > 0 && t1 <= 1.2, msg);
+            CHECK(t1 > 0 && t1 <= 1.5, msg);
             if (offset == 0 || offset == 7)
                 std::printf("    T4 fs=%d offset %d: +10 dB %.3f ms, +1 dB %.3f ms\n", fs, offset, t10, t1);
         }
@@ -451,6 +454,123 @@ static void test_release()
                 CHECK(t_closed >= 45.0 && t_closed <= 70.0, msg);
             }
         }
+    }
+}
+
+// A tone at the open point, then `dip_db` lower for 200 ms: the envelope
+// reading s at the end of the dip, with the tone first held long enough to
+// settle at the cap.
+static double dip_s(int fs, double dip_db)
+{
+    const float k = 50.0f;
+    Rig r(fs, k);
+    const double open_pt = t_of(k) + 24.0;
+    Buf sig = tone(fs, 6000.0, open_pt, ms_frames(fs, 300));
+    append(sig, tone(fs, 6000.0, open_pt - dip_db, ms_frames(fs, 200), true, true, frames_of(sig)));
+    run(r.h, sig, 8);
+    return r.h.last_s();
+}
+
+static void test_dead_band()
+{
+    for (int fs : kRates)
+    {
+        char msg[128];
+
+        // Dips under 6 dB are held: the corner stays fully open.
+        for (double dip : {2.0, 4.0, 5.0})
+        {
+            const double s = dip_s(fs, dip);
+            std::snprintf(msg, sizeof(msg), "T5b fs=%d a %.0f dB dip leaves s at %.4f (want 1)", fs, dip, s);
+            CHECK(s >= 0.999, msg);
+        }
+
+        // A deeper dip releases, but only to within the dead band of the
+        // new level: at -12 dB the follower rests 6 dB down, s = 18 / 24.
+        const double deep = dip_s(fs, 12.0);
+        std::snprintf(msg, sizeof(msg), "T5b fs=%d a 12 dB dip releases to s %.3f (want 0.75)", fs, deep);
+        CHECK(std::fabs(deep - 0.75) < 0.03, msg);
+
+        // And a dip well past the dead band closes right down.
+        CHECK(dip_s(fs, 40.0) < 0.05, "T5b a 40 dB dip closes the filter");
+
+        // A shallow dip is held however long it lasts.
+        const double shallow = dip_s(fs, 3.0);
+        CHECK(shallow >= 0.999, "T5b a 3 dB dip never moves the corner");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 5c. Detector power is the mean of four sub-blocks
+// ---------------------------------------------------------------------------
+
+static void test_power_average()
+{
+    for (int fs : kRates)
+    {
+        const float k = 50.0f;
+        const double level = t_of(k) + 12.0;                // mid-slope
+
+        // A steady tone, and the same mean power delivered as one loud
+        // sub-block in four (6 dB up, three silent): after the average
+        // they read alike and the envelope barely ripples.
+        auto read = [&](bool gated, double* ripple_db) {
+            Rig r(fs, k);
+            const double a = amp_of_rms_db(level + (gated ? 6.0206 : 0.0));
+            const size_t n = ms_frames(fs, 600) / 32 * 32;
+            Buf sig(n * 2, 0.0f);
+            for (size_t i = 0; i < n; ++i)
+            {
+                if (gated && (i % 32) >= 8)
+                    continue;
+                const float v = static_cast<float>(
+                    a * std::sin(2.0 * kPi * 6000.0 * static_cast<double>(i) / fs));
+                sig[2 * i] = sig[2 * i + 1] = v;
+            }
+            double lo = 1e9, hi = -1e9, sum = 0;
+            int cnt = 0;
+            run(r.h, sig, 8, [&](size_t done) {
+                if (done > n - ms_frames(fs, 200))
+                {
+                    const double e = r.h.envelope_dbfs();
+                    lo = std::min(lo, e); hi = std::max(hi, e); sum += e; ++cnt;
+                }
+            });
+            *ripple_db = hi - lo;
+            return sum / cnt;
+        };
+        double r_steady = 0, r_gated = 0;
+        const double e_steady = read(false, &r_steady);
+        const double e_gated  = read(true, &r_gated);
+        char msg[128];
+        std::snprintf(msg, sizeof(msg), "T5c fs=%d gated ripple %.2f dB (steady %.2f)", fs, r_gated, r_steady);
+        std::printf("    %s; levels %.2f vs %.2f dBFS\n", msg, e_gated, e_steady);
+        CHECK(r_gated < 1.0, msg);
+        // (The gated burst spreads in frequency, so the band-pass sees a
+        // little less of it; the point is that it reads near the steady one.)
+        CHECK(std::fabs(e_gated - e_steady) < 1.5, "T5c equal mean power reads about the same level");
+
+        // The average also delays the very first reading: after one
+        // sub-block of a loud tone the envelope has seen a quarter of it.
+        Rig fast(fs, k);
+        Buf burst = tone(fs, 6000.0, level, 64);
+        double e8 = 0, e32 = 0;
+        run(fast.h, burst, 8, [&](size_t done) {
+            if (done == 8)  e8 = fast.h.envelope_dbfs();
+            if (done == 32) e32 = fast.h.envelope_dbfs();
+        });
+        CHECK(e32 > e8 + 3.0, "T5c the average builds over four sub-blocks");
+
+        // reset() empties the average as well as the follower.
+        Rig a(fs, k), b(fs, k);
+        Buf loud = tone(fs, 6000.0, level, ms_frames(fs, 50));
+        run(a.h, loud);
+        a.h.reset();
+        Buf quiet = silence(ms_frames(fs, 20));
+        Buf quiet2 = quiet;
+        run(a.h, quiet);
+        run(b.h, quiet2);
+        CHECK(a.h.envelope_dbfs() == b.h.envelope_dbfs(), "T5c reset clears the power average");
     }
 }
 
@@ -752,6 +872,8 @@ int main()
     test_detector_and_law();
     test_attack();
     test_release();
+    test_dead_band();
+    test_power_average();
     test_gain_reference();
     test_stereo_link();
     test_no_clicks();
