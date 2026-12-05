@@ -180,3 +180,8 @@ class TestQueries:
         d.on_agent_accept(MAC, None)
         d.clear()
         assert d.merged() == [] and d.state(MAC) is None
+
+
+def test_the_listed_states_are_the_wire_names():
+    assert (dev.FOUND, dev.PROVISIONAL, dev.CONFIRMING, dev.PAIRED) == (
+        "found", "provisional", "confirming", "paired")

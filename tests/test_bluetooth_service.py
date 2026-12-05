@@ -29,6 +29,7 @@ for _p in (REPO_ROOT / "platform",):
 import bluetooth_bluez as bluez_mod  # noqa: E402
 import bluetooth_devices as dev_mod  # noqa: E402
 import bluetooth_pump as pump_mod  # noqa: E402
+import bluetooth_protocol as proto_mod  # noqa: E402
 import bluetooth_service as svc  # noqa: E402
 import bluetooth_window as win  # noqa: E402
 
@@ -525,7 +526,7 @@ class TestLinkStateAndStatus:
         assert status["scanning"] is False
         assert status["window_state"] == win.IDLE
         assert status["held"] is None
-        assert status["buffer_ms"] == svc.DEFAULT_BUFFER_MS
+        assert status["buffer_ms"] == proto_mod.DEFAULT_BUFFER_MS
         assert status["adapter_kind"] == "usb"
 
     def test_status_scanning_while_a_window_is_open(self, tmp_path):
@@ -567,11 +568,11 @@ class TestNoOutgoingReconnect:
 class TestBufferConfiguration:
     def test_default_buffer_ms_when_nothing_persisted(self, tmp_path):
         machine, _, _ = _make_machine(tmp_path)
-        assert machine.get_buffer_ms() == svc.DEFAULT_BUFFER_MS
+        assert machine.get_buffer_ms() == proto_mod.DEFAULT_BUFFER_MS
 
     @pytest.mark.parametrize("value,error", [
-        (svc.MIN_BUFFER_MS, None), (svc.MAX_BUFFER_MS, None),
-        (svc.MIN_BUFFER_MS - 1, "invalid_buffer_ms"), (svc.MAX_BUFFER_MS + 1, "invalid_buffer_ms"),
+        (proto_mod.MIN_BUFFER_MS, None), (proto_mod.MAX_BUFFER_MS, None),
+        (proto_mod.MIN_BUFFER_MS - 1, "invalid_buffer_ms"), (proto_mod.MAX_BUFFER_MS + 1, "invalid_buffer_ms"),
         (200.0, "invalid_buffer_ms"), ("200", "invalid_buffer_ms"), (True, "invalid_buffer_ms"),
     ])
     def test_buffer_ms_validation(self, tmp_path, value, error):
@@ -591,12 +592,12 @@ class TestBufferConfiguration:
     def test_old_and_corrupt_state_files_default(self, tmp_path):
         _write_paired(tmp_path, MAC_A)
         machine, _, _ = _make_machine(tmp_path)
-        assert machine.get_buffer_ms() == svc.DEFAULT_BUFFER_MS
+        assert machine.get_buffer_ms() == proto_mod.DEFAULT_BUFFER_MS
         assert machine.trusted_mac() == MAC_A
         (tmp_path / "bluetooth.json").write_text(
             '{"buffer_ms": 99999, "always_discoverable": "yes"}', encoding="utf-8")
         machine, _, _ = _make_machine(tmp_path)
-        assert machine.get_buffer_ms() == svc.DEFAULT_BUFFER_MS
+        assert machine.get_buffer_ms() == proto_mod.DEFAULT_BUFFER_MS
         assert machine.get_status()["always_discoverable"] is False
 
     def test_buffer_ms_survives_forget(self, tmp_path):
@@ -613,7 +614,7 @@ class TestBufferConfiguration:
             {"buffer_ms": svc.LEGACY_DEFAULT_BUFFER_MS, "paired_mac": MAC_A, "name": "x",
              "paired_at": 1.0}), encoding="utf-8")
         machine, _, _ = _make_machine(tmp_path)
-        assert machine.get_buffer_ms() == svc.DEFAULT_BUFFER_MS
+        assert machine.get_buffer_ms() == proto_mod.DEFAULT_BUFFER_MS
         machine.forget()
         assert not (tmp_path / "bluetooth.json").exists()
 
@@ -674,13 +675,16 @@ class TestConfigure:
         ({"always_discoverable": "true"}, "invalid_always_discoverable"),
         ({"buffer_ms": 300, "always_discoverable": None}, "invalid_always_discoverable"),
         ({"buffer_ms": 50, "always_discoverable": True}, "invalid_buffer_ms"),
+        ({"buffer_ms": "x", "always_discoverable": 1}, "invalid_buffer_ms"),
+        ({"buffer_ms": 99, "always_discoverable": 1}, "invalid_always_discoverable"),
+        ({"buffer_ms": 501, "always_discoverable": "x"}, "invalid_always_discoverable"),
     ])
     def test_invalid_requests_change_nothing(self, tmp_path, changes, error):
         machine, ops, _ = _make_machine(tmp_path)
         seen = []
         machine.set_buffer_change_callback(seen.append)
         assert machine.configure(changes) == error
-        assert machine.get_buffer_ms() == svc.DEFAULT_BUFFER_MS
+        assert machine.get_buffer_ms() == proto_mod.DEFAULT_BUFFER_MS
         assert machine.get_status()["always_discoverable"] is False
         assert seen == [] and ops.adapter_writes == []
         assert not (tmp_path / "bluetooth.json").exists()
@@ -743,7 +747,7 @@ class TestLogLevel:
         assert logging.getLogger().level == svc.LOG_LEVELS[level]
         assert machine.get_status()["log_level"] == level
 
-    @pytest.mark.parametrize("level", ["spam", "INFO", "", None, 10])
+    @pytest.mark.parametrize("level", ["spam", "INFO", "", None, 10, []])
     def test_unknown_levels_change_nothing(self, tmp_path, level):
         machine, _, _ = _make_machine(tmp_path)
         logging.getLogger().setLevel(logging.WARNING)
@@ -1073,7 +1077,17 @@ class TestGetStatusWrapsPumpState:
         assert service._get_status()["pump_source_active"] is False
         service.pump.locked_out = True
         assert service._get_status()["loopback_locked_out"] is True
-        assert service._get_status()["version"] == svc.BLUETOOTH_SERVICE_VERSION == "0.7.1"
+        assert service._get_status()["version"] == proto_mod.BLUETOOTH_SERVICE_VERSION == "0.7.1"
+
+    def test_a_real_pump_gives_every_protocol_key(self, tmp_path):
+        pump = pump_mod.LoopbackPump(alsaaudio_module=object())
+        machine, ops, _ = _make_machine(tmp_path, pump=pump)
+        service = svc.BluetoothService(state_path=str(tmp_path / "bt.json"))
+        service.state_machine, service.pump, service._ops = machine, pump, ops
+        assert set(service._get_status()) == set(proto_mod.STATUS_KEYS)
+        service._on_transport(TRANSPORT_B, MAC_B, bluez_mod.TRANSPORT_ACTIVE, 44100, "SBC")
+        assert set(service._get_status()) == (set(proto_mod.STATUS_KEYS)
+                                              | set(proto_mod.STATUS_TRANSPORT_KEYS))
 
 
 class TestSigtermAndStop:

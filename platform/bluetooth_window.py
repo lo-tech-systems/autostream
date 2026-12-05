@@ -26,14 +26,15 @@ from dataclasses import dataclass
 from typing import Callable, Optional
 
 import bluetooth_devices as devices_mod
+import bluetooth_protocol as proto_mod
 
 WINDOW_LIMIT_S = 300
 HEARTBEAT_TIMEOUT_S = 30
 
-IDLE = "idle"
-OPEN = "open"
-ADOPTING = "adopting"
-CLOSING = "closing"
+IDLE = proto_mod.WINDOW_IDLE
+OPEN = proto_mod.WINDOW_OPEN
+ADOPTING = proto_mod.WINDOW_ADOPTING
+CLOSING = proto_mod.WINDOW_CLOSING
 _ANY = "any"
 
 # Events.
@@ -66,19 +67,20 @@ ACT_SOURCE_ADOPT = "source_adopt"        # (mac,) release the audio hold
 ENTRY_PAIR = "pair"
 ENTRY_TRUST = "trust"
 
-# Replies.
-REPLY_NO_WINDOW = "no_window"
-REPLY_UNKNOWN_DEVICE = "unknown_device"
-REPLY_CLOSING = "closing"
-REPLY_ADOPTING = "adopting"
+# Replies: the socket's error strings, which it passes to the client as
+# they are.
+REPLY_NO_WINDOW = proto_mod.ERR_NO_WINDOW
+REPLY_UNKNOWN_DEVICE = proto_mod.ERR_UNKNOWN_DEVICE
+REPLY_CLOSING = proto_mod.ERR_WINDOW_CLOSING
+REPLY_ADOPTING = proto_mod.ERR_WINDOW_ADOPTING
 
 # Close reasons, kept for the next poll.
-REASON_PAIRED = "paired"
-REASON_CANCEL = "cancel"
-REASON_LIMIT = "limit"
-REASON_NO_HEARTBEAT = "no_heartbeat"
-REASON_ADAPTER_LOST = "adapter_lost"
-REASON_FORGET = "forget"
+REASON_PAIRED = proto_mod.REASON_PAIRED
+REASON_CANCEL = proto_mod.REASON_CANCEL
+REASON_LIMIT = proto_mod.REASON_LIMIT
+REASON_NO_HEARTBEAT = proto_mod.REASON_NO_HEARTBEAT
+REASON_ADAPTER_LOST = proto_mod.REASON_ADAPTER_LOST
+REASON_FORGET = proto_mod.REASON_FORGET
 
 # A tap on a provisional device only needs trusting (it is bonded already);
 # a found device is paired from here first.

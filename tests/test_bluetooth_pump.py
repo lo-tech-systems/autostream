@@ -24,6 +24,7 @@ for _p in (REPO_ROOT / "platform", REPO_ROOT / "tests"):
 
 import bluetooth_feed as feed_mod  # noqa: E402
 import bluetooth_pump as pump_mod  # noqa: E402
+import bluetooth_protocol as proto_mod  # noqa: E402
 import bluetooth_servo as servo_mod  # noqa: E402
 from _bluetooth_ring import (  # noqa: E402
     FakeAlsa, FakeClock, FakeRateShift, a2dp_source, frame_values, steady,
@@ -370,16 +371,18 @@ class TestStop:
             release.set()
 
 
-STATUS_KEY_ORDER = [
-    "feed", "level_ms", "target_ms", "backlog_ms", "stalls", "underruns", "open_xruns",
-    "capture_overruns", "backlog_skips", "late_drops", "late_dropped_ms", "stalled_for_ms",
-    "servo", "servo_ppm", "source_ppm", "servo_drain_ms", "rate_shift", "servo_disabled_reason",
-    "pump_error",
-]
+STATUS_KEY_ORDER = list(proto_mod.PUMP_STATUS_KEYS)
 STATUS_KEYS = set(STATUS_KEY_ORDER)
 
 
 class TestStatus:
+    def test_the_idle_feed_fields_are_the_protocols(self):
+        pump = pump_mod.LoopbackPump(alsaaudio_module=FakeAlsa(FakeClock()), buffer_ms=250)
+        st = pump.status()
+        assert {k: st[k] for k in proto_mod.FEED_IDLE_STATUS} == dict(
+            proto_mod.FEED_IDLE_STATUS, target_ms=250)
+        assert proto_mod.FEED_IDLE_STATUS["feed"] == feed_mod.FEED_IDLE
+
     def test_snapshot_carries_every_key(self):
         pump, fake, clock = _make_pump()
         _run(pump, clock, 0.1)

@@ -19,8 +19,9 @@ from __future__ import annotations
 
 import logging
 import os
-import re
 from typing import Callable, Optional
+
+import bluetooth_protocol as proto_mod
 
 logger = logging.getLogger(__name__)
 
@@ -36,12 +37,10 @@ DEFAULT_CALL_TIMEOUT = 10.0      # adapter/property/discovery calls
 DEFAULT_PAIR_TIMEOUT = 30.0      # Device1.Pair() — the cap on a tapped device's pairing
 DEFAULT_CONNECT_TIMEOUT = 15.0   # Device1.Connect() / Disconnect()
 
-MAC_RE = re.compile(r"^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
-
 
 def is_valid_mac(mac: str) -> bool:
     """True when *mac* is a well-formed AA:BB:CC:DD:EE:FF address string."""
-    return bool(MAC_RE.match(mac or ""))
+    return bool(proto_mod.MAC_RE.match(mac or ""))
 
 
 def mac_to_object_suffix(mac: str) -> str:

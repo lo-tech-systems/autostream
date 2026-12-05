@@ -26,12 +26,12 @@ for _p in (REPO_ROOT / "platform",):
 
 from bluetooth_loop import LoopCallTimeout  # noqa: E402
 from bluetooth_socket import (  # noqa: E402
-    DEFAULT_SOCKET_PATH,
     SOCKET_MODE,
     BluetoothControlServer,
     dispatch,
 )
 import bluetooth_socket  # noqa: E402
+import bluetooth_protocol as proto_mod  # noqa: E402
 
 _HAS_AF_UNIX = hasattr(socket, "AF_UNIX")
 skip_no_unix = pytest.mark.skipif(not _HAS_AF_UNIX, reason="AF_UNIX not available on this platform")
@@ -78,17 +78,14 @@ class FakeServer:
         self.set_log_level_result = True
         self.log_level_set: str | None = None
         self._status = {
-            "adapter_present": True,
-            "paired": None,
-            "link": "disconnected",
-            "streaming": False,
-            "scanning": False,
-            "pump_source_active": False,
-            "buffer_ms": 200,
-            "adapter_kind": "usb",
-            "version": "0.5.2",
-            "window_state": "idle",
-            "held": None,
+            "adapter_present": True, "paired": None, "link": "disconnected",
+            "streaming": False, "scanning": False, "pump_source_active": False,
+            "loopback_held": False, "loopback_locked_out": False, "buffer_ms": 200,
+            "adapter_kind": "usb", "adapter_blocked": False, "version": "0.5.2",
+            "window_state": "idle", "held": None, "always_discoverable": False,
+            "log_level": "info", **proto_mod.FEED_IDLE_STATUS,
+            "servo": "off", "servo_ppm": 0.0, "source_ppm": None, "servo_drain_ms": 0,
+            "rate_shift": None, "servo_disabled_reason": None, "pump_error": None,
         }
         self._poll = {"state": "idle", "remaining_s": None, "devices": [], "adopting": None,
                       "last_close": None, "last_error": None}
@@ -226,13 +223,18 @@ class TestDispatchStatus:
         r = dispatch(_req({"cmd": "status"}), srv)
         assert r["version"] == "9.9.9"
 
-    def test_status_version_defaults_when_absent(self):
-        """A server implementation predating the version key must still
-        surface a usable string rather than None/omitting the key."""
+    def test_status_has_no_defaults_so_a_missing_key_is_an_internal_error(self):
         srv = FakeServer()
         del srv._status["version"]
+        assert dispatch(_req({"cmd": "status"}), srv) == {"ok": False, "error": "internal_error"}
+
+    def test_status_keys_are_in_the_protocols_order(self):
+        srv = FakeServer()
         r = dispatch(_req({"cmd": "status"}), srv)
-        assert r["version"] == "0.7.1"
+        assert list(r) == ["ok", *proto_mod.STATUS_KEYS]
+        srv._status.update(codec="SBC", sample_rate=44100, surplus=1)
+        r = dispatch(_req({"cmd": "status"}), srv)
+        assert list(r) == ["ok", *proto_mod.STATUS_KEYS, *proto_mod.STATUS_TRANSPORT_KEYS]
 
     def test_status_adapter_blocked_passthrough(self):
         srv = FakeServer()
@@ -273,9 +275,10 @@ class TestDispatchWindow:
         assert srv.window_calls == ["start"]
 
     @pytest.mark.parametrize("reply,error", [
-        ("closing", "window_closing"), ("no_adapter", "no_adapter"),
+        ("window_closing", "window_closing"), ("no_adapter", "no_adapter"),
     ])
     def test_window_start_refusals_use_pinned_errors(self, reply, error):
+        """The window machine's replies are the wire strings, passed through."""
         srv = FakeServer()
         srv.window_start_result = reply
         assert dispatch(_req({"cmd": "window_start"}), srv) == {"ok": False, "error": error}
@@ -295,6 +298,10 @@ class TestDispatchWindow:
         assert r == {"ok": True, "state": "open", "remaining_s": 270, "devices": srv._poll["devices"],
                      "adopting": None, "last_close": None, "last_error": None}
         assert srv.window_calls == ["poll"]
+
+    def test_window_poll_keys_are_in_the_protocols_order(self):
+        r = dispatch(_req({"cmd": "window_poll"}), FakeServer())
+        assert list(r) == ["ok", *proto_mod.WINDOW_POLL_KEYS]
 
     def test_window_poll_after_close_carries_the_reason(self):
         srv = FakeServer()
@@ -334,7 +341,7 @@ class TestDispatchPair:
         assert r["error"] == "invalid_mac"
 
     @pytest.mark.parametrize("reply,error", [
-        ("adopting", "window_adopting"), ("no_window", "no_window"),
+        ("window_adopting", "window_adopting"), ("no_window", "no_window"),
         ("unknown_device", "unknown_device"),
     ])
     def test_pair_refusals_use_pinned_errors(self, reply, error):
@@ -375,17 +382,12 @@ class TestDispatchConfigure:
         assert srv.configured_with == {"buffer_ms": 250, "always_discoverable": False}
 
     @pytest.mark.parametrize("value", [1, 0, "true", None])
-    def test_configure_rejects_a_non_bool_flag(self, value):
+    def test_configure_passes_a_bad_flag_to_the_server(self, value):
         srv = FakeServer()
+        srv.configure_result = "invalid_always_discoverable"
         r = dispatch(_req({"cmd": "configure", "always_discoverable": value}), srv)
         assert r == {"ok": False, "error": "invalid_always_discoverable"}
-        assert srv.configured_with is None
-
-    def test_configure_reports_the_first_bad_key(self):
-        srv = FakeServer()
-        r = dispatch(_req({"cmd": "configure", "buffer_ms": "x",
-                           "always_discoverable": 1}), srv)
-        assert r == {"ok": False, "error": "invalid_buffer_ms"}
+        assert srv.configured_with == {"always_discoverable": value}
 
     def test_configure_server_error_string_is_passed_through(self):
         srv = FakeServer()
@@ -394,23 +396,9 @@ class TestDispatchConfigure:
         assert r == {"ok": False, "error": "invalid_request"}
         assert srv.configured_with == {}
 
-    def test_configure_rejects_non_int(self):
-        srv = FakeServer()
-        r = dispatch(_req({"cmd": "configure", "buffer_ms": "200"}), srv)
-        assert r == {"ok": False, "error": "invalid_buffer_ms"}
-        assert srv.configured_with is None
-
-    def test_configure_rejects_bool(self):
-        """bool is a subclass of int in Python; must be rejected explicitly."""
-        srv = FakeServer()
-        r = dispatch(_req({"cmd": "configure", "buffer_ms": True}), srv)
-        assert r == {"ok": False, "error": "invalid_buffer_ms"}
-        assert srv.configured_with is None
-
     def test_configure_out_of_range_rejected_by_server(self):
-        """The int/type-shape check passes; server.configure()'s own range
-        validation (100..500) is what rejects it — same pinned error string
-        regardless of which layer caught the problem."""
+        """The state machine checks the value (100..500) and its error string
+        is the reply."""
         srv = FakeServer()
         srv.configure_result = "invalid_buffer_ms"
         r = dispatch(_req({"cmd": "configure", "buffer_ms": 9999}), srv)
@@ -430,11 +418,18 @@ class TestDispatchSetLogLevel:
         assert srv.log_level_set == level
 
     @pytest.mark.parametrize("level", ["spam", "DEBUG", "", 10, None])
-    def test_unknown_levels_are_refused(self, level):
+    def test_a_level_the_server_refuses_is_invalid_level(self, level):
         srv = FakeServer()
+        srv.set_log_level_result = False
         r = dispatch(_req({"cmd": "set_log_level", "level": level}), srv)
         assert r == {"ok": False, "error": "invalid_level"}
-        assert srv.log_level_set is None
+        assert srv.log_level_set == level
+
+    def test_a_missing_level_is_passed_as_none(self):
+        srv = FakeServer()
+        srv.set_log_level_result = False
+        r = dispatch(_req({"cmd": "set_log_level"}), srv)
+        assert r == {"ok": False, "error": "invalid_level"} and srv.log_level_set is None
 
     def test_server_refusal(self):
         srv = FakeServer()
@@ -452,7 +447,7 @@ class TestDefaultSocketPath:
         """Pinned path change: the unit gets its own RuntimeDirectory
         (autostream-bluetooth) rather than the shared /run/autostream, so it
         never needs to chown a directory another service owns."""
-        assert DEFAULT_SOCKET_PATH == "/run/autostream-bluetooth/bluetooth.sock"
+        assert proto_mod.DEFAULT_SOCKET_PATH == "/run/autostream-bluetooth/bluetooth.sock"
 
 
 class TestDispatchErrors:
@@ -504,6 +499,10 @@ class TestDispatchErrors:
         srv = FakeServer(bridge=TimingOutBridge())
         r = dispatch(_req({"cmd": "status"}), srv)
         assert r == {"ok": False, "error": "internal_error"}
+
+
+def test_every_protocol_command_has_a_handler():
+    assert set(bluetooth_socket._HANDLERS) == set(proto_mod.REQUEST_FIELDS)
 
 
 # ---------------------------------------------------------------------------

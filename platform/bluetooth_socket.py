@@ -13,16 +13,13 @@ never needs to chown/touch a directory another service owns.
 
 Structure mirrors ``dial/dial_control.py`` (ThreadingMixIn over a Unix
 stream server, a pure ``dispatch()`` parse/validate/route function callable
-without a real socket, MAC validated server-side on ``pair``). The exact
-request/reply shapes below are the pinned contract the webui client
-(``core/autostream_bluetooth_client.py``, owned separately) is written
-against — do not change field names without updating that client. Status
-additionally reports the configured audio buffer (``buffer_ms``), the
-selected adapter's bus kind (``adapter_kind``), the always-discoverable
-option, the daemon's log level and the pump's feed, servo and counter
-fields; ``configure`` sets the audio buffer and/or the always-discoverable
-option, validated server-side exactly like ``pair``'s MAC, and
-``set_log_level`` sets the daemon's log level.
+without a real socket, MAC validated server-side on ``pair``). The command
+names, their fields, the error strings and the reply keys are in
+``bluetooth_protocol.py``, which the web UI copies
+(``core/autostream_bluetooth_protocol.py``). ``configure`` sets the audio
+buffer and/or the always-discoverable option and ``set_log_level`` the
+daemon's log level; the state machine checks both requests' values, and
+its refusal is the error the client receives.
 
 Pairing is one window: ``window_start`` opens it, ``window_poll`` is both
 the pairing screen's heartbeat and its list, ``pair`` is the user's tap on
@@ -33,7 +30,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import re
 import socket
 import socketserver
 import stat
@@ -46,10 +42,10 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
 import bluetooth_loop as loop_mod
+import bluetooth_protocol as proto_mod
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_SOCKET_PATH = "/run/autostream-bluetooth/bluetooth.sock"
 SOCKET_MODE = 0o660
 REQUEST_MAX_BYTES = 4096
 CLIENT_TIMEOUT = 2.0
@@ -62,8 +58,6 @@ SERVE_POLL_INTERVAL_S = 1.0
 # generous relative to any single D-Bus call, but still bounded so a wedged
 # loop surfaces as internal_error rather than hanging the client forever.
 BRIDGE_CALL_TIMEOUT = 10.0
-
-MAC_RE = re.compile(r"^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
 
 _AF_UNIX = getattr(socket, "AF_UNIX", None)
 
@@ -78,58 +72,8 @@ class _ThreadingUnixStreamServer(socketserver.ThreadingMixIn, _UnixStreamServer)
 
 # cmd -> allowed request keys (including "cmd" itself).
 _ALLOWED_KEYS: dict[str, frozenset] = {
-    "status":       frozenset({"cmd"}),
-    "window_start": frozenset({"cmd"}),
-    "window_stop":  frozenset({"cmd"}),
-    "window_poll":  frozenset({"cmd"}),
-    "pair":         frozenset({"cmd", "mac"}),
-    "forget":       frozenset({"cmd"}),
-    "configure":    frozenset({"cmd", "buffer_ms", "always_discoverable"}),
-    "set_log_level": frozenset({"cmd", "level"}),
+    cmd: frozenset({"cmd", *fields}) for cmd, fields in proto_mod.REQUEST_FIELDS.items()
 }
-
-LOG_LEVELS = frozenset({"debug", "info", "warning", "error"})
-
-# The pump's status fields, forwarded with these defaults when a server
-# implementation does not report them.
-_PUMP_STATUS_DEFAULTS = {
-    "feed": "idle",
-    "level_ms": None,
-    "target_ms": None,
-    "backlog_ms": 0,
-    "stalls": 0,
-    "underruns": 0,
-    "open_xruns": 0,
-    "capture_overruns": 0,
-    "backlog_skips": 0,
-    "late_drops": 0,
-    "late_dropped_ms": 0,
-    "stalled_for_ms": None,
-    "servo": "off",
-    "servo_ppm": 0.0,
-    "source_ppm": None,
-    "servo_drain_ms": 0,
-    "rate_shift": None,
-    "servo_disabled_reason": None,
-    "pump_error": None,
-}
-
-# Window machine replies -> the pinned error strings the webui maps to HTTP
-# statuses. Any reply not listed is passed through as it is.
-_WINDOW_ERRORS = {
-    "closing": "window_closing",
-    "adopting": "window_adopting",
-}
-
-# Default surfaced when a server implementation predates buffer_ms (kept in
-# sync with bluetooth_service.DEFAULT_BUFFER_MS; not imported to avoid a
-# cycle — this module has no dependency on the state-machine layer).
-_DEFAULT_BUFFER_MS = 300
-
-# Default surfaced when a server implementation predates the version key
-# (kept in sync with bluetooth_service.BLUETOOTH_SERVICE_VERSION; not
-# imported for the same reason as _DEFAULT_BUFFER_MS above).
-_DEFAULT_VERSION = "0.7.1"
 
 
 def _ok(**kwargs) -> dict:
@@ -197,55 +141,56 @@ def dispatch(raw: bytes, server: "BluetoothControlServer") -> dict:
     (mirrors ``dial_control._dispatch``).
     """
     if len(raw) > REQUEST_MAX_BYTES and b"\n" not in raw[:REQUEST_MAX_BYTES + 1]:
-        return _err("request_too_large")
+        return _err(proto_mod.ERR_REQUEST_TOO_LARGE)
 
     newline_pos = raw.find(b"\n")
     if newline_pos < 0:
-        return _err("invalid_request")
+        return _err(proto_mod.ERR_INVALID_REQUEST)
     if newline_pos >= REQUEST_MAX_BYTES:
-        return _err("request_too_large")
+        return _err(proto_mod.ERR_REQUEST_TOO_LARGE)
 
     line = raw[:newline_pos]
     tail = raw[newline_pos + 1:]
     if tail.strip():
-        return _err("invalid_request")
+        return _err(proto_mod.ERR_INVALID_REQUEST)
 
     try:
         text = line.decode("utf-8")
     except UnicodeDecodeError:
-        return _err("invalid_json")
+        return _err(proto_mod.ERR_INVALID_JSON)
 
     try:
         obj = json.loads(text)
     except (json.JSONDecodeError, ValueError):
-        return _err("invalid_json")
+        return _err(proto_mod.ERR_INVALID_JSON)
 
     if not isinstance(obj, dict):
-        return _err("invalid_request")
+        return _err(proto_mod.ERR_INVALID_REQUEST)
 
     cmd = obj.get("cmd")
     if not isinstance(cmd, str):
-        return _err("invalid_request")
+        return _err(proto_mod.ERR_INVALID_REQUEST)
     if cmd not in _ALLOWED_KEYS:
-        return _err("unknown_cmd")
+        return _err(proto_mod.ERR_UNKNOWN_CMD)
 
     allowed = _ALLOWED_KEYS[cmd]
     extra = sorted(k for k in obj if k not in allowed)
     if extra:
-        return _err("unexpected_field")
+        return _err(proto_mod.ERR_UNEXPECTED_FIELD)
 
     try:
         return _HANDLERS[cmd](obj, server)
     except Exception:
         logger.exception("bluetooth control: internal error handling cmd %r", cmd)
-        return _err("internal_error")
+        return _err(proto_mod.ERR_INTERNAL)
 
 
 def _window_reply(reply: Optional[str]) -> dict:
-    """A window command's reply: None is success, anything else an error."""
+    """A window command's reply: None is success, anything else is the
+    error string itself."""
     if reply is None:
         return _ok()
-    return _err(_WINDOW_ERRORS.get(reply, reply))
+    return _err(reply)
 
 
 def _handle_window_start(obj: dict, server: "BluetoothControlServer") -> dict:
@@ -258,14 +203,7 @@ def _handle_window_stop(obj: dict, server: "BluetoothControlServer") -> dict:
 
 def _handle_window_poll(obj: dict, server: "BluetoothControlServer") -> dict:
     snap = _call(server, server.window_poll)
-    return _ok(
-        state=str(snap.get("state", "idle")),
-        remaining_s=snap.get("remaining_s"),
-        devices=list(snap.get("devices") or []),
-        adopting=snap.get("adopting"),
-        last_close=snap.get("last_close"),
-        last_error=snap.get("last_error"),
-    )
+    return _ok(**{key: snap[key] for key in proto_mod.WINDOW_POLL_KEYS})
 
 
 def _handle_forget(obj: dict, server: "BluetoothControlServer") -> dict:
@@ -275,31 +213,10 @@ def _handle_forget(obj: dict, server: "BluetoothControlServer") -> dict:
 
 def _handle_status(obj: dict, server: "BluetoothControlServer") -> dict:
     st = _call(server, server.get_status)
-    reply = _ok(
-        adapter_present=bool(st.get("adapter_present", False)),
-        paired=st.get("paired"),
-        link=st.get("link", "disconnected"),
-        streaming=bool(st.get("streaming", False)),
-        scanning=bool(st.get("scanning", False)),
-        pump_source_active=bool(st.get("pump_source_active", False)),
-        loopback_held=bool(st.get("loopback_held", False)),
-        loopback_locked_out=bool(st.get("loopback_locked_out", False)),
-        buffer_ms=int(st.get("buffer_ms", _DEFAULT_BUFFER_MS)),
-        adapter_kind=st.get("adapter_kind"),
-        adapter_blocked=bool(st.get("adapter_blocked", False)),
-        version=str(st.get("version") or _DEFAULT_VERSION),
-        window_state=str(st.get("window_state") or "idle"),
-        held=st.get("held"),
-        always_discoverable=bool(st.get("always_discoverable", False)),
-        log_level=str(st.get("log_level") or "info"),
-    )
-    for key, default in _PUMP_STATUS_DEFAULTS.items():
-        reply[key] = st.get(key, default)
-    # Transport-conditional fields: the daemon includes these only while an
-    # A2DP transport is active (the negotiated codec name and sample rate),
-    # so the wire envelope forwards them on the same terms rather than
-    # inventing placeholder values for the idle case.
-    for key in ("codec", "sample_rate"):
+    reply = _ok(**{key: st[key] for key in proto_mod.STATUS_KEYS})
+    # The daemon reports the transport's codec and sample rate only while
+    # one is active, and the reply carries them on the same terms.
+    for key in proto_mod.STATUS_TRANSPORT_KEYS:
         if key in st:
             reply[key] = st[key]
     return reply
@@ -307,8 +224,8 @@ def _handle_status(obj: dict, server: "BluetoothControlServer") -> dict:
 
 def _handle_pair(obj: dict, server: "BluetoothControlServer") -> dict:
     mac = obj.get("mac")
-    if not isinstance(mac, str) or not MAC_RE.match(mac):
-        return _err("invalid_mac")
+    if not isinstance(mac, str) or not proto_mod.MAC_RE.match(mac):
+        return _err(proto_mod.ERR_INVALID_MAC)
     # The tap: the outcome arrives through window_poll. The error strings
     # are pinned: the webui maps window_adopting and no_window to HTTP 409
     # and unknown_device to 404.
@@ -316,16 +233,9 @@ def _handle_pair(obj: dict, server: "BluetoothControlServer") -> dict:
 
 
 def _handle_configure(obj: dict, server: "BluetoothControlServer") -> dict:
-    # Type-shape check of each key present here (mirrors the MAC-regex check
-    # in _handle_pair()); the range check and the empty request are the
-    # server's, so each failure maps to one pinned error string.
+    # The state machine checks every value; its refusal is the error
+    # string the client receives.
     changes = {k: v for k, v in obj.items() if k != "cmd"}
-    if "buffer_ms" in changes:
-        buffer_ms = changes["buffer_ms"]
-        if not isinstance(buffer_ms, int) or isinstance(buffer_ms, bool):
-            return _err("invalid_buffer_ms")
-    if "always_discoverable" in changes and not isinstance(changes["always_discoverable"], bool):
-        return _err("invalid_always_discoverable")
     reply = _call(server, server.configure, changes)
     if reply is None:
         return _ok()
@@ -333,23 +243,21 @@ def _handle_configure(obj: dict, server: "BluetoothControlServer") -> dict:
 
 
 def _handle_set_log_level(obj: dict, server: "BluetoothControlServer") -> dict:
-    level = obj.get("level")
-    if not isinstance(level, str) or level not in LOG_LEVELS:
-        return _err("invalid_level")
-    if not _call(server, server.set_log_level, level):
-        return _err("invalid_level")
+    # The state machine knows the levels; a refused one is invalid_level.
+    if not _call(server, server.set_log_level, obj.get("level")):
+        return _err(proto_mod.ERR_INVALID_LEVEL)
     return _ok()
 
 
 _HANDLERS: dict[str, Callable[[dict, "BluetoothControlServer"], dict]] = {
-    "status": _handle_status,
-    "window_start": _handle_window_start,
-    "window_stop": _handle_window_stop,
-    "window_poll": _handle_window_poll,
-    "pair": _handle_pair,
-    "forget": _handle_forget,
-    "configure": _handle_configure,
-    "set_log_level": _handle_set_log_level,
+    proto_mod.CMD_STATUS: _handle_status,
+    proto_mod.CMD_WINDOW_START: _handle_window_start,
+    proto_mod.CMD_WINDOW_STOP: _handle_window_stop,
+    proto_mod.CMD_WINDOW_POLL: _handle_window_poll,
+    proto_mod.CMD_PAIR: _handle_pair,
+    proto_mod.CMD_FORGET: _handle_forget,
+    proto_mod.CMD_CONFIGURE: _handle_configure,
+    proto_mod.CMD_SET_LOG_LEVEL: _handle_set_log_level,
 }
 
 
@@ -364,32 +272,32 @@ class BluetoothControlServer:
 
     Parameters
     ----------
-    get_status: () -> dict with adapter_present, paired ({mac,name}|None),
-        link, streaming, scanning, pump_source_active, buffer_ms,
-        adapter_kind ("usb"|"onboard"|"unknown"|None), version (daemon
-        version string), window_state, held ({mac}|None),
-        always_discoverable, log_level, and the pump's fields (see
-        _PUMP_STATUS_DEFAULTS).
-    window_start: () -> None on success, else a reply code ("closing" while
-        the last window is still cleaning up, "no_adapter").
+    get_status: () -> dict holding every key of
+        ``bluetooth_protocol.STATUS_KEYS``, and ``codec`` and
+        ``sample_rate`` while a transport is active.
+    window_start: () -> None on success, else an error string
+        ("window_closing" while the last window is still cleaning up,
+        "no_adapter").
     window_stop: () -> None, or "no_window".
     window_poll: () -> dict {state, remaining_s, devices, adopting,
         last_close, last_error}; also records the heartbeat.
     pair: (mac: str) -> None once the tap's op has started, else
-        "no_window", "unknown_device" or "adopting".
+        "no_window", "unknown_device" or "window_adopting".
     forget: () -> None.
-    configure: (changes: dict) -> None once every key given (buffer_ms,
-        100..500 inclusive; always_discoverable, a bool) is accepted and
-        persisted, else the pinned error string the client receives:
-        "invalid_buffer_ms", "invalid_always_discoverable" or
-        "invalid_request" (nothing to change).
-    set_log_level: (level: str) -> bool, False for a level the daemon does
-        not know (reported as "invalid_level").
+    configure: (changes: dict) -> None once every key given (buffer_ms
+        within MIN_BUFFER_MS..MAX_BUFFER_MS; always_discoverable, a bool)
+        is accepted and persisted, else the error string the client
+        receives: "invalid_buffer_ms", "invalid_always_discoverable" or
+        "invalid_request" (nothing to change). The values are checked
+        there and nowhere else.
+    set_log_level: (level) -> bool, False for anything but one of the
+        protocol's log levels (reported as "invalid_level"). Checked
+        there and nowhere else.
     bridge: the ``LoopBridge`` every one of the callables above is marshaled
         through -- this thread (the control-socket thread) never calls them
         directly, only via ``bridge.call_sync()``, so dbus-python and the
         state machine are touched exclusively from the loop thread.
-    socket_path: Unix socket path; defaults to DEFAULT_SOCKET_PATH.
+    socket_path: Unix socket path; defaults to the protocol's DEFAULT_SOCKET_PATH.
     """
 
     def __init__(
@@ -404,7 +312,7 @@ class BluetoothControlServer:
         configure: Callable[[dict], Optional[str]],
         set_log_level: Callable[[str], bool],
         bridge: "loop_mod.LoopBridge",
-        socket_path: str = DEFAULT_SOCKET_PATH,
+        socket_path: str = proto_mod.DEFAULT_SOCKET_PATH,
     ) -> None:
         self.bridge = bridge
         self.get_status = get_status

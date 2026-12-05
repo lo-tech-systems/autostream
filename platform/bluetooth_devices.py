@@ -31,10 +31,12 @@ import itertools
 from dataclasses import dataclass
 from typing import Callable, Optional
 
-FOUND = "found"
-PROVISIONAL = "provisional"
-CONFIRMING = "confirming"
-PAIRED = "paired"
+import bluetooth_protocol as proto_mod
+
+FOUND = proto_mod.DEVICE_FOUND
+PROVISIONAL = proto_mod.DEVICE_PROVISIONAL
+CONFIRMING = proto_mod.DEVICE_CONFIRMING
+PAIRED = proto_mod.DEVICE_PAIRED
 REJECTED = "rejected"
 GONE = "gone"
 

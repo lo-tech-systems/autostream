@@ -20,8 +20,9 @@ one job: ``bluetooth_window.py`` the pairing window machine,
 accept/refuse policy, ``bluetooth_adapter_mode.py`` the adapter's
 discoverable/pairable writes, ``bluetooth_commands.py`` the multi-step BlueZ
 ops, ``bluetooth_bluez.py`` the one place that talks to BlueZ,
-``bluetooth_pump.py`` the loopback feeder and its audio source machine, and
-``bluetooth_socket.py`` the control-socket protocol. Every sibling module is
+``bluetooth_pump.py`` the loopback feeder and its audio source machine,
+``bluetooth_socket.py`` the control socket, and ``bluetooth_protocol.py`` its
+wire contract. Every sibling module is
 deployed flat beside this one (matching wifi_*.py); none of them import
 this module, so the dependency direction is strictly hub-to-spoke.
 
@@ -53,17 +54,12 @@ import bluetooth_agent as agent_mod
 import bluetooth_commands as cmd_mod
 import bluetooth_devices as devices_mod
 import bluetooth_loop as loop_mod
+import bluetooth_protocol as proto_mod
 import bluetooth_pump as pump_mod
 import bluetooth_socket as socket_mod
 import bluetooth_window as window_mod
 
 logger = logging.getLogger(__name__)
-
-# Kept in sync with the client-side copy (core/autostream_bluetooth_client.py's
-# BLUETOOTH_SERVICE_VERSION) -- both must be bumped together whenever this
-# daemon changes, since the client falls back to its own constant whenever
-# the daemon is unreachable to query directly.
-BLUETOOTH_SERVICE_VERSION = "0.7.1"
 
 DEFAULT_STATE_PATH = "/var/lib/autostream/bluetooth.json"
 
@@ -78,31 +74,29 @@ LINK_DISCONNECTED = "disconnected"
 LINK_CONNECTED = "connected"
 
 
-# Configurable audio buffer: nominal milliseconds,
-# persisted alongside the pairing state; the pump holds this much audio
-# (bluetooth_feed.Geometry), so it is the delay the input adds. A value is
-# persisted only once someone has chosen it, so a later change of the
-# default reaches everyone else. Files written before that rule carry
-# buffer_ms whenever a device was paired; LEGACY_DEFAULT_BUFFER_MS in such a
-# file is read as "never chosen".
-DEFAULT_BUFFER_MS = 300
+# Configurable audio buffer: nominal milliseconds, its limits and default in
+# bluetooth_protocol, persisted alongside the pairing state; the pump holds
+# this much audio (bluetooth_feed.Geometry), so it is the delay the input
+# adds. A value is persisted only once someone has chosen it, so a later
+# change of the default reaches everyone else. Files written before that
+# rule carry buffer_ms whenever a device was paired; LEGACY_DEFAULT_BUFFER_MS
+# in such a file is read as "never chosen".
 LEGACY_DEFAULT_BUFFER_MS = 200
-MIN_BUFFER_MS = 100
-MAX_BUFFER_MS = 500
 
 # The daemon's log levels, set at start from the environment and then kept
 # in line with the platform level by the core (``set_log_level``).
-LOG_LEVELS = {"debug": logging.DEBUG, "info": logging.INFO,
-              "warning": logging.WARNING, "error": logging.ERROR}
+LOG_LEVELS = {proto_mod.LOG_LEVEL_DEBUG: logging.DEBUG, proto_mod.LOG_LEVEL_INFO: logging.INFO,
+              proto_mod.LOG_LEVEL_WARNING: logging.WARNING,
+              proto_mod.LOG_LEVEL_ERROR: logging.ERROR}
 
 # configure's keys.
-CONFIGURE_KEYS = frozenset({"buffer_ms", "always_discoverable"})
+CONFIGURE_KEYS = frozenset(proto_mod.REQUEST_FIELDS[proto_mod.CMD_CONFIGURE])
 
 
 def is_valid_buffer_ms(value: object) -> bool:
-    """True when *value* is an int (not bool) in [MIN_BUFFER_MS, MAX_BUFFER_MS]."""
+    """True when *value* is an int (not bool) within the protocol's buffer limits."""
     return isinstance(value, int) and not isinstance(value, bool) \
-        and MIN_BUFFER_MS <= value <= MAX_BUFFER_MS
+        and proto_mod.MIN_BUFFER_MS <= value <= proto_mod.MAX_BUFFER_MS
 
 
 def current_log_level() -> str:
@@ -111,11 +105,11 @@ def current_log_level() -> str:
     for name, value in sorted(LOG_LEVELS.items(), key=lambda kv: -kv[1]):
         if level >= value:
             return name
-    return "debug"
+    return proto_mod.LOG_LEVEL_DEBUG
 
 
 def _setup_logging() -> None:
-    level_name = os.environ.get("AUTOSTREAM_BLUETOOTH_LOG_LEVEL", "info").strip().lower()
+    level_name = os.environ.get("AUTOSTREAM_BLUETOOTH_LOG_LEVEL", proto_mod.LOG_LEVEL_INFO).strip().lower()
     level = LOG_LEVELS.get(level_name, logging.INFO)
     root = logging.getLogger()
     root.setLevel(level)
@@ -314,7 +308,7 @@ class BluetoothStateMachine:
         self._paired_mac: Optional[str] = None
         self._paired_name: str = ""
         self._paired_at: Optional[float] = None
-        self._buffer_ms: int = DEFAULT_BUFFER_MS
+        self._buffer_ms: int = proto_mod.DEFAULT_BUFFER_MS
         self._buffer_ms_chosen = False
         self._always_discoverable = False
 
@@ -380,7 +374,7 @@ class BluetoothStateMachine:
         buffer_ms = data.get("buffer_ms")
         chosen = data.get("buffer_ms_chosen") is True or buffer_ms != LEGACY_DEFAULT_BUFFER_MS
         self._buffer_ms_chosen = is_valid_buffer_ms(buffer_ms) and chosen
-        self._buffer_ms = buffer_ms if self._buffer_ms_chosen else DEFAULT_BUFFER_MS
+        self._buffer_ms = buffer_ms if self._buffer_ms_chosen else proto_mod.DEFAULT_BUFFER_MS
         always = data.get("always_discoverable")
         self._always_discoverable = always if isinstance(always, bool) else False
 
@@ -431,7 +425,7 @@ class BluetoothStateMachine:
     def window_start(self) -> Optional[str]:
         self._assert_on_loop()
         if not self._ops.adapter_present:
-            return "no_adapter"
+            return proto_mod.ERR_NO_ADAPTER
         return self._window_event(window_mod.START)
 
     def window_stop(self) -> Optional[str]:
@@ -599,6 +593,8 @@ class BluetoothStateMachine:
         """Validate the whole request, then apply it and persist once.
         Returns None on success, else the pinned error: invalid_request
         (empty or unknown keys), invalid_buffer_ms, invalid_always_discoverable.
+        These are the only checks of the values; the socket passes them as they
+        came.
 
         A new buffer reaches the pump, which applies it on its next wake. A
         change of the always-discoverable option is written to the adapter
@@ -607,11 +603,15 @@ class BluetoothStateMachine:
         """
         self._assert_on_loop()
         if not isinstance(changes, dict) or not changes or set(changes) - CONFIGURE_KEYS:
-            return "invalid_request"
-        if "buffer_ms" in changes and not is_valid_buffer_ms(changes["buffer_ms"]):
-            return "invalid_buffer_ms"
+            return proto_mod.ERR_INVALID_REQUEST
+        # Types first, then the range: the order the replies have always had.
+        buffer_ms = changes.get("buffer_ms")
+        if "buffer_ms" in changes and (not isinstance(buffer_ms, int) or isinstance(buffer_ms, bool)):
+            return proto_mod.ERR_INVALID_BUFFER_MS
         if "always_discoverable" in changes and not isinstance(changes["always_discoverable"], bool):
-            return "invalid_always_discoverable"
+            return proto_mod.ERR_INVALID_ALWAYS_DISCOVERABLE
+        if "buffer_ms" in changes and not is_valid_buffer_ms(buffer_ms):
+            return proto_mod.ERR_INVALID_BUFFER_MS
         if "buffer_ms" in changes:
             self._buffer_ms = changes["buffer_ms"]
             self._buffer_ms_chosen = True
@@ -627,8 +627,8 @@ class BluetoothStateMachine:
         return None
 
     def set_log_level(self, level: object) -> bool:
-        """Set the daemon's log level (one of LOG_LEVELS); False for any
-        other value."""
+        """Set the daemon's log level (one of LOG_LEVELS); False for any other
+        value. The only check of the level; the socket passes it as it came."""
         self._assert_on_loop()
         if not isinstance(level, str) or level not in LOG_LEVELS:
             return False
@@ -742,7 +742,7 @@ class BluetoothService:
         self,
         *,
         state_path: str = DEFAULT_STATE_PATH,
-        socket_path: str = socket_mod.DEFAULT_SOCKET_PATH,
+        socket_path: str = proto_mod.DEFAULT_SOCKET_PATH,
         call_timeout: float = bluez_mod.DEFAULT_CALL_TIMEOUT,
     ) -> None:
         self._state_path = state_path
@@ -889,7 +889,7 @@ class BluetoothService:
         # renegotiation when the lockout persists.
         status["loopback_locked_out"] = self.pump.playback_locked_out() if self.pump is not None else False
         status["adapter_blocked"] = self._adapter_blocked
-        status["version"] = BLUETOOTH_SERVICE_VERSION
+        status["version"] = proto_mod.BLUETOOTH_SERVICE_VERSION
         # Additive: the feed, servo and counter fields of the pump's last
         # published snapshot (see LoopbackPump.status).
         if self.pump is not None:
@@ -1102,7 +1102,7 @@ class BluetoothService:
 
         self._glib_loop = GLib.MainLoop()
         logger.info("autostream_bluetooth %s started (adapter_present=%s)",
-                    BLUETOOTH_SERVICE_VERSION, self._bluez_ready)
+                    proto_mod.BLUETOOTH_SERVICE_VERSION, self._bluez_ready)
         self._glib_loop.run()
 
     def _disconnect_on_shutdown(self) -> None:

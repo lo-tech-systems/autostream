@@ -294,3 +294,9 @@ class TestQueries:
 def test_the_window_module_imports_nothing_from_dbus():
     text = (REPO_ROOT / "platform" / "bluetooth_window.py").read_text(encoding="utf-8")
     assert "dbus" not in text and "bluetooth_bluez" not in text
+
+
+def test_the_window_replies_are_the_wire_error_strings():
+    assert (win.REPLY_NO_WINDOW, win.REPLY_UNKNOWN_DEVICE, win.REPLY_CLOSING,
+            win.REPLY_ADOPTING) == ("no_window", "unknown_device", "window_closing",
+                                    "window_adopting")

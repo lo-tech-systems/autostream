@@ -51,6 +51,7 @@ from typing import Callable, Optional
 
 import bluetooth_feed as feed_mod
 import bluetooth_loop as loop_mod
+import bluetooth_protocol as proto_mod
 import bluetooth_rate_shift as rate_shift_mod
 import bluetooth_servo as servo_mod
 
@@ -71,12 +72,6 @@ CAPTURE_RATE_FALLBACKS = (44100, 48000)
 # Throttle for the capture open/read failure warnings so a persistently
 # absent/misbehaving transport does not spam the log every ~12ms period.
 STALL_LOG_THROTTLE_SECONDS = 30.0
-
-# Configurable audio buffer: nominal milliseconds, the level the feed holds
-# (see module docstring / bluetooth_feed.Geometry).
-DEFAULT_BUFFER_MS = 300
-MIN_BUFFER_MS = 100
-MAX_BUFFER_MS = 500
 
 # The ALSA ring is requested this many periods larger than the target, so
 # the pump writes ahead of the cable's clock.
@@ -213,7 +208,7 @@ class LoopbackPump:
         rate: int = DEFAULT_RATE,
         channels: int = DEFAULT_CHANNELS,
         period_frames: int = DEFAULT_PERIOD_FRAMES,
-        buffer_ms: int = DEFAULT_BUFFER_MS,
+        buffer_ms: int = proto_mod.DEFAULT_BUFFER_MS,
         alsaaudio_module=None,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
@@ -347,13 +342,7 @@ class LoopbackPump:
         if feed_snapshot is not None:
             status = feed_mod.status_from_snapshot(feed_snapshot)
         else:
-            status = {
-                "feed": feed_mod.FEED_IDLE, "level_ms": None,
-                "target_ms": buffer_ms, "backlog_ms": 0, "stalls": 0,
-                "underruns": 0, "open_xruns": 0, "capture_overruns": 0,
-                "backlog_skips": 0, "late_drops": 0, "late_dropped_ms": 0,
-                "stalled_for_ms": None,
-            }
+            status = dict(proto_mod.FEED_IDLE_STATUS, target_ms=buffer_ms)
         if not playback_open:
             status["level_ms"] = None
         status["servo"] = servo_state
