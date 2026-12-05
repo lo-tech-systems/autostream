@@ -70,8 +70,18 @@ States:
     UNAVAILABLE   the control cannot be used; never leaves this state
     DISABLED      the runaway guard tripped; back to OFF at the next reset
 
-Pure: no ALSA and no threads. ``tick()`` returns a new control value when
-one should be written; the caller writes it.
+Pure: no ALSA, and it starts no thread. ``tick()`` returns a new control
+value when one should be written; the caller writes it.
+
+Threads: the pump thread, through ``LoopbackPump``; it holds no lock. The
+pump builds it, and its ``start()`` may call ``retarget`` and
+``set_unavailable``, on the daemon's loop thread before the pump thread
+exists. Owns the loop's state, the integrator, the drain plan, the seed
+and the runaway guard; no thread or timer (``tick`` is given the time).
+Entry points: ``start``, ``sample``, ``hold``, ``reset``, ``retarget``,
+``set_unavailable``, ``tick``, ``learned`` and the read-only properties.
+The pump commands it from the feed's plan and from its own device events
+only (see ``bluetooth_pump.py``).
 """
 from __future__ import annotations
 

@@ -24,6 +24,11 @@ Lifecycle of one entry (``_TRANSITIONS`` is the whole of it):
 ``audio_mac()`` is the hold: it answers the paired MAC and nothing else, so
 a provisional or confirming device is never the audio source and the paired
 device keeps playing until the user taps the new one.
+
+Threads: the daemon's GLib loop thread only, called by the window machine
+and the state machine, and through ``audio_mac`` by the audio source
+machine; it holds no lock. Owns the entries; no thread or timer. Entry
+points: the ``on_*`` events, ``set_name``, ``clear`` and the queries.
 """
 from __future__ import annotations
 

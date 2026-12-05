@@ -20,6 +20,13 @@ effect, ``mark_provisional(mac, passkey)``. The dbus service object itself
 (``build_agent_class``) is constructed lazily via a factory function, since
 ``dbus.service.Object`` can only be subclassed once python3-dbus is known to
 be importable.
+
+Threads: the daemon's GLib loop thread only. bluetoothd calls the agent's
+Agent1 methods over D-Bus and dbus-python dispatches them on the loop, so
+``PairingPolicy.decide`` and the getters and ``mark_provisional`` it is
+given run there, beside the state machine's other entry points. Owns no
+thread or timer. Entry points: the ``Agent`` object's Agent1 methods and
+``PairingPolicy.decide``.
 """
 from __future__ import annotations
 

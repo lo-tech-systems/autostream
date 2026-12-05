@@ -45,6 +45,17 @@ head of ``pending``: it is the oldest audio, whose time has passed. The mean
 over a settle period, not one reading, because a source that sends in
 clumps makes the level a sawtooth. A source that lost the audio has no
 surplus, so nothing is cut. The servo then starts sampling again.
+
+Threads: the pump thread. ``LoopbackPump`` builds and retargets the
+machine whenever the playback opens, which inside its ``start()`` is on
+the daemon's loop thread before the pump thread exists, and calls
+``step`` on each wake with the playback open and ``written`` after each
+write. ``status_from_snapshot`` runs on the loop thread, in
+``LoopbackPump.status()``, on a snapshot the pump published under its
+lock. Holds no lock. Owns the pending audio, the fader, the catch-up
+window and the wake logs' throttles; no thread or timer. Entry points:
+``FeedMachine`` (``step``, ``written``, ``retarget``, ``snapshot``),
+``Geometry.from_open`` and ``status_from_snapshot``.
 """
 from __future__ import annotations
 

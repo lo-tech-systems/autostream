@@ -20,6 +20,15 @@ module import time) because dev machines and the WSL test runner do not have
 it installed. The pure helpers at module level (MAC validation, scan-result
 filtering/parsing, device-path <-> MAC translation) have no dbus dependency
 at all and are unit-testable directly.
+
+Threads: the daemon's GLib loop thread only; dbus-python is used from no
+other thread. The bus is opened after ``DBusGMainLoop`` is the default, so
+the signal receivers, the owner watch and every reply and error handler
+run on the loop. The synchronous shutdown calls run on the same thread, as
+the daemon stops. Owns the bus connection, the adapter in use and the
+signal subscriptions; no thread or timer. Entry points: ``BluezClient``'s
+methods, called by the service, the ops and ``BluetoothOps``; the
+module-level helpers are pure.
 """
 from __future__ import annotations
 

@@ -20,7 +20,10 @@ step asynchronous); this machine says when to start one, hears how it
 ended, and ignores the answer of an attempt it has given up on.
 
 Threads: the daemon's GLib loop thread only. The tick, BlueZ's signals and
-the attempt's replies all arrive there.
+the attempt's replies all arrive there. Owns the attach state and the
+retry time; no thread or timer of its own (the service's tick drives the
+retry). Entry points: ``begin``, ``tick``, ``lost``, ``adapter_added``,
+``blocked``, and the result callback each attempt is given.
 """
 from __future__ import annotations
 

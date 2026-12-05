@@ -26,6 +26,13 @@ and discarding the answer afterwards.
 ``AttachAdapterOp`` attaches an adapter for the attach machine
 (``bluetooth_attach``), outside the queue: it must not wait behind session
 work, nor hold it while bluetoothd starts.
+
+Threads: the daemon's GLib loop thread only. Every op starts there and
+every reply and error handler runs there; ``write_adapter_now``, the
+synchronous shutdown writes, runs there too. Owns the work queue and its
+tickets; no thread or timer. Entry points: ``BluezWork`` (``submit``,
+``stop``, ``pending``), each op's ``start``, ``write_adapter_now``, and
+the reply and error handlers BlueZ calls back.
 """
 from __future__ import annotations
 

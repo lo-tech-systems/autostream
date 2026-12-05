@@ -5,12 +5,21 @@ Copyright (c) 2026 Lo-tech Systems Limited. All rights reserved.
 
 Entry point / main loop / thread orchestration for the autostream_bluetooth
 daemon. Runs on the system Python as the unprivileged ``autostream`` user
-(groups ``bluetooth``,
-``audio``). Single process, three threads: GLib main loop (D-Bus, and the
-pairing window's timers via a
-``GLib.timeout_add_seconds`` tick), the control-socket server, and the
-loopback pump. ``bluetooth_loop.LoopBridge`` is the one point where a call
-crosses from another thread onto the loop thread.
+(groups ``bluetooth``, ``audio``).
+
+Threads: one process. The thread that runs ``main()`` becomes the GLib loop
+thread, which does all D-Bus work and runs the state machine and the 1 s
+tick that drives the pairing window's limits and the adapter retry (a
+``GLib.timeout_add_seconds`` timer on the loop, not a thread). The pump
+runs its own ``bt-pump`` thread, and the control socket its ``bt-control``
+accept thread and one short-lived thread per connection.
+``bluetooth_loop.LoopBridge`` is the one point where a call crosses from
+another thread onto the loop thread. Owns the GLib main loop, the tick
+timer, the SIGTERM source and the process's lifetime. Entry points:
+``main()``, which also calls ``stop()`` once the loop has ended; then, all
+on the loop thread, BlueZ's signal callbacks, the attach machine's
+callbacks, ``_on_tick``, ``_on_sigterm``, and ``_get_status``, which the
+socket's connection threads reach through the bridge.
 
 Follows wifi_watcher.py's module-layout conventions: this module composes
 the pieces, owns startup wiring and the process's lifetime, and passes
@@ -86,7 +95,7 @@ def _setup_logging() -> None:
 
 class BluetoothService:
     """Wires BluezClient signals into the state machine and pump, runs the
-    tick thread, and owns process lifetime. Constructed by ``main()``. The
+    tick timer, and owns process lifetime. Constructed by ``main()``. The
     state machine lives in ``bluetooth_state`` so it stays testable without
     any bluez/GLib/alsaaudio object ever being constructed.
     """
@@ -243,7 +252,7 @@ class BluetoothService:
 
     def _on_tick(self) -> bool:
         """``GLib.timeout_add_seconds`` callback: drives the pairing
-        window's limits. Runs on the loop
+        window's limits and the adapter retry. Runs on the loop
         thread, same as every other D-Bus touch point. Must return True to
         stay armed -- GLib disarms a timeout source whose callback returns
         False/None."""

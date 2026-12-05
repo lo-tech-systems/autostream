@@ -27,6 +27,14 @@ Command-line check (from the deployed directory):
 
     python3 -I bluetooth_rate_shift.py hw:CARD=ASBT,DEV=0          # read
     python3 -I bluetooth_rate_shift.py hw:CARD=ASBT,DEV=0 100000   # write
+
+Threads: ``LoopbackPump.start()`` opens the control on the daemon's loop
+thread before the pump thread exists, and ``stop()`` closes it there only
+after that thread has ended; every read and write in between is on the
+pump thread. A ``RateShiftControl`` holds no lock and is used by one
+thread at a time. Owns the libasound control handle; no thread or timer.
+Entry points: ``RateShiftControl`` (``open``, ``read``, ``write``,
+``close``) and ``main()`` for the command-line check.
 """
 from __future__ import annotations
 

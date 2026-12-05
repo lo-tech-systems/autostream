@@ -15,6 +15,9 @@ never imports core/, and core never imports platform/). Below the
 docstring the two files are the same text, and
 tests/test_bluetooth_protocol_contract.py fails on any difference, so a
 change is made in both at once.
+
+Threads: none; constants only, read from every daemon thread. Owns the
+wire contract; no entry points.
 """
 from __future__ import annotations
 

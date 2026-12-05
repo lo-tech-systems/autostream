@@ -12,6 +12,9 @@ Threads: the daemon's GLib loop thread only. The Bluetooth state machine
 owns the audio source machine and is its only driver; the machine's one
 effect is ``set_active_source()`` on the pump, which hands the choice to
 the pump thread under the pump's lock. Nothing here touches ALSA or D-Bus.
+Owns the transport record; no thread or timer. Entry points, all called
+by the state machine: ``bind``, ``handle``, ``on_transport``,
+``on_adapter_lost``, ``active_transport`` and ``held_mac``.
 """
 from __future__ import annotations
 

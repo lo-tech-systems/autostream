@@ -11,7 +11,14 @@ queued job at a time) and the persistence of its presentation state.
 
 Threads: the daemon's GLib loop thread only. Socket commands reach it
 through ``bluetooth_loop.LoopBridge``; the tick, BlueZ's signals, the
-agent and the ops' replies arrive on the loop already.
+agent and the ops' replies arrive on the loop already. Owns no thread or
+timer; it reaches the pump only through the pump's locked control
+surface. Entry points: the socket commands (``window_start``,
+``window_stop``, ``window_poll``, ``tap``, ``forget``, ``configure``,
+``set_log_level``), ``get_status`` through the service, ``tick``, the
+``on_*`` handlers for BlueZ's signals, the attach machine and the ops'
+results, the getters and ``mark_provisional`` the agent is given, and at
+shutdown ``close_window_for_shutdown`` and ``on_pump_stopped``.
 
 Kept apart from ``bluetooth_service.py``, its only importer, so the state
 machine is importable and testable without dbus, GLib or ALSA.

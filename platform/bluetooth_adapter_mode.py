@@ -34,6 +34,12 @@ bonded source must still be able to reconnect while the appliance rests.
 The device class is not written here. It is persisted in bluetoothd's own
 configuration (Audio/Video, Loudspeaker), so a source searching for a sink
 sees the right kind of device and there is nothing to restore per window.
+
+Threads: the daemon's GLib loop thread only, called by the state machine;
+the runner queues the writes on the loop, and the shutdown writes of
+``rest_writes()`` are made there too. Owns no thread or timer. Entry
+points: ``at_attach``, ``open_window``, ``close_window``, ``rest`` and
+``rest_writes``.
 """
 from __future__ import annotations
 

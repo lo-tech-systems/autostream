@@ -39,6 +39,43 @@ size, which costs a moment of silence.
 ``python3-alsaaudio`` is imported lazily (inside ``start()``, not at module
 import time) because dev machines and the WSL test runner do not have it
 installed; ``alsaaudio_module`` is injectable so tests can supply a fake.
+
+Threads: the ``bt-pump`` thread, which ``start()`` starts, runs the wake
+loop (``_run``, ``_step``) and is the only thread that uses the ALSA
+handles, the feed machine, the servo and the rate shift control while it
+runs. The control surface (``set_active_source``, ``set_buffer_ms``,
+``is_streaming``, ``get_negotiated_rate``, ``holds_loopback``,
+``playback_locked_out``, ``current_source``, ``status``), ``start()`` and
+``stop()`` are called on the daemon's GLib loop thread. ``start()`` opens
+the loopback and the control before the pump thread exists, and ``stop()``
+closes them only after the thread has ended; a thread that does not end
+keeps them. Owns the ``bt-pump`` thread, the loopback playback and
+BlueALSA capture handles, the rate shift control, the feed machine and the
+servo.
+
+``_lock`` guards what the two threads share. Written on the loop thread:
+the wanted source and its rate (``_active_capture_device``,
+``_capture_rate``) and the configured buffer (``_buffer_ms``). Written on
+the pump thread while it runs: the playback state, its handle and what it
+is open at (``_playback_state``, ``_playback_pcm``, ``_playback_rate``,
+``_open_buffer_ms``, all by ``_playback_event``), the capture handle
+(``_capture_pcm``) and the published status (``_status_values``, whose
+values the pump never changes in place). The pump thread reads its own
+writes without the lock, and ``_publish`` reads ``_buffer_ms`` without it
+(one attribute read, for the status). Private to the pump thread while it
+runs: ``_rate``, ``_capture_device``, ``_capture_retry_at``,
+``_playback_retry_at``, ``_geometry``, ``_feed``, ``_next_sleep``,
+``_rate_shift``, ``_rate_shift_written``, ``_servo_write_failures``,
+``_servo``, ``_servo_seed``, ``_seed_device`` and the three log helpers.
+``start()`` and ``stop()`` write both groups on the loop thread, but only
+while the pump thread is not running.
+
+The servo is commanded from two places only: the feed's plan, for what
+the audio does (``plan.servo_action``, carried out by ``_apply_servo``
+through ``_SERVO_ACTIONS``); and the pump's own device events, for what
+the device does (``retarget`` on a new geometry, ``reset`` on a rate
+change, ``hold`` on a buffer change, ``set_unavailable`` when the control
+cannot be used). Add no third path.
 """
 from __future__ import annotations
 

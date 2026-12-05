@@ -4,8 +4,9 @@
 Copyright (c) 2026 Lo-tech Systems Limited. All rights reserved.
 
 The single thread-crossing point between the GLib main loop thread (the only
-thread allowed to touch dbus-python) and everything else (the control-socket
-thread, callers running in tests). ``LoopBridge`` marshals a callable onto
+thread allowed to touch dbus-python) and everything else (the control
+socket's connection threads, callers running in tests). ``LoopBridge``
+marshals a callable onto
 the loop via ``GLib.idle_add`` and either returns immediately
 (``call_soon``) or blocks the calling thread until it has run
 (``call_sync``).
@@ -20,6 +21,18 @@ bridge without a real main loop running anywhere.
 
 It also holds the two log helpers the daemon's modules share:
 ``RecoveryLog`` and ``LogThrottle``.
+
+Threads: ``call_sync`` blocks its caller until the loop thread has run the
+call or the timeout passes; in the daemon its callers are the control
+socket's connection threads. A ``_SyncCall``'s lock is shared by the
+caller and the loop thread, and only the loop thread runs the call.
+``mark_loop_thread`` runs on the loop thread; after it, ``assert_on_loop``
+raises on any other. The pump thread shares data with the loop under the
+pump's own lock and makes no calls onto the loop. ``RecoveryLog`` and
+``LogThrottle`` hold no lock: each instance is used by one thread at a
+time. Owns no thread or timer; each idle callback it adds runs once.
+Entry points: ``LoopBridge`` (``mark_loop_thread``, ``assert_on_loop``,
+``call_sync``) and the two log helpers.
 """
 from __future__ import annotations
 

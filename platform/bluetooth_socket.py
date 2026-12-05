@@ -24,6 +24,21 @@ its refusal is the error the client receives.
 Pairing is one window: ``window_start`` opens it, ``window_poll`` is both
 the pairing screen's heartbeat and its list, ``pair`` is the user's tap on
 an entry, and ``window_stop`` closes it.
+
+Threads: ``start()`` and ``stop()`` run on the daemon's GLib loop thread.
+``start()`` starts the ``bt-control`` thread, which accepts connections;
+each connection is served on its own short-lived thread
+(``socketserver.ThreadingMixIn``), which runs ``_ControlHandler.handle``
+and ``dispatch``. Those threads never call the service directly: a
+command makes at most one call, through ``_call``
+(``LoopBridge.call_sync``) onto the loop thread, and a call not finished
+in time is answered busy. ``_lock`` guards only the started and stopped
+flags. Owns the listening socket, the accept thread and the connection
+threads. ``stop()`` ends the accept thread; a connection thread still
+waiting is a daemon thread, is not joined, and answers busy. Entry
+points: ``BluetoothControlServer.start`` and ``stop``,
+``_ControlHandler.handle``, and ``dispatch``, which is pure apart from its
+calls through the bridge.
 """
 from __future__ import annotations
 
@@ -89,8 +104,8 @@ def _err(error: str) -> dict:
 
 def _call(server: "BluetoothControlServer", fn: Callable[..., Any], *args) -> Any:
     """Marshal one call into the service onto the loop thread via the
-    bridge, blocking this (socket) thread for the result. The one point
-    where the control-socket thread reaches into the state machine --
+    bridge, blocking this connection's thread for the result. The one point
+    where a connection's thread reaches into the state machine --
     every handler below goes through this rather than calling ``fn``
     directly, so a slow loop surfaces as ``LoopCallTimeout``, which
     ``dispatch`` answers with busy, instead of a direct cross-thread
@@ -300,7 +315,7 @@ class BluetoothControlServer:
         protocol's log levels (reported as "invalid_level"). Checked
         there and nowhere else.
     bridge: the ``LoopBridge`` every one of the callables above is marshaled
-        through -- this thread (the control-socket thread) never calls them
+        through -- a connection's thread never calls them
         directly, only via ``bridge.call_sync()``, so dbus-python and the
         state machine are touched exclusively from the loop thread. A call
         that does not finish within BRIDGE_CALL_TIMEOUT is answered with

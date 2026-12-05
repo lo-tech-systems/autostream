@@ -18,6 +18,12 @@ every event; nothing here touches D-Bus, BlueZ, sockets or the pump.
 
 ``_TABLE`` maps (state, event) to one small handler. A pair missing from it
 is ignored with no reply, so the table is the whole behaviour.
+
+Threads: the daemon's GLib loop thread only, called by the state machine,
+its only owner; it holds no lock. Owns the window's state, its timestamps
+and its device list; no thread or timer (each event carries the time, the
+tick's included). Entry points: ``handle`` and the queries (``is_open``,
+``is_active``, ``remaining_s``, ``snapshot``).
 """
 from __future__ import annotations
 
