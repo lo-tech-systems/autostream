@@ -97,6 +97,18 @@ std::vector<AlsaDeviceInfo> list_alsa_capture_devices()
 
 static constexpr unsigned int AUTO_CAPTURE_RATE_MAX_HZ = 48000;
 
+// True for an snd-aloop device, which names its PCMs "Loopback PCM": it has
+// no clock of its own and is driven by the kernel's timer tick.
+static bool is_timer_driven_loopback(snd_pcm_t* pcm)
+{
+    snd_pcm_info_t* info = nullptr;
+    snd_pcm_info_alloca(&info);
+    if (snd_pcm_info(pcm, info) < 0)
+        return false;
+    const char* name = snd_pcm_info_get_name(info);
+    return name != nullptr && std::strncmp(name, "Loopback PCM", 12) == 0;
+}
+
 AlsaCapture::AlsaCapture() = default;
 
 AlsaCapture::~AlsaCapture()
@@ -239,7 +251,20 @@ bool AlsaCapture::open(const std::string& hw_device, int channels)
     {
         // Request a ~1024-frame period.  This gives ~21 ms latency at 48 kHz
         // which is a good balance between CPU overhead and responsiveness.
+        // A real card interrupts at its own period boundaries, so for it the
+        // size only trades latency against wake-ups. A timer-driven loopback
+        // (snd-aloop, the Bluetooth input's cable) moves audio on the
+        // kernel's tick instead: a period that is not a whole number of ticks
+        // drifts against it, and now and then a read arrives a whole period
+        // late. Its period is 20 ms at the selected rate, a whole number of
+        // ticks at HZ 100, 250 or 1000.
         snd_pcm_uframes_t period = 1024;
+        if (is_timer_driven_loopback(_pcm))
+        {
+            period = static_cast<snd_pcm_uframes_t>(_actual_rate / 50);
+            LOG_INFO("[alsa] '%s' is a timer-driven loopback: asking for a %lu-frame (20 ms) period",
+                     hw_device.c_str(), static_cast<unsigned long>(period));
+        }
         err = snd_pcm_hw_params_set_period_size_near(_pcm, hw_params, &period, nullptr);
         if (err < 0)
         {
