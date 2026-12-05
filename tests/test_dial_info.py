@@ -17,12 +17,10 @@ _DIAL = str(REPO_ROOT / "dial")
 if _DIAL not in sys.path:
     sys.path.insert(0, _DIAL)
 
+from autostream_wifi_signal import SIGNAL_NORMAL, SIGNAL_STRONG, SIGNAL_WEAK  # noqa: E402
 from dial_info import (  # noqa: E402
     INFO_LABELS,
     SIGNAL_DISCONNECTED,
-    SIGNAL_NORMAL,
-    SIGNAL_STRONG,
-    SIGNAL_WEAK,
     _BLANK,
     _ipv4,
     configured_ssid,

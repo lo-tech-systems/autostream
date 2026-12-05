@@ -18,7 +18,7 @@ if _DIAL not in sys.path:
     sys.path.insert(0, _DIAL)
 
 import dial_network as dn  # noqa: E402
-from dial_info import SIGNAL_NORMAL, SIGNAL_STRONG, SIGNAL_WEAK  # noqa: E402
+from autostream_wifi_signal import SIGNAL_NORMAL, SIGNAL_STRONG, SIGNAL_WEAK  # noqa: E402
 
 
 class _FakeConn:

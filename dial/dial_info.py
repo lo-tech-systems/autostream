@@ -31,9 +31,6 @@ import subprocess
 
 from autostream_wifi_signal import (
     NORMAL_MIN_DBM,
-    SIGNAL_NORMAL,
-    SIGNAL_STRONG,
-    SIGNAL_WEAK,
     STRONG_MIN_DBM,
     grade_from_dbm,
     word_for_grade,
