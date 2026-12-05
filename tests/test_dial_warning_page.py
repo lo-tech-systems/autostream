@@ -199,7 +199,7 @@ class TestStatusCard:
         assert status_card(WARNING_BY_ID[wid], None).severity == "info"
 
     def test_a_status_card_carries_its_detail(self):
-        card = status_card(WARNING_BY_ID["wifi_setup_recovery"], "autostream-dial_1A2B")
+        card = status_card(WARNING_BY_ID["wifi_setup_recovery"], ("autostream-dial_1A2B", ""))
         assert card.detail == "Looking for the saved network. Restart if stuck."
         assert status_card(WARNING_BY_ID["update"], None).detail == ""
 
@@ -209,7 +209,7 @@ class TestStatusCard:
         ("wifi_setup_first_run", ()),
     ])
     def test_the_wifi_setup_cards_by_descriptor(self, wid, buttons):
-        card = status_card(WARNING_BY_ID[wid], "autostream-dial_1A2B")
+        card = status_card(WARNING_BY_ID[wid], ("autostream-dial_1A2B", ""))
         assert card.buttons == buttons
         assert card.title == "Wi-Fi setup" and card.message == "Connect to autostream-dial_1A2B"
         assert card.status_id == wid and card.percent is None
@@ -229,8 +229,11 @@ _SIZES = [
 
 
 @pytest.mark.parametrize("name,width,height,mm_per_px", _SIZES, ids=[s[0] for s in _SIZES])
-@pytest.mark.parametrize("wid", ["wifi_setup", "wifi_setup_recovery", "wifi_setup_first_run"])
-def test_the_wifi_setup_text_is_never_cut_short(wid, name, width, height, mm_per_px):
+@pytest.mark.parametrize("wid,note", [
+    ("wifi_setup", ""), ("wifi_setup", "failed"), ("wifi_setup", "busy"), ("wifi_setup_reconnecting", "reconnecting"),
+    ("wifi_setup_recovery", ""), ("wifi_setup_first_run", ""),
+])
+def test_the_wifi_setup_text_is_never_cut_short(wid, note, name, width, height, mm_per_px):
     """The title and message show whole on every panel size, and the round
     tiers (which cut a third line) show the detail whole too."""
     pytest.importorskip("PIL.Image", reason="Pillow not installed")
@@ -242,7 +245,7 @@ def test_the_wifi_setup_text_is_never_cut_short(wid, name, width, height, mm_per
     from dial_layout_metrics import metrics_for
     from dial_touch_layout import warning_layout_for
 
-    card = status_card(WARNING_BY_ID[wid], _LONGEST_SSID)
+    card = status_card(WARNING_BY_ID[wid], (_LONGEST_SSID, note))
     metrics = metrics_for(width, height, mm_per_px)
     draw = ImageDraw.Draw(Image.new("RGB", (width, height)))
     if metrics.round_buttons:
@@ -259,5 +262,5 @@ def test_the_wifi_setup_text_is_never_cut_short(wid, name, width, height, mm_per
     body = Body(BODY_CARD, title=card.title, line=card.message, detail=card.detail)
     shown = " ".join(text for text, *_ in cards._plan_warning_text(draw, layout.message, body, metrics) if text)
     assert "…" not in shown
-    assert shown.startswith("Wi-Fi setup Connect to autostream-dial_")
-    assert "FFF" in shown
+    # (A long name may be broken across lines, so compare without the spaces.)
+    assert shown.startswith("Wi-Fi setup ") and card.message.split()[-1] in shown.replace(" ", "")

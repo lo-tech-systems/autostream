@@ -47,6 +47,7 @@ from dial_display_state import (
     SETTINGS_RESTART,
     SETTINGS_UPDATE,
     SETTINGS_UPDATE_CONFIRM,
+    SETTINGS_WIFI_SETUP,
     SettingsCardState,
     list_state_for,
 )
@@ -58,6 +59,7 @@ from dial_settings_text import (
     SETTINGS_RESTART_TEXT,
     SETTINGS_TITLE,
     SETTINGS_UPDATE_TEXT,
+    SETTINGS_WIFI_SETUP_TEXT,
     UPDATE_AVAILABLE_TEXT,
     UPDATE_CARD_TITLE,
     UPDATE_CHECK_BUTTON_TEXT,
@@ -67,6 +69,12 @@ from dial_settings_text import (
     UPDATE_STARTING_TEXT,
     UPDATE_STATUS_TEXT,
     UPDATE_TO_BUTTON_TEXT,
+    WIFI_SETUP_BUSY_TEXT,
+    WIFI_SETUP_CONFIRM_TEXT,
+    WIFI_SETUP_CONFIRM_TITLE,
+    WIFI_SETUP_CONTINUE_TEXT,
+    WIFI_SETUP_FAILED_TEXT,
+    WIFI_SETUP_STARTING_TEXT,
     update_refused_line,
     update_version_line,
 )
@@ -79,7 +87,14 @@ from dial_pin_text import (
     DIAL_PIN_SAVE_FAILED_TEXT,
     DIAL_PIN_SET_DONE_TEXT,
 )
-from dial_warnings import ACTION_BACK, ACTION_CHECK, ACTION_DONE, ACTION_RESTART, ACTION_UPDATE, ACTION_UPDATE_NOW
+from dial_network import CONTROL_BUSY, CONTROL_OK
+from dial_warnings import (
+    ACTION_BACK, ACTION_CHECK, ACTION_DONE, ACTION_RESTART, ACTION_UPDATE, ACTION_UPDATE_NOW, ACTION_WIFI_SETUP,
+)
+
+# How long a Continue the watcher accepted waits for the setup screen to take
+# the card's place before the card says it did not happen.
+WIFI_SETUP_START_WINDOW_S = 60.0
 
 
 # ---- the menu ---------------------------------------------------------------
@@ -107,6 +122,10 @@ def _open_pin(display) -> None:
     display.open_dial_pin()
 
 
+def _open_wifi_setup(display) -> None:
+    display._ask_for_settings_card(SETTINGS_WIFI_SETUP)
+
+
 def _open_restart(display) -> None:
     display._ask_for_settings_card(SETTINGS_RESTART)
 
@@ -116,6 +135,7 @@ SETTINGS_ROWS = (
     SettingsRow(SETTINGS_INFO_TEXT, _open_info),
     SettingsRow(SETTINGS_UPDATE_TEXT, _open_update),
     SettingsRow(SETTINGS_PIN_TEXT, _open_pin),
+    SettingsRow(SETTINGS_WIFI_SETUP_TEXT, _open_wifi_setup),
     SettingsRow(SETTINGS_RESTART_TEXT, _open_restart),
 )
 
@@ -178,6 +198,16 @@ def update_confirm_card(state: SettingsCardState, check: UpdateCheck) -> Card:
     return _card(UPDATE_CONFIRM_TITLE, UPDATE_CONFIRM_TEXT, (_BACK, (UPDATE_CONFIRM_BUTTON_TEXT, ACTION_UPDATE_NOW)))
 
 
+def wifi_setup_card(state: SettingsCardState, check: UpdateCheck) -> Card:
+    """The Wi-Fi setup confirmation: the question (or what the request is
+    doing, or the note a refused one left, in the warning colour), the round X
+    and one wide Continue; no Continue while the request is on its way."""
+    if state.starting:
+        return _card(WIFI_SETUP_CONFIRM_TITLE, WIFI_SETUP_STARTING_TEXT, (_BACK,))
+    return _card(WIFI_SETUP_CONFIRM_TITLE, state.note or WIFI_SETUP_CONFIRM_TEXT,
+                 (_BACK, (WIFI_SETUP_CONTINUE_TEXT, ACTION_WIFI_SETUP)), severity="warning" if state.note else "")
+
+
 def restart_card(state: SettingsCardState, check: UpdateCheck) -> Card:
     """The restart's confirmation: Restart runs the warning cards' restart."""
     return _card(RESTART_CONFIRM_TITLE, "", (_BACK, (RESTART_TEXT, ACTION_RESTART)))
@@ -204,6 +234,7 @@ _CARD_STEPS = {
     SETTINGS_UPDATE: CardStep(update_card, None),
     SETTINGS_UPDATE_CONFIRM: CardStep(update_confirm_card, SETTINGS_UPDATE),
     SETTINGS_RESTART: CardStep(restart_card, None),
+    SETTINGS_WIFI_SETUP: CardStep(wifi_setup_card, None),
     SETTINGS_PIN_CHANGED: CardStep(_pin_result(DIAL_PIN_CHANGED_TEXT), None),
     SETTINGS_PIN_SET: CardStep(_pin_result(DIAL_PIN_SET_DONE_TEXT), None),
     SETTINGS_PIN_FAILED: CardStep(_pin_result(DIAL_PIN_SAVE_FAILED_TEXT, DIAL_PIN_SAVE_FAILED_DETAIL, "warning"), None),
@@ -285,7 +316,47 @@ class _SettingsMixin:
         self._ask_for_settings_card(SETTINGS_UPDATE, starting=True, in_place=True)
         threading.Thread(target=self._run_update_start, daemon=True, name="dial-update-start").start()
 
-    # ---- worker thread (one per update start) ----
+    def _settings_wifi_setup_start(self) -> None:
+        """Continue on the Wi-Fi setup card: ask the watcher for its setup
+        hotspot (the core does it on a short-lived thread, never on this one),
+        showing that it is on its way meanwhile. The setup screen takes the
+        card's place when the poller sees the hotspot."""
+        self._ask_for_settings_card(SETTINGS_WIFI_SETUP, starting=True, in_place=True)
+        if not self._core.request_wifi_setup(self._on_wifi_setup_outcome):
+            self._wifi_setup_note(WIFI_SETUP_BUSY_TEXT)
+
+    # ---- worker threads (one per update start, one per Wi-Fi setup request) ----
+
+    def _on_wifi_setup_outcome(self, outcome: str) -> None:
+        """How the request for the setup hotspot came to, from its thread with
+        no lock held. Queued: wait for the setup screen, and say it did not
+        happen if it has not come in WIFI_SETUP_START_WINDOW_S. Otherwise say
+        why now. Never raises."""
+        if outcome == CONTROL_OK:
+            timer = threading.Timer(WIFI_SETUP_START_WINDOW_S, self._wifi_setup_note, args=(WIFI_SETUP_FAILED_TEXT,))
+            timer.daemon = True
+            timer.start()
+            return
+        self._wifi_setup_note(WIFI_SETUP_BUSY_TEXT if outcome == CONTROL_BUSY else WIFI_SETUP_FAILED_TEXT)
+
+    def _wifi_setup_note(self, note: str) -> None:
+        """Leave *note* on the Wi-Fi setup card, if that card is still showing
+        a request on its way (it is not once the setup screen, or the person,
+        has moved on). Plain reads and one request write."""
+        if self._wifi_setup_card_waiting():
+            self._ask_for_settings_card(SETTINGS_WIFI_SETUP, note=note, in_place=True)
+
+    def _wifi_setup_card_waiting(self) -> bool:
+        """Whether the Wi-Fi setup card is the one up (or just asked for) and
+        showing a request on its way. Plain reads."""
+        request = self._settings_card_request
+        if request is not None:
+            return request.step == SETTINGS_WIFI_SETUP and request.starting
+        shown = self._settings_card
+        return (
+            self._screen == "settings_card" and shown is not None
+            and shown.step == SETTINGS_WIFI_SETUP and shown.starting
+        )
 
     def _run_update_start(self) -> None:
         """Start the update. Once it runs the core's Updating card takes

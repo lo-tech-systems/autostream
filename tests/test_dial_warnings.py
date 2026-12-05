@@ -272,7 +272,7 @@ class TestTheTable:
 
     def test_the_wifi_setup_statuses_sit_between_the_update_and_its_result(self):
         by_id = {d.id: d for d in WARNING_DESCRIPTORS}
-        for wid in ("wifi_setup", "wifi_setup_recovery", "wifi_setup_first_run"):
+        for wid in ("wifi_setup", "wifi_setup_reconnecting", "wifi_setup_recovery", "wifi_setup_first_run"):
             desc = by_id[wid]
             assert desc.kind == KIND_STATUS and desc.interrupting is True and desc.screen == wid
             assert by_id["update_result"].priority < desc.priority < by_id["update"].priority
@@ -288,13 +288,34 @@ class TestTheTable:
     def test_the_wifi_setup_text_names_the_hotspot(self):
         for wid in ("wifi_setup", "wifi_setup_recovery", "wifi_setup_first_run"):
             desc = WARNING_BY_ID[wid]
-            assert desc.title_text("autostream-dial_1A2B") == "Wi-Fi setup"
-            assert desc.message_text("autostream-dial_1A2B") == "Connect to autostream-dial_1A2B"
-            assert desc.severity("x") == "info"
+            reading = ("autostream-dial_1A2B", "")
+            assert desc.title_text(reading) == "Wi-Fi setup"
+            assert desc.message_text(reading) == "Connect to autostream-dial_1A2B"
+            assert desc.severity(reading) == "info"
 
-    @pytest.mark.parametrize("reading", ["", None, 5])
+    @pytest.mark.parametrize("reading", [("", ""), None, 5, ("", None), ()])
     def test_the_wifi_setup_message_without_a_usable_name_says_the_dials_hotspot(self, reading):
         assert WARNING_BY_ID["wifi_setup"].message_text(reading) == "Connect to the dial's hotspot"
+
+    def test_a_note_replaces_the_message_and_raises_the_severity(self):
+        desc = WARNING_BY_ID["wifi_setup"]
+        assert desc.message_text(("x", "failed")) == "Could not reconnect to the saved network."
+        assert desc.message_text(("x", "busy")) == "Network busy. Try again in a moment."
+        assert desc.severity(("x", "failed")) == desc.severity(("x", "busy")) == "warning"
+
+    def test_the_reconnecting_status_has_no_button_and_says_so(self):
+        desc = WARNING_BY_ID["wifi_setup_reconnecting"]
+        assert desc.buttons == () and desc.priority == 180 and desc.interrupting
+        assert desc.message_text(("x", "reconnecting")) == "Reconnecting to your Wi-Fi..."
+
+    def test_the_status_for_a_note_is_chosen_by_purpose_first(self):
+        from dial_network import SetupView
+        from dial_warning_text import wifi_setup_status_id
+        opened = SetupView("x", True, "explicit_reconfigure")
+        assert wifi_setup_status_id(opened, "reconnecting") == "wifi_setup_reconnecting"
+        assert wifi_setup_status_id(opened, "failed") == "wifi_setup"
+        assert wifi_setup_status_id(SetupView("x", True, "boot_recovery"), "reconnecting") == "wifi_setup_recovery"
+        assert wifi_setup_status_id(SetupView("x", False, "first_run"), "reconnecting") == "wifi_setup_first_run"
 
     def test_only_the_recovery_status_says_it_is_still_looking(self):
         assert "saved network" in WARNING_BY_ID["wifi_setup_recovery"].detail_text("x")

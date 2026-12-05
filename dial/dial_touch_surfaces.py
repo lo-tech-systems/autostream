@@ -73,6 +73,8 @@ SURFACE_UPDATE = "update"
 # The Wi-Fi setup status for a dial with nothing saved: no buttons, so the
 # same empty geometry.
 SURFACE_WIFI_SETUP_FIRST_RUN = "wifi_setup_first_run"
+# The same while the dial rejoins its saved network.
+SURFACE_WIFI_SETUP_RECONNECTING = "wifi_setup_reconnecting"
 
 
 class SurfaceState(NamedTuple):

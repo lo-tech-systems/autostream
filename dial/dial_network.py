@@ -19,6 +19,11 @@ SetupView: the hotspot's name, whether a network is saved and why the hotspot
 is up. request_fast_poll() asks the worker to poll every few seconds for a
 while, so a change the person has just asked for shows promptly.
 
+request_setup() and request_setup_cancel() ask the watcher to put up its
+setup hotspot, or to leave it and rejoin the saved network, the same way: one
+request at a time, on a short-lived thread, the outcome reported to a callback
+and the poller sped up for the time the change takes.
+
 request_reboot() asks the local offline-recovery CGI for a full OS reboot,
 fire-and-forget on its own short-lived thread, rate-gated so a double tap
 cannot queue two reboots. request_shutdown() asks the privileged helper for
@@ -29,6 +34,7 @@ Copyright (c) 2025-2026 Lo-tech Systems Limited. All rights reserved.
 from __future__ import annotations
 
 import http.client
+import json
 import logging
 import threading
 import time
@@ -62,6 +68,19 @@ WATCHER_TOKEN_HEADER = "X-Autostream-Wifi-Control"
 # After a request that changes the watcher's mode, the worker polls this
 # often until the window the request named has passed.
 FAST_POLL_INTERVAL_S = 2.0
+
+# The watcher's control endpoint: a queued action, run at its next pass.
+WATCHER_CONTROL_PATH = "/network_control"
+# How long the poller runs fast after a request the watcher accepted: the
+# watcher starts the change at its next pass (up to 15 s), then it takes
+# several seconds more.
+SETUP_FAST_POLL_S = 60.0
+SETUP_CANCEL_FAST_POLL_S = 90.0
+
+# What a control request came to, reported to its callback.
+CONTROL_OK = "ok"          # queued
+CONTROL_BUSY = "busy"      # the watcher is already changing the network
+CONTROL_FAILED = "failed"  # anything else
 
 # The offline recovery page's reboot action, served by the dial's own
 # nginx on port 80 and performed by the privileged helper. Same-origin
@@ -152,6 +171,9 @@ _last_reboot_monotonic: "float | None" = None
 
 _shutdown_lock = threading.Lock()
 _shutdown_pending = False
+
+_control_lock = threading.Lock()
+_control_pending = False
 
 
 def classify_device_state(state) -> str:
@@ -388,6 +410,81 @@ def request_reboot(now: "float | None" = None) -> bool:
     except Exception:
         logging.debug("dial network: request_reboot raised", exc_info=True)
         return False
+
+
+def _post_control(action: str) -> str:
+    """POST *action* to the watcher's control endpoint: CONTROL_OK when it
+    queued it, CONTROL_BUSY when another change is in hand (409), else
+    CONTROL_FAILED. Never raises."""
+    token = _read_token()
+    if not token:
+        return CONTROL_FAILED
+    body = json.dumps({"action": action}).encode("utf-8")
+    reply = _loopback(
+        "POST", WATCHER_HOST, WATCHER_PORT, WATCHER_CONTROL_PATH, timeout=NETWORK_REQUEST_TIMEOUT_S, body=body,
+        headers={
+            WATCHER_TOKEN_HEADER: token, "Content-Type": "application/json", "Content-Length": str(len(body)),
+        },
+    )
+    if reply is None:
+        return CONTROL_FAILED
+    if reply[0] == 200:
+        return CONTROL_OK
+    return CONTROL_BUSY if reply[0] == 409 else CONTROL_FAILED
+
+
+def _control_thread(action: str, fast_poll_s: float, on_outcome: Callable[[str], None]) -> None:
+    """Post the action, speed the poller up when it was queued, free the slot
+    and report the outcome with no lock held."""
+    global _control_pending
+    try:
+        outcome = _post_control(action)
+    except Exception:
+        outcome = CONTROL_FAILED
+    if outcome == CONTROL_OK:
+        request_fast_poll(fast_poll_s)
+    else:
+        logging.warning("dial network: %s request not queued (%s)", action, outcome)
+    with _control_lock:
+        _control_pending = False
+    try:
+        on_outcome(outcome)
+    except Exception:
+        logging.debug("dial network: control outcome callback raised", exc_info=True)
+
+
+def _request_control(action: str, fast_poll_s: float, on_outcome: Callable[[str], None]) -> bool:
+    global _control_pending
+    try:
+        with _control_lock:
+            if _control_pending:
+                logging.warning("dial network: %s refused - a request is already in hand", action)
+                return False
+            _control_pending = True
+        threading.Thread(
+            target=_control_thread, args=(action, fast_poll_s, on_outcome), daemon=True, name="dial-wifi-control",
+        ).start()
+        return True
+    except Exception:
+        logging.debug("dial network: control request raised", exc_info=True)
+        with _control_lock:
+            _control_pending = False
+        return False
+
+
+def request_setup(on_outcome: Callable[[str], None]) -> bool:
+    """Ask the watcher to switch to its setup hotspot. Returns False (and does
+    nothing) while an earlier request is in hand. Does no I/O on the calling
+    thread. *on_outcome* gets CONTROL_OK, CONTROL_BUSY or CONTROL_FAILED from
+    the request's own thread, with no lock held. Never raises."""
+    return _request_control("start_setup", SETUP_FAST_POLL_S, on_outcome)
+
+
+def request_setup_cancel(on_outcome: Callable[[str], None]) -> bool:
+    """Ask the watcher to leave its setup hotspot and rejoin the saved
+    network (it keeps the hotspot up if it cannot). Same shape as
+    request_setup()."""
+    return _request_control("reconnect_saved", SETUP_CANCEL_FAST_POLL_S, on_outcome)
 
 
 def _shutdown_thread(on_outcome: Callable[[bool], None]) -> None:

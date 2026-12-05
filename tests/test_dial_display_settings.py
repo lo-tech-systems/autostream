@@ -43,7 +43,10 @@ from dial_test_support import FakeBackend, make_display
 from dial_touch_layout import GEOMETRY_CARD_ROLES, GEOMETRY_LIST, TouchZone, hit_test, zone_rects_for
 from dial_touch_surfaces import SURFACE_CARD_ROLES, SURFACE_INFO, SURFACE_SETTINGS
 from dial_warning_page import card_roles
-from dial_warnings import ACTION_BACK, ACTION_CHECK, ACTION_RESTART, ACTION_UPDATE, ACTION_UPDATE_NOW
+from dial_warnings import (
+    ACTION_BACK, ACTION_CHECK, ACTION_RESTART, ACTION_UPDATE, ACTION_UPDATE_NOW, ACTION_WIFI_SETUP,
+    ACTION_WIFI_SETUP_CANCEL,
+)
 
 RICH = metrics_for(320, 240, 0.1778)
 CHECKED = UpdateCheck(UPDATE_CHECK_UP_TO_DATE, "0.8.0", "0.8.0", "stable", 100.0)
@@ -87,6 +90,11 @@ def _menu(display):
 def _tap_row(display, label, check=ActionResult(True)):
     """Tap the menu row *label*; returns the mocked check_for_update."""
     index = [row.label for row in settings.SETTINGS_ROWS].index(label)
+    per_page = display._rows_per_page()
+    while index >= display._settings.first + per_page:      # the menu scrolls past its first page
+        display.list_page(1)
+        _apply(display)
+    index -= display._settings.first
     with patch.object(display.core, "check_for_update", return_value=check) as asked:
         display.settings_row_tap(index)
     _apply(display)
@@ -116,7 +124,8 @@ def _tap(display, zone):
 
 class TestMenu:
     def test_the_rows_in_order(self):
-        assert [row.label for row in settings.SETTINGS_ROWS] == ["Info", "Software update", "Change or set PIN", "Restart"]
+        assert [row.label for row in settings.SETTINGS_ROWS] == [
+            "Info", "Software update", "Change or set PIN", "Wi-Fi setup", "Restart"]
 
     def test_the_settings_button_opens_the_menu(self):
         display = _menu(_display())
@@ -126,10 +135,11 @@ class TestMenu:
         display = _menu(_display())
         with display._lock:
             state = display._build_settings_list_state_locked(display._layout_metrics())
-        assert state.rows == (("Info", False), ("Software update", False), ("Change or set PIN", False), ("Restart", False))
+        assert state.rows == (("Info", False), ("Software update", False), ("Change or set PIN", False),
+                              ("Wi-Fi setup", False))
         assert state.title == SETTINGS_TITLE
         assert state.row_mark == ROW_MARK_CHEVRON and state.plain_background
-        assert not state.has_prev and not state.has_next
+        assert not state.has_prev and state.has_next     # five rows, four to a page
 
     def test_the_menu_paints(self):
         display = _menu(_display())
@@ -483,10 +493,153 @@ class TestRestart:
         assert display._screen == "restarting"
 
 
+class TestWifiSetupRow:
+    TITLE, CONFIRM = "Switch to Wi-Fi setup mode", "to change network?"
+
+    def _card_up(self):
+        display = _menu(_display())
+        _tap_row(display, "Wi-Fi setup")
+        assert display._screen == "settings_card" and display._settings_card.step == dds.SETTINGS_WIFI_SETUP
+        return display
+
+    def test_the_row_sits_after_the_pin_and_before_restart(self):
+        labels = [row.label for row in settings.SETTINGS_ROWS]
+        assert labels.index("Change or set PIN") + 1 == labels.index("Wi-Fi setup") == labels.index("Restart") - 1
+
+    def test_the_row_asks_first(self):
+        display = self._card_up()
+        card = _card(display)
+        assert (card.title, card.message) == (self.TITLE, self.CONFIRM)
+        assert [action for _, action in card.buttons] == [ACTION_BACK, ACTION_WIFI_SETUP]
+        assert card.buttons[1][0] == "Continue" and card.severity == ""
+        assert display.touch_surface().surface == SURFACE_CARD_ROLES["ca"]
+
+    def test_x_goes_back_to_the_menu_and_asks_for_nothing(self):
+        display = self._card_up()
+        with patch.object(display.core, "request_wifi_setup") as asked:
+            _tap(display, TouchZone.CARD_CLOSE)
+        asked.assert_not_called()
+        assert display._screen == "settings"
+
+    def test_continue_asks_the_core_and_shows_it_is_on_its_way(self):
+        display = self._card_up()
+        with patch.object(display.core, "request_wifi_setup", return_value=True) as asked:
+            _tap(display, TouchZone.CARD_ACTION)
+        asked.assert_called_once()
+        state = display._settings_card
+        assert state.step == dds.SETTINGS_WIFI_SETUP and state.starting
+        card = _card(display)
+        assert card.message == "Starting Wi-Fi setup..." and [a for _, a in card.buttons] == [ACTION_BACK]
+
+    def test_continue_never_does_network_io_on_the_touch_thread(self):
+        display = self._card_up()
+        with patch("dial_network._loopback") as loopback, patch("dial_network.threading.Thread") as thread_cls:
+            _tap(display, TouchZone.CARD_ACTION)
+        loopback.assert_not_called()
+        assert thread_cls.call_args.kwargs["name"] == "dial-wifi-control"
+
+    def test_the_request_is_the_dial_networks_own_helper(self):
+        display = self._card_up()
+        with patch.object(display.core, "_wifi_setup", return_value=True) as asked:
+            _tap(display, TouchZone.CARD_ACTION)
+        assert asked.call_args.args[0] == display._on_wifi_setup_outcome
+
+    @pytest.mark.parametrize("outcome,line", [
+        ("busy", "Network busy. Try again in a moment."),
+        ("failed", "Could not start Wi-Fi setup."),
+    ])
+    def test_a_refusal_shows_its_line_and_continue_comes_back(self, outcome, line):
+        display = self._card_up()
+        with patch.object(display.core, "request_wifi_setup", return_value=True):
+            _tap(display, TouchZone.CARD_ACTION)
+        display._on_wifi_setup_outcome(outcome)
+        _apply(display)
+        card = _card(display)
+        assert card.message == line and card.severity == "warning"
+        assert [a for _, a in card.buttons] == [ACTION_BACK, ACTION_WIFI_SETUP]
+        assert not display._settings_card.starting
+
+    def test_a_request_that_could_not_go_out_says_the_network_is_busy(self):
+        display = self._card_up()
+        with patch.object(display.core, "request_wifi_setup", return_value=False):
+            _tap(display, TouchZone.CARD_ACTION)
+        _apply(display)
+        assert _card(display).message == "Network busy. Try again in a moment."
+
+    def test_a_queued_request_waits_a_minute_then_says_it_did_not_happen(self):
+        display = self._card_up()
+        with patch.object(display.core, "request_wifi_setup", return_value=True):
+            _tap(display, TouchZone.CARD_ACTION)
+        with patch("dial_display_settings.threading.Timer") as timer_cls:
+            display._on_wifi_setup_outcome("ok")
+        assert timer_cls.call_args.args[:2] == (60.0, display._wifi_setup_note)
+        assert timer_cls.return_value.daemon is True
+        timer_cls.return_value.start.assert_called_once()
+        assert display._settings_card.starting            # nothing changes until the minute is up
+        display._wifi_setup_note(timer_cls.call_args.kwargs["args"][0])
+        _apply(display)
+        assert _card(display).message == "Could not start Wi-Fi setup."
+
+    def test_the_minute_changes_nothing_once_the_setup_screen_or_the_person_has_moved_on(self):
+        display = self._card_up()
+        with patch.object(display.core, "request_wifi_setup", return_value=True):
+            _tap(display, TouchZone.CARD_ACTION)
+        _apply(display)
+        display._screen = "wifi_setup"                  # the setup screen took the card's place
+        display._screen_request = None
+        display._wifi_setup_note("Could not start Wi-Fi setup.")
+        assert display._screen_request is None
+
+    def test_the_minute_does_not_overwrite_another_card(self):
+        display = self._card_up()
+        with patch.object(display.core, "request_wifi_setup", return_value=True):
+            _tap(display, TouchZone.CARD_ACTION)
+        _tap(display, TouchZone.CARD_CLOSE)             # X back to the menu
+        _tap_row(display, "Software update")
+        display._wifi_setup_note("Could not start Wi-Fi setup.")
+        _apply(display)
+        assert display._settings_card.step == dds.SETTINGS_UPDATE
+
+    def test_the_status_cancel_runs_the_cores_rejoin(self):
+        display = _display()
+        with patch.object(display.core, "request_wifi_setup_cancel") as cancel:
+            display._CARD_ACTIONS[ACTION_WIFI_SETUP_CANCEL](display, "wifi_setup")
+        cancel.assert_called_once_with()
+
+
+@pytest.mark.parametrize("width,height,mm", [(320, 240, 0.1778), (480, 480, 0.15), (800, 480, 0.15)])
+@pytest.mark.parametrize("state", [
+    dds.SettingsCardState(dds.SETTINGS_WIFI_SETUP, "", False, 0.0),
+    dds.SettingsCardState(dds.SETTINGS_WIFI_SETUP, "", True, 0.0),
+    dds.SettingsCardState(dds.SETTINGS_WIFI_SETUP, "Network busy. Try again in a moment.", False, 0.0),
+    dds.SettingsCardState(dds.SETTINGS_WIFI_SETUP, "Could not start Wi-Fi setup.", False, 0.0),
+], ids=["confirm", "starting", "busy", "failed"])
+def test_the_wifi_setup_card_text_fits_whole(state, width, height, mm):
+    """The title and the message on at most two lines each, and all of it inside the card's text area,
+    as the round card draws them."""
+    from PIL import Image, ImageDraw
+    import dial_display_render_round as rounds
+    metrics = metrics_for(width, height, mm)
+    card = settings.wifi_setup_card(state, CHECKED)
+    draw = ImageDraw.Draw(Image.new("RGB", (width, height)))
+    cb = bl.card_buttons(width, height, metrics, action=True)
+    inner = cb.card[2] - cb.card[0] - 2 * bl.px(metrics, rounds._ROW_INSET)
+    title_font = rounds._load_font(round(metrics.font_body * rounds._TITLE_SCALE))
+    body_font = rounds._load_font(metrics.font_body)
+    title = rounds._wrap_words(draw, card.title, title_font, inner)
+    message = rounds._wrap_words(draw, card.message, body_font, inner)
+    assert len(title) <= 2 and len(message) <= 2
+    gap = bl.px(metrics, rounds._LINE_GAP)
+    used = (len(title) * (title_font.size + gap)) + (len(message) * (body_font.size + gap))
+    top = cb.close.rect[3] + bl.px(metrics, 4)
+    assert used <= cb.foot - bl.px(metrics, 8) - top
+
+
 class TestCardActions:
     def test_every_settings_action_is_in_the_one_table(self):
         display = _display()
-        for action in (ACTION_BACK, ACTION_CHECK, ACTION_UPDATE, ACTION_UPDATE_NOW, ACTION_RESTART):
+        for action in (ACTION_BACK, ACTION_CHECK, ACTION_UPDATE, ACTION_UPDATE_NOW, ACTION_RESTART,
+                       ACTION_WIFI_SETUP, ACTION_WIFI_SETUP_CANCEL):
             assert action in display._CARD_ACTIONS
 
     def test_a_tap_with_no_card_up_runs_nothing(self):

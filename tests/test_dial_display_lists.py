@@ -1036,11 +1036,11 @@ class TestPickerSurvivesIdle:
 # ---------------------------------------------------------------------------
 
 class TestScreenPolicyTable:
-    def test_table_has_exactly_the_sixteen_screens(self):
+    def test_table_has_exactly_these_screens(self):
         assert set(SCREEN_POLICIES) == {
             "main", "selector", "picker", "info", "info_value", "repeat", "eq", "outputs", "output",
             "warnings", "restarting", "update", "update_result", "pin", "settings", "settings_card",
-            "wifi_setup", "wifi_setup_recovery", "wifi_setup_first_run",
+            "wifi_setup", "wifi_setup_reconnecting", "wifi_setup_recovery", "wifi_setup_first_run",
         }
 
     def test_restarting_row(self):
@@ -1060,7 +1060,8 @@ class TestScreenPolicyTable:
     def test_status_rows_share_the_state_attr_and_open_via_the_status_opener(self):
         statuses = [d for d in WARNING_DESCRIPTORS if d.kind == KIND_STATUS]
         assert [d.screen for d in statuses] == [
-            "update", "update_result", "wifi_setup", "wifi_setup_recovery", "wifi_setup_first_run"]
+            "update", "update_result", "wifi_setup", "wifi_setup_reconnecting", "wifi_setup_recovery",
+            "wifi_setup_first_run"]
         for desc in statuses:
             policy = SCREEN_POLICIES[desc.screen]
             assert policy.state_attr == "_warning_screen"
@@ -1074,6 +1075,7 @@ class TestScreenPolicyTable:
         assert SCREEN_POLICIES["wifi_setup"].surface == ("card1", False, False, False)
         assert SCREEN_POLICIES["wifi_setup_recovery"].surface == ("card1", False, False, False)
         assert SCREEN_POLICIES["wifi_setup_first_run"].surface == ("wifi_setup_first_run", False, False, False)
+        assert SCREEN_POLICIES["wifi_setup_reconnecting"].surface == ("wifi_setup_reconnecting", False, False, False)
 
     def test_info_value_back_to_is_info(self):
         # The compact info page's own drill-in returns to the list it

@@ -85,7 +85,10 @@ from dial_core_state import (
 )
 from dial_mdns import PROTOCOL
 from dial_network import LINK_CONNECTED, LINK_DOWN, LINK_IGNORED, LINK_UNKNOWN
+from dial_network import CONTROL_BUSY, CONTROL_OK
 from dial_network import request_reboot as _default_reboot
+from dial_network import request_setup as _default_wifi_setup
+from dial_network import request_setup_cancel as _default_wifi_setup_cancel
 from dial_network import request_shutdown as _default_shutdown
 from dial_sdhealth import wear_level
 from dial_update_watch import (
@@ -100,6 +103,7 @@ from dial_volume import (
 )
 from dial_warning_text import (
     NOWIFI_WARNING_ID, SDHEALTH_WARNING_ID, UPDATE_RESULT_WARNING_ID, UPDATE_WARNING_ID, WARNING_DESCRIPTORS,
+    SETUP_NOTE_BUSY, SETUP_NOTE_FAILED, SETUP_NOTE_RECONNECTING, WIFI_SETUP_ID, WIFI_SETUP_RECONNECTING_ID,
     WIFI_SETUP_STATUS_IDS, appliance_warning_descriptor, appliance_warning_key, wifi_setup_status_id,
 )
 from dial_warnings import KIND_STATUS, WarningManager
@@ -113,6 +117,9 @@ HOUSEKEEPING_INTERVAL_S = 1.0
 # long of the last fold's end waits for the gap, so a burst of changes costs
 # one fold per gap. The periodic fold is not paced; its interval is longer.
 FOLD_MIN_GAP_S = 0.4
+# How long after a Cancel the setup status says the dial is rejoining its saved
+# network, before it says it could not: the watcher's pass, then the join.
+SETUP_CANCEL_WINDOW_S = 90.0
 # How often the dial's own address is read again.
 ADDRESS_REFRESH_S = 60.0
 # The most effects held for a view that is not draining them (none is
@@ -171,6 +178,8 @@ class DialCore:
         update_seen_path: str = UPDATE_SEEN_PATH,
         reboot: Callable[[], bool] | None = None,
         shutdown: Callable[[Callable[[bool], None]], bool] | None = None,
+        wifi_setup: Callable[[Callable[[str], None]], bool] | None = None,
+        wifi_setup_cancel: Callable[[Callable[[str], None]], bool] | None = None,
         io: CoreIO | None = None,
     ) -> None:
         # Looked up at each call, so a test that replaces time.monotonic
@@ -193,6 +202,12 @@ class DialCore:
         self._update_started_at: float | None = None   # the core's clock at the last update start, under the lock
         self._reboot =reboot if reboot is not None else _default_reboot
         self._shutdown = shutdown if shutdown is not None else _default_shutdown
+        self._wifi_setup = wifi_setup if wifi_setup is not None else _default_wifi_setup
+        self._wifi_setup_cancel = wifi_setup_cancel if wifi_setup_cancel is not None else _default_wifi_setup_cancel
+        # What a Cancel on the setup status left on it (a SETUP_NOTE_*), and when a
+        # rejoin in hand is given up on; under the lock, read by the setup fold.
+        self._setup_note = ""
+        self._setup_note_until = 0.0
         self._io = io if io is not None else CoreIO()
         self._artwork = ArtworkFollower(
             lock=lambda: self._lock, publish=lambda fn: self._publish(fn),
@@ -865,18 +880,88 @@ class DialCore:
         No-WiFi warning is cleared (its latch stays, so it returns if the
         dial is still offline once setup ends). Appends what it did to
         *changes*. Caller holds the core's condition."""
-        want = wifi_setup_status_id(setup) if setup is not None else None
+        note = self._setup_note_now()
+        want = wifi_setup_status_id(setup, note) if setup is not None else None
+        if want not in (WIFI_SETUP_ID, WIFI_SETUP_RECONNECTING_ID):
+            # A note belongs to the setup the person opened and ends with it.
+            self._setup_note, self._setup_note_until, note = "", 0.0, ""
         for status_id in WIFI_SETUP_STATUS_IDS:
             if status_id != want and self.warnings.is_active(status_id):
                 self.warnings.clear(status_id)
                 changes.append(WarningChange(status_id, False))
         if want is None:
             return
-        began = self.warnings.set_active(want, setup.ssid)
+        began = self.warnings.set_active(want, (setup.ssid, note))
         changes.append(WarningChange(want, True, began))
         if self.warnings.is_active(NOWIFI_WARNING_ID):
             self.warnings.clear(NOWIFI_WARNING_ID)
             changes.append(WarningChange(NOWIFI_WARNING_ID, False))
+
+    def _setup_note_now(self) -> str:
+        """The setup note, a rejoin that has run out of time counted as failed.
+        Caller holds the core's condition."""
+        if self._setup_note == SETUP_NOTE_RECONNECTING and self._clock() >= self._setup_note_until:
+            self._setup_note = SETUP_NOTE_FAILED
+        return self._setup_note
+
+    def _set_setup_note(self, note: str) -> None:
+        """Put *note* on the setup status (or take it off with ""), and move
+        the status to the screen that goes with it."""
+        changes = []
+
+        def mutate(state: CoreState) -> "bool | None":
+            self._setup_note = note
+            self._setup_note_until = self._clock() + SETUP_CANCEL_WINDOW_S if note == SETUP_NOTE_RECONNECTING else 0.0
+            view = state.network
+            if view is not None and view.setup is not None:
+                self._fold_setup_locked(view.setup, changes)
+            return None if self._sync_warnings_locked(state) or changes else False
+        self._publish(mutate)
+        if changes:
+            self._queue_effects(SourceEffects(tuple(changes)))
+
+    def request_wifi_setup(self, on_outcome: Callable[[str], None]) -> bool:
+        """Ask the watcher to switch to its setup hotspot; *on_outcome* gets how
+        the request came to (see dial_network). True when a request went out."""
+        try:
+            return bool(self._wifi_setup(on_outcome))
+        except Exception:
+            logging.debug("dial core: wifi setup request raised", exc_info=True)
+            return False
+
+    def request_wifi_setup_cancel(self) -> bool:
+        """Cancel on the setup status: ask the watcher to rejoin the saved
+        network. The status says so at once and says it could not if the
+        watcher was busy, refused or has not rejoined in time. True when a
+        request went out."""
+        early: list = []    # an outcome that reached us before the note was published
+        out = {"early": early, "published": False}
+        try:
+            accepted = bool(self._wifi_setup_cancel(lambda outcome: self._on_setup_cancel_outcome(outcome, out)))
+        except Exception:
+            logging.debug("dial core: wifi setup cancel raised", exc_info=True)
+            accepted = False
+        with self._lock:
+            out["published"] = True
+        if not accepted:
+            self._set_setup_note(SETUP_NOTE_FAILED)
+        else:
+            self._set_setup_note(early[0] if early else SETUP_NOTE_RECONNECTING)
+        return accepted
+
+    def _on_setup_cancel_outcome(self, outcome: str, out: dict) -> None:
+        """Fold the network thread's report of a Cancel: queued needs nothing
+        (the rejoin is under way and the poller watches it), anything else says
+        why it did not happen. One that arrives before the request's own note
+        was published is left in out["early"] for that publish to use."""
+        if outcome == CONTROL_OK:
+            return
+        note = SETUP_NOTE_BUSY if outcome == CONTROL_BUSY else SETUP_NOTE_FAILED
+        with self._lock:
+            if not out["published"]:
+                out["early"].append(note)
+                return
+        self._set_setup_note(note)
 
     def on_sd_health_view(self, view) -> SourceEffects:
         """Fold an SD health reading: low or failing (with hysteresis) starts or

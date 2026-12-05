@@ -258,6 +258,58 @@ class TestWifiSetupStatus:
         on_network_view(display, _setup_view(ssid="autostream-dial_1A2B"))
         assert _painted(display).message == "Connect to autostream-dial_1A2B"
 
+    def test_cancel_runs_the_cores_rejoin_and_the_screen_loses_its_button(self):
+        display = _rig()
+        on_network_view(display, _setup_view())
+        _fold(display)
+        asked = []
+        display.core._wifi_setup_cancel = lambda cb: asked.append(cb) or True
+        tap_card(display, 0)
+        display._drain_effects()
+        _fold(display)
+        assert len(asked) == 1
+        assert display._screen == "wifi_setup_reconnecting"
+        view = _painted(display)
+        assert view.message == "Reconnecting to your Wi-Fi..." and view.buttons == ()
+        assert display.touch_surface().surface == "wifi_setup_reconnecting"
+
+    def test_a_refused_cancel_brings_the_button_back_with_the_reason(self):
+        display = _rig()
+        on_network_view(display, _setup_view())
+        _fold(display)
+        asked = []
+        display.core._wifi_setup_cancel = lambda cb: asked.append(cb) or True
+        tap_card(display, 0)
+        display._drain_effects()
+        _fold(display)
+        assert display._screen == "wifi_setup_reconnecting"
+        asked[0]("failed")
+        display._drain_effects()
+        _fold(display)
+        assert display._screen == "wifi_setup"
+        view = _painted(display)
+        assert view.message == "Could not reconnect to the saved network." and view.buttons == ("Cancel",)
+
+    def test_a_cancel_the_core_could_not_send_keeps_the_screen_and_says_so(self):
+        display = _rig()
+        on_network_view(display, _setup_view())
+        _fold(display)
+        display.core._wifi_setup_cancel = lambda cb: False
+        tap_card(display, 0)
+        display._drain_effects()
+        _fold(display)
+        assert display._screen == "wifi_setup"
+        assert _painted(display).message == "Could not reconnect to the saved network."
+
+    def test_restart_on_the_recovery_screen_asks_for_the_reboot(self):
+        display = _rig()
+        on_network_view(display, _setup_view("boot_recovery"))
+        _fold(display)
+        with patch.object(display.core, "request_dial_reboot") as reboot:
+            tap_card(display, 0)
+        reboot.assert_called_once_with()
+        assert display._screen_request == "restarting"
+
     def test_a_purpose_change_moves_to_the_other_screen(self):
         display = _rig()
         on_network_view(display, _setup_view("explicit_reconfigure"))

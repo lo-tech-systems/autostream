@@ -16,6 +16,7 @@ SETTINGS_TITLE = "Settings"
 SETTINGS_INFO_TEXT = "Info"
 SETTINGS_UPDATE_TEXT = "Software update"
 SETTINGS_PIN_TEXT = "Change or set PIN"
+SETTINGS_WIFI_SETUP_TEXT = "Wi-Fi setup"
 SETTINGS_RESTART_TEXT = "Restart"
 
 # The software update card: its title, the status line for each state of the
@@ -49,6 +50,20 @@ WIFI_SETUP_MESSAGE = "Connect to {ssid}"
 WIFI_SETUP_MESSAGE_NO_NAME = "Connect to the dial's hotspot"
 WIFI_SETUP_DETAIL = "Use your phone to choose a network."
 WIFI_SETUP_RECOVERY_DETAIL = "Looking for the saved network. Restart if stuck."
+
+# The Wi-Fi setup confirmation card: one question over its title and message
+# (the round card wraps each to two lines at most), and what the message says
+# while the request is on its way, when the watcher is busy and when it fails.
+WIFI_SETUP_CONFIRM_TITLE = "Switch to Wi-Fi setup mode"
+WIFI_SETUP_CONFIRM_TEXT = "to change network?"
+WIFI_SETUP_CONTINUE_TEXT = "Continue"
+WIFI_SETUP_STARTING_TEXT = "Starting Wi-Fi setup..."
+WIFI_SETUP_BUSY_TEXT = "Network busy. Try again in a moment."
+WIFI_SETUP_FAILED_TEXT = "Could not start Wi-Fi setup."
+# The setup status after Cancel: while the dial rejoins its saved network, and
+# when it could not (the hotspot stays up).
+WIFI_SETUP_RECONNECTING_TEXT = "Reconnecting to your Wi-Fi..."
+WIFI_SETUP_RECONNECT_FAILED_TEXT = "Could not reconnect to the saved network."
 
 # What a refused update start says on the card, by the core's reason.
 UPDATE_REFUSED_TEXT = {

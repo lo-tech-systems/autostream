@@ -70,7 +70,7 @@ from dial_volume import (
 )
 from dial_warnings import (
     ACTION_BACK, ACTION_CHECK, ACTION_CLOSE, ACTION_DONE, ACTION_NEXT, ACTION_RESTART, ACTION_UPDATE,
-    ACTION_UPDATE_NOW,
+    ACTION_UPDATE_NOW, ACTION_WIFI_SETUP, ACTION_WIFI_SETUP_CANCEL,
 )
 from dial_display_support import _PAGE_ORDER, _HINT_OVER_DEFAULT, _card_surface
 
@@ -624,11 +624,20 @@ class _TouchEntriesMixin:
     def _card_update_now(self, status_id: str) -> None:
         self._settings_update_start()
 
+    def _card_wifi_setup(self, status_id: str) -> None:
+        self._settings_wifi_setup_start()
+
+    def _card_wifi_setup_cancel(self, status_id: str) -> None:
+        # The core tells the watcher on its own thread and puts the rejoining
+        # note on the status; nothing here waits for it.
+        self._core.request_wifi_setup_cancel()
+
     # What each card action does (see card_button_tap).
     _CARD_ACTIONS = {
         ACTION_NEXT: _card_next, ACTION_CLOSE: _card_close, ACTION_RESTART: _card_restart,
         ACTION_BACK: _card_back, ACTION_CHECK: _card_check, ACTION_UPDATE: _card_update,
         ACTION_UPDATE_NOW: _card_update_now,
+        ACTION_WIFI_SETUP: _card_wifi_setup, ACTION_WIFI_SETUP_CANCEL: _card_wifi_setup_cancel,
         # Done leaves a card that only reports, as Back does from one.
         ACTION_DONE: _card_back,
     }

@@ -3,6 +3,7 @@ request. Every network call is faked (http.client.HTTPConnection, the token
 file, dial_info.wifi_status), so this suite runs anywhere."""
 from __future__ import annotations
 
+import json
 import sys
 import threading
 from pathlib import Path
@@ -60,12 +61,14 @@ def _reset_module_state():
     dn._latest = dn.UNKNOWN_VIEW
     dn._last_reboot_monotonic = None
     dn._shutdown_pending = False
+    dn._control_pending = False
     dn._fast_poll_until = 0.0
     dn._wake_event.clear()
     yield
     dn._latest = dn.UNKNOWN_VIEW
     dn._last_reboot_monotonic = None
     dn._shutdown_pending = False
+    dn._control_pending = False
     dn._fast_poll_until = 0.0
     dn._wake_event.clear()
 
@@ -310,6 +313,127 @@ def _run_thread_body(thread_cls) -> None:
     """Run the body of the thread `request_shutdown` started, inline."""
     _, kwargs = thread_cls.call_args
     kwargs["target"](*kwargs["args"])
+
+
+class _ControlRig:
+    """Runs request_setup / request_setup_cancel with a faked loopback and
+    waits for the outcome the request's own thread reports."""
+
+    def __init__(self, request, **conn_kwargs):
+        self.request = request
+        self.conn_kwargs = conn_kwargs
+        self.outcomes: list = []
+        self.threads: list = []
+        self.done = threading.Event()
+
+    def _on_outcome(self, outcome):
+        self.outcomes.append(outcome)
+        self.threads.append(threading.current_thread())
+        self.done.set()
+
+    def run(self, token="tok"):
+        with patch("builtins.open", mock_open(read_data=token + "\n")), \
+             patch("dial_network.http.client.HTTPConnection", _conn_factory(**self.conn_kwargs)):
+            started = self.request(self._on_outcome)
+            assert started is True
+            assert self.done.wait(3)
+        return self.outcomes[0]
+
+
+class TestRequestSetup:
+    def test_posts_start_setup_to_the_watcher_with_its_token_off_the_calling_thread(self):
+        rig = _ControlRig(dn.request_setup, status=200, body=b'{"ok": true}')
+        assert rig.run() == dn.CONTROL_OK
+        method, path, body, headers = _FakeConn.last.requests[0]
+        assert (method, path) == ("POST", "/network_control")
+        assert json.loads(body) == {"action": "start_setup"}
+        assert headers["X-Autostream-Wifi-Control"] == "tok" and headers["Content-Type"] == "application/json"
+        assert (_FakeConn.last.host, _FakeConn.last.port) == ("127.0.0.1", 9080)
+        assert rig.threads[0] is not threading.current_thread() and rig.threads[0].name == "dial-wifi-control"
+
+    def test_the_calling_thread_does_no_io(self):
+        _FakeConn.last = None
+        with patch("dial_network.threading.Thread") as thread_cls:
+            assert dn.request_setup(lambda outcome: None) is True
+        thread_cls.return_value.start.assert_called_once()
+        assert _FakeConn.last is None
+
+    def test_a_queued_request_speeds_the_poller_up_for_a_minute(self):
+        rig = _ControlRig(dn.request_setup, status=200, body=b"{}")
+        with patch("dial_network.time.monotonic", return_value=1000.0):
+            rig.run()
+        assert dn._fast_poll_until == 1060.0
+        assert dn._wake_event.is_set()
+
+    def test_the_cancel_posts_reconnect_saved_and_speeds_the_poller_up_for_ninety_seconds(self):
+        rig = _ControlRig(dn.request_setup_cancel, status=200, body=b"{}")
+        with patch("dial_network.time.monotonic", return_value=1000.0):
+            assert rig.run() == dn.CONTROL_OK
+        assert json.loads(_FakeConn.last.requests[0][2]) == {"action": "reconnect_saved"}
+        assert dn._fast_poll_until == 1090.0
+
+    @pytest.mark.parametrize("kwargs,outcome", [
+        (dict(status=409, body=b'{"ok": false, "error": "busy"}'), dn.CONTROL_BUSY),
+        (dict(status=403, body=b"{}"), dn.CONTROL_FAILED),
+        (dict(status=400, body=b"{}"), dn.CONTROL_FAILED),
+        (dict(status=500, body=b""), dn.CONTROL_FAILED),
+        (dict(raise_on_request=ConnectionRefusedError()), dn.CONTROL_FAILED),
+        (dict(raise_on_request=TimeoutError()), dn.CONTROL_FAILED),
+    ])
+    def test_a_refusal_or_failure_is_reported_and_does_not_speed_the_poller_up(self, kwargs, outcome):
+        rig = _ControlRig(dn.request_setup, **kwargs)
+        assert rig.run() == outcome
+        assert dn._fast_poll_until == 0.0
+
+    def test_no_token_is_a_failure_with_no_request(self):
+        _FakeConn.last = None
+        done = threading.Event()
+        outcomes = []
+        with patch("builtins.open", side_effect=OSError("no token")), \
+             patch("dial_network.http.client.HTTPConnection", _conn_factory(status=200)):
+            dn.request_setup(lambda o: (outcomes.append(o), done.set()))
+            assert done.wait(3)
+        assert outcomes == [dn.CONTROL_FAILED] and _FakeConn.last is None
+
+    def test_one_request_at_a_time_and_the_slot_frees_after_the_outcome(self):
+        release = threading.Event()
+        started = threading.Event()
+
+        def slow(action):
+            started.set()
+            release.wait(3)
+            return dn.CONTROL_OK
+        done = threading.Event()
+        with patch("dial_network._post_control", side_effect=slow):
+            assert dn.request_setup(lambda o: done.set()) is True
+            assert started.wait(3)
+            assert dn.request_setup_cancel(lambda o: None) is False
+            release.set()
+            assert done.wait(3)
+        assert dn._control_pending is False
+        with patch("dial_network._post_control", return_value=dn.CONTROL_OK):
+            done.clear()
+            assert dn.request_setup(lambda o: done.set()) is True
+            assert done.wait(3)
+
+    def test_a_raising_callback_is_swallowed_and_frees_the_slot(self):
+        done = threading.Event()
+
+        def boom(outcome):
+            done.set()
+            raise RuntimeError
+        with patch("dial_network._post_control", return_value=dn.CONTROL_OK):
+            assert dn.request_setup(boom) is True
+            assert done.wait(3)
+            for t in threading.enumerate():
+                if t.name == "dial-wifi-control":
+                    t.join(2)
+        assert dn._control_pending is False
+
+    def test_a_thread_that_will_not_start_frees_the_slot(self):
+        with patch("dial_network.threading.Thread", side_effect=RuntimeError):
+            assert dn.request_setup(lambda o: None) is False
+        assert dn._control_pending is False
 
 
 class TestRequestShutdown:

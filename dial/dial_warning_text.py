@@ -18,7 +18,8 @@ from dial_appliance_warnings import (
     SEVERITY_INFO, SEVERITY_WARNING, clean_text,
 )
 from dial_settings_text import (
-    WIFI_SETUP_DETAIL, WIFI_SETUP_RECOVERY_DETAIL, WIFI_SETUP_TITLE, wifi_setup_message,
+    WIFI_SETUP_BUSY_TEXT, WIFI_SETUP_DETAIL, WIFI_SETUP_RECONNECT_FAILED_TEXT, WIFI_SETUP_RECONNECTING_TEXT,
+    WIFI_SETUP_RECOVERY_DETAIL, WIFI_SETUP_TITLE, wifi_setup_message,
 )
 from dial_update_watch import STATUS_SUCCESS, UpdateView
 from dial_warnings import (
@@ -48,9 +49,18 @@ UPDATE_RESULT_WARNING_ID = "update_result"
 # The Wi-Fi setup statuses, one per way the screen can be offered (see
 # wifi_setup_status_id()).
 WIFI_SETUP_ID = "wifi_setup"
+WIFI_SETUP_RECONNECTING_ID = "wifi_setup_reconnecting"
 WIFI_SETUP_RECOVERY_ID = "wifi_setup_recovery"
 WIFI_SETUP_FIRST_RUN_ID = "wifi_setup_first_run"
-WIFI_SETUP_STATUS_IDS = (WIFI_SETUP_ID, WIFI_SETUP_RECOVERY_ID, WIFI_SETUP_FIRST_RUN_ID)
+WIFI_SETUP_STATUS_IDS = (
+    WIFI_SETUP_ID, WIFI_SETUP_RECONNECTING_ID, WIFI_SETUP_RECOVERY_ID, WIFI_SETUP_FIRST_RUN_ID,
+)
+
+# What the person's Cancel left on the setup status: the dial is rejoining its
+# saved network, the watcher was busy, or the rejoin did not happen.
+SETUP_NOTE_RECONNECTING = "reconnecting"
+SETUP_NOTE_BUSY = "busy"
+SETUP_NOTE_FAILED = "failed"
 
 # The hotspot purposes (the watcher's words) that are the dial looking for a
 # network it already has.
@@ -131,28 +141,48 @@ def _update_result_message_for(view) -> str:
     return f"{view.previous_tag} kept" if view.previous_tag else "Previous kept"
 
 
-def wifi_setup_status_id(setup) -> str:
-    """Which setup status shows for *setup* (a dial_network.SetupView): the
-    recovery one while the dial is looking for a saved network it cannot
-    reach, the first-run one when there is no saved network to go back to,
-    else the one a person opened (Cancel rejoins the saved network). Pure."""
+def wifi_setup_status_id(setup, note: str = "") -> str:
+    """Which setup status shows for *setup* (a dial_network.SetupView) and the
+    *note* a Cancel left: the recovery one while the dial is looking for a
+    saved network it cannot reach, the first-run one when there is no saved
+    network to go back to, else the one a person opened (Cancel rejoins the
+    saved network), which is the one without a button while it rejoins. Pure."""
     if setup.reason in _RECOVERY_REASONS:
         return WIFI_SETUP_RECOVERY_ID
     if setup.reason == _FIRST_RUN_REASON or not setup.configured:
         return WIFI_SETUP_FIRST_RUN_ID
-    return WIFI_SETUP_ID
+    return WIFI_SETUP_RECONNECTING_ID if note == SETUP_NOTE_RECONNECTING else WIFI_SETUP_ID
 
 
-# The setup statuses' reading is the hotspot's name.
-def _wifi_setup_message_for(ssid) -> str:
-    return wifi_setup_message(ssid if isinstance(ssid, str) else "")
+# The setup statuses' reading is (the hotspot's name, the note a Cancel left).
+def _reading_part(reading, index: int) -> str:
+    if isinstance(reading, tuple) and len(reading) > index and isinstance(reading[index], str):
+        return reading[index]
+    return ""
 
 
-def _wifi_setup_detail_for(_ssid) -> str:
+def _wifi_setup_message_for(reading) -> str:
+    note = _reading_part(reading, 1)
+    if note == SETUP_NOTE_FAILED:
+        return WIFI_SETUP_RECONNECT_FAILED_TEXT
+    if note == SETUP_NOTE_BUSY:
+        return WIFI_SETUP_BUSY_TEXT
+    return wifi_setup_message(_reading_part(reading, 0))
+
+
+def _wifi_setup_reconnecting_message_for(_reading) -> str:
+    return WIFI_SETUP_RECONNECTING_TEXT
+
+
+def _wifi_setup_severity(reading) -> str:
+    return SEVERITY_WARNING if _reading_part(reading, 1) in (SETUP_NOTE_FAILED, SETUP_NOTE_BUSY) else SEVERITY_INFO
+
+
+def _wifi_setup_detail_for(_reading) -> str:
     return WIFI_SETUP_DETAIL
 
 
-def _wifi_setup_recovery_detail_for(_ssid) -> str:
+def _wifi_setup_recovery_detail_for(_reading) -> str:
     return WIFI_SETUP_RECOVERY_DETAIL
 
 
@@ -253,9 +283,16 @@ WARNING_DESCRIPTORS: tuple[WarningDescriptor, ...] = (
     WarningDescriptor(
         id=WIFI_SETUP_ID, kind=KIND_STATUS, priority=180, screen=WIFI_SETUP_ID,
         title=WIFI_SETUP_TITLE, message_for=_wifi_setup_message_for,
-        detail_for=_wifi_setup_detail_for, severity_for=_info_severity,
+        detail_for=_wifi_setup_detail_for, severity_for=_wifi_setup_severity,
         buttons=(WarningButton(CANCEL_TEXT, ACTION_WIFI_SETUP_CANCEL),),
         interrupting=True,
+    ),
+    # The same while the dial rejoins its saved network after Cancel: nothing
+    # to tap until it has either rejoined (setup ends) or given up.
+    WarningDescriptor(
+        id=WIFI_SETUP_RECONNECTING_ID, kind=KIND_STATUS, priority=180, screen=WIFI_SETUP_RECONNECTING_ID,
+        title=WIFI_SETUP_TITLE, message_for=_wifi_setup_reconnecting_message_for,
+        severity_for=_info_severity, buttons=(), interrupting=True,
     ),
     WarningDescriptor(
         id=WIFI_SETUP_RECOVERY_ID, kind=KIND_STATUS, priority=180, screen=WIFI_SETUP_RECOVERY_ID,

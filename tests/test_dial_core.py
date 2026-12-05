@@ -744,9 +744,9 @@ class TestWifiSetupFold:
     def test_the_reading_is_the_hotspot_name_and_a_repeat_refreshes_it(self):
         core, manager, _ = _warning_core()
         core.on_network_view(_setup_net(ssid=""))
-        assert _row(core, "wifi_setup").reading == ""
+        assert _row(core, "wifi_setup").reading == ("", "")
         effects = core.on_network_view(_setup_net(ssid="autostream-dial_1A2B"))
-        assert _row(core, "wifi_setup").reading == "autostream-dial_1A2B"
+        assert _row(core, "wifi_setup").reading == ("autostream-dial_1A2B", "")
         (change,) = effects.changes
         assert change.began is False
 
@@ -772,6 +772,30 @@ class TestWifiSetupFold:
         assert _active_setup_ids(manager) == ["wifi_setup_recovery"]
         changes = {(c.warning_id, c.active) for c in effects.changes}
         assert {("wifi_setup", False), ("wifi_setup_recovery", True)} <= changes
+
+    def test_the_reconnecting_status_replaces_the_one_with_cancel(self):
+        core, manager, _ = _warning_core()
+        core.on_network_view(_setup_net())
+        core._set_setup_note("reconnecting")
+        assert _active_setup_ids(manager) == []
+        assert manager.is_active("wifi_setup_reconnecting")
+        assert core.snapshot().due_status_id == "wifi_setup_reconnecting"
+
+    def test_a_note_belongs_to_the_setup_a_person_opened(self):
+        core, manager, _ = _warning_core()
+        core.on_network_view(_setup_net("boot_recovery"))
+        core._set_setup_note("reconnecting")
+        assert manager.is_active("wifi_setup_recovery") and not manager.is_active("wifi_setup_reconnecting")
+        assert core._setup_note == "" and _row(core, "wifi_setup_recovery").reading == ("autostream-dial_1A2B", "")
+
+    def test_a_note_ends_with_setup(self):
+        core, manager, _ = _warning_core()
+        core.on_network_view(_setup_net())
+        core._set_setup_note("failed")
+        core.on_network_view(_net(LINK_CONNECTED))
+        assert core._setup_note == ""
+        core.on_network_view(_setup_net())
+        assert _row(core, "wifi_setup").reading == ("autostream-dial_1A2B", "")
 
     def test_a_failed_read_leaves_the_status_alone(self):
         core, manager, _ = _warning_core()
@@ -821,6 +845,114 @@ class TestWifiSetupFold:
         core.warning_active("update_result", _finished())
         core.on_network_view(_setup_net())
         assert core.snapshot().due_status_id == "wifi_setup"
+
+
+def _cancel_core(accept=True):
+    """A core whose Cancel request is a recorder, on a clock the test moves."""
+    clock = _Clock()
+    asked = []
+
+    def cancel(on_outcome):
+        asked.append(on_outcome)
+        return accept
+    core = DialCore("d", clock=clock, wifi_setup_cancel=cancel)
+    return core, asked, clock
+
+
+class TestWifiSetupCancel:
+    def test_cancel_asks_the_watcher_and_shows_the_dial_rejoining(self):
+        core, asked, _ = _cancel_core()
+        core.on_network_view(_setup_net())
+        assert core.request_wifi_setup_cancel() is True
+        assert len(asked) == 1
+        assert core.warnings.is_active("wifi_setup_reconnecting") and not core.warnings.is_active("wifi_setup")
+        assert core.snapshot().due_status_id == "wifi_setup_reconnecting"
+
+    def test_the_change_is_queued_for_the_view(self):
+        core, asked, _ = _cancel_core()
+        core.on_network_view(_setup_net())
+        core.take_effects()
+        core.request_wifi_setup_cancel()
+        changes = [(c.warning_id, c.active) for e in core.take_effects() for c in e.changes]
+        assert ("wifi_setup", False) in changes and ("wifi_setup_reconnecting", True) in changes
+
+    def test_a_queued_request_keeps_rejoining_until_the_window_has_passed(self):
+        core, asked, clock = _cancel_core()
+        core.on_network_view(_setup_net())
+        core.request_wifi_setup_cancel()
+        asked[0]("ok")
+        clock.t += 89.0
+        core.on_network_view(_setup_net())
+        assert core.warnings.is_active("wifi_setup_reconnecting")
+        clock.t += 2.0
+        core.on_network_view(_setup_net())
+        assert core.warnings.is_active("wifi_setup") and not core.warnings.is_active("wifi_setup_reconnecting")
+        assert _row(core, "wifi_setup").reading == ("autostream-dial_1A2B", "failed")
+
+    @pytest.mark.parametrize("outcome,note", [("busy", "busy"), ("failed", "failed")])
+    def test_a_refusal_puts_the_cancel_button_back_with_its_line(self, outcome, note):
+        core, asked, _ = _cancel_core()
+        core.on_network_view(_setup_net())
+        core.request_wifi_setup_cancel()
+        asked[0](outcome)
+        assert core.warnings.is_active("wifi_setup")
+        assert _row(core, "wifi_setup").reading == ("autostream-dial_1A2B", note)
+
+    def test_an_answer_that_comes_before_the_request_returns_is_one_change(self):
+        core = DialCore("d", wifi_setup_cancel=lambda cb: cb("busy") or True)
+        core.on_network_view(_setup_net())
+        core.take_effects()
+        assert core.request_wifi_setup_cancel() is True
+        changes = [(c.warning_id, c.active) for e in core.take_effects() for c in e.changes]
+        assert changes == [("wifi_setup", True)]
+        assert _row(core, "wifi_setup").reading == ("autostream-dial_1A2B", "busy")
+
+    def test_a_request_that_did_not_go_out_says_it_could_not(self):
+        core, asked, _ = _cancel_core(accept=False)
+        core.on_network_view(_setup_net())
+        assert core.request_wifi_setup_cancel() is False
+        assert _row(core, "wifi_setup").reading == ("autostream-dial_1A2B", "failed")
+
+    def test_a_request_that_raises_says_it_could_not(self):
+        def boom(on_outcome):
+            raise RuntimeError
+        core = DialCore("d", wifi_setup_cancel=boom)
+        core.on_network_view(_setup_net())
+        assert core.request_wifi_setup_cancel() is False
+        assert _row(core, "wifi_setup").reading == ("autostream-dial_1A2B", "failed")
+
+    def test_rejoining_ends_with_setup(self):
+        core, asked, _ = _cancel_core()
+        core.on_network_view(_setup_net())
+        core.request_wifi_setup_cancel()
+        asked[0]("ok")
+        core.on_network_view(_net(LINK_CONNECTED))
+        assert _active_setup_ids(core.warnings) == [] and not core.warnings.is_active("wifi_setup_reconnecting")
+        assert core.snapshot().due_status_id is None
+
+    def test_cancel_again_after_a_failure_rejoins_again(self):
+        core, asked, _ = _cancel_core()
+        core.on_network_view(_setup_net())
+        core.request_wifi_setup_cancel()
+        asked[0]("failed")
+        core.request_wifi_setup_cancel()
+        assert core.warnings.is_active("wifi_setup_reconnecting") and len(asked) == 2
+
+    def test_a_cancel_outside_setup_changes_nothing(self):
+        core, asked, _ = _cancel_core()
+        core.request_wifi_setup_cancel()
+        assert _active_setup_ids(core.warnings) == [] and core.snapshot().due_status_id is None
+
+    def test_setup_is_requested_through_the_injected_helper(self):
+        seen = []
+        core = DialCore("d", wifi_setup=lambda cb: seen.append(cb) or True)
+        cb = lambda outcome: None
+        assert core.request_wifi_setup(cb) is True and seen == [cb]
+
+    def test_a_setup_request_that_raises_is_refused(self):
+        def boom(cb):
+            raise RuntimeError
+        assert DialCore("d", wifi_setup=boom).request_wifi_setup(lambda o: None) is False
 
 
 class TestSdHealthSource:

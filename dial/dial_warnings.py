@@ -27,6 +27,9 @@ ACTION_RESTART = "restart"
 # Cancel on the Wi-Fi setup status: leave the setup hotspot and rejoin the
 # saved network.
 ACTION_WIFI_SETUP_CANCEL = "wifi_setup_cancel"
+# Continue on the settings menu's Wi-Fi setup card: switch the dial to its
+# setup hotspot.
+ACTION_WIFI_SETUP = "wifi_setup"
 # The settings menu's cards (the tiers with round buttons). Back steps the
 # card back (a confirmation to the card it asked from, a card to the menu)
 # and is drawn as the round X; Check asks the core for an update check;
