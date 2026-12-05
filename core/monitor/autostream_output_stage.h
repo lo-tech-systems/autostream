@@ -225,7 +225,10 @@ public:
 
     // The index of the lowest-numbered active live source (Live1 before
     // Live2 before Live3); -1 if no live source is active. Replay never
-    // clocks the stage.
+    // clocks the stage. Relies on a live source being active only while its
+    // input's process thread runs to feed it: that thread deactivates its
+    // source on the way out (InputChannel::process_thread_func), so a dead
+    // or stopped input can never hold the clock.
     int live_clock_source() const;
 
     // Frames currently sitting in a source's ring.

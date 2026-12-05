@@ -889,6 +889,7 @@ bool InputChannel::start(std::string* error_out)
     _last_above_threshold_time        = 0.0;
     _capture_start_time               = 0.0;
     _last_notify_capture_started_time = 0.0;
+    _output_active                    = false;
     logger_rate_rearm(log_key(LogKey::CaptureRingFull, _index));
 
     // Reset per-channel EQ state.  Setting _current_eq_bands to nullptr forces
@@ -1024,6 +1025,11 @@ void InputChannel::stop()
         _capture_thr.join();
     if (_process_thr.joinable())
         _process_thr.join();
+
+    // The process thread took its source out of the mixer on its way out;
+    // repeated here (idempotent) so a stopped input is never left active.
+    _mixer.deactivate(output_source());
+    _output_active = false;
 
     // Remember the nominal the estimator reached and the device it was learned
     // on.  The device is the one start() opened, not _config.alsa_device,
@@ -1523,6 +1529,23 @@ void InputChannel::process_thread_func()
             _status.detected_hz     = _rate_estimator.estimated_input_rate();
             _status.track_change_seq = _track_change_seq.load(std::memory_order_relaxed);
         }
+    }
+
+    // On the way out, whether stop() asked or the capture thread gave up:
+    // this thread is the only one that activates this input's source on the
+    // mixer, so it takes it out. A live source left active with nothing
+    // feeding it would be (or become) the output clock and hold every block
+    // for the full wait, so a healthy input would be consumed at half rate.
+    if (_output_active)
+    {
+        _mixer.deactivate(output_source());
+        _output_active = false;
+    }
+    if (_capturing.load())
+    {
+        _capturing.store(false);
+        std::lock_guard<std::mutex> lock(_status_mutex);
+        _status.is_capturing = false;
     }
 }
 
