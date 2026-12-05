@@ -614,10 +614,18 @@ public:
     // integer-only, no allocation once the internal scratch buffer has grown to
     // its steady-state size) so a downstream consumer never needs to know which
     // format was actually negotiated.
-    // Returns the number of frames read (may be less than n_frames).
-    // Returns 0 if an xrun (overrun) occurred but was successfully recovered.
-    // Returns -1 on an unrecoverable error; caller should close and reopen.
-    int read(int32_t* buf, int n_frames);
+    //
+    // Waits at most kReadWaitMs for a period to be ready, so a caller that
+    // wants to stop is never held longer than that: a device can be open
+    // and deliver nothing (an S/PDIF adapter whose source is off, a stalled
+    // device). The result says which:
+    //   Frames  *frames_out frames read (may be fewer than n_frames)
+    //   NoData  nothing yet; call again
+    //   Xrun    an overrun (or suspend) was recovered; frames were lost
+    //   Fatal   unrecoverable (the device has gone); stop and reopen
+    enum class ReadResult { Frames, NoData, Xrun, Fatal };
+    static constexpr int kReadWaitMs = 100;
+    ReadResult read(int32_t* buf, int n_frames, int* frames_out);
 
     // The period size that ALSA negotiated with the hardware.
     // Acquires _read_mutex; safe to call from any thread.
@@ -641,8 +649,9 @@ private:
     // and actual_rate().  All readers of _pcm, _period_frames, and _actual_rate
     // must hold this mutex, because close() (called from the stop/main thread)
     // writes all three fields concurrently with the capture thread reading them.
-    // close() blocks for at most one audio period (~21 ms) until any in-progress
-    // read completes; that is acceptable for a stop operation.
+    // InputChannel::stop() joins the capture thread before it closes, so in
+    // practice close() never waits; if it did, read() returns within
+    // kReadWaitMs plus one non-blocking read.
     mutable std::mutex _read_mutex;
 
     snd_pcm_t* _pcm           = nullptr;

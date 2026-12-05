@@ -126,7 +126,9 @@ bool AlsaCapture::open(const std::string& hw_device, int channels)
 
     int err;
 
-    err = snd_pcm_open(&_pcm, hw_device.c_str(), SND_PCM_STREAM_CAPTURE, 0);
+    // Non-blocking: read() waits for data with snd_pcm_wait() and a timeout
+    // instead, so a device that delivers nothing never holds a stop.
+    err = snd_pcm_open(&_pcm, hw_device.c_str(), SND_PCM_STREAM_CAPTURE, SND_PCM_NONBLOCK);
     if (err < 0)
     {
         LOG_WARN("[alsa] Cannot open device '%s': %s",
@@ -314,9 +316,9 @@ fail:
 void AlsaCapture::close()
 {
     // Hold _read_mutex so that close() cannot run concurrently with the
-    // body of read() (between the _pcm null-check and snd_pcm_readi).
-    // If a read is in progress, close() waits for it to finish (at most one
-    // hardware period, ~21 ms) before setting _pcm = nullptr.
+    // body of read() (between the _pcm null-check and snd_pcm_readi). The
+    // capture thread has normally been joined by now; if not, a read in
+    // progress finishes within kReadWaitMs.
     std::lock_guard<std::mutex> lock(_read_mutex);
     if (_pcm)
     {
@@ -328,7 +330,7 @@ void AlsaCapture::close()
     _captured_s32  = false;
 }
 
-int AlsaCapture::read(int32_t* buf, int n_frames)
+AlsaCapture::ReadResult AlsaCapture::read(int32_t* buf, int n_frames, int* frames_out)
 {
     // Hold _read_mutex for the duration of the check + snd_pcm_readi call.
     // This prevents close() from setting _pcm = nullptr between the guard
@@ -336,13 +338,35 @@ int AlsaCapture::read(int32_t* buf, int n_frames)
     // operation (only the capture thread calls read()), so the overhead
     // is negligible.
     std::lock_guard<std::mutex> lock(_read_mutex);
+    *frames_out = 0;
 
     if (!_pcm)
-        return -1;
+        return ReadResult::Fatal;
 
-    snd_pcm_sframes_t frames_read;
+    // A capture stream starts on its first read; waiting before reading would
+    // wait on a stream that never starts (after open, and after recovering
+    // from an xrun), so start a prepared one here.
+    if (snd_pcm_state(_pcm) == SND_PCM_STATE_PREPARED)
+    {
+        const int started = snd_pcm_start(_pcm);
+        if (started < 0)
+            LOG_DEBUG("[alsa] snd_pcm_start: %s", snd_strerror(started));
+    }
 
-    if (_captured_s32)
+    // Wait for a period, bounded so a silent device cannot hold the thread.
+    // A negative return is an xrun, a suspend or a lost device, for the
+    // recovery below.
+    const int ready = snd_pcm_wait(_pcm, kReadWaitMs);
+    if (ready == 0)
+        return ReadResult::NoData;
+
+    snd_pcm_sframes_t frames_read = ready;
+
+    if (ready < 0)
+    {
+        // Straight to the recovery below.
+    }
+    else if (_captured_s32)
     {
         // Hardware negotiated S32_LE: ALSA already presents samples at the
         // full 32-bit dynamic range this monitor's internal representation
@@ -380,21 +404,22 @@ int AlsaCapture::read(int32_t* buf, int n_frames)
         }
     }
 
-    if (frames_read >= 0)
-        return static_cast<int>(frames_read);
+    if (frames_read > 0)
+    {
+        *frames_out = static_cast<int>(frames_read);
+        return ReadResult::Frames;
+    }
+    if (frames_read == 0 || frames_read == -EAGAIN)
+        return ReadResult::NoData;
 
     // Handle recoverable errors (xrun, suspended).
     int err = snd_pcm_recover(_pcm, static_cast<int>(frames_read),
                                /*silent=*/1);
     if (err == 0)
-    {
-        // Recovered from xrun; the caller should retry rather than treating
-        // the zero return as silence.
-        return 0;
-    }
+        return ReadResult::Xrun;
 
     LOG_WARN("[alsa] Unrecoverable read error: %s", snd_strerror(err));
-    return -1;
+    return ReadResult::Fatal;
 }
 
 bool AlsaCapture::captured_as_s32() const
@@ -971,9 +996,9 @@ bool InputChannel::start(std::string* error_out)
         // Signal any thread that did start to exit, join it, then undo the
         // flags so the channel is left in a clean stopped state.
         _running.store(false);
-        _alsa.close();              // unblocks a blocked snd_pcm_readi()
         if (_capture_thr.joinable())
-            _capture_thr.join();
+            _capture_thr.join();    // within one bounded read
+        _alsa.close();
         // _process_thr is not joinable if its construction was what threw.
         if (_src_state)
         {
@@ -1016,15 +1041,14 @@ void InputChannel::stop()
     // timeout after _running is cleared.
     _ring_cv.notify_all();
 
-    // Close the ALSA device to unblock any snd_pcm_readi() in progress.
-    // AlsaCapture::close() holds _read_mutex, so it either runs before the
-    // next read() call or waits for the current one to finish (at most ~21 ms).
-    _alsa.close();
-
+    // Join before closing: the capture thread sees _running clear within one
+    // bounded read (AlsaCapture::kReadWaitMs plus a non-blocking read), so
+    // the close below never waits on a read in progress.
     if (_capture_thr.joinable())
         _capture_thr.join();
     if (_process_thr.joinable())
         _process_thr.join();
+    _alsa.close();
 
     // The process thread took its source out of the mixer on its way out;
     // repeated here (idempotent) so a stopped input is never left active.
@@ -1281,7 +1305,8 @@ void InputChannel::capture_thread_func()
         if (static_cast<int>(period_buf.size()) != period * 2)
             period_buf.resize(period * 2);
 
-        int frames_read = _alsa.read(period_buf.data(), period);
+        int frames_read = 0;
+        AlsaCapture::ReadResult result = _alsa.read(period_buf.data(), period, &frames_read);
 
         // Test-only (--test-hooks): debug_inject_capture_failure() arms this
         // flag from the control thread. Consuming it here (check-and-clear,
@@ -1292,10 +1317,13 @@ void InputChannel::capture_thread_func()
         if (_debug_fail_injected.exchange(false, std::memory_order_relaxed))
         {
             LOG_WARN("[input%d] [test-hooks] injected capture failure", _index);
-            frames_read = -1;
+            result = AlsaCapture::ReadResult::Fatal;
         }
 
-        if (frames_read < 0)
+        if (result == AlsaCapture::ReadResult::NoData)
+            continue;   // back to the _running check
+
+        if (result == AlsaCapture::ReadResult::Fatal)
         {
             // Unrecoverable ALSA error; stop the capture session.
             LOG_WARN("[input%d] ALSA read error; stopping capture thread", _index);
@@ -1303,7 +1331,7 @@ void InputChannel::capture_thread_func()
             break;
         }
 
-        if (frames_read == 0)
+        if (result == AlsaCapture::ReadResult::Xrun)
         {
             // Recovered from xrun; skip this period to let the hardware re-sync.
             // The number of frames the device dropped is unknown, so the rate
