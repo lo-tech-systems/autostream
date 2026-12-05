@@ -692,6 +692,29 @@ class TestSignalRouting:
         assert rec.props == [(MAC_B, {"Paired": True})]
 
 
+class TestSignalMatches:
+    def test_every_receiver_is_limited_to_bluez(self):
+        calls = []
+        client = bluez_mod.BluezClient()
+        client._bus = type("Bus", (), {
+            "add_signal_receiver": lambda self, handler, **kw: calls.append(kw)})()
+        client.subscribe(
+            on_device_found=lambda device: None,
+            on_props_changed=lambda mac, changed: None,
+            on_transport=lambda *a: None,
+            on_device_removed=lambda mac: None,
+            on_adapter_lost=lambda: None,
+        )
+        assert len(calls) == 3
+        assert all(kw["bus_name"] == "org.bluez" for kw in calls)
+        assert [(kw["dbus_interface"], kw["signal_name"]) for kw in calls] == [
+            (bluez_mod.OBJECT_MANAGER_IFACE, "InterfacesAdded"),
+            (bluez_mod.OBJECT_MANAGER_IFACE, "InterfacesRemoved"),
+            (bluez_mod.PROPERTIES_IFACE, "PropertiesChanged"),
+        ]
+        assert calls[2]["path_keyword"] == "path"
+
+
 class TestFindExistingState:
     def test_transports_are_listed_with_their_device(self):
         client = bluez_mod.BluezClient()

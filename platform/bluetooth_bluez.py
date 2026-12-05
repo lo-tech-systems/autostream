@@ -711,7 +711,9 @@ class BluezClient:
     ) -> None:
         """Register InterfacesAdded/InterfacesRemoved/PropertiesChanged
         handlers feeding the state machine. Call once: the receivers live on
-        the shared system bus connection and survive an adapter re-attach.
+        the shared system bus connection and survive an adapter re-attach. They match
+        only signals sent by ``org.bluez``, whose current owner dbus-python
+        tracks, so other services' signals never wake this process.
 
         ``on_device_found(device_dict)`` fires for newly discovered Device1
         objects (already filtered to audio-capable devices);
@@ -735,16 +737,19 @@ class BluezClient:
 
         self._bus.add_signal_receiver(
             self._handle_interfaces_added,
+            bus_name=BLUEZ_SERVICE,
             dbus_interface=OBJECT_MANAGER_IFACE,
             signal_name="InterfacesAdded",
         )
         self._bus.add_signal_receiver(
             self._handle_interfaces_removed,
+            bus_name=BLUEZ_SERVICE,
             dbus_interface=OBJECT_MANAGER_IFACE,
             signal_name="InterfacesRemoved",
         )
         self._bus.add_signal_receiver(
             self._handle_props_changed,
+            bus_name=BLUEZ_SERVICE,
             dbus_interface=PROPERTIES_IFACE,
             signal_name="PropertiesChanged",
             path_keyword="path",
