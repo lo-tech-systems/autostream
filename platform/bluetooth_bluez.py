@@ -8,6 +8,9 @@ daemon, mirroring wifi_nm.py's "one module invokes the external stack"
 convention: every method that reaches BlueZ is
 bounded by an explicit D-Bus call timeout, so there is no unbounded D-Bus
 code path.
+Calls made while the daemon serves are the asynchronous form, answered by
+reply and error handlers on the loop; the synchronous calls left are those
+of attaching an adapter and of shutdown.
 
 ``python3-dbus`` is imported lazily (inside ``BluezClient.connect()``, not at
 module import time) because dev machines and the WSL test runner do not have
@@ -227,6 +230,40 @@ def parse_device_props(path: str, props: dict) -> dict:
     }
 
 
+def stale_device_paths(objects: dict, keep_macs, *, bonded: bool) -> list:
+    """The object paths of the Device1 objects in a GetManagedObjects reply
+    that are bonded (or not, as *bonded* asks) and not in *keep_macs*: what
+    the cache purge (``bonded=False``) and the bond sweep (``bonded=True``)
+    remove."""
+    keep = {str(m).upper() for m in (keep_macs or ())}
+    paths = []
+    for path, ifaces in objects.items():
+        if DEVICE_IFACE not in ifaces:
+            continue
+        props = ifaces[DEVICE_IFACE]
+        mac = str(props.get("Address") or mac_from_path(str(path)) or "").upper()
+        if mac and mac in keep:
+            continue
+        if bool(props.get("Paired", False)) != bonded:
+            continue
+        paths.append(str(path))
+    return paths
+
+
+def _converting(convert: Callable, on_result: Callable, on_error: Callable) -> Callable:
+    """A reply handler passing ``convert(reply)`` to *on_result*, or the
+    error to *on_error* when the reply cannot be read, so a malformed reply
+    still ends the caller's work."""
+    def handler(reply) -> None:
+        try:
+            value = convert(reply)
+        except Exception as e:
+            on_error(e)
+            return
+        on_result(value)
+    return handler
+
+
 # ---------------------------------------------------------------------------
 # Adapter bus classification: when both a USB
 # adapter and the onboard radio are present, prefer the USB one. Pure/
@@ -409,20 +446,39 @@ class BluezClient:
             ADAPTER_IFACE, "Powered", True, timeout=self._call_timeout
         )
 
-    def set_adapter_property(self, name: str, value) -> None:
-        """Write one Adapter1 property, boxed as the type BlueZ expects.
-        Which properties are written, and when, is
-        ``bluetooth_adapter_mode``'s business; this only carries the write."""
-        if self._adapter_path is None:
-            raise BluezUnavailable("No BlueZ adapter attached")
+    def _boxed_adapter_value(self, name: str, value):
+        """*value* boxed as the D-Bus type BlueZ expects for Adapter1.*name*."""
         boxers = {
             "string": self._dbus.String,
             "bool": self._dbus.Boolean,
             "uint32": self._dbus.UInt32,
         }
-        boxed = boxers[_ADAPTER_PROPERTY_TYPES[name]](value)
+        return boxers[_ADAPTER_PROPERTY_TYPES[name]](value)
+
+    def set_adapter_property(self, name: str, value) -> None:
+        """Write one Adapter1 property, boxed as the type BlueZ expects.
+        Which properties are written, and when, is
+        ``bluetooth_adapter_mode``'s business; this only carries the write.
+        Synchronous: shutdown only."""
+        if self._adapter_path is None:
+            raise BluezUnavailable("No BlueZ adapter attached")
         self._props_iface(self._adapter_path).Set(
-            ADAPTER_IFACE, name, boxed, timeout=self._call_timeout
+            ADAPTER_IFACE, name, self._boxed_adapter_value(name, value), timeout=self._call_timeout
+        )
+
+    def set_adapter_property_async(
+        self, name: str, value, on_success: Callable[[], None],
+        on_error: Callable[[Exception], None],
+    ) -> None:
+        """``set_adapter_property`` answered through the handlers. Raises
+        at once when no adapter is attached."""
+        if self._adapter_path is None:
+            raise BluezUnavailable("No BlueZ adapter attached")
+        self._props_iface(self._adapter_path).Set(
+            ADAPTER_IFACE, name, self._boxed_adapter_value(name, value),
+            reply_handler=lambda: on_success(),
+            error_handler=on_error,
+            timeout=self._call_timeout,
         )
 
     def _adapter_iface(self):
@@ -443,6 +499,35 @@ class BluezClient:
         except self._dbus.exceptions.DBusException as e:
             if "Failed" not in str(e) and "NotReady" not in str(e):
                 raise
+
+    def start_discovery_async(
+        self, on_success: Callable[[], None], on_error: Callable[[Exception], None],
+    ) -> None:
+        """Async StartDiscovery(); InProgress (already discovering) is success."""
+        def _on_error(e: Exception) -> None:
+            if "InProgress" in str(e):
+                on_success()
+            else:
+                on_error(e)
+
+        self._adapter_iface().StartDiscovery(
+            reply_handler=lambda: on_success(), error_handler=_on_error, timeout=self._call_timeout,
+        )
+
+    def stop_discovery_async(
+        self, on_success: Callable[[], None], on_error: Callable[[Exception], None],
+    ) -> None:
+        """Async StopDiscovery(); Failed or NotReady (not discovering, or
+        the adapter not ready) is success, as in ``stop_discovery``."""
+        def _on_error(e: Exception) -> None:
+            if "Failed" in str(e) or "NotReady" in str(e):
+                on_success()
+            else:
+                on_error(e)
+
+        self._adapter_iface().StopDiscovery(
+            reply_handler=lambda: on_success(), error_handler=_on_error, timeout=self._call_timeout,
+        )
 
     # ---- device ops ----
 
@@ -589,6 +674,47 @@ class BluezClient:
             timeout=timeout,
         )
 
+    def stale_device_paths_async(
+        self, keep_macs: Callable[[], set], bonded: bool, on_result: Callable[[list], None],
+        on_error: Callable[[Exception], None],
+    ) -> None:
+        """Async GetManagedObjects, reduced by ``stale_device_paths``.
+        *keep_macs* is called when the reply arrives, so it names what must
+        be kept then."""
+        self._object_manager().GetManagedObjects(
+            dbus_interface=OBJECT_MANAGER_IFACE,
+            reply_handler=_converting(
+                lambda objects: stale_device_paths(objects, keep_macs(), bonded=bonded),
+                on_result, on_error),
+            error_handler=on_error,
+            timeout=self._call_timeout,
+        )
+
+    def remove_object_async(
+        self, path: str, on_success: Callable[[], None], on_error: Callable[[Exception], None],
+    ) -> None:
+        """Async RemoveDevice() by object path, for the purges. Every error,
+        DoesNotExist included, goes to *on_error*: the purges count only the
+        devices they removed."""
+        self._adapter_iface().RemoveDevice(
+            path, reply_handler=lambda: on_success(), error_handler=on_error,
+            timeout=self._call_timeout,
+        )
+
+    def find_existing_state_async(
+        self, on_result: Callable[[dict], None], on_error: Callable[[Exception], None],
+    ) -> None:
+        """Async snapshot of the device and transport objects already there
+        (see ``existing_state``), for startup and adapter (re)attach: BlueZ
+        signals only changes, so a restart mid-stream would otherwise never
+        see the connected device or its transport."""
+        self._object_manager().GetManagedObjects(
+            dbus_interface=OBJECT_MANAGER_IFACE,
+            reply_handler=_converting(self.existing_state, on_result, on_error),
+            error_handler=on_error,
+            timeout=self._call_timeout,
+        )
+
     def remove_device(self, mac: str) -> None:
         """Idempotent: a device that is already absent is the goal state."""
         try:
@@ -670,6 +796,23 @@ class BluezClient:
                     devices[str(mac).upper()] = bool(props.get("Connected", False))
             if MEDIA_TRANSPORT_IFACE in ifaces:
                 transports.append(self._transport_entry(str(path), _plain(ifaces[MEDIA_TRANSPORT_IFACE])))
+        return {"devices": devices, "transports": transports}
+
+    @staticmethod
+    def existing_state(objects: dict) -> dict:
+        """``{"devices": {MAC: connected_bool}, "transports": [{"path",
+        "mac", "rate", "codec"}]}`` from a GetManagedObjects reply."""
+        devices: dict = {}
+        transports: list = []
+        for path, ifaces in objects.items():
+            if DEVICE_IFACE in ifaces:
+                props = _plain(ifaces[DEVICE_IFACE])
+                mac = props.get("Address") or mac_from_path(str(path)) or ""
+                if mac:
+                    devices[str(mac).upper()] = bool(props.get("Connected", False))
+            if MEDIA_TRANSPORT_IFACE in ifaces:
+                transports.append(BluezClient._transport_entry(
+                    str(path), _plain(ifaces[MEDIA_TRANSPORT_IFACE])))
         return {"devices": devices, "transports": transports}
 
     @staticmethod

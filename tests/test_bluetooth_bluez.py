@@ -148,6 +148,67 @@ class _FakeDbusModuleForRemove:
     exceptions = _FakeDbusExceptionsModule
 
 
+class TestStaleDevicePaths:
+    """The pure reduction of a GetManagedObjects reply to the Device1 paths
+    the cache purge (``bonded=False``) and the bond sweep (``bonded=True``)
+    remove."""
+
+    @staticmethod
+    def _device_object(mac: str, paired: bool = False) -> dict:
+        return {bluez_mod.DEVICE_IFACE: {"Address": mac, "Paired": paired}}
+
+    def test_removes_unpaired_devices_not_in_keep_set(self):
+        objects = {
+            "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01": self._device_object(MAC_A),
+            "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_02": self._device_object(MAC_B),
+        }
+        assert bluez_mod.stale_device_paths(objects, set(), bonded=False) == [
+            "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01",
+            "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_02",
+        ]
+
+    def test_keeps_macs_in_keep_set(self):
+        objects = {
+            "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01": self._device_object(MAC_A),
+            "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_02": self._device_object(MAC_B),
+        }
+        assert bluez_mod.stale_device_paths(objects, {MAC_A}, bonded=False) == [
+            "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_02"]
+
+    def test_keeps_paired_devices_when_purging_the_cache(self):
+        objects = {
+            "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01": self._device_object(MAC_A, paired=True),
+            "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_03": self._device_object(MAC_C),
+        }
+        assert bluez_mod.stale_device_paths(objects, set(), bonded=False) == [
+            "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_03"]
+
+    def test_ignores_non_device_objects(self):
+        objects = {
+            "/org/bluez/hci0": {bluez_mod.ADAPTER_IFACE: {}},
+            "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01": self._device_object(MAC_A),
+        }
+        assert bluez_mod.stale_device_paths(objects, set(), bonded=False) == [
+            "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01"]
+
+    def test_empty_when_no_devices(self):
+        assert bluez_mod.stale_device_paths({}, set(), bonded=False) == []
+
+    def test_a_missing_keep_set_keeps_nothing(self):
+        objects = {"/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01": self._device_object(MAC_A)}
+        assert bluez_mod.stale_device_paths(objects, None, bonded=False) == [
+            "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01"]
+
+    def test_the_sweep_takes_bonds_except_the_kept_mac_and_leaves_unbonded_alone(self):
+        objects = {
+            "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01": self._device_object(MAC_A, paired=True),
+            "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_02": self._device_object(MAC_B, paired=True),
+            "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_03": self._device_object(MAC_C, paired=False),
+        }
+        assert bluez_mod.stale_device_paths(objects, {MAC_A}, bonded=True) == [
+            "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_02"]
+
+
 class TestRemoveCachedDevices:
     """bluetooth_bluez.BluezClient.remove_cached_devices(): purges every
     cached, non-paired Device1 object BlueZ already knows about (except
@@ -298,6 +359,28 @@ class _FakeAsyncAdapterIface:
     def RemoveDevice(self, path, reply_handler=None, error_handler=None, timeout=None):
         self.calls["RemoveDevice"] = {
             "path": path, "timeout": timeout,
+            "reply_handler": reply_handler, "error_handler": error_handler,
+        }
+
+    def StartDiscovery(self, reply_handler=None, error_handler=None, timeout=None):
+        self.calls["StartDiscovery"] = {
+            "timeout": timeout, "reply_handler": reply_handler, "error_handler": error_handler,
+        }
+
+    def StopDiscovery(self, reply_handler=None, error_handler=None, timeout=None):
+        self.calls["StopDiscovery"] = {
+            "timeout": timeout, "reply_handler": reply_handler, "error_handler": error_handler,
+        }
+
+
+class _FakeAsyncObjectManager:
+    def __init__(self) -> None:
+        self.calls: dict = {}
+
+    def GetManagedObjects(self, dbus_interface=None, reply_handler=None, error_handler=None,
+                          timeout=None):
+        self.calls["GetManagedObjects"] = {
+            "dbus_interface": dbus_interface, "timeout": timeout,
             "reply_handler": reply_handler, "error_handler": error_handler,
         }
 
@@ -577,6 +660,168 @@ class TestSetAdapterProperty:
             client.set_adapter_property("Pairable", False)
 
 
+class TestAsyncAdapterCalls:
+    """The asynchronous adapter, listing and removal calls made while the
+    daemon serves: each passes its handlers and the call timeout through."""
+
+    @staticmethod
+    def _client():
+        client = bluez_mod.BluezClient()
+        client._dbus = _FakeDbusBoxing
+        client._adapter_path = "/org/bluez/hci0"
+        return client
+
+    @pytest.mark.parametrize("name,value,kind", [
+        ("Alias", "test-appliance", "s"), ("Discoverable", True, "b"),
+        ("Pairable", False, "b"), ("Connectable", True, "b"),
+        ("DiscoverableTimeout", 310, "u"), ("PairableTimeout", 310, "u"),
+    ])
+    def test_set_adapter_property_async_boxes_and_passes_handlers(self, name, value, kind):
+        client = self._client()
+        props = _FakeAsyncPropsIface()
+        client._props_iface = lambda path: props
+        seen: list = []
+
+        client.set_adapter_property_async(name, value, lambda: seen.append("ok"), seen.append)
+
+        call = props.calls["Set"]
+        assert (call["iface"], call["prop"], call["value"]) == (
+            bluez_mod.ADAPTER_IFACE, name, _Boxed(kind, value))
+        assert call["timeout"] == client._call_timeout
+        call["reply_handler"]()
+        assert seen == ["ok"]
+        call["error_handler"](RuntimeError("x"))
+        assert len(seen) == 2 and isinstance(seen[1], RuntimeError)
+
+    def test_set_adapter_property_async_without_an_adapter_raises_at_once(self):
+        client = self._client()
+        client._adapter_path = None
+        with pytest.raises(bluez_mod.BluezUnavailable):
+            client.set_adapter_property_async("Pairable", False, lambda: None, lambda e: None)
+
+    def test_start_discovery_async_in_progress_is_success(self):
+        client = self._client()
+        adapter = _FakeAsyncAdapterIface()
+        client._adapter_iface = lambda: adapter
+        seen: list = []
+
+        client.start_discovery_async(lambda: seen.append("ok"), seen.append)
+
+        call = adapter.calls["StartDiscovery"]
+        assert call["timeout"] == client._call_timeout
+        call["error_handler"](_FakeDbusExceptionsModule.DBusException(
+            "org.bluez.Error.InProgress: Operation already in progress"))
+        assert seen == ["ok"]
+
+    def test_start_discovery_async_other_errors_are_errors(self):
+        client = self._client()
+        adapter = _FakeAsyncAdapterIface()
+        client._adapter_iface = lambda: adapter
+        seen: list = []
+
+        client.start_discovery_async(lambda: seen.append("ok"), seen.append)
+        adapter.calls["StartDiscovery"]["error_handler"](
+            _FakeDbusExceptionsModule.DBusException("org.bluez.Error.NotReady"))
+
+        assert len(seen) == 1 and isinstance(seen[0], Exception)
+        adapter.calls["StartDiscovery"]["reply_handler"]()
+        assert seen[1] == "ok"
+
+    @pytest.mark.parametrize("text", ["org.bluez.Error.Failed", "org.bluez.Error.NotReady"])
+    def test_stop_discovery_async_failed_or_not_ready_is_success(self, text):
+        client = self._client()
+        adapter = _FakeAsyncAdapterIface()
+        client._adapter_iface = lambda: adapter
+        seen: list = []
+
+        client.stop_discovery_async(lambda: seen.append("ok"), seen.append)
+
+        call = adapter.calls["StopDiscovery"]
+        assert call["timeout"] == client._call_timeout
+        call["error_handler"](_FakeDbusExceptionsModule.DBusException(text))
+        assert seen == ["ok"]
+
+    def test_stop_discovery_async_other_errors_are_errors(self):
+        client = self._client()
+        adapter = _FakeAsyncAdapterIface()
+        client._adapter_iface = lambda: adapter
+        seen: list = []
+
+        client.stop_discovery_async(lambda: seen.append("ok"), seen.append)
+        adapter.calls["StopDiscovery"]["error_handler"](
+            _FakeDbusExceptionsModule.DBusException("org.bluez.Error.AuthenticationRejected"))
+
+        assert len(seen) == 1 and isinstance(seen[0], Exception)
+
+    def test_stale_device_paths_async_answers_with_the_paths(self):
+        client = self._client()
+        manager = _FakeAsyncObjectManager()
+        client._object_manager = lambda: manager
+        objects = {
+            "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01": {
+                bluez_mod.DEVICE_IFACE: {"Address": MAC_A, "Paired": False}},
+            "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_02": {
+                bluez_mod.DEVICE_IFACE: {"Address": MAC_B, "Paired": False}},
+        }
+        seen: list = []
+
+        client.stale_device_paths_async(lambda: {MAC_A}, False, seen.append, lambda e: seen.append("err"))
+
+        call = manager.calls["GetManagedObjects"]
+        assert call["dbus_interface"] == bluez_mod.OBJECT_MANAGER_IFACE
+        assert call["timeout"] == client._call_timeout
+        call["reply_handler"](objects)
+        assert seen == [["/org/bluez/hci0/dev_AA_BB_CC_DD_EE_02"]]
+
+    def test_a_reply_that_cannot_be_read_is_an_error(self):
+        client = self._client()
+        manager = _FakeAsyncObjectManager()
+        client._object_manager = lambda: manager
+        results: list = []
+        errors: list = []
+
+        client.stale_device_paths_async(lambda: set(), False, results.append, errors.append)
+        manager.calls["GetManagedObjects"]["reply_handler"](None)
+
+        assert results == []
+        assert len(errors) == 1 and isinstance(errors[0], Exception)
+
+    def test_remove_object_async_passes_the_path_and_reports_does_not_exist_as_an_error(self):
+        client = self._client()
+        adapter = _FakeAsyncAdapterIface()
+        client._adapter_iface = lambda: adapter
+        seen: list = []
+
+        client.remove_object_async(
+            "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01", lambda: seen.append("ok"), seen.append)
+
+        call = adapter.calls["RemoveDevice"]
+        assert call["path"] == "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01"
+        assert call["timeout"] == client._call_timeout
+        call["reply_handler"]()
+        call["error_handler"](_FakeDbusExceptionsModule.DBusException(
+            "org.bluez.Error.DoesNotExist: Does Not Exist"))
+        assert seen[0] == "ok"
+        assert len(seen) == 2 and isinstance(seen[1], Exception)
+
+    def test_find_existing_state_async_answers_with_the_snapshot(self):
+        client = self._client()
+        manager = _FakeAsyncObjectManager()
+        client._object_manager = lambda: manager
+        objects = {
+            "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01": {
+                bluez_mod.DEVICE_IFACE: {"Address": MAC_A, "Connected": True}},
+        }
+        seen: list = []
+
+        client.find_existing_state_async(seen.append, lambda e: seen.append("err"))
+
+        call = manager.calls["GetManagedObjects"]
+        assert call["timeout"] == client._call_timeout
+        call["reply_handler"](objects)
+        assert seen == [{"devices": {MAC_A: True}, "transports": []}]
+
+
 class TestRemoveBondedDevices:
     def test_removes_bonds_except_the_kept_mac_and_leaves_unbonded_alone(self):
         objects = {
@@ -722,22 +967,15 @@ class TestSignalMatches:
         assert calls[2]["path_keyword"] == "path"
 
 
-class TestFindExistingState:
+class TestExistingState:
     def test_transports_are_listed_with_their_device(self):
-        client = bluez_mod.BluezClient()
-        client._adapter_path = "/org/bluez/hci0"
         objects = {
             "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01": {bluez_mod.DEVICE_IFACE: {"Address": MAC_A, "Connected": True}},
             TRANSPORT_PATH: {bluez_mod.MEDIA_TRANSPORT_IFACE: {
                 "Device": "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01", "Codec": 0, "Configuration": [0x11]}},
         }
 
-        class _OM:
-            def GetManagedObjects(self, dbus_interface=None, timeout=None):
-                return objects
-
-        client._object_manager = lambda: _OM()
-        snap = client.find_existing_state()
+        snap = bluez_mod.BluezClient.existing_state(objects)
         assert snap == {
             "devices": {MAC_A: True},
             "transports": [{"path": TRANSPORT_PATH, "mac": MAC_A, "rate": 48000, "codec": "SBC"}],

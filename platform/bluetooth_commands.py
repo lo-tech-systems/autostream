@@ -3,11 +3,16 @@
 
 Copyright (c) 2026 Lo-tech Systems Limited. All rights reserved.
 
-Multi-step BlueZ device operations, driven entirely on the GLib loop thread
-via ``bluetooth_bluez.BluezClient``'s async (reply_handler=/error_handler=)
-device calls. One small class per chain, with a named method per step rather
-than nested closures, so a traceback (or a debugger) names an actual method
-instead of ``<lambda>`` three deep.
+Multi-step BlueZ operations, and the queue that runs BlueZ work one job at
+a time, all on the GLib loop thread via ``bluetooth_bluez.BluezClient``'s
+async (reply_handler=/error_handler=) calls. One small class per chain,
+with a named method per step rather than nested closures, so a traceback
+(or a debugger) names an actual method instead of ``<lambda>`` three deep.
+
+``BluezWork`` runs jobs in the order submitted, each starting once the last
+has had its final reply, so calls that used to wait for each other keep
+their order without the loop waiting for any of them. A job's ``Ticket``
+ends it, and tells a late reply that it no longer matters.
 
 The adopt op takes an ``is_stale`` predicate supplied by the
 caller: polled before every step and before the final report, it lets the
@@ -20,6 +25,7 @@ and discarding the answer afterwards.
 """
 from __future__ import annotations
 
+import collections
 import logging
 from typing import TYPE_CHECKING, Callable, Optional
 
@@ -29,6 +35,267 @@ if TYPE_CHECKING:
     import bluetooth_bluez as bluez_mod
 
 logger = logging.getLogger(__name__)
+
+
+# The BlueZ work queue's states.
+WORK_IDLE = "idle"            # nothing running
+WORK_STARTING = "starting"    # a job's start is on the stack
+WORK_RUNNING = "running"      # a job waits for BlueZ
+WORK_STOPPED = "stopped"      # shut down; nothing more runs
+
+# Its events.
+WORK_SUBMIT = "submit"
+WORK_DONE = "done"
+WORK_STOP = "stop"
+
+
+class Ticket:
+    """One job's hold on the queue. ``done()`` ends the job; a second call,
+    or one after the queue stopped, does nothing. ``stale()`` is True once
+    the job has ended."""
+
+    def __init__(self, work: "BluezWork") -> None:
+        self._work = work
+
+    def done(self) -> None:
+        self._work._finished(self)
+
+    def stale(self) -> bool:
+        return self._work._current is not self
+
+    def settle(self, handler: Callable) -> Callable:
+        """*handler*, run only while the job is live, then ending the job
+        even if it raises."""
+        def run(*args) -> None:
+            try:
+                if not self.stale():
+                    handler(*args)
+            finally:
+                self.done()
+        return run
+
+
+class BluezWork:
+    """BlueZ jobs on the loop thread, one at a time, in the order submitted.
+
+    A job is ``start(ticket)``: it issues its asynchronous call(s) and calls
+    ``ticket.done()`` once its last reply or error has arrived, which may be
+    before ``start`` returns (a call that failed at once). The next job
+    starts then. Moved only by submissions and replies; no timer. A job
+    must end its ticket on every path; nothing else restarts the queue.
+
+    ``_WORK_TABLE`` maps (state, event) to a handler; a pair missing from it
+    is ignored. WORK_STARTING lets a job that ends inside its own start hand
+    back to the drain loop, so a run of jobs that fail at once never
+    recurses.
+    """
+
+    def __init__(self) -> None:
+        self.state = WORK_IDLE
+        self._pending: collections.deque = collections.deque()
+        self._current: Optional[Ticket] = None
+
+    def submit(self, start: Callable[[Ticket], None]) -> None:
+        self._handle(WORK_SUBMIT, start)
+
+    def stop(self) -> None:
+        """Drop what has not started and refuse what comes; a running job's
+        ticket goes stale."""
+        self._handle(WORK_STOP)
+
+    def pending(self) -> bool:
+        """True while a job is running or queued."""
+        return self.state in (WORK_STARTING, WORK_RUNNING) or bool(self._pending)
+
+    def _finished(self, ticket: Ticket) -> None:
+        if ticket is self._current:
+            self._handle(WORK_DONE)
+
+    def _handle(self, event: str, *args) -> None:
+        handler = _WORK_TABLE.get((self.state, event))
+        if handler is not None:
+            handler(self, *args)
+
+    # ---- handlers ----
+
+    def _queue(self, start) -> None:
+        self._pending.append(start)
+
+    def _queue_and_drain(self, start) -> None:
+        self._pending.append(start)
+        self._drain()
+
+    def _drop(self, start) -> None:
+        logger.debug("bluetooth: BlueZ work stopped; a job was dropped")
+
+    def _end_in_start(self) -> None:
+        self._current = None
+        self.state = WORK_IDLE
+
+    def _end_and_drain(self) -> None:
+        self._current = None
+        self.state = WORK_IDLE
+        self._drain()
+
+    def _shut(self) -> None:
+        self._pending.clear()
+        self._current = None
+        self.state = WORK_STOPPED
+
+    def _drain(self) -> None:
+        while self.state == WORK_IDLE and self._pending:
+            start = self._pending.popleft()
+            ticket = Ticket(self)
+            self._current = ticket
+            self.state = WORK_STARTING
+            try:
+                start(ticket)
+            except Exception:
+                logger.exception("bluetooth: a BlueZ job failed to start")
+                ticket.done()
+            if self.state == WORK_STARTING:
+                self.state = WORK_RUNNING
+
+
+_WORK_TABLE: dict = {
+    (WORK_IDLE, WORK_SUBMIT): BluezWork._queue_and_drain,
+    (WORK_STARTING, WORK_SUBMIT): BluezWork._queue,
+    (WORK_RUNNING, WORK_SUBMIT): BluezWork._queue,
+    (WORK_STOPPED, WORK_SUBMIT): BluezWork._drop,
+    (WORK_STARTING, WORK_DONE): BluezWork._end_in_start,
+    (WORK_RUNNING, WORK_DONE): BluezWork._end_and_drain,
+    (WORK_IDLE, WORK_STOP): BluezWork._shut,
+    (WORK_STARTING, WORK_STOP): BluezWork._shut,
+    (WORK_RUNNING, WORK_STOP): BluezWork._shut,
+}
+
+
+def _log_unset(label: str, failed: list) -> None:
+    if failed:
+        logger.debug("bluetooth adapter mode %s: not set: %s", label, "; ".join(failed))
+
+
+class AdapterWritesOp:
+    """Write a labelled sequence of Adapter1 properties in order, each once
+    the last has been answered, and each on its own: a failed write is
+    noted and the next is still made (the adapter may have gone mid-way).
+    The failures are logged once, at debug, when the sequence ends; then
+    ``on_done()``. A stale sequence stops where it is, silently."""
+
+    def __init__(
+        self,
+        write_async: Callable[[str, object, Callable[[], None], Callable[[Exception], None]], None],
+        label: str,
+        writes: tuple,
+        on_done: Callable[[], None],
+        is_stale: Callable[[], bool],
+    ) -> None:
+        self._write_async = write_async
+        self._label = label
+        self._pending = list(writes)
+        self._on_done = on_done
+        self._is_stale = is_stale
+        self._current: Optional[tuple] = None
+        self._failed: list = []
+
+    def start(self) -> None:
+        self._next()
+
+    def _next(self) -> None:
+        if self._is_stale():
+            return
+        if not self._pending:
+            _log_unset(self._label, self._failed)
+            self._on_done()
+            return
+        self._current = self._pending.pop(0)
+        name, value = self._current
+        try:
+            self._write_async(name, value, self._next, self._on_write_error)
+        except Exception as e:
+            self._on_write_error(e)
+
+    def _on_write_error(self, error: Exception) -> None:
+        self._failed.append(f"{self._current[0]} ({error})")
+        self._next()
+
+
+def write_adapter_now(write: Callable[[str, object], None], label: str, writes: tuple) -> None:
+    """The same sequence written synchronously, for shutdown, when the loop
+    will not run again to deliver replies. Never raises."""
+    failed = []
+    for name, value in writes:
+        try:
+            write(name, value)
+        except Exception as e:
+            failed.append(f"{name} ({e})")
+    _log_unset(label, failed)
+
+
+class PurgeDevicesOp:
+    """Remove the Device1 objects BlueZ holds that are bonded (or not, as
+    *bonded* asks) and not among *keep_macs*, one after another, then report
+    ``on_done(removed)``. A failure to list them is ``on_error(e)``; a
+    failure to remove one is logged and the next is taken. A stale op stops
+    where it is, silently. *keep_macs* is a callable, read when the listing
+    arrives, so a device accepted while the op waited is kept."""
+
+    def __init__(
+        self,
+        client: "bluez_mod.BluezClient",
+        keep_macs: Callable[[], set],
+        bonded: bool,
+        on_done: Callable[[int], None],
+        on_error: Callable[[Exception], None],
+        is_stale: Callable[[], bool],
+    ) -> None:
+        self._client = client
+        self._keep_macs = keep_macs
+        self._bonded = bonded
+        self._on_done = on_done
+        self._on_error = on_error
+        self._is_stale = is_stale
+        self._pending: list = []
+        self._current: Optional[str] = None
+        self._removed = 0
+
+    def start(self) -> None:
+        if self._is_stale():
+            return
+        try:
+            self._client.stale_device_paths_async(
+                self._keep_macs, self._bonded, self._on_listed, self._on_list_error)
+        except Exception as e:
+            self._on_list_error(e)
+
+    def _on_list_error(self, error: Exception) -> None:
+        if self._is_stale():
+            return
+        self._on_error(error)
+
+    def _on_listed(self, paths: list) -> None:
+        self._pending = list(paths)
+        self._next()
+
+    def _next(self) -> None:
+        if self._is_stale():
+            return
+        if not self._pending:
+            self._on_done(self._removed)
+            return
+        self._current = self._pending.pop(0)
+        try:
+            self._client.remove_object_async(self._current, self._on_removed, self._on_remove_error)
+        except Exception as e:
+            self._on_remove_error(e)
+
+    def _on_removed(self) -> None:
+        self._removed += 1
+        self._next()
+
+    def _on_remove_error(self, error: Exception) -> None:
+        logger.debug("remove devices: failed to remove %s: %s", self._current, error)
+        self._next()
 
 
 class AdoptDeviceOp:
