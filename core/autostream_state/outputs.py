@@ -546,7 +546,8 @@ class OutputAuthority:
         self._start_volume_cap = False
         # What the player's rows can be taken to say: whether they carry a
         # session (owntone-mini: seen in a read or said by the hello, and
-        # kept). Replaced whole, never edited
+        # kept), and whether the player announces its retry plan (its hello, or a row
+        # that carries the plan). Replaced whole, never edited
         self._model = PlayerModel()
         # With events, the earliest time a "changed" read is made (worker only)
         self._next_changed_read = 0.0
@@ -1710,6 +1711,7 @@ class OutputAuthority:
         # Otherwise a boot id the socket gave stays through the polling
         # between two sockets of one boot; the next hello compares it.
         delivers = {"device_volume", "receiver_command"} <= set(info.capabilities)
+        recovery_changed = None
         with self._lock:
             if info.boot is not None or info.capabilities:
                 # Only the event channel's hello says what the player can do.
@@ -1717,11 +1719,17 @@ class OutputAuthority:
                 if "output_state" in info.capabilities and not self._model.session_rows:
                     # The hello came before the first read: the rows will carry sessions
                     self._model = dataclasses.replace(self._model, session_rows=True)
+                recovery_cap = "recovery" in info.capabilities
+                if recovery_cap != self._model.recovery_fields:
+                    recovery_changed = recovery_cap
+                self._model = dataclasses.replace(self._model, recovery_fields=recovery_cap)
             changed = delivers != self._delivers_device_events
             self._delivers_device_events = delivers
             pending = self._publish_locked(Origin.BACKEND, None) if changed else None
         if pending is not None:
             pending.notify()
+        if recovery_changed is not None:
+            LOG.info("The player %s its retry plans", "reports" if recovery_changed else "no longer reports")
         self._dirty = True
 
     def _handle_disconnected(self, reason: str, now: float) -> None:
@@ -1908,6 +1916,8 @@ class OutputAuthority:
     def _merge_locked(self, rows: list, now: float, fx: _Effects) -> None:
         if not self._model.session_rows and any(row.session_state != "" for row in rows):
             self._model = dataclasses.replace(self._model, session_rows=True)
+        if not self._model.recovery_fields and any(row.session_retry_state != "" for row in rows):
+            self._model = dataclasses.replace(self._model, recovery_fields=True)
         if any(row.has_homepods is not None for row in rows):
             self._include_tv_supported = True
         boot_changed = self._boot_changed
@@ -2413,7 +2423,9 @@ class OutputAuthority:
                 fx.log(logging.DEBUG, "Output state %s (%s; member %s %s) for %s", ev.state, ev.reason or "none",
                        ev.member_id or ev.speaker_id, ev.member_state or "-", self._unit_name_locked(u.id))
                 handled = False
-                failure = ev.state in ("failed", "password")
+                # A start that fails while the player retries it gets no notice
+                # until the player gives up
+                failure = ev.state == "password" or (ev.state == "failed" and ev.retry_state != "waiting")
                 stale = self._outcome_stale_locked(u) if failure else True
                 if failure and not stale:
                     default = ("pin_required", "pin_required") if ev.state == "password" else ("failed", "failed")
@@ -2454,8 +2466,8 @@ class OutputAuthority:
         speaker that is not a default: its row reads failed (a speaker the
         player still retries reads connecting), whatever its selection says,
         and no start of ours is waiting for its result."""
-        return (self._model.session_rows and ev.state == "failed" and u.desired.selected
-                and self._session_active and (not u.attempt or u.outcome_applied)
+        return (self._model.session_rows and ev.state == "failed" and ev.retry_state != "waiting"
+                and u.desired.selected and self._session_active and (not u.attempt or u.outcome_applied)
                 and not self._is_default_unit_locked(u))
 
     @staticmethod

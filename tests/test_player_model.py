@@ -13,7 +13,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "core"))
 
-from autostream_state.player_model import PendingStart, PlayerModel, taking_audio
+from autostream_state.player_model import PendingStart, PlayerModel, player_retrying, taking_audio
 from output_fakes import group_row, row
 
 SELECTION = PlayerModel()
@@ -46,6 +46,23 @@ class TestAvailability:
     ])
     def test_with_session_rows_the_state_says(self, m, state, selected, want):
         assert m.availability(group_row(1, state, selected=selected), selected) == want
+
+
+class TestPlayerRetrying:
+    def test_only_a_failed_row_that_waits_is_retrying(self):
+        assert player_retrying(group_row(1, "failed", session_retry_state="waiting")) is True
+        assert player_retrying(group_row(1, "failed", session_retry_state="exhausted")) is False
+        assert player_retrying(group_row(1, "failed", session_retry_state="none")) is False
+        assert player_retrying(group_row(1, "failed")) is False
+        assert player_retrying(group_row(1, "connecting", session_retry_state="waiting")) is False
+
+    def test_a_waiting_failed_row_reads_starting_and_shows_no_result(self):
+        waiting = group_row(1, "failed", selected=True, session_retry_state="waiting")
+        spent = group_row(1, "failed", selected=True, session_retry_state="exhausted")
+        assert MINI.availability(waiting, True) == "starting"
+        assert MINI.availability(spent, True) == "failed"
+        assert not MINI.result_shown(waiting, "starting")
+        assert MINI.result_shown(spent, "failed")
 
 
 class TestRowQuestions:

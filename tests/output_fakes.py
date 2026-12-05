@@ -158,8 +158,9 @@ def state_event(uid, state, reason="none", member=None, member_state=None, **fie
     )
 
 
-def async_hello(authority, boot="b0"):
-    """The authority takes a hello that lists output_state."""
-    authority._handle_connected(ConnectInfo(
-        boot, 1, frozenset({"changed", "device_volume", "receiver_command", "start_volume", "output_state"}),
-        "unix_socket"))
+def async_hello(authority, boot="b0", recovery=False):
+    """The authority takes a hello that lists output_state, and recovery when asked."""
+    caps = {"changed", "device_volume", "receiver_command", "start_volume", "output_state"}
+    if recovery:
+        caps.add("recovery")
+    authority._handle_connected(ConnectInfo(boot, 1, frozenset(caps), "unix_socket"))

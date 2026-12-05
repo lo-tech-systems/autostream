@@ -9,6 +9,10 @@ retries a lost speaker itself. Upstream OwnTone (an install made with
 them apart: set by the first row that carries a session, or by the event
 channel's hello, and kept.
 
+recovery_fields says the player announces its retry plan (session.retry on
+rows, retry_state on events): its hello lists "recovery", or a row carried
+the object.
+
 Each question the authority asks of a row is answered here, so the authority
 asks it by name instead of testing a flag. Pure: no lock, no clock, no units.
 """
@@ -36,9 +40,17 @@ def taking_audio(row: OutputInfo) -> bool:
     return row.session_state in ("", "connected", "streaming")
 
 
+def player_retrying(row: OutputInfo) -> bool:
+    """The row has failed and the player says it will try again: read as
+    still starting. The player's own row reads connecting while a retry
+    waits; this covers a member's failed event merged into the row."""
+    return row.session_state == "failed" and row.session_retry_state == "waiting"
+
+
 @dataclass(frozen=True)
 class PlayerModel:
     session_rows: bool = False
+    recovery_fields: bool = False
     @property
     def follows_hold(self) -> bool:
         """The rows say whether a speaker is held."""
@@ -69,7 +81,7 @@ class PlayerModel:
             # Still ending its session: wanted again, it starts once that is done
             return "starting" if selected else "ok"
         if state == "failed":
-            return "failed"
+            return "starting" if player_retrying(row) else "failed"
         if state == "password":
             return "password"
         return "starting" if selected else "ok"
@@ -89,7 +101,8 @@ class PlayerModel:
     def result_shown(self, row: OutputInfo, availability: str) -> bool:
         """A start has shown how it went."""
         if self.session_rows:
-            return row.session_state in ("streaming", "connected", "failed", "password")
+            return (row.session_state in ("streaming", "connected", "password")
+                    or (row.session_state == "failed" and not player_retrying(row)))
         return row.selected or availability == "password"
 
     def pending_start(self, row: OutputInfo) -> PendingStart:

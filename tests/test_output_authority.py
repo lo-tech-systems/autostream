@@ -2591,6 +2591,25 @@ class TestCapabilityFlags:
         w.a.step(now=T0)
         assert snap().device_events is False and snap().event_source == "poll"
 
+    def test_recovery_in_the_hello_sets_the_flag_and_logs_it_once(self, w, caplog):
+        with caplog.at_level(logging.INFO, logger="autostream.outputs"):
+            async_hello(w.a, recovery=True)
+            async_hello(w.a, recovery=True)
+        assert w.a._model.recovery_fields is True
+        assert caplog.text.count("The player reports its retry plans") == 1
+
+    def test_a_hello_without_it_says_the_player_no_longer_reports_plans(self, w, caplog):
+        async_hello(w.a, recovery=True)
+        with caplog.at_level(logging.INFO, logger="autostream.outputs"):
+            async_hello(w.a)
+        assert w.a._model.recovery_fields is False
+        assert "The player no longer reports its retry plans" in caplog.text
+
+    def test_a_row_with_a_retry_plan_sets_the_flag_without_a_hello(self, w):
+        assert w.a._model.recovery_fields is False
+        merge(w, [group_row(1, "streaming", session_retry_state="none")])
+        assert w.a._model.recovery_fields is True
+
     def test_include_tv_supported_comes_from_the_first_row_with_has_homepods(self, w):
         merge(w, [row(1)])
         assert snap().include_tv_supported is False
@@ -3110,6 +3129,19 @@ def claims(monkeypatch):
 
 
 class TestOutputStateEvents:
+    def test_a_failed_start_the_player_retries_waits_for_its_give_up(self, ew):
+        ew.a.select("1", Origin.USER, volume=30).outcome.result()
+        send(ew, "1", "connecting", selected=True, at_s=0.1)
+        send(ew, "1", "failed", "unreachable", selected=True, retry_state="waiting", at_s=0.5)
+        u = snap().unit("1")
+        assert u.availability == "starting" and u.selected
+        assert snap().start_failure is None
+        send(ew, "1", "failed", "unreachable", selected=False, retry_state="exhausted", at_s=8)
+        u = snap().unit("1")
+        assert u.selected is False
+        sf = snap().start_failure
+        assert sf is not None and sf.reason == "unreachable"
+
     def test_an_event_without_a_retry_state_keeps_the_rows_plan(self):
         row = group_row(1, "failed", session_retry_state="exhausted", session_retry_due_ms=900, session_retry_attempt=2)
         merged = outputs.OutputAuthority._merged_row(row, state_event("1", "failed", "lost"))
