@@ -229,7 +229,7 @@
           var sel = document.getElementById('networkTxPower');
           if (sel) { sel.blur(); sel.disabled = true; }
           _txPowerPending = { level: level, deadline: Date.now() + TXPOWER_TIMEOUT_MS };
-          _showTxPowerModal('Applying…', false);
+          _showTxPowerModal('Applying\u2026', false);
           try {
             var r = await fetch('/api/network/txpower', {
               method: 'POST',
