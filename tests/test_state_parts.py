@@ -85,7 +85,7 @@ class TestDefaults:
 
     def test_the_rate_texts_are_the_setup_page_texts(self):
         assert state.RATE_MATCHING_NOTE_DEFAULT.startswith("Follows the sample rate of the source.")
-        assert state.SAMPLE_RATE_TEXT_NOT_RUNNING == "Sample rate: not running"
+        assert state.SAMPLE_RATE_TEXT_NOT_RUNNING == "Current Source Sample Rate: not running"
         assert state.MISSING_RATE_TEXTS == (
             state.RATE_MATCHING_NOTE_DEFAULT, state.SAMPLE_RATE_TEXT_NOT_RUNNING)
 

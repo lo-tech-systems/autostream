@@ -453,13 +453,13 @@ class TestSetupPageHtmlControls:
         note = html.index('id="audio1_rate_matching_note"')
         assert level < switch < note
 
-    def test_sample_rate_line_sits_between_the_level_and_the_switch(self, html):
+    def test_sample_rate_line_sits_below_the_rate_matching_switch(self, html):
         for n in (1, 2):
             level = html.index(f'id="audio{n}_level_val"')
-            rate = html.index(f'id="audio{n}_sample_rate"')
             switch = html.index(f'id="audio{n}_dynamic_rate_matching"')
             note = html.index(f'id="audio{n}_rate_matching_note"')
-            assert level < rate < switch < note
+            rate = html.index(f'id="audio{n}_sample_rate"')
+            assert level < switch < note < rate
 
     def test_sample_rate_line_is_styled_like_the_level_readout(self, html):
         level_div = html.split('id="audio1_level_val"', 1)[0].rsplit("<div", 1)[1]
@@ -479,7 +479,7 @@ class TestSetupPageHtmlControls:
 
     def test_default_first_render_reads_not_running(self, html):
         line = html.split('id="audio1_sample_rate"', 1)[1].split("</div>", 1)[0]
-        assert "Sample rate: not running" in line
+        assert "Current Source Sample Rate: not running" in line
 
     def test_first_render_keeps_a_non_breaking_space_as_the_character(self, tmp_path, fake_store):
         fake_store.inputs([

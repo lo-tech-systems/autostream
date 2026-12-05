@@ -105,7 +105,7 @@ def test_no_mismatch_clears_the_banner():
 def test_the_readout_follows_the_daemon_connection():
     make_monitor(1)._ingest_status(locked_status())
     core._set_monitor_runtime_info(connected=True)
-    assert inputs().rate_texts(1)[1] == "Sample rate: 48 kHz"
+    assert inputs().rate_texts(1)[1] == "Current Source Sample Rate: 48 kHz"
     core._set_monitor_runtime_info(connected=False)
     assert inputs().rate_texts(1)[1] == state.SAMPLE_RATE_TEXT_NOT_RUNNING
 
@@ -180,4 +180,4 @@ def test_the_publish_reads_connected_inside_its_lock():
         release.set()
         first.join(5)
         second.join(5)
-    assert inputs().rate_texts(1)[1] == "Sample rate: 48 kHz"
+    assert inputs().rate_texts(1)[1] == "Current Source Sample Rate: 48 kHz"
