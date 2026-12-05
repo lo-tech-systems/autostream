@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## Version 0.8.0-beta.3 - 2026-12-05
 
 Update every appliance and every dial together, as for 0.8.0-beta.2. The
 update rebuilds owntone-mini (now 1.6.2), which takes a long time on a Pi
