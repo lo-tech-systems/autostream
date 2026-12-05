@@ -66,7 +66,8 @@ Every module in `dial/` is listed, in groups.
 | `dial_display_state.py` | The display's own screen records (one per secondary screen) and the pure maps from core rows to list rows and hints. |
 | `dial_display_controls.py` | `ControlsReveal`: the controls windows and the reveal slide. |
 | `dial_display_repeat_line.py` | `RepeatLine`: the replaying counter and the replay timer line. |
-| `dial_display_compositor.py` | The compositor: the frame pipeline and frame builders, and `compose()`. |
+| `dial_display_compositor.py` | The compositor: the frame pipeline, the choice of frame builder per screen and tier, and `compose()`. |
+| `dial_display_band_frames.py` | The base and compact tiers' frame builders, and the pressed-rect lookups that match a touch to the shape it lights. Pure. |
 | `dial_display_views.py` | What the display hands the compositor: one view state per screen and the frame descriptor. PIL-free. |
 | `dial_display_render.py` | The screen renderers: bands, header, footers, bodies, pages. |
 | `dial_display_render_cards.py` | The card renderers: the warning and status card, and the centred one-line screens. |
@@ -91,8 +92,9 @@ Every module in `dial/` is listed, in groups.
 | `dial_touch.py` | `TouchStateMachine`: the touch session policy. Pure, no thread. |
 | `dial_touch_source.py` | `TouchEventSource`: the thread that reads the controller and drives the filter and the state machine. |
 | `dial_touch_filter.py` | Sample filtering and the press lifecycle. Pure. |
-| `dial_touch_layout.py` | Touch-zone geometry and the layout builders. Pure. Re-exports the next two. |
+| `dial_touch_layout.py` | The touch tables: each geometry's zone entries, built from the layouts. Pure. Re-exports the next three. |
 | `dial_touch_zones.py` | The touch zones, geometry names, the zone table entry and the split rule. Pure. |
+| `dial_touch_geometry.py` | Each screen's layout on every tier: bands, rows, controls and the rows of lists and cards. Pure arithmetic under the touch tables. |
 | `dial_touch_layout_compact.py` | The compact tier's own layouts: the 2x2 grid, the replay picker and the info drill-in. Pure. |
 | `dial_button_layout.py` | Where the rich and large tiers' buttons sit: the drawn rect and touch reach of each, the one source of their geometry. Pure. |
 | `dial_layout_metrics.py` | Physical scaling: the scale rule and `LayoutMetrics`. |

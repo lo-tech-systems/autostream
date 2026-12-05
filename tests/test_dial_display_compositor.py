@@ -67,8 +67,8 @@ from dial_display_compositor import (  # noqa: E402
     _compact_controls_frame,
     _compose_frame,
     _reset_font_cache,
-    _zone_rect,
 )
+from dial_display_band_frames import _zone_rect  # noqa: E402
 from dial_display_palette import OVERLAY_DIM_FACTOR  # noqa: E402
 from dial_layout_metrics import (  # noqa: E402
     CONTENT_BASE,
