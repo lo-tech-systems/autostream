@@ -17,7 +17,8 @@ import dataclasses
 from dataclasses import dataclass, field, fields
 
 from dial_core_state import (
-    POWER_IDLE, CoreSnapshot, DialInfo, FocusState, NowPlaying, TickContext,
+    POWER_IDLE, UPDATE_CHECK_NONE, CoreSnapshot, DialInfo, FocusState, NowPlaying, TickContext,
+    UpdateCheck,
 )
 
 NO_FOCUS = FocusState(None, None, None, None, None, None, False)
@@ -52,6 +53,7 @@ class PublishedState:
     auth_promotions: int = 0        # appliances a fold found newly authorised
     start_failure: object | None = None    # the raised StartFailureNotice, published
     focused_peer: object | None = None     # the focused appliance's PeerSnapshot as last folded
+    update_check: UpdateCheck = UPDATE_CHECK_NONE   # the latest check for a newer release of this dial
 
 
 @dataclass

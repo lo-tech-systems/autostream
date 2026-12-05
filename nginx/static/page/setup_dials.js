@@ -280,6 +280,9 @@ var pageData = (function () {
             'probe_running': 'The dial is already checking its card',
             'tool_missing': 'The SD card health tool is not installed on the dial',
             'invalid_method': 'Unknown probe method',
+            'in_progress': 'An update is already running on the dial',
+            'cooldown': 'An update was started moments ago; try again in a few minutes',
+            'scheduler_failed': 'The dial could not start the update',
           };
           return map[String(error || '')] || String(error || 'Unknown error');
         }
@@ -1087,21 +1090,39 @@ var pageData = (function () {
           }
         }
 
+        // A dial with a PIN needs it to start an update. The PIN from an
+        // unlocked settings section is used when there is one; otherwise the
+        // PIN prompt asks for it (and stands in for the confirmation).
+        var DIAL_UPDATE_PIN_MSG = 'Enter your Dial PIN to start the update. The dial will restart.';
+
         async function dialUpdateFirmware(card) {
           var uuid = dialUUID(card);
           if (!uuid) return;
+          var storedPin = _dialUnlockedPins.has(card) ? _dialUnlockedPins.get(card) : '';
+          if (card.dataset.pinSet === 'true' && !storedPin) {
+            _openDialPinModal(card, 'update', 'Update firmware', DIAL_UPDATE_PIN_MSG);
+            return;
+          }
           if (!confirm('Start firmware update? The dial will restart.')) return;
           try {
-            var r = await fetch('/api/dial/update/' + encodeURIComponent(uuid), {
-              method: 'POST', headers: {'X-CSRF-Token': window.__CSRF || ''}
-            });
-            var updResult = await _parseDialResponse(r);
-            if (updResult.ok) {
-              dialMsg(card, 'Update started', true);
-              dialWatchUpdate(card, uuid);
+            var updResult = await dialStartUpdate(card, uuid, storedPin);
+            // A dial whose PIN the card did not know about: ask for it.
+            if (!updResult.ok && updResult.error === 'wrong_pin' && !storedPin) {
+              _openDialPinModal(card, 'update', 'Update firmware', DIAL_UPDATE_PIN_MSG);
             }
-            else dialMsg(card, _dialErrorMessage(updResult.error), false);
+            else if (!updResult.ok) dialMsg(card, _dialErrorMessage(updResult.error), false);
           } catch(e) { dialMsg(card, 'Network error', false); }
+        }
+
+        // Posts the start (with the PIN when given) and, once it is accepted,
+        // watches the update. Returns the parsed reply.
+        async function dialStartUpdate(card, uuid, pin) {
+          var updResult = await _dialPost('/api/dial/update/' + encodeURIComponent(uuid), pin ? {current_pin: pin} : {});
+          if (updResult.ok) {
+            dialMsg(card, 'Update started', true);
+            dialWatchUpdate(card, uuid);
+          }
+          return updResult;
         }
 
         // -- Dial firmware update: live progress and outcome ----------------
@@ -1322,21 +1343,24 @@ var pageData = (function () {
           errEl.style.display = 'none'; errEl.textContent = '';
           var currentInputEl = document.getElementById('dialPinModalCurrentInput');
           currentInputEl.value = '';
-          // unlock: current PIN is the only field; change: current PIN not shown (stored from unlock)
-          currentInputEl.style.display = mode === 'unlock' ? '' : 'none';
+          // unlock and update: current PIN is the only field; change: current
+          // PIN not shown (stored from unlock)
+          var currentOnly = mode === 'unlock' || mode === 'update';
+          currentInputEl.style.display = currentOnly ? '' : 'none';
           var inputEl = document.getElementById('dialPinModalInput');
           inputEl.value = '';
-          inputEl.style.display = mode === 'unlock' ? 'none' : '';
+          inputEl.style.display = currentOnly ? 'none' : '';
           var confirmInputEl = document.getElementById('dialPinModalConfirmInput');
           confirmInputEl.value = '';
-          confirmInputEl.style.display = mode === 'unlock' ? 'none' : '';
+          confirmInputEl.style.display = currentOnly ? 'none' : '';
           var okBtn = document.getElementById('dialPinModalOk');
-          okBtn.textContent = mode === 'unlock' ? 'Unlock' : (card.dataset.pinSet !== 'true' ? 'Set PIN' : 'Change PIN');
+          okBtn.textContent = mode === 'unlock' ? 'Unlock' : mode === 'update' ? 'Update'
+            : (card.dataset.pinSet !== 'true' ? 'Set PIN' : 'Change PIN');
           okBtn.disabled = false;
           document.getElementById('dialPinModalCancel').disabled = false;
           modal.classList.add('show');
           setTimeout(function(){
-            (mode === 'unlock' ? currentInputEl : inputEl).focus();
+            (currentOnly ? currentInputEl : inputEl).focus();
           }, 50);
         }
 
@@ -1650,7 +1674,15 @@ var pageData = (function () {
           okBtn.disabled = true; errEl.style.display = 'none';
           try {
             var pinResult;
-            if (mode === 'unlock') {
+            if (mode === 'update') {
+              pinResult = await dialStartUpdate(card, uuid, currentPin);
+              if (pinResult.ok) {
+                _closeDialPinModal();
+              } else {
+                errEl.textContent = _dialErrorMessage(pinResult.error); errEl.style.display = '';
+                okBtn.disabled = false;
+              }
+            } else if (mode === 'unlock') {
               // Verify PIN by saving the current config values -- same payload as dialSaveConfig.
               // The dial validates the PIN against a real request; values are unchanged.
               var verifyBody = {uuid: uuid, current_pin: currentPin};

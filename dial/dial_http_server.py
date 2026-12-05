@@ -7,7 +7,7 @@ the dial (name, PIN, step size, auto-update).  It does not serve a browser-
 facing setup UI; dial configuration is done through the appliance web interface.
 
 Routes: GET /configure, POST /configure, GET /recovery_status,
-GET /update/status, GET /update/check, POST /update,
+GET /update/status, GET /update/check, POST /update/check, POST /update,
 POST /recovery/arm, POST /recovery/disarm,
 GET /screen/settings, POST /screen/settings, GET /screen/image,
 GET /sdcard-health, POST /sdcard-health.
@@ -16,15 +16,14 @@ from __future__ import annotations
 
 import copy
 import http.server
-import json
 import logging
 import re
-import subprocess
 import threading
 import time
 from pathlib import Path
 
 from dial_config import PIN_RESET_PATH, effective_scope
+from dial_core_state import UPDATE_CHECK_AVAILABLE, UPDATE_CHECK_FAILED, UPDATE_CHECK_UP_TO_DATE
 from dial_update_watch import UPDATE_RESULT_PATH, UpdateView, read_update_result
 from dial_recovery import RecoveryWindow
 from dial_screen_settings import NoOpDisplayStatusProvider, ScreenSettingsService, screen_report
@@ -46,7 +45,6 @@ from autostream_sysutils import (
     sdcard_health_state,
 )
 
-_UPDATER_CMD        = '/usr/local/libexec/autostream/autostream_dial_updater'
 _INSTALL_STATE_PATH = Path('/var/lib/autostream/install-state.env')
 _UPDATE_RESULT_PATH = Path(UPDATE_RESULT_PATH)
 
@@ -99,6 +97,30 @@ def _read_update_fields() -> dict:
     }
 
 
+# The refusals of the update routes: core reason -> (HTTP status, error).
+_UPDATE_START_REFUSALS = {
+    'in_progress':      (409, 'in_progress'),
+    'cooldown':         (409, 'cooldown'),
+    'scheduler_failed': (200, 'scheduler_failed'),
+}
+
+
+def _update_check_reply(check) -> dict:
+    """The body of the update check routes, from the core's published
+    `update_check`: the outcome when one is held, else not ready yet."""
+    if check.state in (UPDATE_CHECK_AVAILABLE, UPDATE_CHECK_UP_TO_DATE):
+        return {
+            'ok':               True,
+            'state':            check.state,
+            'installed':        check.installed,
+            'candidate':        check.candidate,
+            'update_available': check.state == UPDATE_CHECK_AVAILABLE,
+            'channel':          check.channel,
+        }
+    error = 'check_failed' if check.state == UPDATE_CHECK_FAILED else 'checking'
+    return {'ok': False, 'state': check.state, 'error': error}
+
+
 # ---- Self-announcement ------------------------------------------------------
 
 def _announce_self(cfg) -> None:
@@ -112,8 +134,12 @@ class DialHTTPServer:
     # Callables run with the new config after every update_cfg swap; replaced,
     # never mutated, so a server built without __init__ still has the default.
     _cfg_listeners: tuple = ()
+    # The dial core, which checks for and starts the dial's own update; None
+    # on a server built without one, whose update routes then refuse.
+    _update_service = None
 
-    def __init__(self, cfg, display_status_provider=None) -> None:
+    def __init__(self, cfg, display_status_provider=None, update_service=None) -> None:
+        self._update_service  = update_service
         self._cfg             = cfg
         self._cfg_lock        = threading.Lock()
         self._recovery_window = RecoveryWindow(self._on_announce)
@@ -182,6 +208,11 @@ class DialHTTPServer:
         mutated, so the snapshot is stable for as long as the caller holds it."""
         with self._cfg_lock:
             return self._cfg
+
+    @property
+    def update_service(self):
+        """The dial core behind the update routes, or None."""
+        return self._update_service
 
     @property
     def can_confirm_presence(self) -> bool:
@@ -397,12 +428,14 @@ class DialHTTPServer:
                     return None
                 return self.rfile.read(length)
 
-            def _read_json_object(self) -> dict | None:
+            def _read_json_object(self, *, allow_empty: bool = False) -> dict | None:
                 """The request body as a JSON object, or None after answering
-                the refusal itself."""
+                the refusal itself. With allow_empty, no body reads as {}."""
                 body = self._read_body()
                 if body is None:
                     return None
+                if allow_empty and not body.strip():
+                    return {}
                 try:
                     return parse_json_object(body)
                 except NotJson:
@@ -497,6 +530,8 @@ class DialHTTPServer:
                     self._handle_configure()
                 elif self.path == '/update':
                     self._handle_update()
+                elif self.path == '/update/check':
+                    self._handle_update_check()
                 elif self.path == '/screen/settings':
                     self._handle_screen_settings()
                 elif self.path == '/sdcard-health':
@@ -719,24 +754,40 @@ class DialHTTPServer:
                 logging.info("sd health: %s requested (method %s)", "enable" if enabled else "disable", method)
                 self._send_json(200, {'ok': True, 'probe': dial_server.sdmon_probe_snapshot()})
 
+            def _update_service_or_refuse(self, obj: dict | None):
+                """The core behind the update routes once the request is
+                authorised (the PIN, when one is set, as for /screen/settings);
+                otherwise None after answering the refusal itself."""
+                if obj is None:
+                    return None
+                cfg = dial_server.config_snapshot()
+                if cfg.pin and not self._pin_ok(obj, cfg):
+                    return None
+                service = dial_server.update_service
+                if service is None:
+                    self._send_json(503, {'ok': False, 'error': 'unavailable'})
+                return service
+
+            # GET and POST alike. The updater never runs on this thread: the
+            # reply is the core's held outcome, and a check starts in the
+            # background only when that is too old (the core decides).
             def _handle_update_check(self) -> None:
-                try:
-                    r = subprocess.run(
-                        [_UPDATER_CMD, "check"],
-                        capture_output=True, text=True, timeout=30,
-                    )
-                    result = json.loads(r.stdout) if r.returncode == 0 else {'ok': False, 'error': 'check_failed'}
-                    self._send_json(200, result)
-                except Exception as e:
-                    logging.warning("update check failed: %s", e)
-                    self._send_json(200, {'ok': False, 'error': 'check_failed'})
+                service = self._update_service_or_refuse(self._read_json_object(allow_empty=True))
+                if service is None:
+                    return
+                service.check_for_update()
+                self._send_json(200, _update_check_reply(service.snapshot().update_check))
 
             def _handle_update(self) -> None:
-                r = dial_admin.run_admin("run-updater", timeout=5, capture=True)
-                if r.returncode != 0:
-                    self._send_json(200, {'ok': False, 'error': 'scheduler_failed'})
-                else:
+                service = self._update_service_or_refuse(self._read_json_object(allow_empty=True))
+                if service is None:
+                    return
+                result = service.start_update()
+                if result.accepted:
                     self._send_json(200, {'ok': True})
+                    return
+                status, error = _UPDATE_START_REFUSALS.get(result.reason, (200, 'scheduler_failed'))
+                self._send_json(status, {'ok': False, 'error': error})
 
             def log_message(self, fmt, *args) -> None:
                 logging.debug("HTTP %s", fmt % args)

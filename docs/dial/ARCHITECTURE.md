@@ -134,6 +134,7 @@ Every module in `dial/` is listed, in groups.
 | `dial_pin_guard.py` | The PIN rule for both servers: one rate limiter and one constant-time compare. |
 | `dial_recovery.py` | PIN recovery: the request file, the running marker, the arming rule and `RecoveryWindow`. |
 | `dial_admin.py` | The one way the dial runs the privileged admin helper. |
+| `dial_update.py` | The dial's own software update: the unprivileged check and the start through the admin helper, each with fixed arguments. The core runs the check on a short thread and gates the start (`DialCore.check_for_update`, `DialCore.start_update`). |
 | `dial_control.py`, `dial_control_protocol.py`, `autostream_dial_control.py` | The local control socket, its shared constants and the operator CLI. |
 | `dial_config.py` | Configuration loading, validation and saving from one field table. |
 

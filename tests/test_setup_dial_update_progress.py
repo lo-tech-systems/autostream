@@ -34,10 +34,76 @@ def _body(name: str) -> str:
 
 
 def test_started_update_is_watched_by_polling_status_endpoint():
-    assert "dialWatchUpdate(card, uuid)" in _body("dialUpdateFirmware")
+    assert "dialStartUpdate(card, uuid, storedPin)" in _body("dialUpdateFirmware")
+    assert "dialWatchUpdate(card, uuid)" in _body("dialStartUpdate")
     watch = _body("dialWatchUpdate")
     assert "dialPollUntil(" in watch
     assert "/api/dial/update/status/" in watch
+
+
+def test_update_asks_for_the_dial_pin_when_one_is_set():
+    start = _body("dialUpdateFirmware")
+    assert "card.dataset.pinSet === 'true' && !storedPin" in start
+    assert "_openDialPinModal(card, 'update'" in start
+    # A dial whose PIN the card did not know about is asked for it too.
+    assert "updResult.error === 'wrong_pin'" in start
+    send = _body("dialStartUpdate")
+    assert "current_pin: pin" in send
+    ok = _body("_handleDialPinModalOk")
+    assert "mode === 'update'" in ok
+    assert "dialStartUpdate(card, uuid, currentPin)" in ok
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_update_pin_prompt_behaviour():
+    """Run the update entry points against stub DOM and fetch: no PIN set
+    posts bare; a PIN set and unknown opens the prompt; the prompt posts the
+    PIN; a wrong PIN stays in the prompt with its message."""
+    def whole(name: str) -> str:
+        start = _SRC.rindex("\n", 0, _SRC.index(f"function {name}(")) + 1
+        end = _SRC.index("\n        }\n", start) + len("\n        }\n")
+        return _SRC[start:end]
+    fns = "".join(whole(n) for n in (
+        "dialUpdateFirmware", "dialStartUpdate", "_handleDialPinModalOk", "_dialErrorMessage",
+    ))
+    script = r"""
+var posts=[], msgs=[], opened=[], closed=0, watched=0, reply={ok:true};
+var _dialUnlockedPins = new Map();
+var _dialPinModalCard=null, _dialPinModalMode=null;
+function dialUUID(c){return c.uuid;}
+function confirm(){return true;}
+function dialMsg(c,t,ok){msgs.push([t,ok]);}
+function dialWatchUpdate(){watched++;}
+async function _dialPost(p,b){posts.push([p,b]); return reply;}
+function _openDialPinModal(c,mode){opened.push(mode); _dialPinModalCard=c; _dialPinModalMode=mode;}
+function _closeDialPinModal(){closed++;}
+var els={};
+function el(id){return els[id]||(els[id]={value:'',style:{},disabled:false,textContent:''});}
+var document={getElementById:el};
+var DIAL_UPDATE_PIN_MSG='x';
+""" + fns + r"""
+(async function(){
+  var open={uuid:'u1',dataset:{pinSet:'false'}};
+  await dialUpdateFirmware(open);
+  var locked={uuid:'u2',dataset:{pinSet:'true'}};
+  await dialUpdateFirmware(locked);
+  el('dialPinModalCurrentInput').value='1234';
+  await _handleDialPinModalOk();
+  reply={ok:false,error:'wrong_pin'};
+  await _handleDialPinModalOk();
+  var r={posts:posts,opened:opened,closed:closed,watched:watched,err:el('dialPinModalError').textContent};
+  console.log(JSON.stringify(r));
+})();
+"""
+    r = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+    import json
+    out = json.loads(r.stdout)
+    assert out["posts"][0] == ["/api/dial/update/u1", {}]
+    assert out["opened"] == ["update"]
+    assert out["posts"][1] == ["/api/dial/update/u2", {"current_pin": "1234"}]
+    assert out["closed"] == 1 and out["watched"] == 2
+    assert out["err"] == "Incorrect PIN"
 
 
 def test_poll_budget_covers_a_long_update():

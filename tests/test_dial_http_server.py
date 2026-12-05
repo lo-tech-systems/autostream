@@ -1,8 +1,9 @@
 """Priority 5 — dial_http_server handler tests.
 
 Covers: malformed body, field boundaries, PIN rate-limiting, recovery window,
-save failure, timer rollback, name re-announce, update check/apply endpoints,
-RecoveryWindow state machine, and startup timer reconciliation.
+save failure, timer rollback, name re-announce, RecoveryWindow state machine,
+and startup timer reconciliation. The update routes are tested in
+test_dial_update.py.
 """
 from __future__ import annotations
 
@@ -592,104 +593,6 @@ class TestNameReannounce:
             h._handle_configure()
 
         assert not server._announce_calls, "Must not announce when save fails"
-
-
-# ---------------------------------------------------------------------------
-# Update check and apply endpoints
-# ---------------------------------------------------------------------------
-
-class TestUpdateEndpoints:
-    def test_update_check_returns_subprocess_stdout(self):
-        result = {}
-        handler_cls, _ = _make_handler_cls()
-        h = object.__new__(handler_cls)
-        h.path           = "/update/check"
-        h.client_address = ("127.0.0.1", 1)
-        h._send_json     = lambda s, d: result.update(status=s, data=d)
-
-        mock_run = MagicMock(returncode=0,
-                             stdout=json.dumps({"ok": True, "tag": "v1.2.3"}))
-        with patch("subprocess.run", return_value=mock_run):
-            h._handle_update_check()
-
-        assert result["status"] == 200
-        assert result["data"]["ok"] is True
-        assert result["data"]["tag"] == "v1.2.3"
-
-    def test_update_check_nonzero_returns_ok_false(self):
-        result = {}
-        handler_cls, _ = _make_handler_cls()
-        h = object.__new__(handler_cls)
-        h.path           = "/update/check"
-        h.client_address = ("127.0.0.1", 1)
-        h._send_json     = lambda s, d: result.update(status=s, data=d)
-
-        mock_run = MagicMock(returncode=1, stdout="")
-        with patch("subprocess.run", return_value=mock_run):
-            h._handle_update_check()
-
-        assert result["data"]["ok"] is False
-
-    def test_update_check_exception_returns_ok_false(self):
-        result = {}
-        handler_cls, _ = _make_handler_cls()
-        h = object.__new__(handler_cls)
-        h.path           = "/update/check"
-        h.client_address = ("127.0.0.1", 1)
-        h._send_json     = lambda s, d: result.update(status=s, data=d)
-
-        with patch("subprocess.run", side_effect=OSError("timeout")):
-            h._handle_update_check()
-
-        assert result["data"]["ok"] is False
-
-    def test_update_check_malformed_stdout_returns_ok_false(self):
-        result = {}
-        handler_cls, _ = _make_handler_cls()
-        h = object.__new__(handler_cls)
-        h.path           = "/update/check"
-        h.client_address = ("127.0.0.1", 1)
-        h._send_json     = lambda s, d: result.update(status=s, data=d)
-
-        mock_run = MagicMock(returncode=0, stdout="not-json")
-        with patch("subprocess.run", return_value=mock_run):
-            h._handle_update_check()
-
-        assert result["data"]["ok"] is False
-
-    def test_update_apply_scheduler_failure_returns_ok_false(self):
-        mock_run = MagicMock(returncode=1)
-        result = {}
-        handler_cls, _ = _make_handler_cls()
-        h = object.__new__(handler_cls)
-        h.path           = "/update"
-        h.rfile          = io.BytesIO(b"")
-        h.client_address = ("127.0.0.1", 1)
-        h.headers        = {"Content-Length": "0"}
-        h._send_json  = lambda s, d: result.update(status=s, data=d)
-        h.send_error  = lambda c, *_: result.update(status=c)
-
-        with patch("subprocess.run", return_value=mock_run):
-            h._handle_update()
-
-        assert result["data"]["ok"] is False
-        assert result["data"]["error"] == "scheduler_failed"
-
-    def test_update_apply_success_returns_ok_true(self):
-        result = {}
-        handler_cls, _ = _make_handler_cls()
-        h = object.__new__(handler_cls)
-        h.path           = "/update"
-        h.rfile          = io.BytesIO(b"")
-        h.client_address = ("127.0.0.1", 1)
-        h.headers        = {"Content-Length": "0"}
-        h._send_json  = lambda s, d: result.update(status=s, data=d)
-        h.send_error  = lambda c, *_: result.update(status=c)
-
-        with patch("subprocess.run", return_value=MagicMock(returncode=0)):
-            h._handle_update()
-
-        assert result["data"]["ok"] is True
 
 
 # ---------------------------------------------------------------------------

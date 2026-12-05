@@ -271,6 +271,55 @@ class PowerState:
 POWER_IDLE = PowerState("idle", 0.0)
 
 
+# The states of the dial's own update check.
+UPDATE_CHECK_IDLE = "idle"              # never checked
+UPDATE_CHECK_CHECKING = "checking"      # a check is running (one at a time)
+UPDATE_CHECK_UP_TO_DATE = "up_to_date"
+UPDATE_CHECK_AVAILABLE = "available"
+UPDATE_CHECK_FAILED = "failed"
+# How long a finished check is reused before the next request reads GitHub
+# again; a failure is retried sooner. A state not listed is never reused.
+UPDATE_CHECK_REUSE_S = {
+    UPDATE_CHECK_UP_TO_DATE: 300.0,
+    UPDATE_CHECK_AVAILABLE: 300.0,
+    UPDATE_CHECK_FAILED: 60.0,
+}
+
+
+@dataclass(frozen=True)
+class UpdateCheck:
+    """The latest check for a newer release of the dial's own software.
+    While a check runs, the previous one's values are kept beside the
+    "checking" state."""
+    state: str = UPDATE_CHECK_IDLE
+    installed: str = ""
+    candidate: str = ""
+    channel: str = ""
+    checked_at: float = 0.0     # the core's clock when the last check finished; 0.0 before any
+
+
+UPDATE_CHECK_NONE = UpdateCheck()
+
+
+def update_check_due(check: UpdateCheck, now: float) -> bool:
+    """Whether a check asked for at *now* should run: never while one is
+    running, always before the first, else once the last is too old to reuse."""
+    if check.state == UPDATE_CHECK_CHECKING:
+        return False
+    reuse_s = UPDATE_CHECK_REUSE_S.get(check.state)
+    return reuse_s is None or now - check.checked_at >= reuse_s
+
+
+def update_check_of(result, previous: UpdateCheck, now: float) -> UpdateCheck:
+    """The check a finished run publishes: *result* is what the updater
+    found (installed, candidate, update_available, channel), or None for a
+    failure, which keeps the previous values."""
+    if result is None:
+        return replace(previous, state=UPDATE_CHECK_FAILED, checked_at=now)
+    state = UPDATE_CHECK_AVAILABLE if result.update_available else UPDATE_CHECK_UP_TO_DATE
+    return UpdateCheck(state, result.installed, result.candidate, result.channel, now)
+
+
 # A speaker PIN is this many digits (what the speakers show, and what the
 # keypads have room for); the dial refuses anything else before sending it.
 PIN_LENGTH = 4
@@ -575,6 +624,7 @@ class CoreSnapshot:
     power: PowerState = POWER_IDLE      # whether a requested power-off is in hand or did not happen
     start_failure: "StartFailureNotice | None" = None   # the raised "could not start" notice, until answered or held out
     focused_peer: object | None = None  # the focused appliance's PeerSnapshot exactly as folded into this snapshot
+    update_check: UpdateCheck = UPDATE_CHECK_NONE   # the latest check for a newer release of this dial
 
     def appliance(self, appliance_id: str | None) -> ApplianceState | None:
         if appliance_id is None:

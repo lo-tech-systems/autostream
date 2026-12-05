@@ -1320,3 +1320,59 @@ class TestDialUnitNaming:
         assert "autostream-update-*.service" in src, (
             "_dial_update_unit_active must query the shared autostream-update-*.service glob"
         )
+
+
+class TestDialManualUnitAdmission:
+    """Two manual update units (the admin helper's run-updater) started close
+    together: only the earlier one passes the active-unit check."""
+
+    A = "autostream-dial-manual-update-1700000000-100.service"
+    B = "autostream-dial-manual-update-1700000001-200.service"
+
+    def _active(self, mod, own: str, manual: list, installer: bool = False) -> bool:
+        def fake_run(cmd, timeout=60):
+            pattern = cmd[-1]
+            if pattern == mod._MANUAL_UNIT_GLOB:
+                return 0, "\n".join(f"{u} loaded active running x" for u in manual), ""
+            return 0, ("autostream-update-dial-1-2.service loaded active running x" if installer else ""), ""
+        with patch.object(mod, "_run", side_effect=fake_run), \
+             patch.object(_asu, "_run", side_effect=fake_run), \
+             patch.object(mod, "_own_unit", return_value=own):
+            return mod._dial_update_unit_active()
+
+    def test_the_earlier_of_two_manual_units_goes_ahead(self):
+        mod = load_supervisor_script("autostream_dial_updater", "manual_unit_a")
+        assert self._active(mod, self.A, [self.A, self.B]) is False
+
+    def test_the_later_of_two_manual_units_is_refused(self):
+        mod = load_supervisor_script("autostream_dial_updater", "manual_unit_b")
+        assert self._active(mod, self.B, [self.A, self.B]) is True
+
+    def test_a_lone_manual_unit_does_not_see_itself(self):
+        mod = load_supervisor_script("autostream_dial_updater", "manual_unit_lone")
+        assert self._active(mod, self.A, [self.A]) is False
+
+    def test_a_run_outside_a_manual_unit_gives_way_to_any(self):
+        mod = load_supervisor_script("autostream_dial_updater", "manual_unit_timer")
+        assert self._active(mod, "autostream_dial_updater.service", [self.B]) is True
+        assert self._active(mod, "autostream_dial_updater.service", []) is False
+
+    def test_an_installer_unit_still_counts(self):
+        mod = load_supervisor_script("autostream_dial_updater", "manual_unit_installer")
+        assert self._active(mod, self.A, [self.A], installer=True) is True
+
+    def test_a_systemctl_failure_fails_closed(self):
+        mod = load_supervisor_script("autostream_dial_updater", "manual_unit_fail")
+        with patch.object(_asu, "_run", return_value=(0, "", "")), \
+             patch.object(mod, "_run", return_value=(1, "", "boom")), \
+             patch.object(mod, "_own_unit", return_value=self.A):
+            with pytest.raises(RuntimeError):
+                mod._dial_update_unit_active()
+
+    def test_own_unit_is_read_from_the_cgroup(self, tmp_path):
+        mod = load_supervisor_script("autostream_dial_updater", "manual_unit_cgroup")
+        cg = tmp_path / "cgroup"
+        cg.write_text(f"0::/system.slice/{self.A}\n", encoding="utf-8")
+        real_open = open
+        with patch("builtins.open", side_effect=lambda p, *a, **k: real_open(cg if p == "/proc/self/cgroup" else p, *a, **k)):
+            assert mod._own_unit() == self.A

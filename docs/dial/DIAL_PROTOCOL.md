@@ -118,6 +118,12 @@ dial-management routes. The dial itself does not check a PIN on either endpoint;
 authentication on the appliance side is what stands in for it. See **`POST /recovery/arm`**
 under section 4 for why.
 
+### Firmware update endpoint
+
+`POST /api/dial/update/<uuid>` proxies to the dial's `POST /update`. The browser sends the
+dial's PIN as `current_pin` when the dial has one, and the proxy forwards that field and
+nothing else; the dial's `403 wrong_pin`, `429` and `409` refusals pass through natively.
+
 ---
 
 ---
@@ -263,18 +269,29 @@ but never arms anything - there is nothing to recover.
 
 ### `POST /update`
 
-Triggers a firmware update. Returns immediately:
+Triggers a firmware update. When the dial has a PIN set, the body must carry it:
+```json
+{"current_pin": "1234"}
+```
+
+With no PIN set the route is open and any body (or none) is accepted. Returns once the
+updater run is scheduled:
 ```json
 {"ok": true}
 ```
 
-**Failure response (200 body):**
-```json
-{"ok": false, "error": "scheduler_failed"}
-```
+**Refusals:**
 
-Returned when the admin command that schedules the updater run could not be started. The
-update itself has not been attempted in this case.
+| Status | Body | Meaning |
+|---|---|---|
+| `403` | `{"ok": false, "error": "wrong_pin"}` | A PIN is set and `current_pin` is missing or wrong |
+| `429` | `{"ok": false, "error": "too_many_attempts"}` | Too many wrong PINs from this address; `Retry-After` gives the wait. The same per-address back-off as `POST /configure` and `POST /screen/settings` |
+| `409` | `{"ok": false, "error": "in_progress"}` | The dial's update result record says an update is running |
+| `409` | `{"ok": false, "error": "cooldown"}` | An update was started within the last 2 minutes |
+| `200` | `{"ok": false, "error": "scheduler_failed"}` | The admin command that schedules the updater run could not be started; the update itself has not been attempted, and a retry is not held back by the cooldown |
+
+The dial's own screens start an update through the same gate, so a start from any of them
+counts toward the cooldown.
 
 ### `GET /update/status`
 
@@ -336,39 +353,59 @@ fail; a client should keep polling. Through the appliance's
 proxy the reply is passed on unchanged, and a restarting dial appears as offline. See
 [System Maintenance](SYSTEM-MAINTENANCE.md#firmware-updates) for what each phase does.
 
-### `GET /update/check`
+### `GET /update/check` and `POST /update/check`
 
-Checks GitHub for an available update on the dial's configured `update_channel`, without
-staging or applying anything. Delegates to `autostream_dial_updater check` and returns its
-JSON output verbatim (wrapped as HTTP `200` even on failure).
+Reports whether a newer release is published on the dial's configured `update_channel`,
+without staging or applying anything. The two methods are the same route. A GET carries no
+body, so it serves a dial with no PIN set; when a PIN is set, use the POST with the PIN in
+the body:
+```json
+{"current_pin": "1234"}
+```
 
-**Response (update information available):**
+A missing or wrong PIN is `403 {"ok": false, "error": "wrong_pin"}`, and repeated wrong PINs
+are `429 too_many_attempts` with `Retry-After`, the same back-off as `POST /update`. With no
+PIN set both methods are open.
+
+The reply is the dial's held result, never a fresh look-up on the request: the dial runs
+`autostream_dial_updater check` (a GitHub look-up) in the background, one at a time, only
+when the held result is older than 5 minutes (1 minute after a failed check), and answers
+at once. A client that is told `checking` asks again a few seconds later.
+
+**Response (a result is held):**
 ```json
 {
   "ok": true,
+  "state": "available",
   "installed": "1.0.0",
   "candidate": "1.1.0",
   "update_available": true,
-  "channel": "stable",
-  "release_notes": "..."
+  "channel": "stable"
 }
 ```
 
 | Field | Type | Notes |
 |---|---|---|
+| `state` | string | `"available"` or `"up_to_date"` |
 | `installed` | string | Currently installed version, or `"unknown"` if it could not be determined |
 | `candidate` | string | Latest release tag on the configured channel, or `"unknown"` if none was found |
 | `update_available` | bool | `true` if `candidate` is newer than `installed` |
 | `channel` | string | The channel the check was performed against (`"stable"` or `"dev"`) |
-| `release_notes` | string | Present only when `update_available` is `true` and notes exist |
+
+Release notes are not part of the reply.
+
+**No result yet (200 body):**
+```json
+{"ok": false, "state": "checking", "error": "checking"}
+```
 
 **Failure response (200 body):**
 ```json
-{"ok": false, "error": "GitHub API not reachable (network or HTTP error)"}
+{"ok": false, "state": "failed", "error": "check_failed"}
 ```
 
-Also returns `{"ok": false, "error": "check_failed"}` if the underlying updater command
-fails to run or produces unparseable output.
+Returned when the last check could not reach GitHub, the updater command failed to run, or
+its output could not be read.
 
 ---
 

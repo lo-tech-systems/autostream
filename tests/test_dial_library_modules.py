@@ -22,6 +22,7 @@ ALLOWED = {
     "dial_http_common": set(),
     "dial_pin_guard": set(),
     "dial_admin": set(),
+    "dial_update": {"dial_admin"},
     "dial_eq_model": {"autostream_eq_bands", "dial_values"},
     "dial_touch_surfaces": set(),
     "dial_touch_zones": set(),

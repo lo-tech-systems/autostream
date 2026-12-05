@@ -555,7 +555,7 @@ def main() -> None:
 
     led = DialLED(cfg.led_gpio)
 
-    http_server = DialHTTPServer(cfg, display_status_provider=display)
+    http_server = DialHTTPServer(cfg, display_status_provider=display, update_service=core)
     http_server.start()
 
     hd_server, hd_hub, hd_panel = _start_hd(cfg, core, http_server)

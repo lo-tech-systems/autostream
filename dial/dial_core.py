@@ -33,14 +33,14 @@ core with no view attached keeps only the newest `EFFECTS_BACKLOG_MAX`.
 
 The controls' requests go out on one request lane (dial_core_requests), the
 HD page's intents on the caller's own thread (`submit_intent`), and artwork
-on a short-lived thread of its own.
+and the dial's own update check each on a short-lived thread of their own.
 
 Layout of `DialCore`, in the order of its sections:
   1. Store and publish: the state, the snapshot, subscribers and waiters.
   2. Field and focus API: the focus and artwork writers.
   3. Requests: the controls' requests, the HD page's intents and the replies.
-  4. Warning sources and power: warnings, the update watch, power requests
-     and the start-failure notice.
+  4. Warning sources and power: warnings, the update watch, power requests,
+     the dial's own update check and start, and the start-failure notice.
   5. Self-info and volume entries: the dial's own details and the volume and
      mute entry points.
   6. Thread and fold: the core thread, the fold and the effects queue.
@@ -65,6 +65,7 @@ import dial_artwork
 import dial_core_focus
 import dial_core_requests as rq
 import dial_peer_view
+import dial_update
 from dial_config import SCOPE_ALL
 from dial_eq_model import EQ_BASS_TREBLE_LIMIT_DB
 from dial_appliance_warnings import DIAL_WARNING_ID, newer_appliance_names, protocol_warning
@@ -78,9 +79,9 @@ from dial_core_state import (
     EQ_OPTIMISTIC_WINDOW_S, NOWIFI_PROMPT_STREAK, ActionResult, CoreSnapshot,
     FocusState, FAILURE_DEFER, FAILURE_NOTICE, FAILURE_PIN, FAILURE_SEEN,
     START_FAILURE_HOLD_S, NowPlaying, StartFailureNotice, outputs_tap, paused_ids,
-    PowerState, TickContext, TransportRequest, WarningState,
+    PowerState, TickContext, TransportRequest, UPDATE_CHECK_CHECKING, WarningState,
     roster_entry, display_order, dots_active, eq_gain,
-    reopen_for_pin, start_failure_action,
+    reopen_for_pin, start_failure_action, update_check_due, update_check_of,
 )
 from dial_mdns import PROTOCOL
 from dial_network import LINK_CONNECTED, LINK_DOWN, LINK_IGNORED
@@ -120,6 +121,9 @@ EFFECTS_BACKLOG_MAX = 256
 # While an appliance is replaying, its repeat part is read again this often:
 # the position is not part of the change stream.
 REPEAT_FETCH_S = 5.0
+# A second start of the dial's own update inside this window is refused: the
+# first is already scheduled, and its result file can take a moment to say so.
+UPDATE_START_COOLDOWN_S = 120.0
 
 # FocusState fields that can be written one at a time.
 _FOCUS_FIELDS = frozenset((
@@ -148,6 +152,12 @@ class CoreIO:
     spawn: Callable = lambda fn, *args: threading.Thread(
         target=fn, args=args, daemon=True, name="dial-artwork").start()
     log_limiter: object = dataclasses.field(default_factory=dial_artwork.RateLimitedLogger)
+    # The dial's own software update: the blocking check (run on the
+    # short-lived check thread started by spawn_check) and the start.
+    check_update: Callable = lambda: dial_update.check_for_update()
+    start_update: Callable = lambda: dial_update.start_update()
+    spawn_check: Callable = lambda fn: threading.Thread(
+        target=fn, daemon=True, name="dial-update-check").start()
 
 
 class DialCore:
@@ -180,7 +190,8 @@ class DialCore:
         self.update_watcher = update_watcher if update_watcher is not None else UpdateWatcher()
         self.update_seen_path = update_seen_path
         self._update_seen: str | None = None
-        self._reboot = reboot if reboot is not None else _default_reboot
+        self._update_started_at: float | None = None   # the core's clock at the last update start, under the lock
+        self._reboot =reboot if reboot is not None else _default_reboot
         self._shutdown = shutdown if shutdown is not None else _default_shutdown
         self._io = io if io is not None else CoreIO()
         self._artwork = ArtworkFollower(
@@ -745,11 +756,11 @@ class DialCore:
 
     # ==== 4. Warning sources and power ========================================
     # Owns: `warnings` (the manager, with its own leaf lock), `update_watcher`, `update_seen_path`,
-    # `_update_seen`, `_reboot`, `_shutdown`; the state's `warnings`, `due_status_id`, `network`,
-    # `wifi_ever_connected`, `wifi_down_streak`, `sd_health`, `sd_level`, `update`, `appliance_warnings`,
-    # `protocol_warnings`, `power`, `start_failure` and `start_failure_seen`.
-    # Threads: the network worker, the SD monitor, the core thread (housekeeping and the fold), and the
-    # view and HD threads (close, dismiss, power).
+    # `_update_seen`, `_update_started_at`, `_reboot`, `_shutdown`; the state's `warnings`, `due_status_id`,
+    # `network`, `wifi_ever_connected`, `wifi_down_streak`, `sd_health`, `sd_level`, `update`, `update_check`,
+    # `appliance_warnings`, `protocol_warnings`, `power`, `start_failure` and `start_failure_seen`.
+    # Threads: the network worker, the SD monitor, the core thread (housekeeping and the fold), the
+    # update check thread, and the view, HD and management threads (close, dismiss, power, update).
 
     def _derive_appliances_locked(self, state: CoreState) -> tuple:
         """The appliance list: the appliances' own mapped states, each
@@ -1034,6 +1045,76 @@ class DialCore:
                 return False
             state.power = PowerState("failed", self._clock())
         self._changed(mutate)
+
+    def check_for_update(self) -> ActionResult:
+        """Start a check for a newer release of the dial's own software on a
+        short-lived thread, and publish it as `update_check` ("checking",
+        then its outcome). Refused ("fresh") while the last outcome is young
+        enough to reuse, and ("checking") while one runs, so callers can ask
+        as often as they like and GitHub is read at most once per window.
+        Returns at once from any thread."""
+        refused: list = []
+
+        def begin(state: CoreState) -> "bool | None":
+            held = state.update_check
+            if not update_check_due(held, self._clock()):
+                refused.append("checking" if held.state == UPDATE_CHECK_CHECKING else "fresh")
+                return False
+            state.update_check = dataclasses.replace(held, state=UPDATE_CHECK_CHECKING)
+        self._publish(begin)
+        if refused:
+            return ActionResult(False, refused[0])
+        try:
+            self._io.spawn_check(self._run_update_check)
+        except Exception:
+            logging.warning("dial core: update check thread did not start", exc_info=True)
+            self._finish_update_check(None)
+            return ActionResult(False, "failed")
+        return ActionResult(True)
+
+    def _run_update_check(self) -> None:
+        """The check thread: run the updater's check and publish what it found."""
+        try:
+            result = self._io.check_update()
+        except Exception:
+            logging.debug("dial core: update check raised", exc_info=True)
+            result = None
+        self._finish_update_check(result)
+
+    def _finish_update_check(self, result) -> None:
+        def mutate(state: CoreState) -> None:
+            state.update_check = update_check_of(result, state.update_check, self._clock())
+        self._publish(mutate)
+
+    def start_update(self) -> ActionResult:
+        """Start an update of the dial's own software. Refused ("in_progress")
+        while the update result file says one is running, and ("cooldown")
+        inside UPDATE_START_COOLDOWN_S of the last start, reserved before the
+        helper runs so two racing requests cannot both pass. A start the
+        helper could not schedule ("scheduler_failed") frees the slot. Runs
+        the helper on the caller's thread (a few seconds at most); the update
+        watch then raises the progress card."""
+        now = self._clock()
+        with self._lock:
+            update = self._state.update
+            if update is not None and update.status == STATUS_IN_PROGRESS:
+                return ActionResult(False, "in_progress")
+            last = self._update_started_at
+            if last is not None and now - last < UPDATE_START_COOLDOWN_S:
+                return ActionResult(False, "cooldown")
+            self._update_started_at = now
+        try:
+            started = bool(self._io.start_update())
+        except Exception:
+            logging.debug("dial core: update start raised", exc_info=True)
+            started = False
+        if not started:
+            with self._lock:
+                if self._update_started_at == now:
+                    self._update_started_at = last
+            return ActionResult(False, "scheduler_failed")
+        logging.info("dial core: software update started")
+        return ActionResult(True)
 
     def _fold_start_failures_locked(self, state: CoreState, failures: dict, effects: list, lines: list) -> None:
         """Decide each appliance's start failure read this fold (see

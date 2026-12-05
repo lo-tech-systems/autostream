@@ -324,15 +324,66 @@ def _resolve_dial_release(
 
 # ---- Active-unit guard -------------------------------------------------------
 
+# The units the admin helper's run-updater verb starts, each running "apply":
+# autostream-dial-manual-update-<timestamp>-<pid>.
+_MANUAL_UNIT_GLOB = "autostream-dial-manual-update-*.service"
+_MANUAL_UNIT_RE = re.compile(r"^autostream-dial-manual-update-(\d+)-(\d+)\.service$")
+
+
+def _own_unit() -> str:
+    """The systemd unit this process runs in, from its cgroup ('' if none)."""
+    try:
+        with open("/proc/self/cgroup", encoding="utf-8") as f:
+            for line in f:
+                name = line.rstrip("\n").rsplit("/", 1)[-1]
+                if name.endswith(".service"):
+                    return name
+    except OSError:
+        pass
+    return ""
+
+
+def _manual_unit_order(unit: str) -> Tuple[int, int]:
+    """A manual unit's start order: (timestamp, pid) from its name."""
+    m = _MANUAL_UNIT_RE.match(unit)
+    return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+
+
+def _active_manual_units() -> List[str]:
+    """The manual update units now active. Raises RuntimeError on a
+    systemctl failure, as is_active_transient_unit does."""
+    rc, out, err = _run(
+        ["systemctl", "list-units", "--state=active", "--no-legend", "--plain", _MANUAL_UNIT_GLOB],
+        timeout=10,
+    )
+    if rc != 0:
+        raise RuntimeError(f"systemctl exited rc={rc}: {err!r}")
+    return [line.split()[0] for line in out.splitlines() if line.strip()]
+
+
+def _manual_unit_ahead() -> bool:
+    """True when another manual update unit is active that this run must
+    give way to. Run from a manual unit, only an earlier-started one counts,
+    so of two quick starts exactly one goes ahead; run from anywhere else,
+    any active manual unit counts."""
+    own = _own_unit()
+    others = [u for u in _active_manual_units() if u != own]
+    if _MANUAL_UNIT_RE.match(own):
+        others = [u for u in others if _manual_unit_order(u) < _manual_unit_order(own)]
+    return bool(others)
+
+
 def _dial_update_unit_active() -> bool:
-    """Return True if a dial update installer unit is active (running or waiting).
+    """Return True if a dial update installer unit is active (running or
+    waiting), or another manual update run that goes first is.
 
     Uses the shared autostream-update-*.service glob, which matches the
-    standardised unit name autostream-update-dial-<timestamp>-<pid>.
+    standardised unit name autostream-update-dial-<timestamp>-<pid>, and the
+    manual units' own name (see _manual_unit_ahead).
     Fail-closed: raises RuntimeError on systemctl error so callers reject
     the request rather than proceeding with a potentially concurrent install.
     """
-    return is_active_transient_unit("autostream-update-*.service")
+    return is_active_transient_unit("autostream-update-*.service") or _manual_unit_ahead()
 
 
 # ---- Commands ----------------------------------------------------------------

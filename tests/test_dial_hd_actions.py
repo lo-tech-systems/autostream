@@ -428,7 +428,13 @@ class TestRefusalSentences:
     REPO = os.path.join(os.path.dirname(__file__), "..")
     # The page meets none of these: two reach it under the appliance's names,
     # and it sends only the intents it knows.
-    DROPPED = {"unauthorized", "no_capability", "not_polling", "not_focused", "unknown_intent"}
+    # Nor the dial's own update check and start: the check's refusals are
+    # never shown (its outcome is published), and the page does not start
+    # an update yet.
+    DROPPED = {
+        "unauthorized", "no_capability", "not_polling", "not_focused", "unknown_intent",
+        "checking", "fresh", "failed", "in_progress", "cooldown", "scheduler_failed",
+    }
 
     def _sentences(self):
         import re

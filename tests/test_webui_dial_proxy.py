@@ -1491,3 +1491,44 @@ class TestManagementDispatcherFallback:
         code, data = sent[0]
         assert code == 200
         assert data.get("ok") is True  # success, not not_found
+
+
+# ---------------------------------------------------------------------------
+# Firmware update proxy: the dial's PIN is forwarded, nothing else
+# ---------------------------------------------------------------------------
+
+class TestHandleDialUpdatePost:
+    def _sent(self, json_obj, status=200, body=b'{"ok":true}'):
+        from webui.dial.management import handle_dial_update_post
+        sighting = MagicMock(ip="1.2.3.4", port=7842)
+        conn = _conn_success(body=body, status=status)
+        with patch("webui.dial.management.get_dial_sighting", return_value=sighting), \
+             patch("webui.dial.management.http.client.HTTPConnection", return_value=conn):
+            sent = _capture_sent(handle_dial_update_post, MagicMock(), "uuid", json_obj)
+        args, kwargs = conn.request.call_args
+        return args, kwargs, sent
+
+    def test_the_pin_is_forwarded_as_current_pin(self):
+        args, kwargs, _ = self._sent({"current_pin": "1234", "uuid": "x", "other": 1})
+        assert args[:2] == ("POST", "/update")
+        assert json.loads(kwargs["body"]) == {"current_pin": "1234"}
+
+    @pytest.mark.parametrize("json_obj", [None, {}, {"current_pin": ""}, {"current_pin": 1234}])
+    def test_no_pin_sends_no_body(self, json_obj):
+        _, kwargs, _ = self._sent(json_obj)
+        assert kwargs["body"] is None
+
+    @pytest.mark.parametrize("status, error", [(403, "wrong_pin"), (429, "too_many_attempts"), (409, "cooldown")])
+    def test_refusals_pass_through_natively(self, status, error):
+        _, _, sent = self._sent({"current_pin": "1"}, status=status,
+                                body=json.dumps({"ok": False, "error": error}).encode())
+        assert sent == [(status, {"ok": False, "error": error})]
+
+    def test_the_route_adapter_reads_the_body(self):
+        from webui.dial import management
+        handler = MagicMock()
+        handler._normalized_path.return_value = "/api/dial/update/abc"
+        handler._parsed_body = ("", None, {"current_pin": "4321"})
+        with patch.object(management, "handle_dial_update_post") as post:
+            management._route_post_dial_update(handler, None, "")
+        post.assert_called_once_with(handler, "abc", {"current_pin": "4321"})

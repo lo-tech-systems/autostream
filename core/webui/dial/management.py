@@ -336,8 +336,11 @@ def handle_dial_pin_recovery_status(handler, uuid: str) -> None:
 # Update (proxy to dial's /update endpoint)
 # ---------------------------------------------------------------------------
 
-def handle_dial_update_post(handler, uuid: str) -> None:
-    _proxy_post(handler, uuid, "/update", None)
+def handle_dial_update_post(handler, uuid: str, json_obj=None) -> None:
+    """Start the dial's update. The dial's PIN, when the browser sent one, is
+    the only field forwarded; a dial with no PIN set takes the request bare."""
+    pin = json_obj.get("current_pin") if isinstance(json_obj, dict) else None
+    _proxy_post(handler, uuid, "/update", {"current_pin": pin} if isinstance(pin, str) and pin else None)
 
 
 def handle_dial_update_status(handler, uuid: str) -> None:
@@ -402,7 +405,7 @@ def _route_post_dial_update(handler, state, body_str):
     if not dial_id:
         handler.send_error(404, "Not found")
         return
-    handle_dial_update_post(handler, dial_id)
+    handle_dial_update_post(handler, dial_id, common._route_post_json_obj(handler))
 
 
 def _route_post_dial_screen_settings(handler, state, body_str):
