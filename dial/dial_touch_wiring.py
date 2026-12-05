@@ -263,8 +263,8 @@ def build_touch_source(cfg, display, core, confirm_presence=None, step_percent=N
     # 180 degrees means; it composes with the profile's own axis mapping.
     rotated = bool(cfg.display.rotate)
     touch_filter = TouchFilter(
-        layout.logical_width,
-        layout.logical_height,
+        layout.width,
+        layout.height,
         z_threshold=z_threshold,
         raw_x_min=controller.raw_x_min,
         raw_x_max=controller.raw_x_max,
@@ -273,13 +273,10 @@ def build_touch_source(cfg, display, core, confirm_presence=None, step_percent=N
         swap_xy=profile.touch_swap_xy,
         invert_x=profile.touch_invert_x != rotated,
         invert_y=profile.touch_invert_y != rotated,
-        physical_size=layout.physical_size,
     )
-    touch_metrics = metrics_for(
-        layout.logical_width, layout.logical_height, layout.layout, layout.mm_per_px,
-    )
+    touch_metrics = metrics_for(layout.width, layout.height, layout.layout, layout.mm_per_px)
     state_machine = TouchStateMachine(
-        layout.logical_width, layout.logical_height, metrics=touch_metrics,
+        layout.width, layout.height, metrics=touch_metrics,
         is_asleep=getattr(display, "is_sleeping", None),
     )
 
@@ -314,10 +311,9 @@ def build_touch_source(cfg, display, core, confirm_presence=None, step_percent=N
     # the axis mapping is the first thing to check when presses land in the
     # wrong place.
     logging.info(
-        "dial touch: %s ready on %dx%d logical on %dx%d (raw x %s-%s y %s-%s, swap_xy=%s, "
+        "dial touch: %s ready on %dx%d (raw x %s-%s y %s-%s, swap_xy=%s, "
         "invert x=%s y=%s, rotate=%s)",
-        controller.key, layout.logical_width, layout.logical_height,
-        profile.width, profile.height,
+        controller.key, layout.width, layout.height,
         controller.raw_x_min, controller.raw_x_max,
         controller.raw_y_min, controller.raw_y_max,
         profile.touch_swap_xy,

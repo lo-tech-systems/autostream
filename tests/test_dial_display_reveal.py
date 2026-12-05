@@ -417,87 +417,15 @@ class TestRepeatRevealProgress:
         assert list(full.getdata()) == list(bare.getdata())
 
 
-def _mean_abs_diff(a, b) -> float:
-    pairs = [(x, y) for pa, pb in zip(a.getdata(), b.getdata()) for x, y in zip(pa, pb)]
-    return sum(abs(x - y) for x, y in pairs) / len(pairs)
-
-
-class TestRevealAtPanelSize:
-    """A layout size composed larger than the panel builds its reveal slide
-    frames at the panel's own size (compose()'s output_size)."""
-
-    PANEL = (320, 240)
-
-    def _main(self, compositor, p, *, output_size=PANEL, **extra):
+class TestRevealRotateAndBgr:
+    def test_rotate_and_bgr_apply_after_the_slide(self, compositor):
         metrics = _LARGE_METRICS
+        kw = dict(is_artwork=False, overlay=_reveal_overlay(), metrics=metrics, reveal_progress=0.5)
         base = _reveal_base_image(metrics)
-        return compositor.compose(
-            base, metrics.width, metrics.height, rotate=False, bgr=False, is_artwork=False,
-            overlay=_reveal_overlay(), metrics=metrics, reveal_progress=p,
-            output_size=output_size, **extra,
-        )
-
-    @pytest.mark.parametrize("p", [0.25, 0.5, 0.8])
-    def test_slide_frame_is_panel_sized_and_matches_the_shrunk_frame(self, compositor, p):
-        out = self._main(compositor, p)
-        assert out.size == self.PANEL
-        large = self._main(compositor, p, output_size=None)
-        assert large.size == (640, 480)
-        # Not bit-identical: the bands move in whole panel pixels and the
-        # chrome is averaged before it meets the base rather than after.
-        assert _mean_abs_diff(out, large.resize(self.PANEL, Image.Resampling.BOX)) < 3.0
-
-    @pytest.mark.parametrize("p", [0.0, 1.0])
-    def test_endpoints_stay_at_the_compose_size(self, compositor, p):
-        assert self._main(compositor, p).size == (640, 480)
-
-    def test_a_frame_carrying_the_timer_line_stays_at_the_compose_size(self, compositor):
-        out = self._main(compositor, 0.5, timer_text="0:07 / 3:12")
-        assert out.size == (640, 480)
-
-    @pytest.mark.parametrize("output_size", [(640, 480), (1280, 960), (800, 240)])
-    def test_no_reduction_means_no_change_of_size(self, compositor, output_size):
-        out = self._main(compositor, 0.5, output_size=output_size)
-        assert out.tobytes() == self._main(compositor, 0.5, output_size=None).tobytes()
-
-    def test_rotate_and_bgr_apply_after_the_shrink(self, compositor):
-        plain = self._main(compositor, 0.5)
-        metrics = _LARGE_METRICS
-        transformed = compositor.compose(
-            _reveal_base_image(metrics), metrics.width, metrics.height, rotate=True, bgr=True,
-            is_artwork=False, overlay=_reveal_overlay(), metrics=metrics, reveal_progress=0.5,
-            output_size=self.PANEL,
-        )
+        plain = compositor.compose(base, metrics.width, metrics.height, rotate=False, bgr=False, **kw)
+        transformed = compositor.compose(base, metrics.width, metrics.height, rotate=True, bgr=True, **kw)
         expected = Image.merge("RGB", plain.transpose(Image.ROTATE_180).split()[::-1])
         assert transformed.tobytes() == expected.tobytes()
-
-    def test_the_base_is_shrunk_once_per_base(self, compositor):
-        metrics = _LARGE_METRICS
-        base = _reveal_base_image(metrics)
-        before = base.tobytes()
-        kw = dict(rotate=False, bgr=False, is_artwork=False, overlay=_reveal_overlay(),
-                  metrics=metrics, output_size=self.PANEL)
-        import dial_display_reveal
-
-        compositor.compose(base, 640, 480, reveal_progress=0.3, **kw)
-        memo = dial_display_reveal._shrunk_base_memo
-        assert memo[0] is base and memo[2].size == self.PANEL
-        compositor.compose(base, 640, 480, reveal_progress=0.6, **kw)
-        assert dial_display_reveal._shrunk_base_memo is memo
-        assert base.tobytes() == before
-        _reset_render_caches()
-        assert dial_display_reveal._shrunk_base_memo is None
-
-    def test_repeat_slide_frame_is_panel_sized(self, compositor):
-        metrics = _LARGE_METRICS
-        kw = dict(rotate=False, bgr=False, base=_reveal_base_image(metrics), metrics=metrics)
-        state = _replaying_state()
-        out = compositor.compose_repeat(640, 480, state, reveal_progress=0.5, output_size=self.PANEL, **kw)
-        assert out.size == self.PANEL
-        large = compositor.compose_repeat(640, 480, state, reveal_progress=0.5, **kw)
-        assert _mean_abs_diff(out, large.resize(self.PANEL, Image.Resampling.BOX)) < 3.0
-        shown = compositor.compose_repeat(640, 480, state, output_size=self.PANEL, **kw)
-        assert shown.size == (640, 480)
 
 
 # ---------------------------------------------------------------------------

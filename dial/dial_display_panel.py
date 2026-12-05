@@ -21,7 +21,6 @@ import time
 
 from PIL import Image, ImageChops
 
-from dial_display_image import resample_filter
 from dial_display_windows import bounding_box, dirty_windows, frame_words, plan_windows
 
 
@@ -163,19 +162,13 @@ class _PanelMixin:
         backend = self._backend
         if self._backend_open and backend is not None:
             return backend.width, backend.height
-        return self._layout.physical_size
-
-    def _logical_dims(self) -> tuple[int, int]:
-        """The compose-space size every frame is built and hit-tested in: the open backend's
-        dimensions (the configured profile's when none is open). Plain attribute reads, with or
-        without self._lock."""
-        return self._active_panel_dims()
+        return self._layout.width, self._layout.height
 
     def _push_frame_locked(self, compose) -> None:
-        """Compose one frame at the logical size and push it to the backend, resampling to the
-        panel's physical size when the two differ, and record a write failure the same way for every
-        screen. *compose* is a zero-argument callable returning the finished frame; it runs inside
-        the guard so a compositor failure is handled like a backend or resample failure. Caller
+        """Compose one frame at the panel's size and push it to the backend, and record a write
+        failure the same way for every screen. *compose* is a zero-argument callable returning the
+        finished frame; it runs inside the guard so a compositor failure is handled like a backend
+        failure. Caller
         holds self._lock and has checked the backend is open. Never raises.
 
         The transmit is _transmit_locked(), which sends only the part that differs from the frame on
@@ -184,9 +177,6 @@ class _PanelMixin:
         compose failure sends nothing and leaves self._last_frame as it was."""
         try:
             composed = compose()
-            physical = (self._backend.width, self._backend.height)
-            if composed.size != physical:
-                composed = composed.resize(physical, resample_filter(composed.size, physical))
         except Exception as e:
             self._record_write_failure_locked(e)
             return

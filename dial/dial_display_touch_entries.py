@@ -831,15 +831,15 @@ class _TouchEntriesMixin:
         return self._layout_metrics().round_buttons
 
     def _layout_metrics(self) -> LayoutMetrics:
-        """LayoutMetrics for the logical size and the density per logical pixel. Pure arithmetic on
+        """LayoutMetrics for the panel size and its density. Pure arithmetic on
         plain attribute reads, safe from any thread with or without self._lock. The touch thread's
         page slicing and the repaint thread's compose both read this, so they cannot disagree about
         rows per page."""
-        width, height = self._logical_dims()
+        width, height = self._active_panel_dims()
         return self._layout_metrics_at(width, height)
 
     def _layout_metrics_at(self, width: int, height: int) -> LayoutMetrics:
-        """LayoutMetrics for a *width* x *height* logical size at the panel's density."""
+        """LayoutMetrics for a *width* x *height* panel at its density."""
         return metrics_for(width, height, self._layout.layout, self._mm_per_px)
 
     # ---- any thread, plain reads ----

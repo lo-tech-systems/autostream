@@ -56,7 +56,7 @@ class TestProfileTableIntegrity:
     def test_default_profile_key_present(self):
         assert ddp.DEFAULT_PROFILE_KEY in ddp.DISPLAY_PROFILES
 
-    def test_key_naming_convention_matches_logical_dims(self):
+    def test_key_naming_convention_matches_panel_dims(self):
         """Key must end with "<width>x<height>" in landscape WIDTHxHEIGHT
         order — the logical/compose dims, not necessarily the datasheet
         label's orientation."""
@@ -201,7 +201,7 @@ class TestNoHardwareImport:
 
 
 # ---------------------------------------------------------------------------
-# Layout size: which named sizes each profile offers, and the LayoutContext
+# Layout size: which named sizes each profile offers, and the PanelLayout
 # every configuration resolves to.
 # ---------------------------------------------------------------------------
 
@@ -273,16 +273,14 @@ class TestEffectiveLayout:
 class TestPanelLayoutFor:
     def test_default_layout_at_the_native_size(self):
         ctx = ddp.panel_layout_for(_FakeDisplayCfg("ili9341_320x240"))
-        assert ctx.logical_size == (320, 240)
-        assert ctx.physical_size == (320, 240)
+        assert (ctx.width, ctx.height) == (320, 240)
         assert ctx.mm_per_px == pytest.approx(0.1778, abs=1e-4)
         assert ctx.layout == "medium"
-        assert ctx.resamples is False
 
     def test_a_chosen_layout_is_carried(self):
         ctx = ddp.panel_layout_for(_FakeDisplayCfg("ili9341_320x240", "small"))
         assert ctx.layout == "small"
-        assert ctx.logical_size == (320, 240)
+        assert (ctx.width, ctx.height) == (320, 240)
 
     def test_density_is_the_profiles_own(self):
         ctx = ddp.panel_layout_for(_FakeDisplayCfg("st7735s_160x128"))
@@ -292,8 +290,7 @@ class TestPanelLayoutFor:
     def test_unknown_screen_type_falls_back_to_default_profile(self):
         ctx = ddp.panel_layout_for(_FakeDisplayCfg("does-not-exist"))
         default = ddp.get_profile(ddp.DEFAULT_PROFILE_KEY)
-        assert ctx.logical_size == (default.width, default.height)
-        assert ctx.physical_size == (default.width, default.height)
+        assert (ctx.width, ctx.height) == (default.width, default.height)
         assert ctx.layout == default.default_layout
 
     def test_a_layout_the_type_does_not_offer_resolves_to_its_default(self):
@@ -302,7 +299,7 @@ class TestPanelLayoutFor:
 
     def test_a_kiosk_still_resolves_a_drawable_layout(self):
         ctx = ddp.panel_layout_for(_FakeDisplayCfg("hd_kiosk"))
-        assert metrics_for(*ctx.logical_size, ctx.layout, ctx.mm_per_px).content_tier == "large"
+        assert metrics_for(ctx.width, ctx.height, ctx.layout, ctx.mm_per_px).content_tier == "large"
 
     def test_missing_layout_attribute_behaves_as_none(self):
         class _NoLayoutAttr:
@@ -318,7 +315,7 @@ class TestPanelLayoutFor:
         profile = ddp.get_profile(key)
         for layout in profile.layouts:
             ctx = ddp.panel_layout_for(_FakeDisplayCfg(key, layout))
-            metrics_for(*ctx.logical_size, ctx.layout, ctx.mm_per_px)
+            metrics_for(ctx.width, ctx.height, ctx.layout, ctx.mm_per_px)
 
 
 # Metrics at every layout the 2.8 inch and 1.8 inch panels offer: tier,
@@ -340,7 +337,7 @@ class TestMetricsAtOfferedLayouts:
     @pytest.mark.parametrize("screen_type,layout,tier,band_h,rows,row_h,touch_min_px", _LAYOUT_METRICS_TABLE)
     def test_pinned_metrics(self, screen_type, layout, tier, band_h, rows, row_h, touch_min_px):
         ctx = ddp.panel_layout_for(_FakeDisplayCfg(screen_type, layout))
-        metrics = metrics_for(*ctx.logical_size, ctx.layout, ctx.mm_per_px)
+        metrics = metrics_for(ctx.width, ctx.height, ctx.layout, ctx.mm_per_px)
         assert metrics.content_tier == tier
         assert metrics.band_h == band_h
         assert metrics.rows_per_page == rows

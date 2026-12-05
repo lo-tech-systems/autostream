@@ -154,7 +154,7 @@ class _PaintersMixin:
         overlay = self._effective_overlay_locked(snapshot, now=now, animating=animating)
         timer = self._replay_timer_locked(now) if self._screen == "main" else None
         self._paint_locked(
-            self._compositor.compose, image, metrics=metrics, panel_size=True,
+            self._compositor.compose, image, metrics=metrics,
             is_artwork=False,
             overlay=overlay,
             reveal_progress=progress,
@@ -197,7 +197,7 @@ class _PaintersMixin:
         for already showing something."""
         if not (self._backend_open and self._backend is not None):
             return
-        width, height = self._logical_dims()
+        width, height = self._active_panel_dims()
         self._source_artwork_key = ""
         self._current_rendered_image = None
         self._showing = "waiting"
@@ -278,20 +278,18 @@ class _PaintersMixin:
             paused=paused, pulse=_alert_pulse_level(now) if muted or paused else 1.0,
         )
 
-    def _paint_locked(self, compose, *lead, metrics=None, after=(), panel_size=False, **options) -> None:
+    def _paint_locked(self, compose, *lead, metrics=None, after=(), **options) -> None:
         """Compose one screen with the compositor method *compose* and push it
         (_push_frame_locked()). The call is compose(*lead, width, height, *after, rotate, bgr,
-        metrics, **options) at the logical size of *metrics* (the current layout when None). With
-        *panel_size* the compositor is also told the backend's physical size, read inside the guard.
+        metrics, **options) at the size of *metrics* (the current layout when None).
         Caller holds self._lock and has checked the backend is open. Never raises."""
         if metrics is None:
             metrics = self._layout_metrics()
 
         def build():
-            extra = dict(options, output_size=(self._backend.width, self._backend.height)) if panel_size else options
             return compose(
                 *lead, metrics.width, metrics.height, *after,
-                rotate=self._config.rotate, bgr=self._config.bgr, metrics=metrics, **extra,
+                rotate=self._config.rotate, bgr=self._config.bgr, metrics=metrics, **options,
             )
 
         self._push_frame_locked(build)
@@ -307,7 +305,7 @@ class _PaintersMixin:
             self._render_logo_locked()
 
     def _render_logo_locked(self) -> None:
-        width, height = self._logical_dims()
+        width, height = self._active_panel_dims()
         image = load_logo(self._logo_path, width, height)
         if image is None:
             self._record_error_locked("logo_unavailable")
@@ -530,7 +528,7 @@ class _PaintersMixin:
         animating, progress = self._controls.advance(now, steady, revealable and self._slide_tier())
         controls = steady or animating
         self._paint_locked(
-            self._compositor.compose_repeat, metrics=metrics, after=(view,), panel_size=True,
+            self._compositor.compose_repeat, metrics=metrics, after=(view,),
             base=self._current_base_image, controls=controls, reveal_progress=progress,
         )
         if animating:

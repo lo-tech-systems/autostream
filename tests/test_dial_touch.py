@@ -1016,57 +1016,20 @@ class TestSetGeometry:
 
 
 # ---------------------------------------------------------------------------
-# A physical touch reading, scaled from the panel's physical pixel size to
-# the logical size a layout-size setting composes/hit-tests in, must land on
-# the same logical zone a press expressed directly in logical coordinates
-# does — geometry single source, end to end.
-# ---------------------------------------------------------------------------
-
-class TestPhysicalToLogicalRoundTrip:
-    def test_physical_tap_maps_to_the_same_logical_hit(self):
-        from dial_touch_filter import TouchFilter as _RealTouchFilter
-
-        metrics = metrics_at(640, 480, 0.127, "medium")
-        # The DOWN control as the geometry draws it on this tier.
-        down = next(e.rect for e in zone_rects_for(GEOMETRY_MAIN, 640, 480, metrics) if e.zone == TouchZone.DOWN)
-        cx = (down[0] + down[2]) // 2
-        cy = (down[1] + down[3]) // 2
-
-        sm = TouchStateMachine(640, 480, metrics=metrics)
-        sm._overlay_visible = True
-        sm.on_filter_event(press_event((cx, cy)), now=0.0)
-        assert sm.pressed_zone == TouchZone.DOWN
-
-        # The physical panel is half the logical size on each axis (320x240
-        # under 640x480 logical) — the physical point (cx // 2, cy // 2)
-        # through the capacitive remap must land back in the same logical
-        # zone (an odd centre coordinate can round to an adjacent pixel
-        # under integer halving, so the zone is what round-trips exactly,
-        # not necessarily the single pixel).
-        f = _RealTouchFilter(640, 480, physical_size=(320, 240))
-        mapped = f._to_panel_xy(cx // 2, cy // 2)
-        hit = hit_test(GEOMETRY_MAIN, mapped[0], mapped[1], 640, 480, metrics=metrics)
-        assert hit is not None and hit.zone == TouchZone.DOWN
-
-
-# ---------------------------------------------------------------------------
-# display_config_changed(rotate, layout=...) — the live layout-size remap:
-# axis transform, then the filter's logical size, then the machine's
-# geometry, then the synthetic release, in that order.
+# display_config_changed(rotate, layout=...) — the live layout remap:
+# axis transform, then the machine's geometry, then the synthetic release,
+# in that order.
 # ---------------------------------------------------------------------------
 
 class FakeGeometryFilter:
-    """Spy filter exposing both set_axis_transform() and set_logical_size(),
-    recording the order display_config_changed() calls them in."""
+    """Spy filter exposing set_axis_transform(), recording the order
+    display_config_changed() calls into the filter and the machine in."""
 
     def __init__(self):
         self.calls: list[str] = []
 
     def set_axis_transform(self, *, swap_xy, invert_x, invert_y):
         self.calls.append("axis")
-
-    def set_logical_size(self, width, height, *, physical_size=None):
-        self.calls.append("size")
 
 
 class FakeGeometryMachine:
@@ -1086,8 +1049,8 @@ class FakeGeometryMachine:
 
 
 class TestDisplayConfigChangedWithLayout:
-    def test_order_is_axis_then_size_then_geometry_then_release(self):
-        from dial_display_profiles import LayoutContext
+    def test_order_is_axis_then_geometry_then_release(self):
+        from dial_display_profiles import PanelLayout
 
         driver = FakeDriver()
         touch_filter = FakeGeometryFilter()
@@ -1095,12 +1058,9 @@ class TestDisplayConfigChangedWithLayout:
         source = TouchEventSource(
             driver, touch_filter, sm, clock=lambda: 1.0, axis_signs=(False, False, False),
         )
-        ctx = LayoutContext(
-            logical_width=640, logical_height=480, physical_width=320, physical_height=240,
-            mm_per_px=0.0889, layout="large",
-        )
+        ctx = PanelLayout(width=640, height=480, mm_per_px=0.0889, layout="large")
         source.display_config_changed(False, layout=ctx)
-        assert touch_filter.calls == ["axis", "size"]
+        assert touch_filter.calls == ["axis"]
         assert sm.calls == ["geometry", "release"]
 
     def test_no_layout_keeps_existing_three_tests_unchanged(self):
@@ -1114,25 +1074,8 @@ class TestDisplayConfigChangedWithLayout:
             driver, touch_filter, sm, clock=lambda: 1.0, axis_signs=(False, False, False),
         )
         source.display_config_changed(False)
-        assert touch_filter.calls == ["axis"]  # set_logical_size never called
+        assert touch_filter.calls == ["axis"]
         assert sm.calls == ["release"]  # set_geometry never called
-
-    def test_filter_lacking_set_logical_size_is_skipped_silently(self):
-        from dial_display_profiles import LayoutContext
-
-        driver = FakeDriver()
-        touch_filter = FakeAxisFilter()  # no set_logical_size on this spy
-        sm = FakeGeometryMachine()
-        source = TouchEventSource(
-            driver, touch_filter, sm, clock=lambda: 1.0, axis_signs=(False, False, False),
-        )
-        ctx = LayoutContext(
-            logical_width=320, logical_height=240, physical_width=160, physical_height=128,
-            mm_per_px=0.1143, layout="medium",
-        )
-        source.display_config_changed(False, layout=ctx)  # must not raise
-        assert touch_filter.calls == [(False, False, False)]
-        assert sm.calls == ["geometry", "release"]
 
 
 # ---------------------------------------------------------------------------

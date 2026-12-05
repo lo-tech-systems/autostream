@@ -1466,20 +1466,8 @@ class TestActiveBackendDimsPassthrough:
 # Layout — every layout a panel offers is composed at the panel's own size.
 # ---------------------------------------------------------------------------
 
-class TestNoResizeWhenSizesMatch:
-    """A composed size that already matches the physical panel is not resized,
-    and _layout_metrics() equals metrics_for at the display's own density."""
-
-    def test_no_resize_when_composed_size_already_matches_physical(self):
-        display, fb, gt = make_display(screen_type="ili9341_320x240")
-        display.enable()
-        fb.displayed.clear()
-        sentinel = Image.new("RGB", (320, 240))
-        with patch.object(display._compositor, "compose", return_value=sentinel), \
-             patch("dial_display_panel.resample_filter") as mock_resample:
-            display._display_locked(sentinel)
-        assert fb.displayed[-1] is sentinel
-        mock_resample.assert_not_called()
+class TestLayoutMetricsAtTheDisplaysDensity:
+    """_layout_metrics() equals metrics_for at the display's own density."""
 
     def test_layout_metrics_matches_metrics_for_the_default_layout(self):
         display, fb, gt = make_display(screen_type="ili9341_320x240")
@@ -1497,16 +1485,6 @@ class TestRendersTheChosenLayout:
         metrics = display._layout_metrics()
         assert metrics.content_tier == ("compact" if layout == "tiny" else "rich")
         assert metrics.proportions == ("medium" if layout == "tiny" else layout)
-
-    def test_compose_is_told_the_panel_size(self):
-        # So a reveal slide's frames can be built at the panel's own size.
-        display, fb, gt = make_display(screen_type="ili9341_320x240", screen_layout="large")
-        display.enable()
-        compositor = display._compositor
-        with patch.object(compositor, "compose", wraps=compositor.compose) as compose:
-            with display._lock:
-                display._display_locked(display._current_base_image)
-        assert compose.call_args.kwargs["output_size"] == (320, 240)
 
     def test_a_tiny_only_panel_composes_its_compact_layout(self):
         fb = FakeBackend()
@@ -1550,16 +1528,16 @@ class TestMetricsFollowLayout:
 
 
 class TestArtworkGuardDropsStaleLayoutSizedFrame:
-    def test_dropped_when_logical_size_changed_mid_fetch(self):
+    def test_dropped_when_panel_size_changed_mid_fetch(self):
         t = _target()
         display, fb, gt = make_display(screen_type="ili9341_320x240", targets=[t])
         display.enable()
         before = len(fb.displayed)
         fake_image = _marked_image(size=(320, 240))
-        # Simulates a size change racing the fetch: _logical_dims() returns
+        # Simulates a size change racing the fetch: _active_panel_dims() returns
         # the size active when the transform ran, then the new (superseded)
         # size for the guard check taken under the lock.
-        with patch.object(display, "_logical_dims", side_effect=[(320, 240), (640, 480)]), \
+        with patch.object(display, "_active_panel_dims", side_effect=[(320, 240), (640, 480)]), \
              patch("dial_test_support.fetch_target_status", return_value=_status_result(track_id=_track_id())), \
              patch("dial_artwork.default_fetch_artwork", return_value=(b"jpegdata", "")), \
              patch("dial_display_fold.decode_artwork", return_value=fake_image), \

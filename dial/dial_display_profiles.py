@@ -305,42 +305,27 @@ def effective_layout(profile: DisplayProfile, layout: str | None) -> str:
 
 
 @dataclass(frozen=True)
-class LayoutContext:
+class PanelLayout:
     """Everything the display, the touch stack and the HTTP handler need to
-    agree on for one screen configuration: the size frames are composed and
-    hit-tested in, the size of the panel they are pushed to, the density per
-    pixel, and the layout drawn."""
-    logical_width: int
-    logical_height: int
-    physical_width: int
-    physical_height: int
+    agree on for one screen configuration: the panel's size, the density per
+    pixel, and the layout drawn. Frames are composed, pushed and hit-tested
+    at exactly this size."""
+    width: int
+    height: int
     mm_per_px: float
     layout: str
 
-    @property
-    def logical_size(self) -> tuple[int, int]:
-        return self.logical_width, self.logical_height
 
-    @property
-    def physical_size(self) -> tuple[int, int]:
-        return self.physical_width, self.physical_height
-
-    @property
-    def resamples(self) -> bool:
-        return self.logical_size != self.physical_size
-
-
-def panel_layout_for(display_cfg) -> LayoutContext:
-    """The one resolver of a screen's layout: the LayoutContext for a
+def panel_layout_for(display_cfg) -> PanelLayout:
+    """The one resolver of a screen's layout: the PanelLayout for a
     DialDisplayConfig-shaped object (reads screen_type and screen_layout by
     attribute; imports nothing from dial_config). An unknown screen_type
     falls back to the default profile, as every other resolver here does,
     and a layout the profile does not offer to the profile's default, so
     the layout returned is always one metrics_for() can draw."""
     profile = get_profile_or_default(display_cfg.screen_type)
-    return LayoutContext(
-        logical_width=profile.width, logical_height=profile.height,
-        physical_width=profile.width, physical_height=profile.height,
+    return PanelLayout(
+        width=profile.width, height=profile.height,
         mm_per_px=mm_per_px_for_profile(profile),
         layout=effective_layout(profile, getattr(display_cfg, "screen_layout", None)),
     )

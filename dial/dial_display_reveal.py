@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from PIL import Image, ImageChops
 
-from dial_display_draw import _BOX, _new_frame
+from dial_display_draw import _new_frame
 from dial_display_views import BG_BASE
 from dial_touch_layout import Rect
 
@@ -93,52 +93,6 @@ def _build_reveal_arrays(layers: RevealLayers) -> "_RevealArrays | None":
     except Exception:
         _logger.warning("dial display: reveal layer arrays unavailable", exc_info=True)
         return None
-
-
-def _reveal_output_size(width: int, height: int, output_size) -> "tuple[int, int] | None":
-    """The size a reveal slide's frames are built at when it is not the
-    compose size: *output_size* when it is strictly smaller on at least one
-    axis and no larger on either (a layout size composed bigger than the
-    panel), else None. Only a reduction qualifies: the shrink is a box
-    average, which is right for that and wrong for growing."""
-    if output_size is None:
-        return None
-    ow, oh = output_size
-    if (ow, oh) == (width, height) or ow > width or oh > height or ow < 1 or oh < 1:
-        return None
-    return ow, oh
-
-
-def _scale_rect(rect: Rect, sx: float, sy: float) -> Rect:
-    return (round(rect[0] * sx), round(rect[1] * sy), round(rect[2] * sx), round(rect[3] * sy))
-
-
-# The base a resampled reveal slide is drawn over, shrunk once per base
-# rather than once per frame: (source image, size, shrunk image). Holding
-# the source keeps its identity from being reused while the entry lives.
-_shrunk_base_memo: "tuple | None" = None
-
-
-def _shrunk_base(base, size: tuple[int, int]):
-    """*base* box-averaged to *size*, memoised on the base object itself
-    for as long as the same base keeps being passed (one slide's frames).
-    None stays None, and a base already at *size* is returned as it is."""
-    global _shrunk_base_memo
-    if base is None or getattr(base, "size", None) == size:
-        return base
-    memo = _shrunk_base_memo
-    if memo is not None and memo[0] is base and memo[1] == size:
-        return memo[2]
-    shrunk = base.convert("RGB").resize(size, _BOX)
-    _shrunk_base_memo = (base, size, shrunk)
-    return shrunk
-
-
-def _reset_shrunk_base() -> None:
-    """Forget the memoised shrunk base. Test hook, called by the
-    compositor's _reset_render_caches()."""
-    global _shrunk_base_memo
-    _shrunk_base_memo = None
 
 
 def _apply_layer(region: Image.Image, add: Image.Image, keep: Image.Image) -> Image.Image:

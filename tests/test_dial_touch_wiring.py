@@ -484,7 +484,6 @@ class TestBuildTouchSourceLayoutWiring:
 
         captured = self._built_with_layout("ili9341_320x240", "small")
         assert captured["filter_args"][:2] == (320, 240)
-        assert captured["filter_kwargs"]["physical_size"] == (320, 240)
         assert captured["machine_args"][:2] == (320, 240)
         assert captured["machine_kwargs"]["metrics"] == metrics_for(320, 240, "small", mm_per_px_for_profile(get_profile("ili9341_320x240")))
 
@@ -495,9 +494,6 @@ class TestBuildTouchSourceLayoutWiring:
         captured = self._built_with_layout("ili9341_320x240", None)
         profile = get_profile("ili9341_320x240")
         assert captured["filter_args"][:2] == (profile.width, profile.height)
-        # Logical and physical sizes are the same: the short-circuit (no-op
-        # scaling) case in TouchFilter._to_panel_xy().
-        assert captured["filter_kwargs"]["physical_size"] == (profile.width, profile.height)
         expected_metrics = metrics_for(
             profile.width, profile.height, "medium", mm_per_px_for_profile(profile),
         )

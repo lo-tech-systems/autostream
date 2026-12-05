@@ -467,9 +467,9 @@ class _SnapshotFoldMixin:
             self.show_logo()
             return
 
-        width, height = self._logical_dims()
+        width, height = self._active_panel_dims()
         # rotate/bgr are deferred to _display_locked() below (and to any
-        # later cached-reuse push) — this call only produces the logical-
+        # later cached-reuse push) — this call only produces the panel-
         # size, pre-rotate/BGR base that gets cached as
         # self._current_rendered_image.
         transformed = self._compositor.compose(
@@ -481,7 +481,7 @@ class _SnapshotFoldMixin:
         with self._lock:
             if not (self._backend_open and self._backend is not None):
                 return
-            if transformed.size != self._logical_dims():
+            if transformed.size != self._active_panel_dims():
                 # A screen_type or layout change raced with this
                 # fetch/transform, which ran outside the lock against the
                 # size active at the time — composed for a (now superseded)

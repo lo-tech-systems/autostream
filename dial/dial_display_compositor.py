@@ -59,7 +59,6 @@ from PIL import Image, ImageChops
 
 from dial_display_image import transform_artwork_for_panel
 from dial_display_draw import (
-    _BOX,
     _dim_rect,
     _draw_pressed_highlight,
     _draw_row_highlight,
@@ -84,14 +83,10 @@ from dial_display_buttons import draw_button
 import dial_display_list_strip as list_strip
 import dial_display_round_frames as round_frames
 from dial_display_render_round import _BODY_RENDERERS as _ROUND_BODY_RENDERERS
-import dial_display_reveal
 from dial_display_reveal import (
     RevealLayers,
     _build_reveal_arrays,
     _reveal_frame,
-    _reveal_output_size,
-    _scale_rect,
-    _shrunk_base,
 )
 from dial_display_render import (
     _BODY_RENDERERS as _BAND_BODY_RENDERERS,
@@ -154,7 +149,6 @@ class DialDisplayCompositor:
         reveal_progress: float = 0.0,
         timer_text: str | None = None,
         timer_alpha: float = 1.0,
-        output_size: "tuple[int, int] | None" = None,
     ):
         """Build one display-ready frame from *base*.
 
@@ -193,14 +187,6 @@ class DialDisplayCompositor:
         timer_alpha: the timer line's opacity, 0.0 to 1.0, for its fade
             out. A paint parameter like reveal_progress: the manager owns
             the clock.
-        output_size: the panel's own size, which the caller will resample
-            the frame to when it differs from (width, height). A reveal
-            slide frame is then returned already at that size when it is a
-            reduction (see _reveal_layers()), so a slide composed at a
-            larger layout size costs per frame what one at the panel's
-            size does. Every other frame, and a slide frame that also
-            carries the timer line, is returned at (width, height) as
-            before. None (the default) never changes the size.
         """
         if base is None:
             return base
@@ -211,21 +197,16 @@ class DialDisplayCompositor:
             image = transform_artwork_for_panel(image, width, height, blur_radius=metrics.blur_radius)
 
         timer = bool(timer_text) and timer_alpha > 0.0 and metrics.round_buttons
-        # The timer line is drawn in compose space after the main frame, so
-        # a frame carrying it stays at the compose size throughout.
-        reveal_size = None if timer else _reveal_output_size(image.width, image.height, output_size)
-        framed = self._compose_main(image, metrics, overlay, reveal_progress, reveal_size)
+        framed = self._compose_main(image, metrics, overlay, reveal_progress)
         if timer:
             framed = round_frames.draw_timer_readout(framed, timer_text, timer_alpha, metrics)
         return _finish(framed, rotate, bgr)
 
     @staticmethod
-    def _compose_main(image, metrics: LayoutMetrics, overlay, reveal_progress: float, reveal_size=None):
-        """compose()'s own frame, in compose space (before rotate/BGR), or
-        at *reveal_size* for a reveal slide frame when that is given (see
-        compose()'s output_size). May return *image* itself when nothing is
-        drawn over it, so a caller that draws further must not do so in
-        place."""
+    def _compose_main(image, metrics: LayoutMetrics, overlay, reveal_progress: float):
+        """compose()'s own frame, before rotate/BGR. May return *image*
+        itself when nothing is drawn over it, so a caller that draws
+        further must not do so in place."""
         if overlay is None or not overlay.visible:
             return _with_corner_bell(image, overlay, metrics)
 
@@ -252,10 +233,8 @@ class DialDisplayCompositor:
         layout = layout_for(image.width, image.height, metrics=metrics)
         layers = _reveal_layers(
             frame, image.width, image.height, metrics,
-            layout.top_band, layout.bottom_band, layout.artwork, reveal_size,
+            layout.top_band, layout.bottom_band, layout.artwork,
         )
-        if reveal_size is not None:
-            image = _shrunk_base(image, reveal_size)
         return _reveal_frame(image, layers, reveal_progress)
 
     def compose_list(
@@ -305,7 +284,6 @@ class DialDisplayCompositor:
     def compose_repeat(
         self, width: int, height: int, state: RepeatViewState, *, rotate: bool, bgr: bool, base=None,
         metrics: LayoutMetrics, controls: bool = True, reveal_progress: float = 0.0,
-        output_size: "tuple[int, int] | None" = None,
     ):
         """Build one display-ready frame for the repeat screen.
 
@@ -336,8 +314,6 @@ class DialDisplayCompositor:
         exactly as compose() does for the now-playing overlay; 0 (the
         default) is the ordinary frame and 1 the same bare frame
         controls=False gives. Ignored on compact.
-
-        output_size: as compose()'s, for this screen's own reveal slide.
         """
         if not controls:
             return _finish(_new_frame(base, width, height, BG_BASE), rotate, bgr)
@@ -349,12 +325,9 @@ class DialDisplayCompositor:
                 return _finish(_new_frame(base, width, height, BG_BASE), rotate, bgr)
             layout = repeat_layout_for(width, height, metrics=metrics)
             strip = (0, layout.top_band[3], width, layout.bottom_band[1])
-            reveal_size = _reveal_output_size(width, height, output_size)
             layers = _reveal_layers(
-                frame, width, height, metrics, layout.top_band, layout.bottom_band, strip, reveal_size,
+                frame, width, height, metrics, layout.top_band, layout.bottom_band, strip,
             )
-            if reveal_size is not None:
-                base = _shrunk_base(base, reveal_size)
             return _finish(_reveal_frame(base, layers, reveal_progress), rotate, bgr)
         return _compose_frame(
             base, width, height, frame, rotate=rotate, bgr=bgr, metrics=metrics,
@@ -561,16 +534,15 @@ def _reset_font_cache() -> None:
 
 
 def _reset_render_caches() -> None:
-    """Clear the memoised glyph-tile, halo-layer, reveal-layer and shrunk
-    reveal-base caches. Test-only hook, the same purpose _reset_font_cache()
-    serves for the font cache — lets a test exercise any of them from a
-    clean slate without restarting the process."""
+    """Clear the memoised glyph-tile, halo-layer and reveal-layer caches.
+    Test-only hook, the same purpose _reset_font_cache() serves for the
+    font cache — lets a test exercise any of them from a clean slate
+    without restarting the process."""
     _glyph_tile.cache_clear()
     _halo_layer.cache_clear()
     round_frames.reset_ground()
     list_strip.reset()
     _reveal_layers.cache_clear()
-    dial_display_reveal._reset_shrunk_base()
     global _alert_memo
     _alert_memo = None
 
@@ -578,7 +550,7 @@ def _reset_render_caches() -> None:
 # The two ends of the mute cell's alert pulse for one base and frame, so a
 # pulse step composes nothing: (base, frame, the solid end, then the cell of
 # the see-through end and of the solid end as arrays). Holding the base keeps
-# its identity from being reused while the entry lives, as _shrunk_base does.
+# its identity from being reused while the entry lives.
 _alert_memo: "tuple | None" = None
 
 
@@ -629,7 +601,6 @@ def _pulse_frame(image, frame: Frame, metrics: LayoutMetrics, pulse: float, ends
 def _reveal_layers(
     frame: Frame, width: int, height: int, metrics: LayoutMetrics,
     top_band: Rect, bottom_band: Rect, strip: Rect,
-    output_size: "tuple[int, int] | None" = None,
 ) -> RevealLayers:
     """Separate *frame*'s chrome from whatever base it will be drawn over,
     for the three regions the artwork-tap reveal moves or fades. Every
@@ -642,26 +613,12 @@ def _reveal_layers(
     is (see _load_font()'s statelessness note): two entries, so the
     now-playing and the repeat screen's layers can both stay warm. The
     numpy forms of the layers are built here too, once per slide.
-
-    *output_size*, from _reveal_output_size(), is the panel size when the
-    frame is composed at a larger layout size: the layers are rendered at
-    the compose size, so the chrome keeps that size's sharpness, then
-    box-averaged to the panel along with their rects, so every frame of
-    the slide is built at the panel's own size instead of being built
-    large and shrunk each time. The box average is linear, so the shrunk
-    layers still separate chrome from base."""
+"""
     black = Image.new("RGB", (width, height), (0, 0, 0))
     white = Image.new("RGB", (width, height), (255, 255, 255))
     add = _compose_frame(black, width, height, frame, rotate=False, bgr=False, metrics=metrics)
     lit = _compose_frame(white, width, height, frame, rotate=False, bgr=False, metrics=metrics)
     keep = ImageChops.subtract(lit, add)
-    if output_size is not None:
-        sx, sy = output_size[0] / width, output_size[1] / height
-        add = add.resize(output_size, _BOX)
-        keep = keep.resize(output_size, _BOX)
-        top_band = _scale_rect(top_band, sx, sy)
-        bottom_band = _scale_rect(bottom_band, sx, sy)
-        strip = _scale_rect(strip, sx, sy)
     layers = RevealLayers(
         top_band=top_band, bottom_band=bottom_band, strip=strip,
         top_add=add.crop(top_band), top_keep=keep.crop(top_band),

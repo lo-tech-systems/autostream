@@ -16,6 +16,7 @@ from __future__ import annotations
 import dataclasses
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parent.parent
@@ -29,7 +30,7 @@ import dial_display_compositor as comp  # noqa: E402
 import dial_display_views as views  # noqa: E402
 from covers import render_cover  # noqa: E402
 from dial_display_image import load_logo  # noqa: E402
-from dial_display_profiles import effective_layout, get_profile, mm_per_px_for_profile  # noqa: E402
+from dial_display_profiles import panel_layout_for  # noqa: E402
 from dial_core_state import PIN_LENGTH, UPDATE_CHECK_AVAILABLE, UPDATE_CHECK_CHECKING, UpdateCheck  # noqa: E402
 from dial_display_settings import (  # noqa: E402
     SETTINGS_ROWS, restart_card, update_card, update_confirm_card, wifi_setup_card)
@@ -70,11 +71,10 @@ class Panel:
     offers; None is its default) says which layout is drawn."""
 
     def __init__(self, variant, layout=None):
-        profile = get_profile(VARIANTS[variant])
+        panel = panel_layout_for(SimpleNamespace(screen_type=VARIANTS[variant], screen_layout=layout))
         self.variant = variant
-        self.width, self.height = profile.width, profile.height
-        self.metrics = metrics_for(
-            self.width, self.height, effective_layout(profile, layout), mm_per_px_for_profile(profile))
+        self.width, self.height = panel.width, panel.height
+        self.metrics = metrics_for(panel.width, panel.height, panel.layout, panel.mm_per_px)
         self.compact = self.metrics.content_tier == CONTENT_COMPACT
         self.rows_per_page = list_layout_for(self.width, self.height, metrics=self.metrics).rows_per_page
         self.compositor = comp.DialDisplayCompositor()

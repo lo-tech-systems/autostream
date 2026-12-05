@@ -172,9 +172,8 @@ class TouchEventSource:
         own axis signs describe the UNROTATED panel, so rotate is XOR'd in,
         exactly as dial_touch_wiring does when first building the filter.
 
-        *layout*, when given, is a dial_display_profiles.LayoutContext: the
-        filter is re-scaled to its logical size and the state machine
-        re-geometried to it (with metrics for its layout) before the
+        *layout*, when given, is a dial_display_profiles.PanelLayout: the
+        state machine is re-geometried to it (with metrics for its layout) before the
         synthetic release below, so a press straddling the change is
         dropped exactly as a rotate drops it.
 
@@ -191,14 +190,9 @@ class TouchEventSource:
                 invert_y=base_invert_y != rotate,
             )
         if layout is not None:
-            resize = getattr(self._filter, "set_logical_size", None)
-            if resize is not None:
-                resize(layout.logical_width, layout.logical_height, physical_size=layout.physical_size)
             self._state_machine.set_geometry(
-                layout.logical_width, layout.logical_height,
-                metrics_for(
-                    layout.logical_width, layout.logical_height, layout.layout, layout.mm_per_px,
-                ),
+                layout.width, layout.height,
+                metrics_for(layout.width, layout.height, layout.layout, layout.mm_per_px),
             )
         self.config_changed()
 

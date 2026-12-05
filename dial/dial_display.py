@@ -355,10 +355,10 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
         # touches self._lock — the touch thread never takes self._lock.
         self._lock = threading.Lock()
         self._config = config
-        # Logical (compose) size, physical size, density and layout: one
-        # LayoutContext per config object (dial_display_profiles.panel_layout_for()).
+        # Panel size, density and layout: one PanelLayout per config object
+        # (dial_display_profiles.panel_layout_for()).
         self._layout = panel_layout_for(config)
-        # Physical pixel pitch per logical pixel, always self._layout.mm_per_px;
+        # Physical pixel pitch, always self._layout.mm_per_px;
         # kept as its own attribute because tests and _layout_metrics() read it.
         self._mm_per_px = self._layout.mm_per_px
         self._logo_path = logo_path
@@ -387,7 +387,7 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
         self._source_artwork_key = ""
         self._current_rendered_image = None
 
-        # The frame last pushed to the panel (post-compose, resample, rotate, BGR),
+        # The frame last pushed to the panel (post-compose, rotate, BGR),
         # kept for screenshots. Never mutated after a push; cleared whenever the
         # panel no longer shows it (disable, sleep, clear, backend swap).
         self._last_frame: Image.Image | None = None

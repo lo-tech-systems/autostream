@@ -1436,7 +1436,7 @@ class TestScreenLayoutSetting:
         args, kwargs = touch.display_config_changed.call_args
         assert args == (False,)
         assert kwargs["layout"].layout == "large"
-        assert kwargs["layout"].logical_size == (320, 240)
+        assert (kwargs["layout"].width, kwargs["layout"].height) == (320, 240)
 
     def test_post_layout_not_offered_for_screen_type_is_rejected(self):
         r = _call_handler(
