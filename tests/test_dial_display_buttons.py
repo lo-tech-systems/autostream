@@ -394,3 +394,65 @@ class TestTheSpeakerPage:
     def test_it_sits_on_the_blurred_artwork(self):
         art = Image.new("RGB", (320, 240), (200, 120, 40))
         assert self._page(base=art).getpixel((5, 235)) != self._page().getpixel((5, 235))
+
+
+class TestTheRepeatPage:
+    """The rich and large tiers' repeat page: one stretched "Repeat Play"
+    button with its switch; while replaying, round Restart and Stop with the
+    time in a readout between them."""
+
+    def _view(self, **kw):
+        from dial_display_views import RepeatViewState
+        base = dict(name="Turntable", layout="enable", armed=True, line="", start_enabled=False,
+                    stop_enabled=False, stop_pressed=False, volume=36, eq_pages=True)
+        base.update(kw)
+        return RepeatViewState(**base)
+
+    def _compose(self, state, metrics=RICH):
+        from dial_display_compositor import DialDisplayCompositor
+        base = Image.new("RGB", (metrics.width, metrics.height), (90, 120, 140))
+        return DialDisplayCompositor().compose_repeat(
+            metrics.width, metrics.height, state, rotate=False, bgr=False, base=base, metrics=metrics)
+
+    @pytest.mark.parametrize("metrics", [RICH, LARGE])
+    def test_the_zones_are_the_drawn_buttons(self, metrics):
+        from dial_touch_layout import GEOMETRY_REPEAT, GEOMETRY_REPEAT_REPLAY, TouchZone, zone_rects_for
+        w, h = metrics.width, metrics.height
+        enable = {e.zone: e for e in zone_rects_for(GEOMETRY_REPEAT, w, h, metrics=metrics)}
+        assert enable[TouchZone.REPEAT_PLAY].rect == bl.repeat_capsule(w, h, metrics).rect
+        replay = {e.zone: e for e in zone_rects_for(GEOMETRY_REPEAT_REPLAY, w, h, metrics=metrics)}
+        rb = bl.replaying_buttons(w, h, metrics)
+        assert replay[TouchZone.REPEAT_START].rect == rb.restart.rect
+        assert replay[TouchZone.REPEAT_STOP].rect == rb.stop.rect
+
+    def test_the_switch_follows_armed(self):
+        capsule = bl.repeat_capsule(320, 240, RICH).rect
+        on, off = self._compose(self._view(armed=True)), self._compose(self._view(armed=False))
+        assert on.crop(capsule).tobytes() != off.crop(capsule).tobytes()
+
+    def test_stop_held_during_its_fade_lights_only_its_circle(self):
+        rb = bl.replaying_buttons(320, 240, RICH)
+        kw = dict(layout="replaying", line="2:00 / 18:20", start_enabled=False, stop_enabled=True)
+        plain = self._compose(self._view(**kw))
+        held = self._compose(self._view(stop_pressed=True, **kw))
+        x0, y0, x1, y1 = rb.stop.rect
+        assert held.getpixel((x0 + 1, y0 + 1)) == plain.getpixel((x0 + 1, y0 + 1))
+        cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
+        assert sum(held.getpixel((x0 + 5, cy))) > sum(plain.getpixel((x0 + 5, cy)))
+
+    def test_the_time_sits_in_the_readout_between_the_buttons(self):
+        rb = bl.replaying_buttons(320, 240, RICH)
+        kw = dict(layout="replaying", start_enabled=True, stop_enabled=True)
+        a = self._compose(self._view(line="2:00 / 18:20", **kw))
+        b = self._compose(self._view(line="9:59 / 18:20", **kw))
+        box = _diff_box_of(a, b)
+        assert box is not None
+        assert box[0] >= rb.readout[0] and box[2] <= rb.readout[2] and box[1] >= rb.readout[1]
+
+
+def _diff_box_of(a, b):
+    d = np.argwhere(np.any(np.asarray(a, dtype=np.int32) != np.asarray(b, dtype=np.int32), axis=2))
+    if not len(d):
+        return None
+    (y0, x0), (y1, x1) = d.min(axis=0), d.max(axis=0)
+    return (int(x0), int(y0), int(x1) + 1, int(y1) + 1)

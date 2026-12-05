@@ -22,6 +22,7 @@ for _p in (_DIAL, _CORE):
 
 from dial_config import DialDisplayConfig
 from dial_display_views import OverlayState
+from dial_button_layout import replaying_buttons
 from dial_touch_layout import layout_for, repeat_layout_for
 import dial_display as dd
 import dial_display_controls as ddc
@@ -984,7 +985,9 @@ class TestReplayReveal:
             assert _pixels(mid) != _pixels(shown)
             assert _pixels(mid) != _pixels(bare)
             assert _rows_equal(mid, bare, (0, band_h - dy, fb.width, band_h))
-            line = repeat_layout_for(fb.width, fb.height, metrics=display._layout_metrics()).line
+            # The time's readout sits between Restart and Stop in the bottom
+            # band and slides away with it.
+            line = replaying_buttons(fb.width, fb.height, display._layout_metrics()).readout
             assert _pixels(mid.crop(line)) != _pixels(bare.crop(line))
             assert _pixels(mid.crop(line)) != _pixels(shown.crop(line))
 

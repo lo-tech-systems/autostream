@@ -19,7 +19,7 @@ for _p in (_DIAL, _CORE):
         sys.path.insert(0, _p)
 
 import dial_display_reveal as _dr  # noqa: E402
-from dial_button_layout import playing_buttons  # noqa: E402
+from dial_button_layout import playing_buttons, replaying_buttons  # noqa: E402
 from dial_display_round_frames import playing_frame  # noqa: E402
 from dial_display_views import (  # noqa: E402
     OverlayState,
@@ -365,14 +365,17 @@ class TestRepeatRevealProgress:
         band_h = layout.top_band[3]
         dy = round(p * band_h)
 
-        x = layout_for(w, h, metrics=metrics).footer_dividers[0]
+        # The rows the bottom band has left show the bare artwork; the
+        # time's readout (between Restart and Stop in that band) has moved.
+        readout = replaying_buttons(w, h, metrics).readout
+        x = (readout[0] + readout[2]) // 2
         for y in range(h - band_h, h - band_h + dy):
             assert out.getpixel((x, y)) == bare.getpixel((x, y))
         assert list(out.crop((0, band_h - dy, w, band_h)).getdata()) == list(
             bare.crop((0, band_h - dy, w, band_h)).getdata()
         )
-        assert _diff_bbox(out.crop(layout.line), shown.crop(layout.line)) is not None
-        assert _diff_bbox(out.crop(layout.line), bare.crop(layout.line)) is not None
+        assert _diff_bbox(out.crop(readout), shown.crop(readout)) is not None
+        assert _diff_bbox(out.crop(readout), bare.crop(readout)) is not None
 
         assert list(compositor.compose_repeat(w, h, state, reveal_progress=0.0, **kw).getdata()) == list(
             shown.getdata()
@@ -627,7 +630,9 @@ class TestRevealNumpyPath:
             assert 0 <= r0 < r1 <= len(changes)
             covered[r0:r1] = True
         assert np.array_equal(covered, changes)
-        assert changes.any()
+        # On the round tiers the replaying time sits in the bottom band, so
+        # that frame's strip carries nothing; every other frame's does.
+        assert changes.any() or kind == "replaying"
         assert arrays.strip_add.dtype == np.uint16
 
     @pytest.mark.parametrize("kind", sorted(_LAYER_BUILDERS))

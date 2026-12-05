@@ -256,26 +256,28 @@ def _draw_face(img: Image.Image, button: Button, face: ButtonFace, metrics: Layo
     alpha = face_alpha(face, button)
     if face.glyph is not None:
         side = face.size or round(h * _GLYPH_FRACTION)
-        box = (round(cx - side / 2), round(cy - side / 2), round(cx - side / 2) + side, round(cy - side / 2) + side)
+        width = round(side * face.aspect)
+        box = (round(cx - width / 2), round(cy - side / 2), round(cx - width / 2) + width, round(cy - side / 2) + side)
         _draw_glyph(img, box, face.glyph, *face.params, supersample=metrics.supersample, alpha=alpha)
     elif face.text:
-        draw_text_face(img, face.text, cx, cy, face.size or metrics.font_body, alpha)
+        draw_text_face(img, face.text, cx, cy, face.size or metrics.font_body, alpha, left=face.align_left)
 
 
 def draw_text_face(img: Image.Image, text: str, cx: float, cy: float, size: int, alpha: float,
-                   color=GLYPH_RGB) -> None:
-    """*text* centred on (cx, cy) at *alpha*, drawn on its own layer and
-    composited (alpha-over, so it stays linear in what is behind it)."""
+                   color=GLYPH_RGB, left: bool = False) -> None:
+    """*text* centred on (cx, cy), or starting at cx when *left*, at
+    *alpha*, drawn on its own layer and composited (alpha-over, so it stays
+    linear in what is behind it)."""
     font = _load_font(size)
     if font is None or alpha <= 0.0 or not text:
         return
     measured = _text_size(ImageDraw.Draw(img), text, font)
     if measured is None:
         return
-    tw, th, (left, top, _, _) = measured
-    x, y = round(cx - tw / 2), round(cy - th / 2)
+    tw, th, (bx, top, _, _) = measured
+    x, y = (round(cx) if left else round(cx - tw / 2)), round(cy - th / 2)
     layer = Image.new("RGBA", (tw + 2, th + 2), (0, 0, 0, 0))
-    _draw_text_safe(ImageDraw.Draw(layer), (1 - left, 1 - top), text, font,
+    _draw_text_safe(ImageDraw.Draw(layer), (1 - bx, 1 - top), text, font,
                     fill=tuple(color) + (round(255 * alpha),))
     try:
         _composite(img, layer, x - 1, y - 1)

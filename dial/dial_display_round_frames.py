@@ -29,10 +29,14 @@ from dial_display_draw import (
     GLYPH_MUTE,
     GLYPH_PAUSE,
     GLYPH_PLUS,
+    GLYPH_RESTART,
+    GLYPH_STOP,
+    GLYPH_SWITCH,
+    SWITCH_ASPECT,
     _load_font,
     _text_size,
 )
-from dial_display_palette import ALERT_ALPHA_LOW, SPEAKER_OFF_OPACITY
+from dial_display_palette import ALERT_ALPHA_LOW, GLYPH_RGB, SPEAKER_OFF_OPACITY
 from dial_display_render import eq_steps_open
 from dial_display_views import (
     BG_BASE,
@@ -40,6 +44,7 @@ from dial_display_views import (
     BODY_EQ_TRACKS,
     BODY_IDLE_WIFI,
     BODY_LIST_CARD,
+    BODY_NONE,
     BODY_MESSAGE_CARD,
     BODY_NOW_PLAYING,
     BODY_SPEAKER_CARD,
@@ -55,6 +60,7 @@ from dial_display_views import (
     ListState,
     OutputViewState,
     OverlayState,
+    RepeatViewState,
 )
 from dial_layout_metrics import LayoutMetrics
 from dial_touch_layout import eq_layout_for, idle_layout_for
@@ -283,6 +289,54 @@ def output_frame(state: OutputViewState, width: int, height: int, metrics: Layou
         body=Body(BODY_SPEAKER_CARD, title=state.name, label=state.output_name, armed=state.selected,
                   percent=state.level),
         buttons=buttons_for(specs, pressed),
+    )
+
+
+_REPEAT_ZONES = (TouchZone.REPEAT_PLAY, TouchZone.REPEAT_START, TouchZone.REPEAT_STOP)
+# The repeat page's stretched button: the label's inset from its left end,
+# and the switch's height and inset from its right end (reference px).
+_REPEAT_LABEL_INSET = 20
+_REPEAT_SWITCH_H = 24
+_REPEAT_SWITCH_INSET = 16
+# Restart's and Stop's glyph boxes as a share of their buttons.
+_TRANSPORT_FRACTION = 0.8
+
+
+def repeat_frame(state: RepeatViewState, width: int, height: int, metrics: LayoutMetrics, top_pressed) -> Frame:
+    """The repeat page. Before a replay: "Repeat Play" and its on/off switch
+    in one stretched button at the bottom. While replaying: round Restart
+    and Stop with the time in a readout between them (Stop held lit while
+    its fade-out runs). Both float over the artwork under the top band; the
+    reveal slides them away with it."""
+    if state.layout == "replaying":
+        rb = bl.replaying_buttons(width, height, metrics)
+        side = round((rb.restart.rect[3] - rb.restart.rect[1]) * _TRANSPORT_FRACTION)
+        specs = (
+            ButtonSpec(Button(SHAPE_CIRCLE, rb.restart.rect, faces=(ButtonFace(
+                glyph=GLYPH_RESTART, params=(GLYPH_RGB,), size=side, lit=state.start_enabled),)),
+                TouchZone.REPEAT_START),
+            ButtonSpec(Button(SHAPE_CIRCLE, rb.stop.rect, pressed=state.stop_pressed, faces=(ButtonFace(
+                glyph=GLYPH_STOP, params=(GLYPH_RGB,), size=side, lit=state.stop_enabled),)),
+                TouchZone.REPEAT_STOP),
+            ButtonSpec(Button(SHAPE_CAPSULE, rb.readout, faces=(ButtonFace(text=state.line),))),
+        )
+    else:
+        capsule = bl.repeat_capsule(width, height, metrics).rect
+        sw_h = bl.px(metrics, _REPEAT_SWITCH_H)
+        sw_w = sw_h * SWITCH_ASPECT
+        specs = (ButtonSpec(Button(SHAPE_CAPSULE, capsule, faces=(
+            ButtonFace(text="Repeat Play", centre_x=capsule[0] + bl.px(metrics, _REPEAT_LABEL_INSET), align_left=True),
+            ButtonFace(glyph=GLYPH_SWITCH, params=(state.armed,), size=sw_h, aspect=SWITCH_ASPECT,
+                       centre_x=capsule[2] - bl.px(metrics, _REPEAT_SWITCH_INSET) - sw_w / 2),
+        )), TouchZone.REPEAT_PLAY),)
+    return Frame(
+        background=BG_BASE,
+        dim_top=True,
+        pressed=() if state.pressed in _REPEAT_ZONES else top_pressed,
+        header=Header(name=state.name, volume=state.volume, dots_filled=1,
+                      dots_count=3 if state.eq_pages else 2, bell=state.bell),
+        body=Body(BODY_NONE),
+        buttons=buttons_for(specs, state.pressed),
     )
 
 

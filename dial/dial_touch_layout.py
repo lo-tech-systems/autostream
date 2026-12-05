@@ -138,6 +138,8 @@ from dial_button_layout import (
     list_rows,
     output_buttons,
     playing_buttons,
+    repeat_capsule,
+    replaying_buttons,
 )
 from dial_touch_zones import (
     TouchZone,
@@ -390,11 +392,18 @@ def _repeat_zone_rects(width: int, height: int, metrics: "LayoutMetrics | None" 
             ZoneRect(TouchZone.REPEAT_PLAY, c.bottom_row),
         )
     # The enable layout: the artwork between the bands, "Repeat Play" and
-    # its switch in the bottom band. The switch's half of the band toggles
-    # it; the label's half is dead. An artwork tap hides the bands.
+    # its switch in the bottom band. On the band tiers the switch's half of
+    # the band toggles it and the label's half is dead; on the round tiers
+    # they share one stretched button that reaches the whole band. An
+    # artwork tap hides the bands.
     layout = repeat_layout_for(width, height, metrics=metrics)
+    if metrics.round_buttons:
+        capsule = repeat_capsule(width, height, metrics)
+        toggle = ZoneRect(TouchZone.REPEAT_PLAY, capsule.rect, reach=capsule.reach)
+    else:
+        toggle = ZoneRect(TouchZone.REPEAT_PLAY, layout.toggle)
     return _top_band_rects(layout, metrics) + (
-        ZoneRect(TouchZone.REPEAT_PLAY, layout.toggle),
+        toggle,
         ZoneRect(TouchZone.ARTWORK, layout.artwork),
     )
 
@@ -418,9 +427,20 @@ def _repeat_replay_zone_rects(
             ZoneRect(TouchZone.REPEAT_STOP, c.br),
         )
     layout = repeat_layout_for(width, height, metrics=metrics)
-    return _top_band_rects(layout, metrics) + (
-        ZoneRect(TouchZone.REPEAT_START, layout.start),
-        ZoneRect(TouchZone.REPEAT_STOP, layout.stop),
+    if metrics.round_buttons:
+        # Round Restart and Stop, each reaching its outer third of the band;
+        # the time's readout between them takes no touch.
+        rb = replaying_buttons(width, height, metrics)
+        steppers = (
+            ZoneRect(TouchZone.REPEAT_START, rb.restart.rect, reach=rb.restart.reach),
+            ZoneRect(TouchZone.REPEAT_STOP, rb.stop.rect, reach=rb.stop.reach),
+        )
+    else:
+        steppers = (
+            ZoneRect(TouchZone.REPEAT_START, layout.start),
+            ZoneRect(TouchZone.REPEAT_STOP, layout.stop),
+        )
+    return _top_band_rects(layout, metrics) + steppers + (
         ZoneRect(TouchZone.ARTWORK, layout.artwork),
     )
 

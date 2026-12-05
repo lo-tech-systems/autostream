@@ -510,7 +510,9 @@ class ButtonFace:
     centre_x: "float | None" = None
     lit: bool = True
     alpha: float = 1.0
-    size: "int | None" = None      # the glyph box side or text height in px; None: the button's default
+    size: "int | None" = None      # the glyph box's height or the text's size in px; None: the button's default
+    aspect: float = 1.0            # the glyph box's width over its height (an on/off switch is wide)
+    align_left: bool = False       # text starts at centre_x instead of centring on it
 
 
 @dataclass(frozen=True)

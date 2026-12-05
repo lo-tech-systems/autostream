@@ -884,6 +884,10 @@ def _compact_repeat_frame(state: RepeatViewState, width: int, height: int, metri
 def _repeat_frame(state: RepeatViewState, width: int, height: int, metrics: LayoutMetrics) -> Frame:
     if metrics.content_tier == CONTENT_COMPACT:
         return _compact_repeat_frame(state, width, height, metrics)
+    if metrics.round_buttons:
+        # The top band's own presses; Stop draws its fade-out press itself.
+        top = _repeat_pressed_rects(dataclasses.replace(state, stop_pressed=False), width, height, metrics)
+        return round_frames.repeat_frame(state, width, height, metrics, top)
     replaying = state.layout == "replaying"
     if replaying:
         body = Body(BODY_REPEAT_LINE, line=state.line)
