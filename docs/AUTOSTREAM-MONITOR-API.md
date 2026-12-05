@@ -586,6 +586,50 @@ Typical errors:
 - `input index must be 1 to 3`
 - `gain_db must be in the range [-24.0, +24.0]`
 
+### `set_hiss_reduction`
+
+Switches hiss reduction on or off for one input and sets its Strength.
+
+Request:
+
+```json
+{"type":"set_hiss_reduction","input":1,"enabled":true,"strength":50}
+```
+
+Validation:
+
+- `input` must be `1` to `3`
+- `strength` is required and must be an integer in `[0, 100]`; `enabled` is
+  `false` when absent
+
+Behavior:
+
+- applied in the float domain after sample-rate conversion, after per-input
+  gain and before per-input EQ, so the side-chain sees the level the listener
+  hears and a treble boost cannot lift the hiss ahead of the filter
+- a softening of the treble that follows the programme: it opens fully when the
+  music has treble of its own and closes, down to 1 kHz at Strength 100, when
+  it has not; Strength 0 closes only to 4 kHz and only on quiet hiss
+- the filter is off for every input until this command turns it on, and the
+  setting is not remembered across a monitor restart (the coordinator pushes it
+  again)
+- turning it on or off fades over 20 ms; moving Strength glides over 30 ms
+- an active replay follows a change within about a second; the replay applies
+  the origin input's setting
+- identification and the repeat recording are fed before this stage, so they
+  never see it
+
+Success response:
+
+```json
+{"type":"ack","command":"set_hiss_reduction","input":1,"enabled":true,"strength":50,"ok":true}
+```
+
+Typical errors:
+
+- `input index must be 1 to 3`
+- `strength must be an integer in the range [0, 100]`
+
 ### `set_output_eq`
 
 Sets the shared output EQ.
@@ -1212,6 +1256,9 @@ Success response:
       "running":true,
       "capture_overruns":0,
       "capture_ring_drops":0,
+      "hiss_reduction":false,
+      "hiss_strength":50,
+      "hiss_corner_hz":0.0,
       "vu_history":{
         "bin_ms":100,
         "latest_seq":42,
@@ -1514,6 +1561,16 @@ Per-input fields:
     audio was lost as it was recorded, which (unlike the output-side
     `underruns`) no downstream buffer can recover
   - fields are absent on older monitor builds; Python defaults a missing field to `0`
+- `hiss_reduction`
+  - whether hiss reduction is switched on for this input (the last
+    `set_hiss_reduction`); `false` until one arrives
+- `hiss_strength`
+  - the Strength last set, `0` to `100`; `50` until one arrives
+- `hiss_corner_hz`
+  - the low-pass corner the filter chose at the end of the last processed
+    block, in Hz: about 1000 to 4000 when closed (set by Strength), rising to
+    the 20 kHz region when the music has treble of its own; `0` while hiss
+    reduction is off
 - `vu_history`
   - rolling stereo peak history for driving a delayed VU meter display
   - `bin_ms`: bin duration in milliseconds (always `100`)

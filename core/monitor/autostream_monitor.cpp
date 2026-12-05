@@ -776,6 +776,14 @@ std::string ControlServer::dispatch_command(const std::string& json_command,
         float gain_db = json_get_float(json_command, "gain_db", 0.0f);
         return _monitor.api_set_gain(idx, gain_db);
     }
+    else if (type == "set_hiss_reduction")
+    {
+        int  idx      = json_get_int(json_command, "input", 0);
+        bool enabled  = json_get_bool(json_command, "enabled", false);
+        // -1 when absent, so a missing strength is refused rather than guessed.
+        int  strength = json_get_int(json_command, "strength", -1);
+        return _monitor.api_set_hiss_reduction(idx, enabled, strength);
+    }
     else if (type == "set_output_gain")
     {
         float gain_db = json_get_float(json_command, "gain_db", 0.0f);
@@ -1384,6 +1392,9 @@ std::string AudioMonitor::api_get_status()
             << "\"track_change_seq\":"    << effective_track_change_seq << ","
             << "\"capture_overruns\":"    << _inputs[i]->capture_overruns()   << ","
             << "\"capture_ring_drops\":"  << _inputs[i]->capture_ring_drops() << ","
+            << "\"hiss_reduction\":"      << (_inputs[i]->hiss_enabled() ? "true" : "false") << ","
+            << "\"hiss_strength\":"       << _inputs[i]->hiss_strength()      << ","
+            << "\"hiss_corner_hz\":"      << _inputs[i]->hiss_corner_hz()     << ","
             << "\"vu_history\":{\"bin_ms\":100,\"latest_seq\":" << latest_seq << ",\"bins\":[";
 
         for (size_t j = 0; j < vu.size(); ++j)
@@ -1519,6 +1530,15 @@ static std::string validate_gain_db(float gain_db)
 {
     if (gain_db < -24.0f || gain_db > 24.0f)
         return "gain_db must be in the range [-24.0, +24.0]";
+    return "";
+}
+
+// Return an error string if the hiss-reduction Strength is out of range, or "".
+// A missing or non-numeric strength reaches here as -1.
+static std::string validate_hiss_strength(int strength)
+{
+    if (strength < 0 || strength > 100)
+        return "strength must be an integer in the range [0, 100]";
     return "";
 }
 
@@ -1937,6 +1957,37 @@ std::string AudioMonitor::api_set_gain(int input_index, float gain_db)
     oss << "{\"type\":\"ack\",\"command\":\"set_gain\","
         << "\"input\":"   << input_index << ","
         << "\"gain_db\":" << gain_db     << ","
+        << "\"ok\":true}";
+    return oss.str();
+}
+
+std::string AudioMonitor::api_set_hiss_reduction(int input_index, bool enabled, int strength)
+{
+    InputChannel* ch = get_input(input_index);
+    if (!ch)
+    {
+        LOG_WARN("[monitor] set_hiss_reduction rejected for invalid input index %d", input_index);
+        return invalid_input_ack("set_hiss_reduction");
+    }
+
+    std::string validation_error = validate_hiss_strength(strength);
+    if (!validation_error.empty())
+    {
+        LOG_WARN("[monitor] set_hiss_reduction(%d) rejected: %s",
+                 input_index, validation_error.c_str());
+        std::ostringstream oss;
+        oss << "{\"type\":\"ack\",\"command\":\"set_hiss_reduction\","
+            << "\"ok\":false,\"error\":\"" << json_escape(validation_error) << "\"}";
+        return oss.str();
+    }
+
+    ch->set_hiss_reduction(enabled, strength);
+
+    std::ostringstream oss;
+    oss << "{\"type\":\"ack\",\"command\":\"set_hiss_reduction\","
+        << "\"input\":"    << input_index << ","
+        << "\"enabled\":"  << (enabled ? "true" : "false") << ","
+        << "\"strength\":" << strength << ","
         << "\"ok\":true}";
     return oss.str();
 }

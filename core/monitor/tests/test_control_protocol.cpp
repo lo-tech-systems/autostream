@@ -165,6 +165,28 @@ static void test_debug_fail_input_gated(const std::string& src)
 }
 
 // ---------------------------------------------------------------------------
+// Test: set_hiss_reduction is dispatched, validated and acknowledged
+//
+// Not in EXPECTED_COMMANDS: that list is also checked against the Python
+// client, and this command is sent by the coordinator only once its settings
+// reach the monitor. Source-text checks, as for the other commands here.
+// ---------------------------------------------------------------------------
+
+static void test_hiss_reduction_command(const std::string& src)
+{
+    CHECK(contains(src, "\"set_hiss_reduction\""),
+          "dispatch_command handles command: set_hiss_reduction");
+    CHECK(contains(src, "\"enabled\"") && contains(src, "\"strength\""),
+          "set_hiss_reduction reads enabled and strength");
+    CHECK(contains(src, "strength must be an integer in the range [0, 100]"),
+          "set_hiss_reduction refuses a strength outside 0 to 100");
+    CHECK(contains(src, "\\\"command\\\":\\\"set_hiss_reduction\\\""),
+          "set_hiss_reduction is acknowledged");
+    CHECK(contains(src, "\\\"hiss_reduction\\\":") && contains(src, "\\\"hiss_corner_hz\\\":"),
+          "get_status reports hiss_reduction and hiss_corner_hz per input");
+}
+
+// ---------------------------------------------------------------------------
 // Test: client worker threads are reaped promptly, not just at shutdown
 //
 // Regression coverage for a thread-stack leak: accept_loop() used to
@@ -247,6 +269,7 @@ int main(int argc, char** argv)
     test_length_header_in_dispatcher(dispatcher_src);
     test_ok_field_in_responses(dispatcher_src);
     test_debug_fail_input_gated(dispatcher_src);
+    test_hiss_reduction_command(dispatcher_src);
     test_client_threads_reaped_before_accept(dispatcher_src);
 
     if (g_failed == 0) {

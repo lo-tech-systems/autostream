@@ -4047,6 +4047,10 @@ public:
     //                     OutputProcessor::OUTPUT_GAIN_MAX_DB].
     std::string api_set_output_gain(float gain_db);
 
+    // Switch hiss reduction on or off for one input and set its Strength
+    // (an integer 0 to 100; anything else is refused).
+    std::string api_set_hiss_reduction(int input_index, bool enabled, int strength);
+
     // Enable or disable automatic output trimming.
     // Enabling resets the current auto-trim attenuation to 0.0 dB.
     std::string api_set_output_auto_trim(bool enabled);

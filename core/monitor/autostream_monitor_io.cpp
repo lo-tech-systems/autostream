@@ -866,6 +866,7 @@ bool InputChannel::start(std::string* error_out)
     // is kept and re-applied by the process thread at its first block.
     _hiss.configure(AudioMonitor::output_rate_hz());
     _hiss.reset();
+    _hiss_corner_hz.store(0.0f, std::memory_order_relaxed);
 
     // Reset session peak accumulators so the new session starts from scratch.
     // The detection filter is process-thread state, written here before the
