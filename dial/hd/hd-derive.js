@@ -4,8 +4,8 @@
 // the held optimistic values.
 
 import {
-    CONFIG, STATUS_RULES, PIN_TEXT, ARTWORK_PREFIX, REPLAY_ROWS, NO_TIME, POWER_CARDS,
-    POWER_RULES, AUTO_START_CARD, DIM_FLOOR, EQ_FILTERS, EQ_GRAPH, formatLength
+    CONFIG, STATUS_RULES, PIN_TEXT, ARTWORK_PREFIX, NO_TIME, POWER_CARDS,
+    POWER_RULES, AUTO_START_CARD, DIM_FLOOR, EQ_GRAPH, formatLength
 } from "./hd-tables.js";
 import { responseFilters, eqLabel } from "./hd-eq.js";
 import { bellBadge, bellCard } from "./hd-bell.js";
@@ -16,9 +16,9 @@ import { CHIP, INPUT_TYPE_LABELS, START_FAILURE, AUTO_START_PILL, AUTO_START_CON
 
 const held = (key, live) => pending.value(key, live);
 
-function applianceStatus(a) {
+function applianceStatus(a, texts) {
     const rule = STATUS_RULES.find((r) => r[0](a));
-    return { label: rule[1], bad: rule[2] };
+    return { label: rule[1](texts), bad: rule[2] };
 }
 
 const replayBadge = (a) => (
@@ -60,16 +60,6 @@ function deriveSpeakers(dial, p, usable) {
     });
 }
 
-// The paused speakers' ids when every speaker playing here is paused (one a
-// Pause could only mute counts as paused), else none. While a resume sent
-// from the mute button is waiting for the appliance, none.
-function pausedIds(speakers, usable) {
-    const live = speakers.filter((s) => s.on && !s.inUse);
-    const ids = live.filter((s) => s.paused).map((s) => s.id);
-    const all = usable && ids.length > 0 && live.every((s) => s.paused || s.muted) && !held("resume", false);
-    return all ? ids : [];
-}
-
 function speakerNote(focus, focused, rows) {
     if (!focus || rows.length) { return ""; }
     return focused && focused.reachable ? "No speakers on this appliance." : "Loading speakers...";
@@ -93,7 +83,7 @@ const dialNow = (local) => local.time + (local.now - local.stateAt) / 1000;
 // no replay row to show.
 export function replayOf(focus) {
     const r = focus ? focus.repeat : null;
-    const row = r && r.available ? REPLAY_ROWS[r.state] : null;
+    const row = r && r.available ? r.row : null;
     return row ? { r: r, row: row } : null;
 }
 
@@ -132,12 +122,12 @@ function deriveReplay(focus, usable, local) {
 }
 
 // The six bands of the focused appliance's equaliser, when it reports six.
-function deriveEq(p, focus, usable, local) {
+function deriveEq(dial, p, focus, usable, local) {
     const gains = p && p.eq && Array.isArray(p.eq.output_bands) && p.eq.output_bands.length === 6 ? p.eq.output_bands : [];
-    const bands = Object.keys(EQ_FILTERS).slice(0, gains.length).map((id, i) => {
-        const hz = EQ_FILTERS[id].hz;
-        return { id: id, hz: hz, label: eqLabel(hz), min: -EQ_GRAPH.range, max: EQ_GRAPH.range, gain: held("eq:" + id, gains[i]) };
-    });
+    const bands = dial.eq_bands.slice(0, gains.length).map((f, i) => ({
+        id: f.id, type: f.type, hz: f.hz, q: f.q, label: eqLabel(f.hz), min: -EQ_GRAPH.range, max: EQ_GRAPH.range,
+        gain: held("eq:" + f.id, gains[i])
+    }));
     const available = !!focus && bands.length > 0;
     return {
         available: available,
@@ -233,7 +223,7 @@ function deriveModal(dial, p, focus, local) {
     const refused = dial.appliances.find((a) => a.id === local.notice && a.auth !== "authorized");
     if (refused) {
         return {
-            key: "notice", source: "", title: "Not allowed", severity: "info", progress: null,
+            key: "notice", source: "", title: dial.texts.appliance.not_authorised, severity: "info", progress: null,
             message: "Allow this dial in " + refused.name + "'s web UI (Setup, Dials)", detail: refused.webui,
             closable: true,
             kind: "notice", buttons: [{ id: "ok", label: "OK", act: "close" }]
@@ -257,7 +247,7 @@ export function derive(dial, focused, local) {
     const usable = !local.offline && !!focused && focused.reachable && focused.access === "playback";
 
     const appliances = dial.appliances.map((a) => {
-        const status = applianceStatus(a);
+        const status = applianceStatus(a, dial.texts.appliance);
         return {
             id: a.id, name: a.name, label: status.label, bad: status.bad,
             lit: !status.bad && (a.playing || a.replaying), badge: replayBadge(a),
@@ -266,7 +256,9 @@ export function derive(dial, focused, local) {
     });
 
     const speakers = deriveSpeakers(dial, p, usable);
-    const resumeIds = pausedIds(speakers, usable);
+    // The speakers a resume restarts, as the dial words the rule, unless one
+    // sent from the mute button is waiting for the appliance.
+    const resumeIds = usable && !held("resume", false) ? dial.focus.paused_ids : [];
     // Master volume and mute act on the dial's volume target: usable only while it is focused.
     const mine = !!focused && focused.id === dial.focus.reporting_id;
     const level = mine ? masterVolume(p) : null;
@@ -288,7 +280,7 @@ export function derive(dial, focused, local) {
     };
 
     const replay = deriveReplay(focus, usable, local);
-    const eq = deriveEq(p, focus, usable, local);
+    const eq = deriveEq(dial, p, focus, usable, local);
     const modal = deriveModal(dial, p, focus, local);
 
     return {

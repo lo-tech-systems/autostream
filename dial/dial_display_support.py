@@ -89,20 +89,6 @@ _LATE_PIN_OVER = ("outputs", "output")
 _START_FAILURE_OVER = ("main", "outputs", "output")
 
 
-# How each repeat-store state draws the repeat page: (layout, start_enabled,
-# stop_enabled, stop_pressed). A state with no live replay draws the enable
-# layout; hold, replaying and fading_out draw the Restart/Stop row, with
-# Stop drawn pressed once the fade-out has begun.
-_REPEAT_LAYOUTS = {
-    "recording": ("enable", False, False, False),
-    "pending": ("enable", False, False, False),
-    "idle": ("enable", False, False, False),
-    "hold": ("replaying", True, False, False),
-    "replaying": ("replaying", True, True, False),
-    "fading_out": ("replaying", False, True, True),
-}
-
-
 def _repeat_layout_key(snapshot, appliance_id: str):
     """What of *appliance_id*'s repeat record in *snapshot* the repeat page
     draws, other than the replay counter (which repaints on its own second):

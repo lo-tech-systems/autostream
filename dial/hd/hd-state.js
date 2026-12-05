@@ -3,7 +3,7 @@
 // the replay clock, and the hook the page's entry sets so that what asks
 // for a redraw does not have to import the file that draws.
 
-import { CONFIG, POWER_IDLE_UI, REPLAY_ROWS, SOFTWARE_IDLE } from "./hd-tables.js";
+import { CONFIG, EMPTY_STATE, POWER_IDLE_UI, SOFTWARE_IDLE } from "./hd-tables.js";
 import { Pending } from "/static/shared/pending.js";
 
 // Set by the page's entry once render exists; what asks for a redraw calls this.
@@ -29,6 +29,8 @@ export const ui = {
     pinShown: false,
     software: SOFTWARE_IDLE   // the pull-down's question being asked, and an update or Wi-Fi setup start on its way (its card's key)
 };
+// What the dial says in words it shares with its own screen: the state's texts.
+export const texts = () => (ui.dial || EMPTY_STATE).texts;
 export const PIN_IDLE = { forKey: null, digits: "" };
 export const pending = new Pending();
 export const dragging = new Set();  // control keys under a finger
@@ -149,7 +151,7 @@ export function clockPosition(clock, now) {
 export function nextReplayClock(old, dial, time, now) {
     const focus = dial.appliances.find((a) => a.id === dial.focus.appliance_id);
     const r = focus ? focus.repeat : null;
-    const row = r ? REPLAY_ROWS[r.state] : null;
+    const row = r ? r.row : null;
     if (!row || row.time !== "position") { return null; }
     const held = old && old.id === focus.id ? old : null;
     const local = held ? clockPosition(held, now) : null;

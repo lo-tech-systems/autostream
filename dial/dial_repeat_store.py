@@ -18,6 +18,20 @@ REPEAT_STATES = frozenset({
     "idle", "recording", "hold", "replaying", "fading_out", "pending",
 })
 
+# How each state draws the repeat page, and so which of its transport buttons
+# can be used: (layout, start_enabled, stop_enabled, stop_pressed). A state
+# with no live replay draws the enable layout; hold, replaying and fading_out
+# draw the Restart/Stop row, with Stop drawn pressed once the fade-out has
+# begun.
+REPEAT_LAYOUTS = {
+    "recording": ("enable", False, False, False),
+    "pending": ("enable", False, False, False),
+    "idle": ("enable", False, False, False),
+    "hold": ("replaying", True, False, False),
+    "replaying": ("replaying", True, True, False),
+    "fading_out": ("replaying", False, True, True),
+}
+
 # The fixed inter-loop gap the appliance's replay engine inserts between
 # the end of a buffer and its restart; used only to wrap a locally
 # interpolated position between readings.

@@ -115,7 +115,7 @@ class TestShape:
         state = _state("replay_hold")
         assert state["focus"] == {
             "appliance_id": hs.LOUNGE, "manual": True, "pending": False, "idle": True,
-            "reporting_id": hs.LOUNGE}
+            "paused_ids": [], "reporting_id": hs.LOUNGE}
 
     def test_only_listed_appliances_appear(self):
         scenario = hs.SCENARIOS["nothing_playing"]
@@ -255,6 +255,81 @@ class TestRepeat:
         by_id = {a["id"]: a for a in _state("replay_elsewhere")["appliances"]}
         assert by_id[hs.LOUNGE]["replaying"] is True and by_id[hs.KITCHEN]["replaying"] is False
         assert _state("replay_elsewhere")["focus"]["appliance_id"] == hs.KITCHEN
+
+
+class TestReplayRow:
+    """The page's replay row for each repeat state: its controls, and which
+    of them are usable by the small screen's own rule."""
+
+    @staticmethod
+    def _row(state):
+        scenario = hs.SCENARIOS["replaying"]
+        appliance = scenario.snapshot.appliances[0]
+        record = dataclasses.replace(appliance.repeat, state=state)
+        snapshot = dataclasses.replace(
+            scenario.snapshot, appliances=(dataclasses.replace(appliance, repeat=record),)
+            + scenario.snapshot.appliances[1:])
+        return dataclasses.replace(scenario, snapshot=snapshot).state()["appliances"][0]["repeat"]["row"]
+
+    @pytest.mark.parametrize("state, controls, usable, time, dim", [
+        ("idle", ["play", "stop", "counter"], [], "none", True),
+        ("recording", ["arm"], ["arm"], "none", False),
+        ("pending", ["arm"], ["arm"], "none", False),
+        ("hold", ["play", "stop", "counter"], ["play"], "length", False),
+        ("replaying", ["restart", "stop", "counter"], ["restart", "stop"], "position", False),
+        ("fading_out", ["restart", "stop", "counter"], [], "position", True),
+    ])
+    def test_each_state_has_its_row(self, state, controls, usable, time, dim):
+        assert self._row(state) == {"controls": controls, "usable": usable, "time": time, "dim": dim}
+
+    def test_a_usable_control_is_one_the_small_screen_enables(self):
+        from dial_repeat_store import REPEAT_LAYOUTS
+        for state, (_, start_enabled, stop_enabled, stop_pressed) in REPEAT_LAYOUTS.items():
+            usable = set(self._row(state)["usable"]) - {"arm"}
+            assert ("play" in usable or "restart" in usable) == start_enabled
+            assert ("stop" in usable) == (stop_enabled and not stop_pressed)
+
+
+class TestPausedIds:
+    @staticmethod
+    def _focus(rows):
+        from dial_core_state import OutputsState
+        scenario = hs.SCENARIOS["playing_artwork"]
+        outputs = OutputsState(hs.LOUNGE, tuple(rows), True, hs.NOW - 1)
+        scenario = scenario.with_snapshot(outputs=outputs)
+        return scenario.state()["focus"]["paused_ids"]
+
+    def test_it_names_the_paused_speakers_when_everything_playing_is_paused(self):
+        from dial_core_state import OutputRow
+        rows = (OutputRow("o1", "A", True, 40, paused=True), OutputRow("o2", "B", True, 40, muted=True),
+                OutputRow("o3", "C", False, 40))
+        assert self._focus(rows) == ["o1"]
+
+    def test_it_names_none_while_a_speaker_is_still_playing(self):
+        from dial_core_state import OutputRow
+        rows = (OutputRow("o1", "A", True, 40, paused=True), OutputRow("o2", "B", True, 40))
+        assert self._focus(rows) == []
+
+    def test_it_is_empty_with_no_focused_appliance(self):
+        assert _state("starting")["focus"]["paused_ids"] == []
+
+
+class TestSharedWords:
+    def test_the_state_carries_the_dials_own_words(self):
+        from dial_display_views import NEEDS_UPDATE_TEXT, NOT_AUTHORISED_TEXT
+        from dial_refusal_text import DIAL_REFUSAL_TEXT
+        from dial_settings_text import UPDATE_AVAILABLE_TEXT, UPDATE_STATUS_TEXT
+        texts = _state("nothing_playing")["texts"]
+        assert texts["refusals"] == DIAL_REFUSAL_TEXT
+        assert texts["appliance"] == {"not_authorised": NOT_AUTHORISED_TEXT, "needs_update": NEEDS_UPDATE_TEXT}
+        assert texts["software"]["check_status"] == UPDATE_STATUS_TEXT
+        assert texts["software"]["available"] == UPDATE_AVAILABLE_TEXT
+
+    def test_the_equaliser_filters_are_the_appliances_bands(self):
+        from autostream_eq_bands import OUTPUT_PEQ_BANDS
+        bands = _state("nothing_playing")["eq_bands"]
+        assert [(b["id"], b["type"], b["hz"], b["q"]) for b in bands] == [
+            (f"peq{n}", b["type"], b["freq_hz"], b["q"]) for n, b in enumerate(OUTPUT_PEQ_BANDS, start=1)]
 
 
 class TestReachable:

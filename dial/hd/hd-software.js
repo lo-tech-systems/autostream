@@ -5,43 +5,38 @@
 // once the dial's hotspot is up.
 
 import { $, setText } from "./hd-dom.js";
-import { ui, hooks } from "./hd-state.js";
+import { ui, hooks, texts } from "./hd-state.js";
 import { post, toast } from "./hd-requests.js";
 import { SOFTWARE_IDLE } from "./hd-tables.js";
 
-// The status line for each state of the dial's update check (an available
-// release names its version); a state not listed says nothing.
-const STATUS_TEXT = { checking: "Checking...", up_to_date: "Up to date", failed: "Could not check" };
 const NO_CHECK = { state: "idle", installed: "", candidate: "", channel: "" };
-const STARTING_TEXT = "Starting the update...";
 const RESTARTING_TEXT = "Restarting...";
-const WIFI_STARTING_TEXT = "Starting Wi-Fi setup mode";
-const WIFI_FAILED_TEXT = "Could not start Wi-Fi setup.";
+const RESTART_MESSAGE = "The screen goes dark while the dial starts again.";
 // How long a Wi-Fi setup the dial accepted may take to show as the dial's own
 // screen before the page says it did not happen.
 const WIFI_START_WINDOW_MS = 60000;
-const WIFI_STATUS_PREFIX = "wifi_setup";
 
 const cancel = { id: "cancel", label: "Cancel", act: "close" };
 
 // The cards, by what the person asked for: the three questions, and the wait
-// while the update or Wi-Fi setup start is on its way.
-const CARDS = {
+// while the update or Wi-Fi setup start is on its way. Their words are the
+// dial's own, from the state's texts.
+const cards = (t) => ({
     update: {
-        title: "Update this dial?", message: "It will restart when the update is done.", closable: true,
-        buttons: [cancel, { id: "update", label: "Update", act: "software_update" }]
+        title: t.update_card.title, message: t.update_card.message, closable: true,
+        buttons: [cancel, { id: "update", label: t.update_card.button, act: "software_update" }]
     },
     restart: {
-        title: "Restart this dial?", message: "The screen goes dark while the dial starts again.", closable: true,
-        buttons: [cancel, { id: "restart", label: "Restart", act: "software_restart" }]
+        title: t.restart_card.title, message: RESTART_MESSAGE, closable: true,
+        buttons: [cancel, { id: "restart", label: t.restart_card.button, act: "software_restart" }]
     },
     wifi_setup: {
-        title: "Wi-Fi setup", message: "Switch to Wi-Fi setup mode to change network?", closable: true,
-        buttons: [cancel, { id: "wifi_setup", label: "Continue", act: "wifi_setup" }]
+        title: t.wifi_card.title, message: t.wifi_card.message, closable: true,
+        buttons: [cancel, { id: "wifi_setup", label: t.wifi_card.button, act: "wifi_setup" }]
     },
-    starting: { title: STARTING_TEXT, message: "", closable: false, buttons: [] },
-    wifi_starting: { title: WIFI_STARTING_TEXT, message: "", closable: false, buttons: [], busy: true }
-};
+    starting: { title: t.starting, message: "", closable: false, buttons: [] },
+    wifi_starting: { title: t.wifi_starting, message: "", closable: false, buttons: [], busy: true }
+});
 
 const checkOf = (dial) => dial.update_check || NO_CHECK;
 
@@ -50,12 +45,13 @@ const checkOf = (dial) => dial.update_check || NO_CHECK;
 // release found).
 export function softwareRows(dial, local) {
     const check = checkOf(dial);
+    const t = dial.texts.software;
     const installed = check.installed || dial.dial.version || "";
     const available = check.state === "available" && !!check.candidate;
     return {
         version: installed ? "Version " + installed + (check.channel ? ", " + check.channel : "") : "",
-        status: available ? check.candidate + " is available" : STATUS_TEXT[check.state] || "",
-        button: available ? "Update to " + check.candidate : "Check for update",
+        status: available ? t.available.replace("{version}", check.candidate) : t.check_status[check.state] || "",
+        button: available ? t.update_button.replace("{version}", check.candidate) : t.check_button,
         available: available,
         enabled: !local.offline && check.state !== "checking",
         restartEnabled: !local.offline
@@ -66,14 +62,14 @@ export function softwareRows(dial, local) {
 export function softwareCard(local) {
     const s = local.software;
     const key = s.sending || s.asked;
-    return key ? Object.assign({ key: "software", source: "", severity: "info", progress: null, kind: "notice" }, CARDS[key]) : null;
+    return key ? Object.assign({ key: "software", source: "", severity: "info", progress: null, kind: "notice" }, cards(texts().software)[key]) : null;
 }
 
 // Whether the dial's own Wi-Fi setup screen has taken over from the wait the page
 // shows while the request is on its way.
 export function wifiSetupTookOver(dial, software) {
     return software.sending === "wifi_starting" && !!dial && !!dial.status
-        && dial.status.id.startsWith(WIFI_STATUS_PREFIX);
+        && dial.status.wifi_setup;
 }
 
 function closeSheet() {
@@ -106,7 +102,7 @@ export const SOFTWARE_ACTIONS = {
             setTimeout(() => {
                 if (ui.software.sending !== "wifi_starting") { return; }
                 ui.software = SOFTWARE_IDLE;
-                toast(WIFI_FAILED_TEXT);
+                toast(texts().software.wifi_failed);
                 hooks.render();
             }, WIFI_START_WINDOW_MS);
         });

@@ -25,6 +25,7 @@ ALLOWED = {
     "dial_admin": set(),
     "dial_update": {"dial_admin"},
     "dial_settings_text": set(),
+    "dial_refusal_text": {"dial_pin_text", "dial_settings_text"},
     "dial_eq_model": {"autostream_eq_bands", "dial_values"},
     "dial_touch_surfaces": set(),
     "dial_touch_zones": set(),

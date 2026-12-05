@@ -3,10 +3,10 @@
 // lanes and the pointer follower.
 
 import {
-    CONFIG, DIAL_REFUSALS, FALLBACK_REFUSAL, OFFLINE_REFUSAL, ACTION_PREFIX, INTENT_PREFIX, ENDPOINTS
+    CONFIG, FALLBACK_REFUSAL, OFFLINE_REFUSAL, ACTION_PREFIX, INTENT_PREFIX, ENDPOINTS
 } from "./hd-tables.js";
 import { setText, els } from "./hd-dom.js";
-import { ui, pending, dragging, hold, rollBack, hooks } from "./hd-state.js";
+import { ui, pending, dragging, hold, rollBack, hooks, texts } from "./hd-state.js";
 import { REFUSAL } from "/static/shared/texts.js";
 
 let toastTimer = 0;
@@ -37,7 +37,7 @@ const send = (url, body) => call(url, {
     [response.ok && reply.ok !== false, Object.assign({ error: "http_" + response.status }, reply)])));
 
 // What a refusal says: the dial's own words, else the appliance's, else the fallback.
-export const refusalText = (reason) => DIAL_REFUSALS[reason]
+export const refusalText = (reason) => texts().refusals[reason]
     || (typeof REFUSAL[reason] === "function" ? REFUSAL[reason]().text : REFUSAL[reason]) || FALLBACK_REFUSAL;
 
 // A request that did not go through: says so unless *quiet*, and lets go of *keys*.

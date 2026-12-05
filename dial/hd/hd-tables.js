@@ -28,40 +28,21 @@ export const CONFIG = {
 // What a warning entry's severity is called in the first line of its card.
 export const LEVEL_NAMES = { info: "Notice", warning: "Warning", critical: "Critical" };
 
-// The first rule that matches gives an appliance row its label.
+// The first rule that matches gives an appliance row its label: a function
+// of the state's texts for the two states the dial words itself, else plain.
 export const STATUS_RULES = [
-    [(a) => a.auth !== "authorized", "Not allowed", true],
-    [(a) => a.update_needed, "Needs an update", true],
-    [(a) => !a.reachable, "Not responding", true],
-    [(a) => a.replaying, "Replaying", false],
-    [(a) => a.playing, "Playing", false],
-    [() => true, "Idle", false]
+    [(a) => a.auth !== "authorized", (t) => t.not_authorised, true],
+    [(a) => a.update_needed, (t) => t.needs_update, true],
+    [(a) => !a.reachable, () => "Not responding", true],
+    [(a) => a.replaying, () => "Replaying", false],
+    [(a) => a.playing, () => "Playing", false],
+    [() => true, () => "Idle", false]
 ];
 
-// What a refusal from the dial itself, or from its link to the appliance,
-// says; an appliance's own refusals read from the shared texts.
-export const DIAL_REFUSALS = {
-    unknown_appliance: "That appliance is no longer there.",
-    wrong_state: "Not possible right now.",
-    no_record: "There is nothing to do that with.",
-    local_only: "That can only be done on the dial's own screen.",
-    unreachable: "The appliance did not answer.",
-    timeout: "The appliance did not answer in time.",
-    bad_reply: "The appliance's answer could not be read.",
-    backoff: "The appliance is not answering. The dial keeps trying.",
-    protocol_mismatch: "That appliance needs an update.",
-    dial_not_authorized: "This dial is not allowed on that appliance.",
-    no_answer: "The dial did not answer in time.",
-    // A refused start of the dial's own update
-    in_progress: "An update is already running.",
-    cooldown: "Try again in a moment.",
-    scheduler_failed: "Could not start the update.",
-    // A refused start of Wi-Fi setup
-    network_busy: "Network busy. Try again in a moment.",
-    wifi_setup_failed: "Could not start Wi-Fi setup."
-};
 // The pull-down's question and wait, when none is on.
 export const SOFTWARE_IDLE = { asked: null, sending: false };
+// A refusal the dial's own words (the state's texts) and the appliance's (the
+// shared texts) do not cover, and a request that got no connection.
 export const FALLBACK_REFUSAL = "That did not work.";
 export const OFFLINE_REFUSAL = "No connection to the dial.";
 
@@ -79,14 +60,23 @@ export const PIN_KEY_OFF_DIGIT = (p) => p.busy || p.waiting || p.digits.length >
 
 // The dial part before the first state arrives.
 export const EMPTY_STATE = {
-    started: false, dial: { uuid: "" }, focus: { appliance_id: null, reporting_id: null }, appliances: [],
+    started: false, dial: { uuid: "" }, focus: { appliance_id: null, reporting_id: null, paused_ids: [] }, appliances: [],
     artwork: null, transport: null, outputs_request: null, pin_prompt: null, start_failure: null,
     bell: { severity: null, entries: [] }, status: null,
     panel: {
         asleep: false, brightness: 80, brightness_max: 100, sleep_after_s: 300, sleep_choices: [0, 60, 300, 900],
         backlight: "none", kiosk: false
     },
-    recovery: { active: false, confirmed: false }, power: { state: "idle", changed_at: 0 }
+    recovery: { active: false, confirmed: false }, power: { state: "idle", changed_at: 0 },
+    eq_bands: [],
+    texts: {
+        refusals: {}, appliance: { not_authorised: "", needs_update: "" },
+        software: {
+            check_status: {}, available: "", check_button: "", update_button: "", starting: "",
+            update_card: { title: "", message: "", button: "" }, restart_card: { title: "", button: "" },
+            wifi_card: { title: "", message: "", button: "" }, wifi_starting: "", wifi_failed: ""
+        }
+    }
 };
 
 export const LOGO_URL = "/static/logo.png";
@@ -102,23 +92,12 @@ export const ENDPOINTS = {
 };
 export const INFO_URL = "/api/v1/info";
 
-// The replay row for each state of an appliance's recording: its controls
-// left to right, which can be used, what the timer reads (nothing, the
-// recording's length from zero, or the replay's position) and whether it is
-// dimmed. A state not listed has no row.
-export const TRANSPORT_IDLE = ["play", "stop", "counter"];
-export const TRANSPORT_REPLAY = ["restart", "stop", "counter"];
-export const REPLAY_ROWS = {
-    idle: { controls: TRANSPORT_IDLE, usable: [], time: "none", dim: true },
-    recording: { controls: ["arm"], usable: ["arm"] },
-    pending: { controls: ["arm"], usable: ["arm"] },
-    hold: { controls: TRANSPORT_IDLE, usable: ["play"], time: "length", dim: false },
-    replaying: { controls: TRANSPORT_REPLAY, usable: ["restart", "stop"], time: "position", dim: false },
-    fading_out: { controls: TRANSPORT_REPLAY, usable: [], time: "position", dim: true }
-};
-// The transport buttons: the intent each sends, the kind of request the dial
-// records for it, its spoken label and its icon as path data on a 24 unit
-// square. Each is held down from the press until the appliance has answered.
+// The replay row for each state of an appliance's recording (its controls,
+// which can be used, what the timer reads and whether it is dimmed) comes with
+// the state. The transport buttons: the intent each sends, the kind of
+// request the dial records for it, its spoken label and its icon as path data
+// on a 24 unit square. Each is held down from the press until the appliance
+// has answered.
 const SEEK_START = { intent: "repeat.seek", args: { position: 0 }, kind: "seek" };
 export const REPLAY_BUTTONS = {
     play: Object.assign({ label: "Play the recording", icon: "M8 5.5v13l11-6.5z" }, SEEK_START),
@@ -168,14 +147,6 @@ export const sleepLabel = (seconds) => (seconds === 0 ? "Never" : `${seconds / 6
 export const DIM_FLOOR = 0.35;
 export const SEVERITY_ORDER = ["info", "warning", "critical"];
 
-// The equaliser's filters as the appliance applies them, in the order of its
-// six band values (the sample rate is the appliance's monitor rate, whose
-// difference at 44.1 kHz is below a pixel).
-export const EQ_FILTERS = {
-    peq1: { type: "low_shelf", hz: 40, q: 0.5 }, peq2: { type: "peak", hz: 100, q: 0.707 },
-    peq3: { type: "peak", hz: 300, q: 0.707 }, peq4: { type: "peak", hz: 1000, q: 0.707 },
-    peq5: { type: "peak", hz: 4000, q: 0.707 }, peq6: { type: "high_shelf", hz: 10000, q: 0.5 }
-};
 export const EQ_GRAPH = {
     fs: 48000, fMin: 20, fMax: 20000, range: 12, points: 200, maxDpr: 2,
     padLeft: 34, padRight: 10, padTop: 10, padBottom: 22, labelGap: 38,

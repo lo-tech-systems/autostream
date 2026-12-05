@@ -213,8 +213,8 @@ class OutputsState:
 def paused_ids(outputs: "OutputsState | None") -> tuple[str, ...]:
     """The speakers to resume when everything playing here is paused: every
     speaker that is on and not taken by another appliance is paused or muted,
-    and at least one is paused. Empty otherwise. The HD page applies the same
-    rule (hd-derive.js pausedIds)."""
+    and at least one is paused. Empty otherwise. The HD page is sent the same
+    list in its state (dial_hd_state)."""
     if outputs is None:
         return ()
     live = [r for r in outputs.rows if r.selected and not r.remote_in_use]

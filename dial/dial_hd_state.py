@@ -19,13 +19,35 @@ from __future__ import annotations
 
 from typing import Any, Iterable, Mapping
 
+from autostream_eq_bands import OUTPUT_PEQ_BANDS
 from dial_config import BRIGHTNESS_DEFAULT, BRIGHTNESS_MAX, SLEEP_AFTER_CHOICES_S, SLEEP_AFTER_DEFAULT_S
 from dial_core_state import (
-    AUTH_AUTHORIZED, AUTH_UNAUTHORIZED, PIN_LENGTH, awaiting_pin, pin_line, pin_prompt, pin_window_end,
+    AUTH_AUTHORIZED, AUTH_UNAUTHORIZED, PIN_LENGTH, awaiting_pin, paused_ids, pin_line, pin_prompt, pin_window_end,
 )
+from dial_display_views import NEEDS_UPDATE_TEXT, NOT_AUTHORISED_TEXT
+from dial_peer_view import outputs_state
 from dial_pin_text import PIN_BUSY_TEXT, PIN_WAIT_TEXT
+from dial_refusal_text import DIAL_REFUSAL_TEXT
+from dial_repeat_store import REPEAT_LAYOUTS
+from dial_settings_text import (
+    RESTART_CONFIRM_TITLE,
+    UPDATE_AVAILABLE_TEXT,
+    UPDATE_CHECK_BUTTON_TEXT,
+    UPDATE_CONFIRM_BUTTON_TEXT,
+    UPDATE_CONFIRM_TEXT,
+    UPDATE_CONFIRM_TITLE,
+    UPDATE_STARTING_TEXT,
+    UPDATE_STATUS_TEXT,
+    UPDATE_TO_BUTTON_TEXT,
+    WIFI_SETUP_CONFIRM_TEXT,
+    WIFI_SETUP_CONFIRM_TITLE,
+    WIFI_SETUP_CONTINUE_TEXT,
+    WIFI_SETUP_FAILED_TEXT,
+    WIFI_SETUP_STARTING_TEXT,
+)
 from dial_values import clamp_percent, int_or_none
 from dial_warning_bell import appliance_bell, descriptor_map, dial_bell
+from dial_warning_text import RESTART_TEXT, WIFI_SETUP_STATUS_IDS
 from dial_warnings import ACTION_CLOSE
 
 # What the page posts to end a status card (a warning card is put away in the
@@ -34,7 +56,7 @@ STATUS_CLOSE_ACTION = "status_close"
 
 # The version of the `dial` part, bumped for a change in its shape. The page does
 # not check it: it is there for whoever reads the stream.
-DIAL_PART_VERSION = 5
+DIAL_PART_VERSION = 6
 
 # The appliance's own parts the `focused` part passes through; the page reads
 # nothing else of the appliance's state.
@@ -50,6 +72,55 @@ ARTWORK_PATH = "/api/v1/artwork/"
 BACKDROP_SUFFIX = "/backdrop"
 
 _REPLAYING_STATES = ("replaying", "fading_out")
+
+# The words the page shows that the small screen shows too, so that both say
+# them the same way: what a refused request says, how an appliance row names
+# the two states the dial words, and the software update, Restart and Wi-Fi
+# setup rows and cards. {version} is the release the update check found.
+TEXTS = {
+    "refusals": DIAL_REFUSAL_TEXT,
+    "appliance": {"not_authorised": NOT_AUTHORISED_TEXT, "needs_update": NEEDS_UPDATE_TEXT},
+    "software": {
+        "check_status": UPDATE_STATUS_TEXT,
+        "available": UPDATE_AVAILABLE_TEXT,
+        "check_button": UPDATE_CHECK_BUTTON_TEXT,
+        "update_button": UPDATE_TO_BUTTON_TEXT,
+        "starting": UPDATE_STARTING_TEXT,
+        "update_card": {
+            "title": UPDATE_CONFIRM_TITLE, "message": UPDATE_CONFIRM_TEXT, "button": UPDATE_CONFIRM_BUTTON_TEXT,
+        },
+        "restart_card": {"title": RESTART_CONFIRM_TITLE, "button": RESTART_TEXT},
+        "wifi_card": {
+            "title": WIFI_SETUP_CONFIRM_TITLE, "message": WIFI_SETUP_CONFIRM_TEXT,
+            "button": WIFI_SETUP_CONTINUE_TEXT,
+        },
+        "wifi_starting": WIFI_SETUP_STARTING_TEXT,
+        "wifi_failed": WIFI_SETUP_FAILED_TEXT,
+    },
+}
+
+# The output equaliser's six filters, in the order of the appliance's band
+# values: the page draws the response curve from them.
+EQ_BANDS = tuple(
+    {"id": band["key"][:-3], "type": band["type"], "hz": band["freq_hz"], "q": band["q"]}
+    for band in OUTPUT_PEQ_BANDS
+)
+
+# What the page's replay row shows for each repeat state: its controls left
+# to right, and what its timer reads (nothing, the recording's length from
+# zero, or the replay's position) and whether it is dimmed. Which of the
+# controls can be used is the small screen's rule (REPEAT_LAYOUTS); recording
+# and pending offer the arm switch alone, and it is always usable.
+_PLAY_ROW = ("play", "stop", "counter")
+_REPLAY_ROW = ("restart", "stop", "counter")
+_REPLAY_ROWS = {
+    "idle": (_PLAY_ROW, "none", True),
+    "recording": (("arm",), "none", False),
+    "pending": (("arm",), "none", False),
+    "hold": (_PLAY_ROW, "length", False),
+    "replaying": (_REPLAY_ROW, "position", False),
+    "fading_out": (_REPLAY_ROW, "position", True),
+}
 
 
 def _text(value: Any) -> str:
@@ -95,6 +166,20 @@ def _dial_block(snapshot) -> dict:
     }
 
 
+def _replay_row(state: str) -> dict | None:
+    """The replay row for a repeat *state*, None for a state that has none."""
+    if state not in _REPLAY_ROWS:
+        return None
+    controls, time, dim = _REPLAY_ROWS[state]
+    _, start_enabled, stop_enabled, stop_pressed = REPEAT_LAYOUTS[state]
+    live = {"arm"}
+    if start_enabled:
+        live.add("restart" if "restart" in controls else "play")
+    if stop_enabled and not stop_pressed:
+        live.add("stop")
+    return {"controls": list(controls), "usable": [c for c in controls if c in live], "time": time, "dim": dim}
+
+
 def _repeat_block(record) -> dict | None:
     if record is None:
         return None
@@ -115,6 +200,7 @@ def _repeat_block(record) -> dict | None:
         "position_s": _round(heard),
         "duration_s": _round(record.duration_seconds),
         "latency_s": _round(record.latency_seconds),
+        "row": _replay_row(record.state),
         # When the appliance last reported this record (the core's clock); the
         # page compares it with a request's changed_at to know a report is newer.
         "observed_at": _round(record.observed_at, 3),
@@ -153,6 +239,15 @@ def _appliance_block(a) -> dict:
     }
 
 
+def _paused_ids(peer) -> list:
+    """The speakers a resume would restart, as the small screen's mute button
+    takes them (see dial_core_state.paused_ids): from the focused appliance's
+    own outputs."""
+    if peer is None:
+        return []
+    return list(paused_ids(outputs_state(peer.peer_id, peer.parts)))
+
+
 def _focus_block(snapshot) -> dict:
     focus = snapshot.focus
     return {
@@ -160,6 +255,7 @@ def _focus_block(snapshot) -> dict:
         "manual": focus.manual_id is not None,
         "pending": focus.pending is not None,
         "idle": bool(focus.idle_focus),
+        "paused_ids": _paused_ids(snapshot.focused_peer),
     }
 
 
@@ -235,6 +331,8 @@ def _status_block(snapshot, descriptors: dict) -> dict | None:
         return None
     return {
         "id": state.id,
+        # The dial's own Wi-Fi setup screen: the page's wait for it ends here.
+        "wifi_setup": state.id in WIFI_SETUP_STATUS_IDS,
         "severity": descriptor.severity(state.reading),
         "title": _call(descriptor.title_text, state.reading) or descriptor.title,
         "message": _call(descriptor.message_text, state.reading) or "",
@@ -385,6 +483,8 @@ def _dial_part(
         "panel": _panel_block(panel, settings),
         "recovery": _recovery_block(recovery),
         "power": _power_block(snapshot),
+        "eq_bands": list(EQ_BANDS),
+        "texts": TEXTS,
     }
     return _capped(body)
 

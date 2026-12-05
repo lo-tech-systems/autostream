@@ -682,9 +682,9 @@ class TestSoftwareRows:
         expect(modal_card(page)).to_be_hidden()
 
     @pytest.mark.parametrize("reason,toast", [
-        ("in_progress", "An update is already running."),
-        ("cooldown", "Try again in a moment."),
-        ("scheduler_failed", "Could not start the update."),
+        ("in_progress", "An update is already running"),
+        ("cooldown", "Try again in a moment"),
+        ("scheduler_failed", "Could not start the update"),
     ])
     def test_a_refused_start_says_why(self, page, hd, reason, toast):
         answer(page, "dial_update", {"ok": False, "error": reason}, 409)
@@ -702,8 +702,8 @@ class TestSoftwareRows:
         open_page(page, hd)
         open_sheet(page)
         page.locator(WIFI_BTN).click()
-        expect(page.locator("#card-title")).to_have_text("Wi-Fi setup")
-        expect(page.locator("#card-message")).to_have_text("Switch to Wi-Fi setup mode to change network?")
+        expect(page.locator("#card-title")).to_have_text("Switch to Wi-Fi setup mode")
+        expect(page.locator("#card-message")).to_have_text("to change network?")
         assert [b.inner_text() for b in page.locator(SHUT_DOWN).all()] == ["Cancel", "Continue"]
         page.locator(SHUT_DOWN, has_text="Cancel").click()
         expect(modal_card(page)).to_be_hidden()
@@ -727,7 +727,7 @@ class TestSoftwareRows:
         open_page(page, hd)
         open_sheet(page)
         page.locator(WIFI_BTN).click()
-        expect(page.locator("#card-title")).to_have_text("Wi-Fi setup")
+        expect(page.locator("#card-title")).to_have_text("Switch to Wi-Fi setup mode")
         expect(page.locator("#card-dots")).to_be_hidden()
         page.locator(SHUT_DOWN, has_text="Continue").click()
         expect(page.locator("#card-dots")).to_be_visible()

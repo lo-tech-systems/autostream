@@ -797,7 +797,7 @@ HD_CEILINGS = {
     "hd-tables.js": 180,
     "hd-dom.js": 75,
     # The pull-down's software question and update start.
-    "hd-state.js": 152,
+    "hd-state.js": 160,
     # The graph's paint step and the page's one-off priming, so the first
     # opening slides in like every later one.
     "hd-eq.js": 160,
@@ -832,7 +832,7 @@ def test_every_hd_page_module_has_a_ceiling():
 # guidance: raise for a cohesive module, lower when one shrinks.
 HD_PY_CEILINGS = {
     # The PIN prompt block the keypad card reads, and the update check block
-    "dial_hd_state.py": 350,
+    "dial_hd_state.py": 460,
     "dial_hd_actions.py": 170,
     # Blocking actions answered from a worker thread, shared with the intents.
     "dial_hd_server.py": 720,

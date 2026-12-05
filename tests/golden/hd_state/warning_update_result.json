@@ -1,5 +1,5 @@
 {
-  "v": 5,
+  "v": 6,
   "started": true,
   "polling": true,
   "dial": {
@@ -18,6 +18,7 @@
     "manual": false,
     "pending": false,
     "idle": false,
+    "paused_ids": [],
     "reporting_id": null
   },
   "appliances": [
@@ -45,6 +46,7 @@
   },
   "status": {
     "id": "update_result",
+    "wifi_setup": false,
     "severity": "info",
     "title": "Updated",
     "message": "Version 0.8.0",
@@ -104,5 +106,94 @@
   "power": {
     "state": "idle",
     "changed_at": 0.0
+  },
+  "eq_bands": [
+    {
+      "id": "peq1",
+      "type": "low_shelf",
+      "hz": 40.0,
+      "q": 0.5
+    },
+    {
+      "id": "peq2",
+      "type": "peak",
+      "hz": 100.0,
+      "q": 0.707
+    },
+    {
+      "id": "peq3",
+      "type": "peak",
+      "hz": 300.0,
+      "q": 0.707
+    },
+    {
+      "id": "peq4",
+      "type": "peak",
+      "hz": 1000.0,
+      "q": 0.707
+    },
+    {
+      "id": "peq5",
+      "type": "peak",
+      "hz": 4000.0,
+      "q": 0.707
+    },
+    {
+      "id": "peq6",
+      "type": "high_shelf",
+      "hz": 10000.0,
+      "q": 0.5
+    }
+  ],
+  "texts": {
+    "refusals": {
+      "unknown_appliance": "That appliance is no longer there.",
+      "wrong_state": "Not possible right now.",
+      "no_record": "There is nothing to do that with.",
+      "local_only": "That can only be done on the dial's own screen.",
+      "unreachable": "The appliance did not answer.",
+      "timeout": "The appliance did not answer in time.",
+      "bad_reply": "The appliance's answer could not be read.",
+      "backoff": "The appliance is not answering. The dial keeps trying.",
+      "protocol_mismatch": "That appliance needs an update.",
+      "dial_not_authorized": "This dial is not allowed on that appliance.",
+      "no_answer": "The dial did not answer in time.",
+      "in_progress": "An update is already running",
+      "cooldown": "Try again in a moment",
+      "scheduler_failed": "Could not start the update",
+      "network_busy": "Network busy. Try again in a moment.",
+      "wifi_setup_failed": "Could not start Wi-Fi setup."
+    },
+    "appliance": {
+      "not_authorised": "Not authorised",
+      "needs_update": "Needs an update"
+    },
+    "software": {
+      "check_status": {
+        "checking": "Checking...",
+        "up_to_date": "Up to date",
+        "failed": "Could not check"
+      },
+      "available": "{version} is available",
+      "check_button": "Check for update",
+      "update_button": "Update to {version}",
+      "starting": "Starting the update...",
+      "update_card": {
+        "title": "Update this dial?",
+        "message": "It will restart when the update is done.",
+        "button": "Update"
+      },
+      "restart_card": {
+        "title": "Restart this dial?",
+        "button": "Restart"
+      },
+      "wifi_card": {
+        "title": "Switch to Wi-Fi setup mode",
+        "message": "to change network?",
+        "button": "Continue"
+      },
+      "wifi_starting": "Starting Wi-Fi setup mode",
+      "wifi_failed": "Could not start Wi-Fi setup."
+    }
   }
 }

@@ -1959,7 +1959,7 @@ class TestNoticeAndPresence:
         expect(modal_card(page)).to_be_hidden()
         rows(page).filter(has_text="Kitchen").click()
         expect(modal_card(page)).to_be_visible()
-        expect(page.locator("#card-title")).to_have_text("Not allowed")
+        expect(page.locator("#card-title")).to_have_text("Not authorised")
         expect(page.locator("#card-message")).to_have_text("Allow this dial in Kitchen's web UI (Setup, Dials)")
         expect(page.locator("#card-detail")).to_have_text("http://192.0.2.20:80/")
         expect(page.locator("#card-source")).to_be_hidden()
@@ -2017,7 +2017,7 @@ class TestNoticeAndPresence:
         hd.show(hs.SCENARIOS["unauthorized"])
         open_page(page, hd)
         rows(page).filter(has_text="Kitchen").click()
-        expect(page.locator("#card-title")).to_have_text("Not allowed")
+        expect(page.locator("#card-title")).to_have_text("Not authorised")
         hd.show(with_recovery(hs.SCENARIOS["unauthorized"]))
         expect(page.locator("#card-title")).to_have_text("Confirm you are at the dial")
 

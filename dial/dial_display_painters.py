@@ -65,13 +65,13 @@ from dial_layout_metrics import (
     CONTENT_RICH,
     LayoutMetrics,
 )
+from dial_repeat_store import REPEAT_LAYOUTS
 from dial_touch_layout import CARD_BUTTON_ZONES
 from dial_display_support import (
     _alert_pulse_level,
     busy_dot,
     _HIDDEN_OVERLAY,
     IDLE_ARTIST_TEXT,
-    _REPEAT_LAYOUTS,
     _ROW_LISTS,
 )
 
@@ -558,11 +558,11 @@ class _PaintersMixin:
         name, volume = self._readout(screen.service_name)
         rec = self._repeat_record(screen.appliance_id)
         if rec is None or not rec.available:
-            layout, start_enabled, stop_enabled, stop_pressed = _REPEAT_LAYOUTS["idle"]
+            layout, start_enabled, stop_enabled, stop_pressed = REPEAT_LAYOUTS["idle"]
         else:
             # An unlisted state reads as fading_out.
-            layout, start_enabled, stop_enabled, stop_pressed = _REPEAT_LAYOUTS.get(
-                rec.state, _REPEAT_LAYOUTS["fading_out"])
+            layout, start_enabled, stop_enabled, stop_pressed = REPEAT_LAYOUTS.get(
+                rec.state, REPEAT_LAYOUTS["fading_out"])
         line, second = "", None
         if layout == "replaying":
             # hold reads 0:00 (nothing is running for the counter-latency

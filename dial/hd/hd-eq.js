@@ -1,7 +1,7 @@
 // hd-eq.js: the HD page's equaliser: the response maths, the filters the six
 // sliders add up to, the band labels, and the canvas graph drawn from them.
 
-import { EQ_FILTERS, EQ_GRAPH, signed } from "./hd-tables.js";
+import { EQ_GRAPH, signed } from "./hd-tables.js";
 import { els } from "./hd-dom.js";
 import { ui } from "./hd-state.js";
 
@@ -48,7 +48,7 @@ function magnitudeDb(c, f, fs) {
 
 // The filters a set of sliders adds up to: [{ type, hz, q, gain }].
 export function responseFilters(bands) {
-    return bands.map((band) => Object.assign({ gain: band.gain }, EQ_FILTERS[band.id]));
+    return bands.map((band) => ({ type: band.type, hz: band.hz, q: band.q, gain: band.gain }));
 }
 
 export function eqLabel(hz) {

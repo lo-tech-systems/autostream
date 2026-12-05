@@ -440,10 +440,8 @@ class TestRefusalSentences:
     }
 
     def _sentences(self):
-        import re
-        with open(os.path.join(self.REPO, "dial", "hd", "hd-tables.js"), encoding="utf-8") as f:
-            block = re.search(r"DIAL_REFUSALS = \{(.*?)\};", f.read(), re.S).group(1)
-        return dict(re.findall(r'(\w+):\s*"([^"]+)"', block))
+        from dial_refusal_text import DIAL_REFUSAL_TEXT
+        return DIAL_REFUSAL_TEXT
 
     def test_the_transport_and_dial_reasons_each_have_a_sentence(self):
         import autostream_peer_http as http

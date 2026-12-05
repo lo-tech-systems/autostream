@@ -1,5 +1,5 @@
 """Playwright tests for the HD page as a client of the dial's two-part state:
-speaker rows as the browser draws them, the roster's "Not allowed" and
+speaker rows as the browser draws them, the roster's "Not authorised" and
 "Needs an update" rows, Auto-Start on the speakers sheet, values held until
 the appliance's answer, and the words a refusal shows.
 
@@ -122,7 +122,7 @@ class TestRosterRows:
     def test_an_appliance_that_has_not_allowed_this_dial_reads_not_allowed(self, page, hd):
         hd.show(hs.SCENARIOS["unauthorized"])
         open_page(page, hd)
-        expect(rows(page).filter(has_text="Kitchen").locator(".state")).to_have_text("Not allowed")
+        expect(rows(page).filter(has_text="Kitchen").locator(".state")).to_have_text("Not authorised")
 
     def test_an_appliance_on_another_protocol_reads_needs_an_update_and_has_no_controls(self, page, hd):
         hd.show(hs.SCENARIOS["appliance_needs_update"])
