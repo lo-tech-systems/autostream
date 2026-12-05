@@ -1,7 +1,7 @@
 """Shared fakes for the Bluetooth pump, feed and servo tests: a simulated
-clock, an snd-aloop playback ring driven by a jiffies period timer, a
-BlueALSA capture fed by a scripted or modelled source, and a recording
-rate shift control.
+clock (also the daemon tests' clock), an snd-aloop playback ring driven
+by a jiffies period timer, a BlueALSA capture fed by a scripted or
+modelled source, and a recording rate shift control.
 
 The playback ring follows aloop: the pointer moves by a whole period each
 time the period timer fires, and the timer fires on a 4 ms jiffy grid, so
@@ -38,6 +38,10 @@ class FakeClock:
         self._devices.append(device)
 
     def monotonic(self) -> float:
+        return self.now
+
+    def __call__(self) -> float:
+        """The time now, so the clock can stand in for ``time.monotonic``."""
         return self.now
 
     def sleep(self, seconds: float) -> None:
