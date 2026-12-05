@@ -809,7 +809,7 @@ class TestOnboardRadioRefusal:
             tmp_path, bt_enabled=True, bt_services_on=True, bt_onboard_refused=_REFUSED,
             bt_status=_NO_ADAPTER)
         assert " disabled" in _onboard_toggle(html)
-        assert "not available with this appliance&#x27;s power board" in html
+        assert "This board&#x27;s built-in Bluetooth radio can&#x27;t play audio reliably." in html
         assert "No Bluetooth adapter found — plug in a USB adapter.<" in html
         assert "enable the onboard device below.</p>" not in html
 
@@ -825,7 +825,7 @@ class TestOnboardRadioRefusal:
         assert " disabled" not in _onboard_toggle(html)
         assert "A USB Bluetooth adapter is strongly recommended" in html
         assert "can break up on the onboard radio while streaming over Wi-Fi" in html
-        assert "power board" not in html
+        assert "can&#x27;t play audio reliably" not in html
 
     def test_status_poll_keeps_the_switch_locked_on_a_refused_board(self):
         js = (REPO_ROOT / "nginx" / "static" / "page" / "setup_bt_card.js").read_text(encoding="utf-8")

@@ -32,6 +32,8 @@ import autostream_monitor_control as monitor_control
 import autostream_playback_tracking as playback_tracking
 import autostream_runtime as runtime
 from autostream_bluetooth_client import classify_loopback_hw
+from autostream_bluetooth_facts import bluetooth_radio_refused, bluetooth_services_enabled
+from autostream_bluetooth_presentation import BLUETOOTH_ENABLE_REFUSED_TEXT
 from autostream_config import (
     OutputsConfig,
     AUDIO_PATH_CHOICES,
@@ -87,7 +89,9 @@ from autostream_players import (
     SETTING_USER_AGENT,
 )
 from autostream_system_stats import is_high_performance_pi
-from autostream_settings import SettingsStore, bind_process_store, process_store, writable_store
+from autostream_settings import (
+    LiveEffectRefused, SettingsStore, bind_process_store, process_store, writable_store,
+)
 from autostream_settings_schema import (
     CrossFieldValidationError,
     LiveClass,
@@ -97,7 +101,9 @@ from autostream_settings_schema import (
 )
 from autostream_state import Origin, store
 from autostream_state.outputs import get_authority
-from autostream_sysutils import bt_services_disable, bt_services_enable, run_admin_cmd
+from autostream_sysutils import (
+    BT_SERVICES_REFUSED, bt_services_disable, bt_services_enable, run_admin_cmd,
+)
 
 _OWNER = "autostream_live_config"
 
@@ -871,6 +877,12 @@ def _live_bluetooth_input_enabled(state: object, value: object) -> bool:
     switched, the flag is put back, so the input stays as it was and the
     caller sees the live error.
 
+    Turning Bluetooth on is refused where every adapter the board has is a
+    radio on the mini UART, here before the admin call and by the admin
+    command itself; the refusal's sentence is the live error. A refusal
+    sets the flag to what the service set really is, so asking again for
+    Bluetooth that is already on leaves it on.
+
     Once the services have changed, the repeat buffer is planned again: it
     was sized from the memory free before, and Bluetooth takes or gives
     back tens of MB, which matters on a 512 MB board. The reload that
@@ -878,14 +890,21 @@ def _live_bluetooth_input_enabled(state: object, value: object) -> bool:
     held recording, so planning again costs nothing more.
     """
     enable = bool(value)
-    ok, message = bt_services_enable() if enable else bt_services_disable()
+    if enable and bluetooth_radio_refused() is not None:
+        ok, message = False, BT_SERVICES_REFUSED
+    else:
+        ok, message = bt_services_enable() if enable else bt_services_disable()
     settings = writable_store(getattr(state, "settings", None))
     if not ok:
         logging.warning("Bluetooth input: could not %s the services: %s",
                         "enable" if enable else "disable", message)
+        refused = message == BT_SERVICES_REFUSED
         if settings is not None:
             section = audio_section_name(BLUETOOTH_INPUT_INDEX)
-            settings.update(lambda raw: raw.setdefault(section, {}).update({"enabled": not enable}))
+            restored = bluetooth_services_enabled() if refused else not enable
+            settings.update(lambda raw: raw.setdefault(section, {}).update({"enabled": restored}))
+        if refused:
+            raise LiveEffectRefused(BLUETOOTH_ENABLE_REFUSED_TEXT)
         return False
     if settings is not None:
         snap = settings.snapshot()

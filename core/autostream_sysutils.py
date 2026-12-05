@@ -1010,6 +1010,21 @@ def set_journald_persistent(enabled: bool) -> bool:
 # Bluetooth privileged actions
 # ---------------------------------------------------------------------------
 
+# What autostream_admin's bt-services-enable exits with, and prints as its
+# last line, when the board's only Bluetooth radio is on the mini UART.
+_BT_REFUSED_EXIT = 3
+_BT_REFUSED_MINI_UART = "refused-mini-uart"
+# bt_services_enable's message when it was refused for that reason.
+BT_SERVICES_REFUSED = "Refused: the board's only Bluetooth radio is on the mini UART."
+
+
+def _admin_answer(p: subprocess.CompletedProcess) -> str:
+    """The admin's answer: its last line of output. The admin logs INFO
+    lines to the same output first."""
+    lines = (p.stdout or "").strip().splitlines()
+    return lines[-1].strip() if lines else ""
+
+
 def bt_services_enable() -> tuple[bool, str]:
     """Unmask, enable, and start the Bluetooth service set via autostream_admin.
 
@@ -1017,10 +1032,14 @@ def bt_services_enable() -> tuple[bool, str]:
     bluetooth.service, enables the bluealsa unit, disables bluealsa-aplay
     (it conflicts with our own capture pump), and enables+starts
     autostream_bluetooth.service. Returns (ok, human-readable message).
+    Returns ``(False, BT_SERVICES_REFUSED)`` when the admin refused because
+    the board's only radio is on the mini UART.
     """
     p = run_admin_cmd(["bt-services-enable"], timeout=30.0)
     if p.returncode == 0:
         return True, "Bluetooth services enabled."
+    if p.returncode == _BT_REFUSED_EXIT and _admin_answer(p) == _BT_REFUSED_MINI_UART:
+        return False, BT_SERVICES_REFUSED
     logger.warning("bt_services_enable: admin call failed (rc=%s)", p.returncode)
     return False, "Failed to enable Bluetooth services."
 

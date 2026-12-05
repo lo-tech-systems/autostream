@@ -14,10 +14,19 @@ from __future__ import annotations
 from typing import Optional
 
 from autostream_bluetooth_facts import ONBOARD_REFUSED_POWER_BOARD
+from autostream_bluetooth_protocol import ADAPTER_REFUSED_MINI_UART
 
 # What the web UI says when the daemon replied busy: it did not finish the
 # request in time, and the next status shows whether it took effect.
 BLUETOOTH_BUSY_TEXT = "Bluetooth is still working. Check again in a moment."
+
+# Why Bluetooth will not use this board's radio: the reply to turning
+# Bluetooth on where every adapter is a radio on the mini UART, and the
+# onboard switch's note where the board refuses the radio.
+BLUETOOTH_ENABLE_REFUSED_TEXT = (
+    "This board's built-in Bluetooth radio can't play audio reliably. "
+    "Plug in a USB Bluetooth adapter."
+)
 
 
 def _format_sample_rate_khz(sample_rate) -> Optional[str]:
@@ -91,14 +100,15 @@ _NO_ADAPTER_TEXT = (
 _NO_ADAPTER_REFUSED_TEXT = "No Bluetooth adapter found \u2014 plug in a USB adapter."
 # An adapter BlueZ has but the daemon could not put to use; it retries.
 _ADAPTER_BLOCKED_TEXT = "Not ready, retrying"
+# The daemon's reasons for using none of the adapters BlueZ has.
+_ADAPTER_REFUSED_TEXT = {
+    ADAPTER_REFUSED_MINI_UART: "Built-in radio can't be used on this board. Plug in a USB adapter.",
+}
 
 # The onboard switch's help: why the board refuses the radio, by the reason
 # onboard_radio_refused gives, or else the advice to use a USB adapter.
 _ONBOARD_REFUSED_TEXT = {
-    ONBOARD_REFUSED_POWER_BOARD: (
-        "Onboard Bluetooth is not available with this appliance's power board; "
-        "plug in a USB adapter."
-    ),
+    ONBOARD_REFUSED_POWER_BOARD: BLUETOOTH_ENABLE_REFUSED_TEXT,
 }
 _ONBOARD_RESTART_NOTE = "Changing this restarts the appliance."
 _ONBOARD_ADVICE = (
@@ -114,12 +124,16 @@ def onboard_refused_text(reason: str) -> str:
 
 def _adapter_text(status: dict, onboard_refused: Optional[str]) -> str:
     """The adapter row: a present adapter by its kind, else a blocked one as
-    not ready, else how to get one."""
+    not ready, else why the daemon uses none, else how to get one."""
     if status.get("adapter_present"):
         kind = str(status.get("adapter_kind") or "")
         return _ADAPTER_ROW + _ADAPTER_KIND_TEXT.get(kind, _ADAPTER_OTHER_TEXT)
     if status.get("adapter_blocked"):
         return _ADAPTER_ROW + _ADAPTER_BLOCKED_TEXT
+    reason = status.get("adapter_refused")
+    refused = _ADAPTER_REFUSED_TEXT.get(reason) if isinstance(reason, str) else None
+    if refused:
+        return _ADAPTER_ROW + refused
     return _ADAPTER_ROW + (_NO_ADAPTER_REFUSED_TEXT if onboard_refused else _NO_ADAPTER_TEXT)
 
 

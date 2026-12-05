@@ -28,6 +28,7 @@ from autostream_bluetooth_facts import (
 )
 from autostream_bluetooth_presentation import (
     BLUETOOTH_BUSY_TEXT,
+    BLUETOOTH_ENABLE_REFUSED_TEXT,
     bluetooth_card_view,
     onboard_refused_text,
 )
@@ -274,8 +275,9 @@ def send_bluetooth_services_post_json(handler, state, json_obj) -> None:
     switch. Its live effect switches the services and reloads the inputs;
     a switch that fails leaves the flag as it was and is reported here.
     Disabling implicitly stops any active stream -- that is handled inside
-    the systemd unit stop, not here. Closed action set, extra keys
-    rejected.
+    the systemd unit stop, not here. Turning Bluetooth on where the board's
+    only radio is on the mini UART is refused with its own message. Closed
+    action set, extra keys rejected.
     """
     if not bluetooth_installed():
         common.send_browser_api_error(handler, 503, _UNAVAILABLE)
@@ -295,8 +297,12 @@ def send_bluetooth_services_post_json(handler, state, json_obj) -> None:
         {"changes": ((f"{audio_section_name(BLUETOOTH_INPUT_INDEX)}.enabled", enable),)},
         Origin.USER, "webui", context=state))
     outcomes = reply.result.get("outcomes") if reply.ok else None
-    ok = bool(outcomes and outcomes[0].get("live"))
+    outcome = outcomes[0] if outcomes else {}
+    ok = bool(outcome.get("live"))
     message = _BLUETOOTH_SERVICES_MESSAGES[(action, ok)]
+    # A refusal carries the sentence the user should read.
+    if not ok and outcome.get("live_error") == BLUETOOTH_ENABLE_REFUSED_TEXT:
+        message = BLUETOOTH_ENABLE_REFUSED_TEXT
     if not reply.ok:
         logging.warning("send_bluetooth_services_post_json: %s failed: %s", action, reply.error)
     common.send_json(handler, 200, {"ok": ok, "message": message})

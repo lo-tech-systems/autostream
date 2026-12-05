@@ -165,7 +165,7 @@ Every Pi model this feature runs on also has a **built-in Bluetooth radio**, but
 
 If both a USB adapter and the onboard radio are available at the same time, autostream always uses the USB adapter.
 
-On an appliance with a power board, the built-in radio can't be used at all: the board takes over the connection the radio normally uses, and Bluetooth audio through what's left breaks up too badly to listen to. The **Use onboard bluetooth device** switch is greyed out there, with a note saying so. Plug in a USB adapter instead.
+On an appliance with a power board, the built-in radio can't be used at all: the board takes over the connection the radio normally uses, and Bluetooth audio through what's left breaks up too badly to listen to. The **Use onboard bluetooth device** switch is greyed out there, with a note saying so. Plug in a USB adapter instead. If the built-in radio is already on there, Bluetooth won't turn on until a USB adapter is plugged in.
 
 On a Pi Zero 2 W without a power board the built-in radio works, but Wi-Fi and Bluetooth share one antenna, so Bluetooth audio can break up while autostream is streaming to your speakers over Wi-Fi. A USB adapter avoids that.
 
@@ -247,6 +247,9 @@ Plug in a USB Bluetooth adapter, it's picked up automatically, no restart needed
 
 **Adapter row says Not ready, retrying.**
 autostream has found a Bluetooth adapter but couldn't start it, and tries again every 30 seconds, so this often clears by itself. If it stays, unplug a USB adapter and plug it back in, or restart the appliance.
+
+**Bluetooth won't turn on, or the Adapter row says the built-in radio can't be used.**
+On an appliance with a power board, the built-in radio is moved onto a slower connection, and Bluetooth audio through it breaks up too badly to listen to, so autostream won't use it. Turning Bluetooth on says *"This board's built-in Bluetooth radio can't play audio reliably. Plug in a USB Bluetooth adapter."*, and if Bluetooth is already on, the Adapter row reads *"Built-in radio can't be used on this board. Plug in a USB adapter."* Plug in a USB Bluetooth adapter: if Bluetooth is on, it's picked up straight away; if not, turn Bluetooth on. A device paired through the built-in radio needs pairing again.
 
 **Your device doesn't show up on the pairing screen.**
 Make sure it's actually in pairing mode; many devices only stay in this mode for a short window (often around a minute), so open the pairing screen first and then put the device into pairing mode. Keep it close to the Pi while pairing; walls and distance can prevent it from appearing.

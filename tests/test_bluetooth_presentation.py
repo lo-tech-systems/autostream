@@ -19,7 +19,12 @@ if _CORE not in sys.path:
 
 import autostream_bluetooth_facts
 from autostream_bluetooth_facts import ONBOARD_REFUSED_POWER_BOARD
-from autostream_bluetooth_presentation import bluetooth_card_view, onboard_refused_text
+from autostream_bluetooth_presentation import (
+    BLUETOOTH_ENABLE_REFUSED_TEXT,
+    bluetooth_card_view,
+    onboard_refused_text,
+)
+from autostream_bluetooth_protocol import ADAPTER_REFUSED_MINI_UART
 
 _LONG = (
     "Adapter: No Bluetooth adapter found — plug in a USB adapter, "
@@ -27,6 +32,7 @@ _LONG = (
 )
 _SHORT = "Adapter: No Bluetooth adapter found — plug in a USB adapter."
 _BLOCKED = "Adapter: Not ready, retrying"
+_REFUSED_ROW = "Adapter: Built-in radio can't be used on this board. Plug in a USB adapter."
 _ADVICE = (
     "A USB Bluetooth adapter is strongly recommended: Bluetooth audio can break up on the "
     "onboard radio while streaming over Wi-Fi. Changing this restarts the appliance."
@@ -70,6 +76,18 @@ CARD_CASES = [
      False, False, None),
     ("discoverable_on", {"adapter_present": True, "always_discoverable": True},
      True, False, None),
+    ("refused_mini_uart", {"adapter_present": False, "adapter_refused": "mini_uart"},
+     True, False, None),
+    ("refused_mini_uart_radio_on", {"adapter_present": False, "adapter_refused": "mini_uart"},
+     True, True, ONBOARD_REFUSED_POWER_BOARD),
+    ("refused_unknown_reason", {"adapter_present": False, "adapter_refused": "later"},
+     True, False, None),
+    ("blocked_beats_refused",
+     {"adapter_present": False, "adapter_blocked": True, "adapter_refused": "mini_uart"},
+     True, False, None),
+    ("present_beats_refused",
+     {"adapter_present": True, "adapter_kind": "usb", "adapter_refused": "mini_uart"},
+     True, False, None),
 ]
 
 
@@ -111,6 +129,12 @@ _EXPECTED = {
     "present_and_blocked": _view("Adapter: USB adapter", controls=True),
     "services_off_attached": _view("Adapter: USB adapter", controls=True, locked=True),
     "discoverable_on": _view("Adapter: Detected", controls=True, discoverable=True),
+    "refused_mini_uart": _view(_REFUSED_ROW, controls=False),
+    "refused_mini_uart_radio_on": _view(
+        _REFUSED_ROW, controls=False, checked=True, help_text=_SENTENCE),
+    "refused_unknown_reason": _view(_LONG, controls=False),
+    "blocked_beats_refused": _view(_BLOCKED, controls=False),
+    "present_beats_refused": _view("Adapter: USB adapter", controls=True),
 }
 
 
@@ -154,7 +178,18 @@ def test_every_refusal_reason_has_a_sentence():
     for reason in reasons:
         sentence = onboard_refused_text(reason)
         assert isinstance(sentence, str) and sentence
-    assert "power board" in onboard_refused_text(ONBOARD_REFUSED_POWER_BOARD)
+    assert onboard_refused_text(ONBOARD_REFUSED_POWER_BOARD) == BLUETOOTH_ENABLE_REFUSED_TEXT
+
+
+def test_the_refusal_texts_are_the_owners():
+    assert BLUETOOTH_ENABLE_REFUSED_TEXT == (
+        "This board's built-in Bluetooth radio can't play audio reliably. "
+        "Plug in a USB Bluetooth adapter.")
+    view = bluetooth_card_view(
+        {"adapter_present": False, "adapter_refused": ADAPTER_REFUSED_MINI_UART},
+        services_enabled=True, onboard_enabled=False, onboard_refused=None)
+    assert view["adapter_text"] == (
+        "Adapter: Built-in radio can't be used on this board. Plug in a USB adapter.")
 
 
 def test_a_blocked_adapter_says_it_is_not_ready():

@@ -37,6 +37,7 @@ from autostream_bluetooth_facts import (
     bluetooth_services_enabled,
 )
 from autostream_bluetooth_presentation import (
+    BLUETOOTH_ENABLE_REFUSED_TEXT,
     bluetooth_input_fragment_text,
     bluetooth_paired_row_text,
     onboard_refused_text,
@@ -439,7 +440,7 @@ class TestOnboardRadioRefused:
         cfg = tmp_path / "config.txt"
         cfg.write_text(text, encoding="utf-8")
         assert onboard_radio_refused(str(cfg)) == ONBOARD_REFUSED_POWER_BOARD
-        assert "power board" in onboard_refused_text(ONBOARD_REFUSED_POWER_BOARD)
+        assert onboard_refused_text(ONBOARD_REFUSED_POWER_BOARD) == BLUETOOTH_ENABLE_REFUSED_TEXT
 
     @pytest.mark.parametrize("text", [
         "dtoverlay=disable-bt\n", "#dtoverlay=miniuart-bt\n", "dtoverlay=miniuart-btx\n",

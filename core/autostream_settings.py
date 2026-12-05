@@ -57,7 +57,8 @@ class SetOutcome(NamedTuple):
                        ``live_fn`` rather than ``live_class``; see
                        ``_set_normalized``'s dispatch comment for why
                        re-gating on ``live_class`` would be a behaviour
-                       change.
+                       change. A live function that raised
+                       ``LiveEffectRefused`` gives its message.
     reload_scheduled:  True iff the field's live_class is RELOAD.
     """
 
@@ -65,6 +66,12 @@ class SetOutcome(NamedTuple):
     live: bool
     live_error: Optional[str]
     reload_scheduled: bool
+
+
+class LiveEffectRefused(Exception):
+    """Raised by a live function that refused for a reason the user should
+    read: the message is that sentence, and becomes the outcome's
+    live_error."""
 
 
 class SettingsStore:
@@ -298,12 +305,15 @@ class SettingsStore:
         if spec.live_fn is not None and state is not None:
             try:
                 live = bool(spec.live_fn(state, normalized))
+            except LiveEffectRefused as exc:
+                live = False
+                live_error = str(exc)
             except Exception:
                 logging.exception(
                     "Settings: live effect failed for %s", spec.path
                 )
                 live = False
-            if not live:
+            if not live and live_error is None:
                 live_error = "Live effect could not be applied"
         reload_scheduled = spec.live_class == LiveClass.RELOAD
 

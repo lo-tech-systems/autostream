@@ -659,11 +659,29 @@ class TestBtServicesEnableDisable:
         assert "enabled" in msg.lower()
 
     def test_bt_services_enable_failure(self):
-        fail = MagicMock(returncode=1)
+        fail = MagicMock(returncode=1, stdout="")
         with patch.object(su, "run_admin_cmd", return_value=fail):
             result, msg = su.bt_services_enable()
         assert result is False
         assert "fail" in msg.lower()
+
+    def test_bt_services_enable_refused(self):
+        refused = MagicMock(
+            returncode=3,
+            stdout="2026-01-01T00:00:00+00:00 INFO bt-services-enable: received request\n"
+                   "refused-mini-uart\n")
+        with patch.object(su, "run_admin_cmd", return_value=refused):
+            assert su.bt_services_enable() == (False, su.BT_SERVICES_REFUSED)
+
+    def test_exit_3_without_the_token_is_a_failure(self):
+        fail = MagicMock(returncode=3, stdout="")
+        with patch.object(su, "run_admin_cmd", return_value=fail):
+            assert su.bt_services_enable() == (False, "Failed to enable Bluetooth services.")
+
+    def test_a_timeout_is_a_failure(self):
+        fail = MagicMock(returncode=124, stdout="")
+        with patch.object(su, "run_admin_cmd", return_value=fail):
+            assert su.bt_services_enable() == (False, "Failed to enable Bluetooth services.")
 
     def test_bt_services_disable_success(self):
         ok = MagicMock(returncode=0)

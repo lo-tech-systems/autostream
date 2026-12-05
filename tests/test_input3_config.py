@@ -22,6 +22,8 @@ if _CORE not in sys.path:
 import autostream_config as config
 import autostream_live_config as live_config
 from autostream_bluetooth_client import BLUETOOTH_CAPTURE_DEVICE, BLUETOOTH_PLAYBACK_DEVICE
+from autostream_bluetooth_facts import _WANTS_DIR
+from autostream_bluetooth_presentation import BLUETOOTH_ENABLE_REFUSED_TEXT
 from autostream_config import (
     BLUETOOTH_INPUT_INDEX,
     INPUT_INDICES,
@@ -35,6 +37,10 @@ from autostream_settings_schema import (
     cross_validate_capture_device_unique,
     get_field_spec,
 )
+from autostream_sysutils import BT_SERVICES_REFUSED
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _hci_sysfs import MINI_UART, build_sysfs  # noqa: E402
 
 
 def _parse(data: dict):
@@ -183,5 +189,77 @@ class TestInput3EnableIsTheServicesSwitch:
             assert outcome.live_error
             reload.assert_not_called()
             assert store.snapshot().audio3_enabled is False
+        finally:
+            store.close(save=False)
+
+    def _services_off(self, tmp_path, monkeypatch):
+        """Point the systemd directory at an empty one: the services read as off."""
+        systemd = tmp_path / "systemd"
+        systemd.mkdir()
+        monkeypatch.setenv("AUTOSTREAM_SYSTEMD_DIR", str(systemd))
+        return systemd
+
+    def _refuse(self, tmp_path, monkeypatch, store, enable_result=None):
+        """store.set("audio3.enabled", True) with enable patched; returns
+        (outcome, enable mock, reload mock)."""
+        state = SimpleNamespace(settings=store)
+        with patch.object(live_config, "bt_services_enable",
+                          return_value=enable_result or (True, "ok")) as en, \
+                patch.object(live_config, "_debounce_coordinator_reload") as reload:
+            outcome = store.set("audio3.enabled", True, state=state)
+        return outcome, en, reload
+
+    def test_a_mini_uart_board_refuses_before_the_admin_call(self, tmp_path, monkeypatch):
+        self._services_off(tmp_path, monkeypatch)
+        monkeypatch.setenv("AUTOSTREAM_SYSFS_ROOT", build_sysfs(tmp_path / "sys", {"hci0": MINI_UART}))
+        store = self._store(tmp_path, False)
+        try:
+            outcome, en, reload = self._refuse(tmp_path, monkeypatch, store)
+            assert outcome.live is False
+            assert outcome.live_error == BLUETOOTH_ENABLE_REFUSED_TEXT
+            en.assert_not_called()
+            reload.assert_not_called()
+            assert store.snapshot().audio3_enabled is False
+        finally:
+            store.close(save=False)
+
+    def test_an_admin_refusal_is_the_same_live_error(self, tmp_path, monkeypatch):
+        self._services_off(tmp_path, monkeypatch)
+        store = self._store(tmp_path, False)
+        try:
+            outcome, en, reload = self._refuse(
+                tmp_path, monkeypatch, store, (False, BT_SERVICES_REFUSED))
+            assert outcome.live is False
+            assert outcome.live_error == BLUETOOTH_ENABLE_REFUSED_TEXT
+            en.assert_called_once()
+            reload.assert_not_called()
+            assert store.snapshot().audio3_enabled is False
+        finally:
+            store.close(save=False)
+
+    def test_any_other_failure_keeps_the_plain_live_error(self, tmp_path, monkeypatch):
+        self._services_off(tmp_path, monkeypatch)
+        store = self._store(tmp_path, False)
+        try:
+            outcome, _en, _reload = self._refuse(tmp_path, monkeypatch, store, (False, "no"))
+            assert outcome.live is False
+            assert outcome.live_error == "Live effect could not be applied"
+            assert store.snapshot().audio3_enabled is False
+        finally:
+            store.close(save=False)
+
+    def test_a_refused_enable_leaves_a_running_bluetooth_on(self, tmp_path, monkeypatch):
+        systemd = self._services_off(tmp_path, monkeypatch)
+        wants = systemd / _WANTS_DIR
+        wants.mkdir()
+        (wants / "autostream_bluetooth.service").write_text("[Unit]\n", encoding="utf-8")
+        monkeypatch.setenv("AUTOSTREAM_SYSFS_ROOT", build_sysfs(tmp_path / "sys", {"hci0": MINI_UART}))
+        store = self._store(tmp_path, True)
+        try:
+            outcome, en, _reload = self._refuse(tmp_path, monkeypatch, store)
+            assert outcome.live is False
+            assert outcome.live_error == BLUETOOTH_ENABLE_REFUSED_TEXT
+            assert store.snapshot().audio3_enabled is True
+            en.assert_not_called()
         finally:
             store.close(save=False)

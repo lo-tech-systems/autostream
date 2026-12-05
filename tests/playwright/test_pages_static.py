@@ -802,10 +802,13 @@ class TestSetup:
         views = [
             view({"adapter_present": False}, ONBOARD_REFUSED_POWER_BOARD),
             view({"adapter_present": False, "adapter_blocked": True}),
+            view({"adapter_present": False, "adapter_refused": "mini_uart"}),
             view(served),
             view(None),
         ]
         assert views[1]["adapter_text"] == "Adapter: Not ready, retrying"
+        assert views[2]["adapter_text"] == (
+            "Adapter: Built-in radio can't be used on this board. Plug in a USB adapter.")
         current = {"ui": views[0]}
 
         def _status(route):
@@ -846,7 +849,7 @@ class TestSetup:
                     "opacity", "1" if shown["controls_enabled"] else "0.4")
                 assert page.evaluate("btPaired") == shown["forget_visible"]
                 assert page.evaluate("window._btUiText") == shown["bt_input_text"]
-                if index >= 2:
+                if index >= 3:
                     # After the paired view the switch is on, and a view with
                     # no status leaves it as it was.
                     expect(page.locator("#btAlwaysDiscoverableToggle")).to_be_checked()

@@ -25,7 +25,13 @@ if _CORE not in sys.path:
 
 from autostream_bluetooth_client import BLUETOOTH_CAPTURE_DEVICE, BLUETOOTH_PLAYBACK_DEVICE
 from autostream_bluetooth_facts import ONBOARD_REFUSED_POWER_BOARD
-from autostream_bluetooth_presentation import bluetooth_card_view, onboard_refused_text
+from autostream_bluetooth_presentation import (
+    BLUETOOTH_ENABLE_REFUSED_TEXT,
+    bluetooth_card_view,
+    onboard_refused_text,
+)
+from autostream_sysutils import BT_SERVICES_REFUSED
+from _hci_sysfs import MINI_UART, USB, build_sysfs
 from settings_fixtures import fixed_view
 import webui.session_state as session_state
 import webui.system.services as webui_services
@@ -305,14 +311,23 @@ class TestBluetoothServicesPost:
     """The route is a settings apply of audio3.enabled, whose live effect
     switches the services; the reply carries whether that worked."""
 
-    def _post(self, tmp_path, action, *, enable_ok=True, disable_ok=True, audio3_enabled=False):
+    def _post(self, tmp_path, action, *, enable_ok=True, disable_ok=True, audio3_enabled=False,
+              enable_message="x", sysfs=None, monkeypatch=None):
         from webui.system.bluetooth import send_bluetooth_services_post_json
         import autostream_live_config as live_config
+        if monkeypatch is not None:
+            # Services off, as the refusal tests assume; and the fake sysfs tree, if any.
+            systemd = tmp_path / "systemd"
+            systemd.mkdir()
+            monkeypatch.setenv("AUTOSTREAM_SYSTEMD_DIR", str(systemd))
+            if sysfs is not None:
+                monkeypatch.setenv("AUTOSTREAM_SYSFS_ROOT", build_sysfs(tmp_path / "sys", sysfs))
         state, store = _make_state(tmp_path, audio3={"enabled": audio3_enabled})
         handler = _make_handler()
         try:
             with patch("webui.system.bluetooth.bluetooth_installed", return_value=True), \
-                 patch.object(live_config, "bt_services_enable", return_value=(enable_ok, "x")) as m_en, \
+                 patch.object(live_config, "bt_services_enable",
+                              return_value=(enable_ok, enable_message)) as m_en, \
                  patch.object(live_config, "bt_services_disable", return_value=(disable_ok, "x")) as m_dis, \
                  patch.object(live_config, "_debounce_coordinator_reload") as m_reload:
                 send_bluetooth_services_post_json(handler, state, {"action": action})
@@ -346,6 +361,36 @@ class TestBluetoothServicesPost:
         m_reload.assert_not_called()
         assert snap.audio3_enabled is False
 
+    def test_enable_is_refused_where_the_only_radio_is_on_the_mini_uart(self, tmp_path, monkeypatch):
+        code, body, snap, m_en, _dis, m_reload = self._post(
+            tmp_path, "enable", sysfs={"hci0": MINI_UART}, monkeypatch=monkeypatch)
+        assert code == 200
+        assert body == {"ok": False, "message": BLUETOOTH_ENABLE_REFUSED_TEXT}
+        m_en.assert_not_called()
+        m_reload.assert_not_called()
+        assert snap.audio3_enabled is False
+
+    def test_an_admin_refusal_gives_the_same_message(self, tmp_path, monkeypatch):
+        code, body, snap, m_en, _dis, _reload = self._post(
+            tmp_path, "enable", enable_ok=False, enable_message=BT_SERVICES_REFUSED,
+            monkeypatch=monkeypatch)
+        assert code == 200
+        assert body == {"ok": False, "message": BLUETOOTH_ENABLE_REFUSED_TEXT}
+        m_en.assert_called_once()
+        assert snap.audio3_enabled is False
+
+    def test_a_usb_adapter_beside_it_may_enable(self, tmp_path, monkeypatch):
+        _code, body, *_rest = self._post(
+            tmp_path, "enable", sysfs={"hci0": MINI_UART, "hci1": USB}, monkeypatch=monkeypatch)
+        assert body["ok"] is True
+
+    def test_disable_is_never_refused(self, tmp_path, monkeypatch):
+        _code, body, _snap, _en, m_dis, _reload = self._post(
+            tmp_path, "disable", audio3_enabled=True, sysfs={"hci0": MINI_UART},
+            monkeypatch=monkeypatch)
+        assert body["ok"] is True
+        m_dis.assert_called_once()
+
     @pytest.mark.parametrize("action", ["start", "stop", "", None, 1, "enable_all"])
     def test_invalid_action_rejected(self, action):
         from webui.system.bluetooth import send_bluetooth_services_post_json
@@ -371,6 +416,30 @@ class TestBluetoothServicesPost:
             send_bluetooth_services_post_json(handler, None, {"action": "enable"})
         _, body = _response(handler)
         assert body["error"] == "bluetooth_unavailable"
+
+
+def test_the_settings_route_carries_the_refusal(tmp_path, monkeypatch):
+    import autostream_live_config as live_config
+    from webui.browser.api_settings import send_settings_post_json
+    systemd = tmp_path / "systemd"
+    systemd.mkdir()
+    monkeypatch.setenv("AUTOSTREAM_SYSTEMD_DIR", str(systemd))
+    monkeypatch.setenv("AUTOSTREAM_SYSFS_ROOT", build_sysfs(tmp_path / "sys", {"hci0": MINI_UART}))
+    state, store = _make_state(tmp_path, audio3={"enabled": False})
+    handler = _make_handler()
+    try:
+        with patch.object(live_config, "bt_services_enable", return_value=(True, "x")) as m_en, \
+             patch.object(live_config, "_debounce_coordinator_reload"):
+            send_settings_post_json(handler, state, {"field": "audio3.enabled", "value": True})
+        snap = store.snapshot()
+    finally:
+        store.close(save=False)
+    _code, body = _response(handler)
+    assert body["ok"] is True
+    assert body["live"] is False
+    assert body["live_error"] == BLUETOOTH_ENABLE_REFUSED_TEXT
+    m_en.assert_not_called()
+    assert snap.audio3_enabled is False
 
 
 class TestBluetoothOnboardPost:
