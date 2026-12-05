@@ -42,6 +42,14 @@ ROUND_CAPABLE_LAYOUTS = ("tiny", "small", "medium", "large")
 # How each layout is named to a person, by key.
 LAYOUT_TEXT = {"tiny": "Tiny", "small": "Small", "medium": "Medium", "large": "Large"}
 
+# The display's SPI clock speeds a profile may offer, by key. Every profile
+# that drives an SPI panel offers "standard"; the faster ones are listed only
+# where a panel has been run clean at them.
+SPI_STANDARD = "standard"
+SPI_SPEED_TEXT = {
+    SPI_STANDARD: "Standard", "fast": "Fast (50 MHz)", "faster": "Faster (66.7 MHz)",
+}
+
 
 @dataclass(frozen=True)
 class DisplayProfile:
@@ -94,7 +102,10 @@ class DisplayProfile:
     touch_swap_xy: bool = False
     touch_invert_x: bool = False
     touch_invert_y: bool = False
-    baudrate: int = 16_000_000
+    # The SPI clock speeds a user can pick, as (key, Hz) in menu order; the
+    # first is "standard", the speed used until another is chosen. A kiosk
+    # has no SPI clock and offers none.
+    spi_speeds: tuple[tuple[str, int], ...] = ((SPI_STANDARD, 16_000_000),)
     # Diagonal of the glass this profile is most commonly sold as, in
     # inches. Not published: it gives the pixel pitch the touch floor and
     # the round band's physical cap are worked out from. The dataclass
@@ -140,7 +151,7 @@ DISPLAY_PROFILES: dict[str, DisplayProfile] = {
         y_offset=0,
         rotation=0,
         rotation_mechanism="init_table",
-        baudrate=16_000_000,
+        spi_speeds=((SPI_STANDARD, 16_000_000),),
         default_diagonal_inches=1.8,
     ),
     # Untested on hardware — nominal values for a 128x128 ST7735S variant.
@@ -154,7 +165,7 @@ DISPLAY_PROFILES: dict[str, DisplayProfile] = {
         y_offset=0,
         rotation=0,
         rotation_mechanism="init_table",
-        baudrate=16_000_000,
+        spi_speeds=((SPI_STANDARD, 16_000_000),),
         default_diagonal_inches=1.44,
     ),
     # Untested on hardware — nominal values. Many 240x240 ST7789 boards are
@@ -170,7 +181,7 @@ DISPLAY_PROFILES: dict[str, DisplayProfile] = {
         y_offset=0,
         rotation=0,
         rotation_mechanism="sw_per_frame",
-        baudrate=32_000_000,
+        spi_speeds=((SPI_STANDARD, 32_000_000),),
         default_diagonal_inches=1.3,
     ),
     # Untested on hardware — nominal values for a 240x320 ST7789 panel used
@@ -185,7 +196,7 @@ DISPLAY_PROFILES: dict[str, DisplayProfile] = {
         y_offset=0,
         rotation=0,
         rotation_mechanism="sw_per_frame",
-        baudrate=32_000_000,
+        spi_speeds=((SPI_STANDARD, 32_000_000),),
         default_diagonal_inches=2.8,
         layouts=ROUND_CAPABLE_LAYOUTS,
         default_layout="medium",
@@ -219,7 +230,9 @@ DISPLAY_PROFILES: dict[str, DisplayProfile] = {
         touch_swap_xy=True,
         touch_invert_x=True,
         touch_invert_y=True,
-        baudrate=32_000_000,
+        spi_speeds=(
+            (SPI_STANDARD, 32_000_000), ("fast", 50_000_000), ("faster", 66_666_667),
+        ),
         default_diagonal_inches=2.8,
         layouts=ROUND_CAPABLE_LAYOUTS,
         default_layout="medium",
@@ -235,6 +248,7 @@ DISPLAY_PROFILES: dict[str, DisplayProfile] = {
         height=480,
         surface="kiosk",
         default_diagonal_inches=5.0,
+        spi_speeds=(),
         layouts=(),
         default_layout="medium",
     ),
@@ -271,15 +285,41 @@ def layout_options(profile: DisplayProfile) -> list[dict]:
     return [{"key": key, "text": LAYOUT_TEXT[key]} for key in profile.layouts]
 
 
+def spi_speed_options(profile: DisplayProfile) -> list[dict]:
+    """The SPI speeds *profile* offers, as the API publishes them:
+    [{"key", "text"}, ...] in menu order."""
+    return [{"key": key, "text": SPI_SPEED_TEXT[key]} for key, _ in profile.spi_speeds]
+
+
+def effective_spi_speed(profile: DisplayProfile, speed: str | None) -> str | None:
+    """The SPI speed key in force on *profile* when *speed* is configured:
+    that one if the profile offers it, else "standard", or None on a profile
+    that offers no SPI speed."""
+    if not profile.spi_speeds:
+        return None
+    return speed if speed in dict(profile.spi_speeds) else SPI_STANDARD
+
+
+def spi_speed_hz(profile: DisplayProfile, speed: str | None) -> int:
+    """The clock in Hz for the speed in force on *profile* (see
+    effective_spi_speed()); a profile that offers none has no clock to set,
+    so a nominal standard one is returned."""
+    chosen = effective_spi_speed(profile, speed)
+    return dict(profile.spi_speeds).get(chosen, 16_000_000)
+
+
 def list_profiles() -> list[dict]:
     """Return the published catalogue as [{"key", "text", "layouts",
-    "default_layout"}, ...] for the API. layouts is the profile's layout
-    menu (empty where the screen draws itself) and default_layout the key in
-    force until one is chosen, null when the menu is empty."""
+    "default_layout", "spi_speeds"}, ...] for the API. layouts is the
+    profile's layout menu (empty where the screen draws itself) and
+    default_layout the key in force until one is chosen, null when the menu
+    is empty. spi_speeds is the profile's display speed menu (empty where
+    there is no SPI clock to set)."""
     return [
         {
             "key": p.key, "text": p.label, "layouts": layout_options(p),
             "default_layout": p.default_layout if p.layouts else None,
+            "spi_speeds": spi_speed_options(p),
         }
         for p in DISPLAY_PROFILES.values()
     ]

@@ -488,7 +488,7 @@ class TestProfileTableIntegrity:
         assert (profile.width, profile.height) == (160, 128)
         assert (profile.x_offset, profile.y_offset) == (0, 0)
         assert profile.rotation == 0
-        assert profile.baudrate == 16_000_000
+        assert profile.spi_speeds == (("standard", 16_000_000),)
 
 
 class TestZeroArgBackwardCompat:
@@ -551,7 +551,7 @@ class TestProfileDrivenDriverDispatch:
         assert kwargs["x_offset"] == profile.x_offset
         assert kwargs["y_offset"] == profile.y_offset
         assert kwargs["rotation"] == profile.rotation
-        assert kwargs["baudrate"] == profile.baudrate
+        assert kwargs["baudrate"] == dict(profile.spi_speeds)["standard"]
         # ST7789 does not accept bl= in the pinned library — the backend
         # must not pass it.
         assert "bl" not in kwargs
@@ -582,7 +582,7 @@ class TestProfileDrivenDriverDispatch:
         assert kwargs["width"] == profile.width
         assert kwargs["height"] == profile.height
         assert kwargs["rotation"] == profile.rotation
-        assert kwargs["baudrate"] == profile.baudrate
+        assert kwargs["baudrate"] == dict(profile.spi_speeds)["standard"]
         assert "bl" not in kwargs
         # ILI9341's constructor in the pinned library declares neither offset
         # argument; passing them is a TypeError on real hardware. The mocked
@@ -619,6 +619,46 @@ class TestProfileDrivenDriverDispatch:
 # _pack_rgb565 — our own fast RGB565 packer (replaces the driver's slower
 # image_to_data()+bytes() round trip for full-frame pushes).
 # ---------------------------------------------------------------------------
+
+class TestSpiSpeedReachesTheDriver:
+    def _opened_kwargs(self, backend):
+        modules, dio_ctor, ili9341_ctor, fake_display = (
+            _install_fake_hardware_modules_for("ili9341", "ili9341", "ILI9341")
+        )
+        with patch.dict(sys.modules, modules):
+            backend.open()
+        return ili9341_ctor.call_args.kwargs
+
+    def test_the_constructor_hz_is_the_drivers_baudrate(self):
+        backend = AdafruitDisplayBackend(get_profile("ili9341_320x240"), 66_666_667)
+        assert self._opened_kwargs(backend)["baudrate"] == 66_666_667
+
+    def test_no_hz_means_the_profiles_standard_speed(self):
+        backend = AdafruitDisplayBackend(get_profile("ili9341_320x240"))
+        assert self._opened_kwargs(backend)["baudrate"] == 32_000_000
+
+    @pytest.mark.parametrize("speed,hz", [
+        (None, 32_000_000), ("standard", 32_000_000), ("fast", 50_000_000), ("faster", 66_666_667),
+    ])
+    def test_the_factory_resolves_the_speed_to_hz(self, speed, hz):
+        backend = dial_display_backend.backend_factory_for("ili9341_320x240", speed)()
+        assert self._opened_kwargs(backend)["baudrate"] == hz
+
+    def test_a_speed_the_type_does_not_offer_is_standard(self):
+        profile = get_profile("st7789_240x240")
+        modules, dio_ctor, st7789_ctor, fake_display = (
+            _install_fake_hardware_modules_for("st7789", "st7789", "ST7789")
+        )
+        with patch.dict(sys.modules, modules):
+            dial_display_backend.backend_factory_for("st7789_240x240", "faster")().open()
+        assert st7789_ctor.call_args.kwargs["baudrate"] == dict(profile.spi_speeds)["standard"]
+
+    def test_the_shared_profile_is_not_altered(self):
+        before = get_profile("ili9341_320x240")
+        dial_display_backend.backend_factory_for("ili9341_320x240", "faster")
+        assert get_profile("ili9341_320x240") is before
+        assert before.spi_speeds[0] == ("standard", 32_000_000)
+
 
 class TestPackRgb565:
     def test_known_pixel_colors_pack_to_exact_bytes(self):

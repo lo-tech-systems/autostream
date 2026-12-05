@@ -92,14 +92,17 @@ def dial_url():
 
 _LAYOUTS = [{"key": "tiny", "text": "Tiny"}, {"key": "small", "text": "Small"},
             {"key": "medium", "text": "Medium"}, {"key": "large", "text": "Large"}]
+_SPEEDS = [{"key": "standard", "text": "Standard"}, {"key": "fast", "text": "Fast (50 MHz)"},
+           {"key": "faster", "text": "Faster (66.7 MHz)"}]
 
 
 def _body(surface: str | None, *, hd_fields: bool = True, panel_power_off: bool = False,
-          layout: str = "medium") -> dict:
+          layout: str = "medium", speed: str = "standard") -> dict:
     screen = {
         "fitted": True, "rotate": False, "bgr": False,
         "screen_type": "hd_kiosk" if surface == "kiosk" else "ili9341_320x240",
         "screen_layout": None if surface == "kiosk" else layout,
+        "spi_speed": None if surface == "kiosk" else speed,
         "touch_type": "none",
         "always_show_controls": False, "volume_scope": "current", "mute_scope": "current",
     }
@@ -113,9 +116,12 @@ def _body(surface: str | None, *, hd_fields: bool = True, panel_power_off: bool 
         "ok": True,
         "screen": screen,
         "supported": [
-            {"key": "st7735s_160x128", "text": "ST7735S", "layouts": _LAYOUTS[:1], "default_layout": "tiny"},
-            {"key": "ili9341_320x240", "text": "ILI9341", "layouts": _LAYOUTS, "default_layout": "medium"},
-            {"key": "hd_kiosk", "text": "HD touchscreen", "layouts": [], "default_layout": None},
+            {"key": "st7735s_160x128", "text": "ST7735S", "layouts": _LAYOUTS[:1], "default_layout": "tiny",
+             "spi_speeds": _SPEEDS[:1]},
+            {"key": "ili9341_320x240", "text": "ILI9341", "layouts": _LAYOUTS, "default_layout": "medium",
+             "spi_speeds": _SPEEDS},
+            {"key": "hd_kiosk", "text": "HD touchscreen", "layouts": [], "default_layout": None,
+             "spi_speeds": []},
         ],
         "supported_touch": [{"key": "none", "text": "None"}],
         "runtime": {"backend": "noop" if surface == "kiosk" else "adafruit_st7735s"},
@@ -149,7 +155,8 @@ class TestDialCardSurface:
         assert page.locator(".dial-card .dial-screen-brightness").input_value() == "45"
         assert page.locator(".dial-card .dial-screen-sleep").input_value() == "900"
         for cls in ("dial-screen-rotate-row", "dial-screen-bgr-row",
-                    "dial-screen-layout-row", "dial-screen-touch-row", "dial-screen-controls-row"):
+                    "dial-screen-layout-row", "dial-screen-speed-row", "dial-screen-touch-row",
+                    "dial-screen-controls-row"):
             assert not _visible(page, cls), cls
         expect(page.locator('.dial-card [data-dial-action="show-screen"]')).to_be_hidden()
 
@@ -193,6 +200,31 @@ class TestDialCardSurface:
         page.wait_for_timeout(300)
         assert _POSTS[-1]["screen"]["screen_type"] == "st7735s_160x128"
         assert _POSTS[-1]["screen"]["screen_layout"] is None
+
+    def test_the_display_speed_row_is_filled_from_the_types_menu(self, page: "Page", dial_url: str):
+        _open_dials(page, dial_url, _body("spi", speed="fast"))
+        assert _visible(page, "dial-screen-speed-row")
+        select = page.locator(".dial-card .dial-screen-speed")
+        assert select.input_value() == "fast"
+        assert select.locator("option").all_inner_texts() == [
+            "Standard", "Fast (50 MHz)", "Faster (66.7 MHz)"]
+
+    def test_a_type_offering_one_speed_hides_the_speed_row(self, page: "Page", dial_url: str):
+        body = _body("spi")
+        body["screen"]["screen_type"] = "st7735s_160x128"
+        body["screen"]["screen_layout"] = "tiny"
+        _open_dials(page, dial_url, body)
+        assert not _visible(page, "dial-screen-speed-row")
+
+    def test_a_speed_choice_is_sent_and_a_type_change_sends_null(self, page: "Page", dial_url: str):
+        _open_dials(page, dial_url, _body("spi"))
+        page.locator(".dial-card .dial-screen-speed").select_option("faster")
+        page.wait_for_timeout(300)
+        assert _POSTS[-1]["screen"]["spi_speed"] == "faster"
+        page.locator(".dial-card .dial-screen-type").select_option("st7735s_160x128")
+        page.wait_for_timeout(300)
+        assert _POSTS[-1]["screen"]["screen_type"] == "st7735s_160x128"
+        assert _POSTS[-1]["screen"]["spi_speed"] is None
 
     def test_kiosk_save_sends_hd_fields(self, page: "Page", dial_url: str):
         _open_dials(page, dial_url, _body("kiosk"))

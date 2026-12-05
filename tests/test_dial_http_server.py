@@ -757,6 +757,7 @@ class TestScreenSettingsGet:
             "touch_type": DEFAULT_TOUCH_KEY,
             "always_show_controls": False,
             "screen_layout": "tiny",
+            "spi_speed": "standard",
             "volume_scope": "current",
             "mute_scope": "current",
             "poll_interval_s": 6,
@@ -775,7 +776,7 @@ class TestScreenSettingsGet:
         assert "artwork_url" not in json.dumps(result["data"])
         supported = result["data"]["supported"]
         assert supported, "supported profile list must not be empty"
-        assert all(set(p.keys()) == {"key", "text", "layouts", "default_layout"} for p in supported)
+        assert all(set(p.keys()) == {"key", "text", "layouts", "default_layout", "spi_speeds"} for p in supported)
         supported_touch = result["data"]["supported_touch"]
         assert supported_touch, "supported_touch controller list must not be empty"
         assert all(set(c.keys()) == {"key", "text"} for c in supported_touch)
@@ -800,6 +801,7 @@ class TestScreenSettingsGet:
             "touch_type": DEFAULT_TOUCH_KEY,
             "always_show_controls": False,
             "screen_layout": "tiny",
+            "spi_speed": "standard",
             "volume_scope": "current",
             "mute_scope": "current",
             "poll_interval_s": 6,
@@ -828,6 +830,7 @@ class TestScreenSettingsGet:
             "touch_type": DEFAULT_TOUCH_KEY,
             "always_show_controls": False,
             "screen_layout": "tiny",
+            "spi_speed": "standard",
             "volume_scope": "current",
             "mute_scope": "current",
             "poll_interval_s": 6,
@@ -857,6 +860,7 @@ class TestScreenSettingsGet:
             "touch_type": DEFAULT_TOUCH_KEY,
             "always_show_controls": False,
             "screen_layout": "tiny",
+            "spi_speed": "standard",
             "volume_scope": "current",
             "mute_scope": "current",
             "poll_interval_s": 6,
@@ -886,6 +890,7 @@ class TestScreenSettingsGet:
             "touch_type": "xpt2046",
             "always_show_controls": False,
             "screen_layout": "tiny",
+            "spi_speed": "standard",
             "volume_scope": "current",
             "mute_scope": "current",
             "poll_interval_s": 6,
@@ -971,6 +976,7 @@ class TestScreenSettingsGet:
             "touch_type": DEFAULT_TOUCH_KEY,
             "always_show_controls": True,
             "screen_layout": "tiny",
+            "spi_speed": "standard",
             "volume_scope": "current",
             "mute_scope": "current",
             "poll_interval_s": 6,
@@ -1061,6 +1067,7 @@ class TestScreenSettingsPost:
             "touch_type": DEFAULT_TOUCH_KEY,
             "always_show_controls": False,
             "screen_layout": "tiny",
+            "spi_speed": "standard",
             "volume_scope": "current",
             "mute_scope": "current",
             "poll_interval_s": 6,
@@ -1085,6 +1092,7 @@ class TestScreenSettingsPost:
             "touch_type": DEFAULT_TOUCH_KEY,
             "always_show_controls": False,
             "screen_layout": "tiny",
+            "spi_speed": "standard",
             "volume_scope": "current",
             "mute_scope": "current",
             "poll_interval_s": 6,
@@ -1110,6 +1118,7 @@ class TestScreenSettingsPost:
             "touch_type": DEFAULT_TOUCH_KEY,
             "always_show_controls": False,
             "screen_layout": "tiny",
+            "spi_speed": "standard",
             "volume_scope": "current",
             "mute_scope": "current",
             "poll_interval_s": 6,
@@ -1136,6 +1145,7 @@ class TestScreenSettingsPost:
             "touch_type": "ft6206",
             "always_show_controls": False,
             "screen_layout": "tiny",
+            "spi_speed": "standard",
             "volume_scope": "current",
             "mute_scope": "current",
             "poll_interval_s": 6,
@@ -1161,6 +1171,7 @@ class TestScreenSettingsPost:
             "touch_type": DEFAULT_TOUCH_KEY,
             "always_show_controls": True,
             "screen_layout": "tiny",
+            "spi_speed": "standard",
             "volume_scope": "current",
             "mute_scope": "current",
             "poll_interval_s": 6,
@@ -1437,6 +1448,48 @@ class TestScreenLayoutSetting:
         assert args == (False,)
         assert kwargs["layout"].layout == "large"
         assert (kwargs["layout"].width, kwargs["layout"].height) == (320, 240)
+
+    def test_post_offered_speed_persists_appears_and_is_applied(self):
+        cfg = DialConfig(uuid="x", display=DialDisplayConfig(fitted=True, screen_type="ili9341_320x240"))
+        server = FakeDialServer(cfg)
+        mock_update_config = MagicMock(side_effect=server._screen.display_status.update_config)
+        server._screen.display_status.update_config = mock_update_config
+
+        r = _call_handler(
+            "/screen/settings",
+            body={"screen": {"fitted": True, "screen_type": "ili9341_320x240", "spi_speed": "faster"}},
+            setup_server=server,
+        )
+
+        assert r["status"] == 200
+        assert r["data"]["screen"]["spi_speed"] == "faster"
+        assert r["save_calls"][0].display.spi_speed == "faster"
+        assert mock_update_config.call_args[0][0].spi_speed == "faster"
+
+    def test_get_reports_the_speed_menu_per_screen_type(self):
+        cfg = DialConfig(uuid="x", display=DialDisplayConfig(fitted=False))
+        result = {}
+        handler_cls, _ = _make_handler_cls(cfg)
+        h = object.__new__(handler_cls)
+        h.path = "/screen/settings"
+        h.client_address = ("127.0.0.1", 1234)
+        h._send_json = lambda s, d: result.update(status=s, data=d)
+        h.do_GET()
+        by_key = {p["key"]: p for p in result["data"]["supported"]}
+        assert by_key["ili9341_320x240"]["spi_speeds"] == [
+            {"key": "standard", "text": "Standard"}, {"key": "fast", "text": "Fast (50 MHz)"},
+            {"key": "faster", "text": "Faster (66.7 MHz)"},
+        ]
+        assert by_key["st7735s_160x128"]["spi_speeds"] == [{"key": "standard", "text": "Standard"}]
+        assert by_key["hd_kiosk"]["spi_speeds"] == []
+
+    def test_post_speed_not_offered_for_screen_type_is_rejected(self):
+        r = _call_handler(
+            "/screen/settings",
+            body={"screen": {"fitted": True, "screen_type": "st7789_240x240", "spi_speed": "fast"}},
+        )
+        assert r["status"] == 400
+        assert r["data"]["error"] == "invalid_screen_settings"
 
     def test_post_layout_not_offered_for_screen_type_is_rejected(self):
         r = _call_handler(
@@ -2584,7 +2637,7 @@ class TestScreenReport:
 
     def test_key_set_is_the_documented_one(self):
         assert set(_bare_server().screen_report()) == {
-            "fitted", "rotate", "screen_type", "screen_layout", "bgr", "touch_type", "always_show_controls",
+            "fitted", "rotate", "screen_type", "screen_layout", "spi_speed", "bgr", "touch_type", "always_show_controls",
             "volume_scope", "mute_scope",
             "poll_interval_s", "sleep_after_s", "brightness", "panel_power_off", "surface",
             "list_scroll_rows", "list_background_dim", "list_card_transparency",

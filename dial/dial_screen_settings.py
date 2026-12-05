@@ -43,6 +43,7 @@ from dial_display_profiles import (
     DEFAULT_PROFILE_KEY,
     UnknownDisplayProfileError,
     effective_layout,
+    effective_spi_speed,
     get_profile,
     list_profiles,
     panel_layout_for,
@@ -86,13 +87,15 @@ def _scope_report_for(display_cfg) -> dict:
 
 def screen_report(display) -> dict:
     """The `screen` object the screen-settings replies carry for *display*
-    (a DialDisplayConfig). screen_layout is the layout in force, never the
-    stored null, except on a screen type that offers none, where it is null."""
+    (a DialDisplayConfig). screen_layout and spi_speed are the values in
+    force, never the stored null, except on a screen type that offers none,
+    where they are null."""
     profile = _profile_for(display)
     report = display_settings(display)
     report['screen_layout'] = (
         effective_layout(profile, display.screen_layout) if profile.layouts else None
     )
+    report['spi_speed'] = effective_spi_speed(profile, display.spi_speed)
     return {**report, 'surface': profile.surface}
 
 
@@ -271,11 +274,11 @@ class ScreenSettingsService:
 
         logging.info(
             "screen settings updated: fitted=%s rotate=%s screen_type=%s bgr=%s "
-            "touch_type=%s always_show_controls=%s screen_layout=%s "
+            "touch_type=%s always_show_controls=%s screen_layout=%s spi_speed=%s "
             "poll_interval_s=%s sleep_after_s=%s brightness=%s panel_power_off=%s",
             new_display.fitted, new_display.rotate, new_display.screen_type,
             new_display.bgr, new_display.touch_type, new_display.always_show_controls,
-            new_display.screen_layout,
+            new_display.screen_layout, new_display.spi_speed,
             new_display.poll_interval_s, new_display.sleep_after_s,
             new_display.brightness, new_display.panel_power_off,
         )

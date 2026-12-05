@@ -70,12 +70,13 @@ class _PanelMixin:
         if render_logo:
             self._render_logo_locked()
 
-    def _rebuild_backend_factory_locked(self, screen_type: str) -> None:
-        """Rebuild self._backend_factory for *screen_type* via the injected resolver, so the next
-        _enable_locked() opens the right backend. A no-op when no resolver was supplied."""
+    def _rebuild_backend_factory_locked(self, screen_type: str, spi_speed: str | None = None) -> None:
+        """Rebuild self._backend_factory for *screen_type* and *spi_speed* via the injected resolver,
+        so the next _enable_locked() opens the right backend at the right clock. A no-op when no
+        resolver was supplied."""
         if self._backend_factory_builder is None:
             return
-        self._backend_factory = self._backend_factory_builder(screen_type)
+        self._backend_factory = self._backend_factory_builder(screen_type, spi_speed)
 
     def _drop_backend_locked(self, during: str) -> None:
         """Close the open backend (a close that raises is logged, with
@@ -101,11 +102,10 @@ class _PanelMixin:
 
     def _swap_backend_locked(self) -> None:
         """Close the open backend and reopen via the already rebuilt factory, for a screen_type
-        change while fitted and open. A failed open takes _enable_locked()'s degrade-to-noop path."""
+        or SPI speed change while fitted and open. A failed open takes _enable_locked()'s degrade-to-noop path."""
         self._drop_backend_locked(" during swap")
-        # A reopen after a screen_type swap starts on the main screen, not
-        # wherever the list happened to be — the old panel's geometry is
-        # gone anyway.
+        # A reopen after a swap starts on the main screen, not wherever the
+        # list happened to be — the old panel's geometry may be gone.
         self._close_secondary_locked()
         self._enable_locked()
 

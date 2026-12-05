@@ -1277,7 +1277,7 @@ class TestLogoOverlayGating:
         fb_old = FakeBackend()
         fb_new = FakeBackend()
 
-        def builder(screen_type):
+        def builder(screen_type, spi_speed=None):
             return lambda: fb_new
 
         display, _, gt = make_display(

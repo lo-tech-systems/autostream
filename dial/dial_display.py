@@ -78,7 +78,7 @@ from dial_display_controls import ControlsReveal
 from dial_display_list_scroll import ListScroll
 from dial_display_repeat_line import RepeatLine
 from dial_display_backend import DisplayBackend, NoOpBackend, backend_factory_for
-from dial_display_profiles import panel_layout_for
+from dial_display_profiles import effective_spi_speed, get_profile_or_default, panel_layout_for
 from dial_display_state import (
     ApplianceScreenState,
     InfoState,
@@ -361,6 +361,8 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
         # Physical pixel pitch, always self._layout.mm_per_px;
         # kept as its own attribute because tests and _layout_metrics() read it.
         self._mm_per_px = self._layout.mm_per_px
+        # The SPI speed key in force, for noticing a change in update_config().
+        self._spi_speed = effective_spi_speed(get_profile_or_default(config.screen_type), config.spi_speed)
         self._logo_path = logo_path
         self._replay_logo_path = replay_logo_path
         self._backend_factory = backend_factory
@@ -642,26 +644,32 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
             old_config = self._config
             self._config = config
             old_layout = self._layout.layout
+            old_speed = self._spi_speed
             self._layout = panel_layout_for(config)
+            self._spi_speed = effective_spi_speed(get_profile_or_default(config.screen_type), config.spi_speed)
             self._mm_per_px = self._layout.mm_per_px
             screen_type_changed = old_config.screen_type != config.screen_type
+            spi_speed_changed = old_speed != self._spi_speed
             # A screen_type change already drops every cache via the swap
             # branch below, so this is the layout changing under the same
             # screen_type: the one change that leaves every cached frame and
             # list/zone layout built for the other layout without being
             # caught by that path.
             layout_changed = old_layout != self._layout.layout
-            if screen_type_changed:
+            if screen_type_changed or spi_speed_changed:
                 # Rebuild unconditionally, NOT only when fitted: a screen_type
-                # change accepted while the display is off must still be in
-                # force when it is later switched on. Rebuilding only under
-                # `fitted` leaves the stale factory in place, and the later
-                # enable sees no screen_type change to react to — so it would
-                # silently open the previous profile while status and disk
-                # both report the new one.
-                self._rebuild_backend_factory_locked(config.screen_type)
+                # or speed change accepted while the display is off must still
+                # be in force when it is later switched on. Rebuilding only
+                # under `fitted` leaves the stale factory in place, and the
+                # later enable sees no change to react to — so it would
+                # silently open the previous profile or clock while status and
+                # disk both report the new one.
+                self._rebuild_backend_factory_locked(config.screen_type, config.spi_speed)
             if config.fitted:
-                if screen_type_changed and self._backend_open:
+                if (screen_type_changed or spi_speed_changed) and self._backend_open:
+                    # A speed change reopens the backend at the new clock
+                    # through the same swap: it pops to the main screen,
+                    # shows the logo and redraws.
                     # Swap branch takes precedence over the rotate/bgr
                     # redisplay branch below — for this same update_config()
                     # call the two are mutually exclusive. Redisplaying a
@@ -991,7 +999,7 @@ def create_dial_display(cfg, core) -> DialDisplay:
     """
     return DialDisplay(
         config=cfg.display,
-        backend_factory=backend_factory_for(cfg.display.screen_type),
+        backend_factory=backend_factory_for(cfg.display.screen_type, cfg.display.spi_speed),
         backend_factory_builder=backend_factory_for,
         core=core,
     )

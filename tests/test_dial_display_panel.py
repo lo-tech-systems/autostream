@@ -375,7 +375,7 @@ class TestPushFrameWindowed:
         fb_old = FakeWindowBackend()
         fb_new = FakeWindowBackend()
 
-        def builder(screen_type):
+        def builder(screen_type, spi_speed=None):
             return lambda: fb_new
 
         display, _, gt = make_display(
@@ -767,7 +767,7 @@ class TestLastFrameLifecycle:
         fb_old = FakeBackend()
         fb_new = FakeBackend()
 
-        def builder(screen_type):
+        def builder(screen_type, spi_speed=None):
             return lambda: fb_new
 
         display, _, gt = make_display(
@@ -898,7 +898,7 @@ class TestPanelDensity:
         fb_new = FakeBackend()
         fb_new.width, fb_new.height = 240, 240
 
-        def builder(screen_type):
+        def builder(screen_type, spi_speed=None):
             return (lambda: fb_new) if screen_type == "st7789_240x240" else (lambda: fb_old)
 
         display, _, gt = make_display(
@@ -932,7 +932,7 @@ class TestPanelDensity:
 
 class TestScreenTypeSwap:
     def _swap_builder(self, fb_old, fb_new, new_key="st7789_240x240"):
-        def builder(screen_type):
+        def builder(screen_type, spi_speed=None):
             return (lambda: fb_new) if screen_type == new_key else (lambda: fb_old)
         return builder
 
@@ -996,6 +996,65 @@ class TestScreenTypeSwap:
         assert fb_new.opened is True, "the newly-selected profile must open"
         assert display._backend is fb_new
         assert status["screen_type"] == "st7789_240x240"
+
+    @staticmethod
+    def _speed_builder(opened):
+        """A builder recording each (screen_type, spi_speed) it is asked for and
+        handing back a fresh backend per call."""
+        def builder(screen_type, spi_speed=None):
+            opened.append((screen_type, spi_speed))
+            return lambda: FakeBackend()
+        return builder
+
+    def test_speed_change_while_open_reopens_the_backend_on_the_main_screen(self):
+        asked = []
+        fb_old = FakeBackend()
+        display, _, gt = make_display(
+            fitted=True, screen_type="ili9341_320x240", backend=fb_old,
+            backend_factory_builder=self._speed_builder(asked),
+        )
+        display.enable()
+        display._screen = "list"
+        old_backend = display._backend
+
+        display.update_config(DialDisplayConfig(fitted=True, screen_type="ili9341_320x240", spi_speed="faster"))
+
+        assert asked == [("ili9341_320x240", "faster")]
+        assert fb_old.closed is True
+        assert display._backend is not old_backend and display._backend.opened is True
+        assert display._screen == "main"
+        assert display._backend.displayed, "the logo is drawn on the reopened panel"
+
+    def test_standard_and_null_are_the_same_speed(self):
+        asked = []
+        display, _, gt = make_display(
+            fitted=True, screen_type="ili9341_320x240", backend_factory_builder=self._speed_builder(asked),
+        )
+        display.enable()
+        display.update_config(DialDisplayConfig(fitted=True, screen_type="ili9341_320x240", spi_speed="standard"))
+        assert asked == []
+
+    def test_unrelated_changes_do_not_reopen_the_backend(self):
+        asked = []
+        fb = FakeBackend()
+        display, _, gt = make_display(
+            fitted=True, screen_type="ili9341_320x240", backend=fb, backend_factory_builder=self._speed_builder(asked),
+        )
+        display.enable()
+        display.update_config(DialDisplayConfig(fitted=True, screen_type="ili9341_320x240", rotate=True))
+        assert asked == []
+        assert fb.closed is False
+
+    def test_speed_change_while_off_applies_at_next_enable(self):
+        asked = []
+        display, _, gt = make_display(
+            fitted=False, screen_type="ili9341_320x240", backend_factory_builder=self._speed_builder(asked),
+        )
+        display.update_config(DialDisplayConfig(fitted=False, screen_type="ili9341_320x240", spi_speed="fast"))
+        assert asked == [("ili9341_320x240", "fast")]
+        display.update_config(DialDisplayConfig(fitted=True, screen_type="ili9341_320x240", spi_speed="fast"))
+        assert asked == [("ili9341_320x240", "fast")]
+        assert display._backend_open is True
 
     def test_runtime_screen_type_is_active_not_requested(self):
         """runtime.screen_type must name the profile actually open, so a

@@ -746,14 +746,16 @@ class TestSettings:
         post(server.port, "/api/v1/settings", {"brightness": 33})
         after = management.display_config
         for field in ("fitted", "rotate", "screen_type", "bgr", "touch_type", "screen_layout",
-                      "volume_scope", "mute_scope", "poll_interval_s"):
+                      "spi_speed", "volume_scope", "mute_scope", "poll_interval_s"):
             assert getattr(after, field) == getattr(before, field), field
 
     def test_a_save_on_a_dial_with_layouts_posts_the_layout_in_force_back(self, server, management, saved):
         assert management.screen_report()["screen_layout"] == "tiny"
+        assert management.screen_report()["spi_speed"] == "standard"
         response, _ = post(server.port, "/api/v1/settings", {"brightness": 33})
         assert response.status == 200
         assert saved[-1].display.screen_layout == "tiny"
+        assert saved[-1].display.spi_speed == "standard"
 
     def test_a_kiosk_save_still_validates_with_its_null_layout(self, make_server, saved):
         from dial_config import DialDisplayConfig
@@ -762,10 +764,12 @@ class TestSettings:
             server = make_server(http_server=kiosk)
             _response, data = request(server.port, "GET", "/api/v1/settings")
             assert json.loads(data)["screen"]["screen_layout"] is None
+            assert json.loads(data)["screen"]["spi_speed"] is None
             response, _ = post(server.port, "/api/v1/settings", {"brightness": 60})
             assert response.status == 200
             assert kiosk.display_config.brightness == 60
             assert kiosk.display_config.screen_layout is None
+            assert kiosk.display_config.spi_speed is None
         finally:
             close_management_server(kiosk)
 
@@ -788,7 +792,7 @@ class TestSettings:
             close_management_server(protected)
 
     @pytest.mark.parametrize("key", [
-        "fitted", "rotate", "screen_type", "bgr", "touch_type", "screen_layout", "screen_size_inches",
+        "fitted", "rotate", "screen_type", "bgr", "touch_type", "screen_layout", "spi_speed", "screen_size_inches",
         "layout_size", "volume_scope", "mute_scope", "poll_interval_s", "surface", "screen",
         "current_pin", "pin", "name", "hd_dev_access", "new_pin", "always_show_controls",
     ])

@@ -86,6 +86,7 @@ var pageData = (function () {
           var bgrEl = card.querySelector('.dial-screen-bgr');
           var typeEl = card.querySelector('.dial-screen-type');
           var layoutEl = card.querySelector('.dial-screen-layout');
+          var speedEl = card.querySelector('.dial-screen-speed');
           var touchEl = card.querySelector('.dial-screen-touch');
           if (!fittedEl || !rotateEl) return;
           var off = fittedEl.disabled || !fittedEl.checked;
@@ -103,6 +104,7 @@ var pageData = (function () {
           if (bgrEl) bgrEl.disabled = off;
           if (typeEl) typeEl.disabled = off;
           if (layoutEl) layoutEl.disabled = off;
+          if (speedEl) speedEl.disabled = off;
           if (touchEl) touchEl.disabled = off;
           // Dim the rows too -- a disabled input still renders its label text
           // at full contrast, which reads as available when it is not.
@@ -669,6 +671,9 @@ var pageData = (function () {
                   // fill from (see dialFillLayouts).
                   o.dataset.layouts = JSON.stringify(Array.isArray(opt.layouts) ? opt.layouts : []);
                   o.dataset.defaultLayout = opt.default_layout || '';
+                  // The display speeds this type offers, for the Display
+                  // Speed select (see dialFillSpeeds).
+                  o.dataset.spiSpeeds = JSON.stringify(Array.isArray(opt.spi_speeds) ? opt.spi_speeds : []);
                   typeEl.appendChild(o);
                 });
                 if (j.screen && j.screen.screen_type != null) typeEl.value = j.screen.screen_type;
@@ -735,6 +740,18 @@ var pageData = (function () {
               var layoutRow = card.querySelector('.dial-screen-layout-row');
               if (layoutRow) layoutRow.style.display = 'none';
             }
+            // `spi_speed` is its own capability gate, for the same reason: a
+            // dial that predates the field must never receive it in the save
+            // body. The choices come from the selected type's `spi_speeds`;
+            // the row stays hidden unless that type offers more than one.
+            if (j.screen && j.screen.spi_speed !== undefined) {
+              card.dataset.speedCaps = '1';
+              dialFillSpeeds(card, j.screen.spi_speed);
+            } else {
+              delete card.dataset.speedCaps;
+              var speedRow = card.querySelector('.dial-screen-speed-row');
+              if (speedRow) speedRow.style.display = 'none';
+            }
             // `volume_scope`/`mute_scope` are a FIFTH, independent
             // capability gate -- same reasoning as layoutCaps above: a dial
             // can support everything else while still predating broadcast
@@ -775,7 +792,7 @@ var pageData = (function () {
           var kiosk = screen.surface === 'kiosk';
           card.dataset.surface = kiosk ? 'kiosk' : 'spi';
           var spiOnly = ['dial-screen-rotate-row', 'dial-screen-bgr-row', 'dial-screen-layout-row',
-            'dial-screen-touch-row', 'dial-screen-controls-row'];
+            'dial-screen-speed-row', 'dial-screen-touch-row', 'dial-screen-controls-row'];
           if (kiosk) {
             spiOnly.forEach(function(cls) {
               var el = card.querySelector('.' + cls);
@@ -855,6 +872,30 @@ var pageData = (function () {
           dialApplyLayoutVisibility(card);
         }
 
+        // Fill the display speed <select> from the selected screen type's
+        // `spi_speeds` (carried on its <option>, like the layouts) and select
+        // *selected*, or "standard" when that is empty or not offered. The
+        // row shows only when there is a choice to make.
+        function dialFillSpeeds(card, selected) {
+          var speedEl = card.querySelector('.dial-screen-speed');
+          var speedRow = card.querySelector('.dial-screen-speed-row');
+          if (!speedEl) return;
+          var typeEl = card.querySelector('.dial-screen-type');
+          var typeOpt = typeEl ? typeEl.selectedOptions[0] : null;
+          var list = [];
+          try { list = JSON.parse((typeOpt && typeOpt.dataset.spiSpeeds) || '[]'); } catch (e) { list = []; }
+          speedEl.innerHTML = '';
+          list.forEach(function(opt) {
+            var o = document.createElement('option');
+            o.value = opt.key;
+            o.textContent = opt.text;
+            speedEl.appendChild(o);
+          });
+          var offered = list.some(function(opt) { return opt.key === selected; });
+          speedEl.value = offered ? selected : (list.length ? list[0].key : '');
+          if (speedRow) speedRow.style.display = (list.length > 1 && card.dataset.surface !== 'kiosk') ? 'flex' : 'none';
+        }
+
         // "Always show on-screen controls" does nothing in the tiny layout,
         // so its row is hidden there (and on a kiosk, or a dial that did not
         // advertise it).
@@ -916,6 +957,14 @@ var pageData = (function () {
             screen.screen_layout = (changedEl === typeEl || !layoutEl || layoutEl.value === '')
               ? null : layoutEl.value;
           }
+          // Independent capability gate, same reasoning as layoutCaps above.
+          // A screen type change sends null too, so the new type runs at its
+          // own standard speed.
+          if (card.dataset.speedCaps === '1') {
+            var speedEl = card.querySelector('.dial-screen-speed');
+            screen.spi_speed = (changedEl === typeEl || !speedEl || speedEl.value === '')
+              ? null : speedEl.value;
+          }
           // Independent capability gate, same reasoning as the others above.
           // Posts the STORED choice (dataset.stored), never the forced
           // display -- while the screen is off the selects show "All
@@ -955,6 +1004,7 @@ var pageData = (function () {
           // is the opposite of its current one.
           var prevValue = null;
           var prevLayout = card.dataset.prevLayout || '';
+          var prevSpeed = card.dataset.prevSpeed || '';
           if (changedEl) {
             prevValue = (changedEl.tagName === 'SELECT' || changedEl.type === 'number' || changedEl.type === 'range')
               ? changedEl.value : !changedEl.checked;
@@ -970,6 +1020,9 @@ var pageData = (function () {
               } else {
                 if (card.dataset.layoutCaps === '1' && result.body && result.body.screen) {
                   dialFillLayouts(card, result.body.screen.screen_layout);
+                }
+                if (card.dataset.speedCaps === '1' && result.body && result.body.screen) {
+                  dialFillSpeeds(card, result.body.screen.spi_speed);
                 }
                 var savedSurface = (result.body && result.body.screen && result.body.screen.surface === 'kiosk') ? 'kiosk' : 'spi';
                 if (savedSurface !== card.dataset.surface) {
@@ -991,6 +1044,7 @@ var pageData = (function () {
                 if (changedEl.classList.contains('dial-volume-scope')
                     || changedEl.classList.contains('dial-mute-scope')) changedEl.dataset.stored = prevValue;
                 if (changedEl === typeEl && card.dataset.layoutCaps === '1') dialFillLayouts(card, prevLayout);
+                if (changedEl === typeEl && card.dataset.speedCaps === '1') dialFillSpeeds(card, prevSpeed);
                 dialApplyLayoutVisibility(card);
               }
               dialSyncScreenControlsEnabled(card);
@@ -1003,6 +1057,7 @@ var pageData = (function () {
               if (changedEl.classList.contains('dial-volume-scope')
                   || changedEl.classList.contains('dial-mute-scope')) changedEl.dataset.stored = prevValue;
               if (changedEl === typeEl && card.dataset.layoutCaps === '1') dialFillLayouts(card, prevLayout);
+              if (changedEl === typeEl && card.dataset.speedCaps === '1') dialFillSpeeds(card, prevSpeed);
               dialApplyLayoutVisibility(card);
             }
             dialSyncScreenControlsEnabled(card);
@@ -1759,6 +1814,15 @@ var pageData = (function () {
                   var oldLayoutEl = card.querySelector('.dial-screen-layout');
                   card.dataset.prevLayout = oldLayoutEl ? oldLayoutEl.value : '';
                   dialFillLayouts(card, null);
+                }
+                if (ev.target.classList.contains('dial-screen-type') && card.dataset.speedCaps === '1') {
+                  // The new type offers its own speeds: refill the select
+                  // (the save sends null, so the dial uses its standard
+                  // speed), remembering the old choice to restore if the
+                  // save fails.
+                  var oldSpeedEl = card.querySelector('.dial-screen-speed');
+                  card.dataset.prevSpeed = oldSpeedEl ? oldSpeedEl.value : '';
+                  dialFillSpeeds(card, null);
                 }
                 if (ev.target.classList.contains('dial-screen-layout')) {
                   dialApplyLayoutVisibility(card);

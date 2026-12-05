@@ -143,6 +143,10 @@ class DialDisplayConfig:
     # None also on a type that offers none (the HD kiosk draws itself). See
     # dial_display_profiles.panel_layout_for().
     screen_layout: str | None = None
+    # The SPI clock the display runs at: one the selected screen_type offers
+    # (DisplayProfile.spi_speeds), or None for its standard speed. None also
+    # on a type that offers none (the HD kiosk has no SPI clock).
+    spi_speed: str | None = None
     # Which appliances a volume twist addresses while the screen is enabled:
     # the bound appliance ("current") or every playing appliance ("all").
     # See effective_scope() below for what happens while the screen is not
@@ -255,6 +259,15 @@ def _check_screen_layout(value, screen_type):
     return None
 
 
+def _check_spi_speed(value, screen_type):
+    offered = [key for key, _ in DISPLAY_PROFILES[screen_type].spi_speeds]
+    if not isinstance(value, str) or value not in offered:
+        if not offered:
+            return f"screen.spi_speed must be null for screen_type {screen_type!r}, which offers none"
+        return f"screen.spi_speed must be one of {offered} for screen_type {screen_type!r}, or null"
+    return None
+
+
 def _check_scope(name: str):
     def check(value, screen_type):
         if not isinstance(value, str) or value not in SCOPES:
@@ -310,6 +323,8 @@ def _field(name: str, check, **flags) -> _ScreenField:
 # - screen_layout is null (the screen_type's default) or one of the layouts
 #   the selected screen_type offers; a type that offers none (the HD kiosk)
 #   takes only null.
+# - spi_speed is null (standard) or one of the speeds the selected screen_type
+#   offers; a type that offers none (the HD kiosk) takes only null.
 # - volume_scope and mute_scope are one of SCOPES.
 # - poll_interval_s, sleep_after_s and brightness are JSON integers in their
 #   ranges; panel_power_off is a JSON boolean. These four are carried: a POST
@@ -323,6 +338,7 @@ _SCREEN_FIELDS = (
     _field("bgr", _check_bool("bgr"), coerce_on_load=True),
     _field("screen_type", _check_screen_type),
     _field("screen_layout", _check_screen_layout, nullable=True),
+    _field("spi_speed", _check_spi_speed, nullable=True),
     _field("touch_type", _check_touch_type),
     _field("always_show_controls", _check_bool("always_show_controls"), coerce_on_load=True),
     _field("volume_scope", _check_scope("volume_scope")),

@@ -94,6 +94,14 @@ the panel's red and blue channels appear swapped, use the **Swap Red/Blue
 breakouts and does not indicate a wiring fault. Changing the screen type or
 the BGR setting applies immediately, with no restart or re-flash required.
 
+The ILI9341 panel also offers a **Display Speed** control beside **Layout** on
+the same page: Standard (the default), Fast (50 MHz) and Faster (66.7 MHz). A
+faster clock makes the screen draw quicker, but not every panel and wiring
+harness will carry it. Changing it reopens the display straight away and keeps
+the new speed with no trial period, so if the picture turns to noise, choose
+Standard again from the web page. The other panels run at their standard speed
+only.
+
 ### Touch panel wiring (optional)
 
 A resistive touch controller (XPT2046, or an HR2046/ADS7846 clone) is wired to
@@ -147,19 +155,12 @@ touch-only mode.
 Two kinds of controller are supported in software:
 
 **Resistive (XPT2046, and its pin-compatible clones HR2046/ADS7846).** This
-shares the display's SPI0 bus (see the wiring table above) with its own,
-separate chip select and interrupt line:
-
-| Touch pin | Pi Zero GPIO (BCM) | Physical pin | Notes |
-|-----------|--------------------|--------------|-------|
-| T_CLK / T_DIN / T_DO | SPI0 SCLK/MOSI/MISO | (shared with display) | Same SPI0 bus as the display |
-| T_CS      | GPIO 7 (SPI0 CE1)   | Pin 26       | Touch controller's own chip select, distinct from the display's CE0 |
-| T_IRQ     | GPIO 26             | Pin 37       | Active-low interrupt; **mandatory** - see below |
-| VCC       | 3.3 V               | Pin 1        | |
-| GND       | GND                 | Pin 6        | |
+is on **SPI1**, separate from the display's SPI0, with its own chip select and
+interrupt line (see *Touch panel wiring* above for the pins). The display is
+alone on SPI0, so a display refresh never holds up a touch sample.
 
 **T_IRQ (GPIO 26) is mandatory, not optional.** The touch driver waits on
-this line and only takes the shared SPI0 bus while a finger is actually down
+this line and reads the controller only while a finger is actually down
 - without it there is no way to know when a touch conversion is worth
 reading, and the driver has no fallback polling mode. Terminate/pull T_IRQ
 per the panel/controller datasheet (resistive touch controllers typically

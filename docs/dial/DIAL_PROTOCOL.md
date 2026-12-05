@@ -452,6 +452,7 @@ values from this endpoint.
     "rotate": false,
     "screen_type": "st7735s_160x128",
     "screen_layout": "tiny",
+    "spi_speed": "standard",
     "bgr": false,
     "touch_type": "none",
     "always_show_controls": false,
@@ -467,16 +468,21 @@ values from this endpoint.
     "surface": "spi"
   },
   "supported": [
-    {"key": "st7735s_160x128", "text": "ST7735S (128x160)", "layouts": [{"key": "tiny", "text": "Tiny"}], "default_layout": "tiny"},
-    {"key": "st7735s_128x128", "text": "ST7735S (128x128)", "layouts": [{"key": "tiny", "text": "Tiny"}], "default_layout": "tiny"},
-    {"key": "st7789_240x240", "text": "ST7789 (240x240)", "layouts": [{"key": "tiny", "text": "Tiny"}], "default_layout": "tiny"},
+    {"key": "st7735s_160x128", "text": "ST7735S (128x160)", "layouts": [{"key": "tiny", "text": "Tiny"}], "default_layout": "tiny",
+     "spi_speeds": [{"key": "standard", "text": "Standard"}]},
+    {"key": "st7735s_128x128", "text": "ST7735S (128x128)", "layouts": [{"key": "tiny", "text": "Tiny"}], "default_layout": "tiny",
+     "spi_speeds": [{"key": "standard", "text": "Standard"}]},
+    {"key": "st7789_240x240", "text": "ST7789 (240x240)", "layouts": [{"key": "tiny", "text": "Tiny"}], "default_layout": "tiny",
+     "spi_speeds": [{"key": "standard", "text": "Standard"}]},
     {"key": "st7789_320x240", "text": "ST7789 (240x320)",
      "layouts": [{"key": "tiny", "text": "Tiny"}, {"key": "small", "text": "Small"}, {"key": "medium", "text": "Medium"}, {"key": "large", "text": "Large"}],
-     "default_layout": "medium"},
+     "default_layout": "medium",
+     "spi_speeds": [{"key": "standard", "text": "Standard"}]},
     {"key": "ili9341_320x240", "text": "ILI9341 (320x240)",
      "layouts": [{"key": "tiny", "text": "Tiny"}, {"key": "small", "text": "Small"}, {"key": "medium", "text": "Medium"}, {"key": "large", "text": "Large"}],
-     "default_layout": "medium"},
-    {"key": "hd_kiosk", "text": "HD touchscreen (HDMI or DSI, kiosk browser)", "layouts": [], "default_layout": null}
+     "default_layout": "medium",
+     "spi_speeds": [{"key": "standard", "text": "Standard"}, {"key": "fast", "text": "Fast (50 MHz)"}, {"key": "faster", "text": "Faster (66.7 MHz)"}]},
+    {"key": "hd_kiosk", "text": "HD touchscreen (HDMI or DSI, kiosk browser)", "layouts": [], "default_layout": null, "spi_speeds": []}
   ],
   "supported_touch": [
     {"key": "none", "text": "None"},
@@ -515,6 +521,7 @@ values from this endpoint.
 | `screen.touch_type` | string | Persisted touch controller key. Optional, defaults to `"none"` (touch disabled). An unrecognised value is rejected outright - see **Validation** under `POST /screen/settings` below |
 | `screen.always_show_controls` | bool | Persisted "always show controls" setting - keeps the now-playing/volume overlay visible rather than only on a touch. Optional, defaults to `false`. No separate capability gate: like `rotate`/`bgr`, it is always accepted and always reported |
 | `screen.screen_layout` | string\|null | The layout the screen is drawn in. On a `screen_type` that offers layouts this is the layout in force, never `null`: the one configured, or that type's `default_layout` when none has been. It is one of the keys in that type's `layouts` entry in `supported`. A `screen_type` that offers none (the HD kiosk draws its own page) reports `null` and accepts only `null`. Optional on a POST, defaulting to `null` (the type's default). **Its presence in this response is the capability gate for the field** - see **Layout capability gate** below |
+| `screen.spi_speed` | string\|null | The SPI clock speed the display runs at. On a `screen_type` that offers speeds this is the speed in force, never `null`: the one configured, or `"standard"` when none has been. It is one of the keys in that type's `spi_speeds` entry in `supported`. A `screen_type` that offers none (the HD kiosk has no SPI clock) reports `null` and accepts only `null`. Optional on a POST, defaulting to `null` (standard). **Its presence in this response is the capability gate for the field** - see **Display speed capability gate** below |
 | `screen.volume_scope` | string | Which appliances a volume twist addresses while `screen.fitted` is true: `"current"` (the bound appliance) or `"all"` (every playing appliance). Optional, defaults to `"current"`. See **Scope capability gate** and **Broadcast scope** below |
 | `screen.mute_scope` | string | The same choice for a mute push. Optional, defaults to `"current"` |
 | `screen.poll_interval_s` | integer | How often the dial polls the appliances for their state, in whole seconds, from `2` to `6` inclusive. A lower value reacts sooner to a new track or a start/stop, at the cost of more traffic. Optional: omitted keeps the current value (`6` by default). Applies live. No capability gate |
@@ -552,6 +559,9 @@ choice to a user. `layouts` is the menu of layouts the profile offers, in menu o
 `[{"key", "text"}, ...]`: a client fills its Layout control from the entry of the profile
 currently selected, and refills it when the selection changes. `default_layout` is the key
 in force until another is chosen, and is `null` when `layouts` is empty (the HD kiosk).
+`spi_speeds` is the menu of display clock speeds the profile offers, in menu order, as
+`[{"key", "text"}, ...]`, with `"standard"` first; it is empty where there is no SPI clock to
+set (the HD kiosk). Only the ILI9341 offers more than `"standard"`.
 **`key` and `text` are opaque to clients** - clients must not parse either string for
 meaning (e.g. extracting dimensions from the label), and must render only what the dial
 itself published in `supported`. Sorting the list by `text` for presentation is fine;
@@ -587,6 +597,14 @@ capability from `supported`/`supported_touch`. The choices for a profile are its
 entry in `supported`, so a client changing `screen_type` refills its Layout control from
 the new profile's entry and sends `screen_layout: null`, letting the dial pick the new
 type's default; a layout the new type does not offer is rejected.
+
+**Display speed capability gate.** `spi_speed` is a **separate capability from `supported`,
+`supported_touch` and `screen_layout`**, gated the identical way: a client must not send
+`screen.spi_speed` to a dial whose `screen` object did not carry the key (even with value
+`null`: that means the current `screen_type` offers none). The choices for a profile are its
+`spi_speeds` entry in `supported`, so a client changing `screen_type` refills its Display
+Speed control from the new profile's entry and sends `spi_speed: null`, letting the dial use
+the new type's standard speed.
 
 **Scope capability gate.** `volume_scope`/`mute_scope` are **one joint capability**,
 advertised by the presence of BOTH `screen.volume_scope` and `screen.mute_scope` in this
@@ -653,6 +671,7 @@ restart was actually fired for it:
     "rotate": false,
     "screen_type": "st7735s_160x128",
     "screen_layout": "tiny",
+    "spi_speed": "standard",
     "bgr": false,
     "touch_type": "xpt2046",
     "always_show_controls": false,
@@ -704,11 +723,14 @@ service by the time this response arrives; poll `GET /screen/settings` afterward
 `runtime.touch_type` reflect `"xpt2046"`.)
 
 `restart_required` reports whether **this specific POST** requires a dial service restart
-before it is fully applied. `fitted`, `rotate`, `screen_type`, `bgr`, and `screen_layout`
+before it is fully applied. `fitted`, `rotate`, `screen_type`, `bgr`, `screen_layout`, and `spi_speed`
 all apply live - the dial starts, stops, or swaps the current display provider internally,
 or redraws in the new layout, and re-maps the touch stack to match, with no restart needed
 for any of them. A layout change returns the screen to the main page and shows the logo
-until the next poll, closing any secondary screen (a PIN keypad closes as cancelled). `touch_type`
+until the next poll, closing any secondary screen (a PIN keypad closes as cancelled). A
+speed change reopens the display at the new clock and likewise returns to the main page with
+the logo; there is no trial or countdown, so a garbled picture is put right by posting
+`"standard"` (or any lower speed) from the web page. `touch_type`
 is the one exception: the touch stack (driver, filter,
 state machine) is built once at dial process startup from the persisted controller choice,
 so a `touch_type` change is saved immediately but has no live effect until the dial process
@@ -754,7 +776,8 @@ capability gate** above: gate on `supported_touch`, not on `supported`.
 
 `screen_layout` follows the identical rule as its **own, separate** capability - see
 **Layout capability gate** above: gate on the key's presence in `screen`, not on
-`supported` or `supported_touch`.
+`supported` or `supported_touch`. `spi_speed` follows it too - see **Display speed
+capability gate** above.
 
 Both response shapes below also carry `scope` for the configuration they echo: the success
 path reflects the newly-saved `screen`, and the `screen_apply_failed` path reflects the
@@ -787,6 +810,13 @@ still-persisted `screen` it echoes instead.
   field changed, stays valid because the object reports the layout in force (or `null` on
   the kiosk). A request carrying `screen_size_inches` or `layout_size` is rejected as an
   unknown field.
+- `spi_speed` is optional and defaults to `null` when omitted (meaning `"standard"`); when
+  present it must be a string naming a key in the `spi_speeds` entry of the posted
+  `screen_type` in `supported`, or JSON `null`. A speed that type does not offer is rejected,
+  so a request that changes `screen_type` and carries the previous type's speed is refused:
+  send `null` with a type change. `"standard"` is accepted on every type that offers any
+  speed. A `screen_type` that offers none (the HD kiosk) accepts only `null`; the HD page's
+  settings route stays valid for the same reason as `screen_layout`.
 - `volume_scope` is optional and defaults to `"current"` when omitted; when present it must
   be the string `"current"` or `"all"`. Anything else is rejected outright.
 - `mute_scope` follows the identical rule as `volume_scope` immediately above, independently.
@@ -852,7 +882,7 @@ written to disk, and is persisted only if the apply succeeded:
   "ok": false,
   "error": "screen_apply_failed",
   "screen": {
-    "fitted": true, "rotate": false, "screen_type": "st7735s_160x128", "screen_layout": "tiny",
+    "fitted": true, "rotate": false, "screen_type": "st7735s_160x128", "screen_layout": "tiny", "spi_speed": "standard",
     "bgr": false, "touch_type": "none", "always_show_controls": false,
     "volume_scope": "current", "mute_scope": "current",
     "poll_interval_s": 6, "sleep_after_s": 300, "brightness": 80, "panel_power_off": false,

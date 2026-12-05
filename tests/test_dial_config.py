@@ -620,7 +620,7 @@ class TestDisplaySettings:
             dc.SETTINGS_PATH = orig
         assert data["display"] == {
             "fitted": True, "rotate": False,
-            "screen_type": dc.DEFAULT_PROFILE_KEY, "screen_layout": None, "bgr": False,
+            "screen_type": dc.DEFAULT_PROFILE_KEY, "screen_layout": None, "spi_speed": None, "bgr": False,
             "touch_type": dc.DEFAULT_TOUCH_KEY,
             "always_show_controls": False,
             "volume_scope": "current",
@@ -669,7 +669,7 @@ class TestDisplaySettings:
             dc.SETTINGS_PATH = orig
         assert data["display"] == {
             "fitted": True, "rotate": True,
-            "screen_type": dc.DEFAULT_PROFILE_KEY, "screen_layout": None, "bgr": False,
+            "screen_type": dc.DEFAULT_PROFILE_KEY, "screen_layout": None, "spi_speed": None, "bgr": False,
             "touch_type": dc.DEFAULT_TOUCH_KEY,
             "always_show_controls": False,
             "volume_scope": "current",
@@ -1184,6 +1184,84 @@ class TestScreenLayoutSetting:
         with _redirect(tmp_path, hw_path=hw, settings_path=s):
             cfg = load_config()
         assert cfg.display.screen_layout is None
+
+
+class TestSpiSpeedSetting:
+    def test_default_is_none(self):
+        assert DialDisplayConfig().spi_speed is None
+
+    def test_it_is_validated_straight_after_the_layout(self):
+        names = [f.name for f in dc._SCREEN_FIELDS]
+        assert names.index("spi_speed") == names.index("screen_layout") + 1
+
+    def test_the_old_baud_rate_is_not_a_setting(self):
+        assert not hasattr(DialDisplayConfig(), "baudrate")
+
+    def test_validate_accepts_null_and_omission(self):
+        assert validate_screen_settings({"fitted": True}).spi_speed is None
+        assert validate_screen_settings(
+            {"fitted": True, "screen_type": "ili9341_320x240", "spi_speed": None}
+        ).spi_speed is None
+
+    @pytest.mark.parametrize("key", ["standard", "fast", "faster"])
+    def test_the_ili9341_takes_every_speed_it_offers(self, key):
+        result = validate_screen_settings({"fitted": True, "screen_type": "ili9341_320x240", "spi_speed": key})
+        assert result.spi_speed == key
+
+    @pytest.mark.parametrize("screen_type", ["st7735s_160x128", "st7735s_128x128", "st7789_240x240", "st7789_320x240"])
+    def test_a_standard_only_type_takes_standard_and_null_only(self, screen_type):
+        assert validate_screen_settings(
+            {"fitted": True, "screen_type": screen_type, "spi_speed": "standard"}
+        ).spi_speed == "standard"
+        with pytest.raises(InvalidScreenSettings):
+            validate_screen_settings({"fitted": True, "screen_type": screen_type, "spi_speed": "fast"})
+
+    def test_a_kiosk_takes_null_and_refuses_any_speed(self):
+        assert validate_screen_settings(
+            {"fitted": True, "screen_type": "hd_kiosk", "spi_speed": None}
+        ).spi_speed is None
+        for key in ("standard", "fast", ""):
+            with pytest.raises(InvalidScreenSettings):
+                validate_screen_settings({"fitted": True, "screen_type": "hd_kiosk", "spi_speed": key})
+
+    @pytest.mark.parametrize("bad", [1, True, "turbo", ""])
+    def test_validate_rejects_a_non_speed(self, bad):
+        with pytest.raises(InvalidScreenSettings):
+            validate_screen_settings({"fitted": True, "screen_type": "ili9341_320x240", "spi_speed": bad})
+
+    def test_a_type_change_carrying_the_old_types_speed_is_refused(self):
+        with pytest.raises(InvalidScreenSettings):
+            validate_screen_settings({"fitted": True, "screen_type": "st7789_240x240", "spi_speed": "faster"})
+
+    def test_it_round_trips_through_the_settings_file(self, tmp_path):
+        hw = tmp_path / "hw.json"
+        _write_hw(hw)
+        s = tmp_path / "settings.json"
+        with _redirect(tmp_path, hw_path=hw, settings_path=s):
+            save_config(DialConfig(uuid="x", display=DialDisplayConfig(
+                fitted=True, screen_type="ili9341_320x240", spi_speed="faster",
+            )))
+            assert json.loads(s.read_text())["display"]["spi_speed"] == "faster"
+            assert load_config().display.spi_speed == "faster"
+
+    def test_a_file_without_the_field_loads_as_standard(self, tmp_path):
+        hw = tmp_path / "hw.json"
+        _write_hw(hw)
+        s = tmp_path / "settings.json"
+        _write_settings(s, display={"fitted": True, "screen_type": "ili9341_320x240"})
+        with _redirect(tmp_path, hw_path=hw, settings_path=s):
+            cfg = load_config()
+        assert cfg.display.spi_speed is None
+
+    def test_a_stored_speed_the_type_no_longer_offers_loads_as_standard(self, tmp_path, caplog):
+        hw = tmp_path / "hw.json"
+        _write_hw(hw)
+        s = tmp_path / "settings.json"
+        _write_settings(s, display={"fitted": True, "screen_type": "st7789_240x240", "spi_speed": "faster"})
+        with _redirect(tmp_path, hw_path=hw, settings_path=s), caplog.at_level("WARNING"):
+            cfg = load_config()
+        assert cfg.display.spi_speed is None
+        assert "spi_speed" in caplog.text
 
 
 class TestValidateScreenSettings:

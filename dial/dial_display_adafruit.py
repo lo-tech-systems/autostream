@@ -1,6 +1,6 @@
 """dial_display_adafruit.py — profile-driven Adafruit SPI display backend.
 
-Panel geometry (dimensions, offsets, rotation, baudrate) comes from a
+Panel geometry (dimensions, offsets, rotation) comes from a
 DisplayProfile (see dial_display_profiles.py); wiring (which BCM pins carry
 DC/reset/CS/backlight) is fixed across all profiles and stays in this
 module. Hardware imports (board, digitalio, adafruit_rgb_display) happen
@@ -28,7 +28,7 @@ import numpy
 import dial_spi_bus
 from dial_display_backend import DisplayBackend
 from dial_display_palette import LOGO_BACKGROUND_RGB
-from dial_display_profiles import DisplayProfile, backend_name_for
+from dial_display_profiles import DisplayProfile, backend_name_for, spi_speed_hz
 from dial_values import is_int
 
 # Fixed wiring (Raspberry Pi SPI0), shared across every profile — this is
@@ -225,8 +225,11 @@ def _fast_block_writer(display):
 class AdafruitDisplayBackend(DisplayBackend):
     supports_window_write = True
 
-    def __init__(self, profile: DisplayProfile) -> None:
+    def __init__(self, profile: DisplayProfile, baudrate: int | None = None) -> None:
         self._profile = profile
+        # The SPI clock to open at, in Hz: the speed the caller resolved, or
+        # the profile's standard one.
+        self._baudrate = baudrate if baudrate is not None else spi_speed_hz(profile, None)
         self.name = backend_name_for(profile)
         self.width = profile.width
         self.height = profile.height
@@ -267,7 +270,7 @@ class AdafruitDisplayBackend(DisplayBackend):
             rst=reset,
             width=profile.width,
             height=profile.height,
-            baudrate=profile.baudrate,
+            baudrate=self._baudrate,
             polarity=0,
             phase=0,
             rotation=profile.rotation,

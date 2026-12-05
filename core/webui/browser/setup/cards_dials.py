@@ -251,6 +251,10 @@ def _dial_card_html(
                     <span>Layout:</span>
                     <select class="dial-screen-layout" data-dial-action="save-screen" disabled></select>
                   </div>
+                  <div class="dial-screen-speed-row dial-screen-ctl-row" style="display:none;align-items:center;gap:0.5rem;margin-top:0.5rem;">
+                    <span>Display Speed:</span>
+                    <select class="dial-screen-speed" data-dial-action="save-screen" disabled></select>
+                  </div>
                   <div class="dial-screen-touch-row dial-screen-ctl-row" style="display:none;align-items:center;gap:0.5rem;margin-top:0.5rem;">
                     <span>Touch Panel:</span>
                     <select class="dial-screen-touch" data-dial-action="save-screen" disabled></select>

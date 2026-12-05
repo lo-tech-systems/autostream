@@ -487,7 +487,7 @@ class StatusBridge:
 
 def make_display(
     fitted=True, rotate=False, bgr=False, screen_type=TEST_PROFILE_KEY,
-    always_show_controls=False, screen_layout=None,
+    always_show_controls=False, screen_layout=None, spi_speed=None,
     targets=None, backend=None,
     get_targets=None,
     get_roster=None,
@@ -500,6 +500,7 @@ def make_display(
     cfg = DialDisplayConfig(
         fitted=fitted, rotate=rotate, bgr=bgr, screen_type=screen_type,
         always_show_controls=always_show_controls, screen_layout=screen_layout,
+        spi_speed=spi_speed,
     )
     fb = backend or FakeBackend()
     gt = get_targets or MagicMock(return_value=targets or [])

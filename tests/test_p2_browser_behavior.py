@@ -1792,6 +1792,82 @@ class TestDialCardHtmlStructure:
         assert ".dial-screen-controls-row" in body
         assert "!tiny" in body
 
+    # ── Screen settings (Display Speed select) ──────────────────────────────
+
+    def test_display_speed_select_present_in_card(self):
+        self._setup_stubs()
+        from webui.browser.setup.cards_dials import _dial_card_html
+        result = _dial_card_html(uuid="u1", name="My Dial", authorized=True, online=True)
+        assert 'class="dial-screen-speed"' in result
+        assert "<span>Display Speed:</span>" in result
+
+    def test_display_speed_row_sits_after_the_layout_row_before_touch(self):
+        self._setup_stubs()
+        from webui.browser.setup.cards_dials import _dial_card_html
+        result = _dial_card_html(uuid="u1", name="My Dial", authorized=True, online=True)
+        layout_idx = result.find("dial-screen-layout-row")
+        speed_idx = result.find("dial-screen-speed-row")
+        touch_idx = result.find("dial-screen-touch-row")
+        assert 0 <= layout_idx < speed_idx < touch_idx
+
+    def test_display_speed_row_hidden_by_default_and_dims_with_the_others(self):
+        self._setup_stubs()
+        from webui.browser.setup.cards_dials import _dial_card_html
+        result = _dial_card_html(uuid="u1", name="My Dial", authorized=True, online=True)
+        row_idx = result.find("dial-screen-speed-row")
+        assert "dial-screen-speed-row dial-screen-ctl-row" in result
+        assert "display:none" in result[row_idx - 10:row_idx + 100]
+
+    def test_dial_load_screen_settings_sets_speed_caps(self):
+        src = _setup_page_src()
+        fn_idx = src.find("async function dialLoadScreenSettings(card)")
+        next_fn = src.find("async function dialSaveScreenSettings", fn_idx)
+        body = src[fn_idx:next_fn]
+        assert "j.screen.spi_speed !== undefined" in body
+        assert "card.dataset.speedCaps = '1'" in body
+        assert "delete card.dataset.speedCaps" in body
+        assert "o.dataset.spiSpeeds = JSON.stringify(" in body
+
+    def test_dial_fill_speeds_reads_the_selected_types_menu(self):
+        src = _setup_page_src()
+        fn_idx = src.find("function dialFillSpeeds(card, selected)")
+        assert fn_idx >= 0
+        next_fn = src.find("function dialApplyLayoutVisibility", fn_idx)
+        body = src[fn_idx:next_fn]
+        assert "typeOpt.dataset.spiSpeeds" in body
+        # A single choice is no choice: the row hides.
+        assert "list.length > 1" in body
+        assert "'none'" in body
+
+    def test_display_speed_save_body_gated_and_null_on_a_type_change(self):
+        src = _setup_page_src()
+        fn_idx = src.find("async function dialSaveScreenSettings(card, changedEl)")
+        next_fn = src.find("async function dialUpdateFirmware", fn_idx)
+        body = src[fn_idx:next_fn]
+        assert "card.dataset.speedCaps === '1'" in body
+        assert "changedEl === typeEl || !speedEl || speedEl.value === ''" in body
+        assert "? null : speedEl.value" in body
+
+    def test_dial_sync_screen_controls_enabled_gates_speed_select(self):
+        src = _setup_page_src()
+        fn_idx = src.find("function dialSyncScreenControlsEnabled(card)")
+        next_fn = src.find("\n        function ", fn_idx + 1)
+        assert "if (speedEl) speedEl.disabled = off;" in src[fn_idx:next_fn]
+
+    def test_init_dials_card_refills_speeds_on_type_change(self):
+        src = _setup_page_src()
+        fn_idx = src.find("function _initDialsCard()")
+        next_fn = src.find("\n      </script>", fn_idx)
+        body = src[fn_idx:next_fn]
+        assert "ev.target.classList.contains('dial-screen-type') && card.dataset.speedCaps === '1'" in body
+        assert "dialFillSpeeds(card, null)" in body
+
+    def test_display_speed_is_hidden_on_a_kiosk(self):
+        src = _setup_page_src()
+        fn_idx = src.find("function dialApplySurface(card, j)")
+        next_fn = src.find("function ", fn_idx + 10)
+        assert "'dial-screen-speed-row'" in src[fn_idx:next_fn]
+
     def test_removed_size_and_note_helpers_are_gone(self):
         src = _setup_page_src()
         for gone in ("dialFillLayoutSizes", "dialRenderLayoutNotes", "dialLayoutNoteText",

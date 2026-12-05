@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Callable
 
-from dial_display_profiles import DEFAULT_PROFILE_KEY, get_profile, get_profile_or_default
+from dial_display_profiles import DEFAULT_PROFILE_KEY, get_profile, get_profile_or_default, spi_speed_hz
 
 # Fallback compose dimensions for when no backend is open yet (or it just
 # closed) — the default profile's landscape 160x128, matching today's only
@@ -79,9 +79,12 @@ class NoOpBackend(DisplayBackend):
         pass
 
 
-def backend_factory_for(screen_type: str) -> Callable[[], DisplayBackend]:
-    """Resolve *screen_type* to a zero-arg AdafruitDisplayBackend factory,
-    falling back to the default profile if the key is unresolvable.
+def backend_factory_for(screen_type: str, spi_speed: str | None = None) -> Callable[[], DisplayBackend]:
+    """Resolve *screen_type* and *spi_speed* to a zero-arg
+    AdafruitDisplayBackend factory, falling back to the default profile if
+    the key is unresolvable and to the profile's standard speed if it does
+    not offer *spi_speed* (None is standard). The clock is handed to the
+    backend as Hz; the profile itself is shared and never altered.
 
     dial_display_adafruit imports hardware modules only inside its open()
     method, so importing it here is safe even when no screen is fitted or
@@ -91,4 +94,5 @@ def backend_factory_for(screen_type: str) -> Callable[[], DisplayBackend]:
     from dial_display_adafruit import AdafruitDisplayBackend
 
     profile = get_profile_or_default(screen_type)
-    return lambda: AdafruitDisplayBackend(profile)
+    hz = spi_speed_hz(profile, spi_speed)
+    return lambda: AdafruitDisplayBackend(profile, hz)

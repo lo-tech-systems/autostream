@@ -86,7 +86,7 @@ class TestDefaultProfile:
         assert profile.x_offset == 0
         assert profile.y_offset == 0
         assert profile.rotation == 0
-        assert profile.baudrate == 16_000_000
+        assert profile.spi_speeds == (("standard", 16_000_000),)
         assert profile.driver_tag == "st7735s"
         assert profile.rotation_mechanism == "init_table"
 
@@ -161,7 +161,7 @@ class TestPhysicalSizeDefaults:
 
     def test_list_profiles_entry_shape(self):
         for entry in ddp.list_profiles():
-            assert set(entry.keys()) == {"key", "text", "layouts", "default_layout"}
+            assert set(entry.keys()) == {"key", "text", "layouts", "default_layout", "spi_speeds"}
 
 
 # ---------------------------------------------------------------------------
@@ -375,3 +375,60 @@ class TestSurface:
     def test_no_spi_driver_module_exists_for_the_kiosk_tag(self):
         import dial_display_adafruit as dda
         assert ddp.get_profile("hd_kiosk").driver_tag not in dda._DRIVER_MODULES
+
+
+# ---------------------------------------------------------------------------
+# Display speed: the SPI clocks each profile offers and how one is resolved.
+# ---------------------------------------------------------------------------
+
+_SPEEDS = {
+    "st7735s_160x128": (("standard", 16_000_000),),
+    "st7735s_128x128": (("standard", 16_000_000),),
+    "st7789_240x240": (("standard", 32_000_000),),
+    "st7789_320x240": (("standard", 32_000_000),),
+    "ili9341_320x240": (("standard", 32_000_000), ("fast", 50_000_000), ("faster", 66_666_667)),
+    "hd_kiosk": (),
+}
+
+
+class TestSpiSpeeds:
+    @pytest.mark.parametrize("key", sorted(_SPEEDS))
+    def test_the_offered_table(self, key):
+        assert ddp.get_profile(key).spi_speeds == _SPEEDS[key]
+
+    def test_every_spi_profile_offers_standard_first(self):
+        for profile in ddp.DISPLAY_PROFILES.values():
+            if profile.surface == "spi":
+                assert profile.spi_speeds[0][0] == "standard"
+
+    def test_options_carry_the_menu_text_in_order(self):
+        assert ddp.spi_speed_options(ddp.get_profile("ili9341_320x240")) == [
+            {"key": "standard", "text": "Standard"}, {"key": "fast", "text": "Fast (50 MHz)"},
+            {"key": "faster", "text": "Faster (66.7 MHz)"},
+        ]
+
+    def test_a_kiosk_offers_nothing(self):
+        assert ddp.spi_speed_options(ddp.get_profile("hd_kiosk")) == []
+
+    def test_list_profiles_publishes_the_menu(self):
+        by_key = {entry["key"]: entry for entry in ddp.list_profiles()}
+        for key, speeds in _SPEEDS.items():
+            assert [o["key"] for o in by_key[key]["spi_speeds"]] == [k for k, _ in speeds]
+
+    @pytest.mark.parametrize("asked,expected", [
+        (None, "standard"), ("fast", "fast"), ("faster", "faster"), ("turbo", "standard"),
+    ])
+    def test_effective_speed_on_the_ili9341(self, asked, expected):
+        assert ddp.effective_spi_speed(ddp.get_profile("ili9341_320x240"), asked) == expected
+
+    def test_a_speed_the_type_does_not_offer_is_standard(self):
+        assert ddp.effective_spi_speed(ddp.get_profile("st7789_240x240"), "faster") == "standard"
+
+    def test_a_kiosk_has_no_effective_speed(self):
+        assert ddp.effective_spi_speed(ddp.get_profile("hd_kiosk"), "fast") is None
+
+    @pytest.mark.parametrize("asked,hz", [
+        (None, 32_000_000), ("fast", 50_000_000), ("faster", 66_666_667), ("turbo", 32_000_000),
+    ])
+    def test_the_clock_in_hz(self, asked, hz):
+        assert ddp.spi_speed_hz(ddp.get_profile("ili9341_320x240"), asked) == hz
