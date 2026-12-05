@@ -109,7 +109,7 @@ from dial_touch_layout import (
     list_layout_for,
     repeat_layout_for,
 )
-from dial_button_layout import band_bell_box
+from dial_button_layout import band_bell_box, band_bell_slot, px
 from dial_display_render_cards import _body_warning, _body_centred_label
 
 
@@ -272,6 +272,12 @@ def _draw_header(img: Image.Image, layout, header: Header, metrics: LayoutMetric
     # is drawn shorter; on the round tiers it sits by the volume readout.
     beside_name = header.bell is not None and not metrics.round_buttons
     name_rect = (*layout.name[:2], bell_rect[0], layout.name[3]) if beside_name else layout.name
+    if header.bell is not None and metrics.round_buttons:
+        # The bell's slot can reach into the name's box when the band is
+        # tall (Small), so the name ends short of it rather than run under
+        # the bell.
+        slot = band_bell_slot(layout.volume_cluster, metrics)
+        name_rect = (*name_rect[:2], min(name_rect[2], slot[0] - px(metrics, 4)), name_rect[3])
     x_icon = _draw_top_band_content(
         img,
         dots_rect=layout.dots if (header.dots_filled is not None and not header.back) else None,

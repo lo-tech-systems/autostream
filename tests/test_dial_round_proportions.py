@@ -12,7 +12,7 @@ _DIAL = str(Path(__file__).parent.parent / "dial")
 if _DIAL not in sys.path:
     sys.path.insert(0, _DIAL)
 
-from dial_button_layout import list_rows  # noqa: E402
+import dial_button_layout as bl  # noqa: E402
 from dial_layout_metrics import (  # noqa: E402
     CONTENT_COMPACT,
     ROUND_PROPORTIONS,
@@ -100,7 +100,7 @@ class TestListRowsFollowThePage:
     @pytest.mark.parametrize("key,count", [("small", 3), ("medium", 4), ("large", 5)])
     def test_rows_drawn_equal_rows_paged(self, key, count):
         m = _at(key)
-        card, row_h, rows = list_rows(320, m)
+        card, row_h, rows = bl.list_rows(320, m)
         assert len(rows) == m.rows_per_page == count
         assert row_h == m.row_h
         assert card[3] == rows[-1][3]
@@ -108,10 +108,66 @@ class TestListRowsFollowThePage:
     @pytest.mark.parametrize("key", ["small", "medium", "large"])
     def test_the_card_ends_above_the_panel_foot(self, key):
         m = _at(key)
-        card, _row_h, _rows = list_rows(320, m)
+        card, _row_h, _rows = bl.list_rows(320, m)
         assert card[3] <= 240 - round(6 * m.band_h / 48)
 
 
 def test_metrics_stay_a_frozen_value():
     with pytest.raises(dataclasses.FrozenInstanceError):
         _at().proportions = "small"
+
+
+
+
+class TestSpan:
+    def test_a_span_is_a_px_while_the_band_grows_no_faster_than_the_width(self):
+        for w, h, mm in ((320, 240, _MM), (480, 320, 0.1541), (640, 480, 0.127)):
+            m = metrics_for(w, h, mm)
+            assert bl.span(m, 116) == bl.px(m, 116)
+
+    def test_a_span_stops_at_its_share_of_the_width_on_a_tall_band(self):
+        small = _at("small")
+        assert bl.px(small, 116) == 145
+        assert bl.span(small, 116) == 116
+
+    def test_the_small_title_box_is_wider_than_a_px_only_layout_would_leave(self):
+        header = bl.list_header(320, _at("small"))
+        assert header.title[2] - header.title[0] == 128
+
+
+class TestRaisedReplayingReadout:
+    @pytest.mark.parametrize("w,h,mm", [(320, 240, _MM), (480, 320, 0.1541), (640, 480, 0.127)])
+    def test_medium_keeps_the_time_between_the_buttons(self, w, h, mm):
+        rb = bl.replaying_buttons(w, h, metrics_for(w, h, mm))
+        assert rb.restart.rect[2] < rb.readout[0] < rb.readout[2] < rb.stop.rect[0]
+        assert rb.readout[1] == rb.restart.rect[1]
+
+    def test_large_never_raises(self):
+        rb = bl.replaying_buttons(320, 240, _at("large"))
+        assert rb.readout[1] == rb.restart.rect[1]
+
+    def test_small_on_320x240_raises_it_a_row(self):
+        m = _at("small")
+        rb = bl.replaying_buttons(320, 240, m)
+        band_y0 = 240 - m.band_h
+        assert rb.readout[3] == band_y0 - bl.px(m, 8)
+        assert rb.readout[3] - rb.readout[1] == bl.button_d(m)
+        assert (rb.readout[0] + rb.readout[2]) // 2 in (159, 160)
+        # Restart and Stop sit on the outer thirds' centres.
+        assert (rb.restart.rect[0] + rb.restart.rect[2]) / 2 == pytest.approx(320 / 6, abs=1)
+        assert (rb.stop.rect[0] + rb.stop.rect[2]) / 2 == pytest.approx(5 * 320 / 6, abs=1)
+
+    def test_the_raised_readout_holds_the_widest_reading_at_the_estimate(self):
+        m = _at("small")
+        rb = bl.replaying_buttons(320, 240, m)
+        assert rb.readout[2] - rb.readout[0] == bl.replaying_readout_width(m)
+
+
+class TestKeypadGate:
+    @pytest.mark.parametrize("w,h,mm,key,shown", [
+        (320, 240, _MM, "small", False), (320, 240, _MM, "medium", True), (320, 240, _MM, "large", True),
+        (480, 320, 0.1541, "small", False), (480, 320, 0.1541, "medium", True),
+        (640, 480, 0.127, "small", True), (640, 480, 0.127, "medium", True), (640, 480, 0.127, "large", True),
+    ])
+    def test_shown_where_320_reference_pixels_fit_the_width(self, w, h, mm, key, shown):
+        assert bl.keypad_fits(metrics_for(w, h, mm, proportions=key)) is shown

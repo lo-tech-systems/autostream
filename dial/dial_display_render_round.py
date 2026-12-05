@@ -125,7 +125,9 @@ def _wash_row(img, row, card, mask, rgb, alpha) -> None:
 
 def _draw_title(img: Image.Image, metrics: LayoutMetrics, title: str, *, wide: bool = False) -> None:
     """The header's title beside its close button; *wide* runs it to the
-    panel's right margin, for a header with no up/down button."""
+    panel's right margin, for a header with no up/down button. A title too
+    wide for its box at the title size is tried at the body size before it
+    is cut short."""
     font = _title_font(metrics)
     if not title or font is None:
         return
@@ -133,6 +135,11 @@ def _draw_title(img: Image.Image, metrics: LayoutMetrics, title: str, *, wide: b
     box = bl.list_header(metrics.width, metrics).title
     if wide:
         box = (box[0], box[1], metrics.width - bl.px(metrics, 6), box[3])
+    for candidate in (font, _load_font(metrics.font_body)):
+        measured = _text_size(draw, title, candidate) if candidate is not None else None
+        if measured is not None and measured[0] <= box[2] - box[0]:
+            font = candidate
+            break
     text = _truncate_to_width(draw, title, font, box[2] - box[0])
     measured = _text_size(draw, text, font) if text else None
     if measured is None:
@@ -371,12 +378,63 @@ def _draw_centred_lines(img, parts, box, gap) -> None:
         y += h
 
 
+# How a card's text gives way when its block is taller than the room the
+# card leaves it, tried in order until one fits: (title lines, message
+# lines, detail lines, text scale). The detail goes first, then the
+# message's second line, then every size steps down.
+_CARD_FIT_STEPS = (
+    (2, 2, 2, 1.0), (2, 2, 0, 1.0), (2, 1, 0, 1.0),
+    (2, 1, 0, 0.9), (2, 1, 0, 0.8), (1, 1, 0, 0.8), (1, 1, 0, 0.7), (1, 1, 0, 0.6),
+)
+
+
+def _card_font(metrics: LayoutMetrics, ratio: float):
+    """The body font at *ratio* of its size."""
+    return _load_font(max(1, round(metrics.font_body * ratio)))
+
+
+def _card_text_block(draw, metrics: LayoutMetrics, body: Body, box, width: int):
+    """((line, font, colour) parts, gap) for a card's text, the first of the
+    _CARD_FIT_STEPS whose block is no taller than *box* (the last when none
+    is)."""
+    for title_lines, message_lines, detail_lines, scale in _CARD_FIT_STEPS:
+        parts = _wrapped(draw, body.title, _card_font(metrics, scale * _TITLE_SCALE), width, GLYPH_RGB, title_lines)
+        if message_lines:
+            parts += _wrapped(draw, body.line, _card_font(metrics, scale), width,
+                              _SEVERITY_RGB.get(body.severity, GLYPH_RGB), message_lines)
+        if detail_lines:
+            parts += _wrapped(draw, body.detail, _card_font(metrics, scale * _DETAIL_SCALE), width,
+                              SECONDARY_TEXT_RGB, detail_lines)
+        gap = round(bl.px(metrics, _LINE_GAP) * scale)
+        if _block_height(parts, gap) <= box[3] - box[1]:
+            break
+    return parts, gap
+
+
+def _block_height(parts, gap: int) -> int:
+    """The height _draw_centred_lines gives *parts* spaced *gap* apart."""
+    return sum((font.size if hasattr(font, "size") else 12) + gap for _, font, _ in parts)
+
+
+def _card_text_box(metrics: LayoutMetrics, body: Body, cb) -> tuple:
+    """The box a card's text block is centred in: under the close and next
+    buttons, down to the source line (or the card's foot), less the progress
+    bar when there is one."""
+    top = cb.close.rect[3] + bl.px(metrics, 4)
+    bottom = cb.foot - bl.px(metrics, 30 if body.source else 8)
+    if body.percent is not None:
+        bottom -= bl.px(metrics, 36)
+    return (cb.card[0], top, cb.card[2], bottom)
+
+
 def _body_card(img: Image.Image, metrics: LayoutMetrics, body: Body) -> None:
     """A warning or status card filling the panel (or down to its action
     button): the bell in its severity's colour at the top when the card is
     about something (it has a source), the title, the message in the
     severity's colour and the detail in grey, a progress bar when given, and
-    the source in grey at the card's foot. The buttons are the frame's."""
+    the source in grey at the card's foot. The text gives way (detail, then
+    the message's second line, then smaller sizes) when it is taller than
+    the room between the buttons and the foot. The buttons are the frame's."""
     cb = bl.card_buttons(metrics.width, metrics.height, metrics, action="a" in body.card_roles)
     card = cb.card
     draw_card(img, card, metrics)
@@ -385,21 +443,12 @@ def _body_card(img: Image.Image, metrics: LayoutMetrics, body: Body) -> None:
         _draw_glyph(img, cb.bell, GLYPH_BELL, body.severity or "warning", None, supersample=metrics.supersample)
         _text_centre(draw, (card[0], cb.foot - bl.px(metrics, 28), card[2], cb.foot - bl.px(metrics, 4)),
                      body.source, _load_font(round(metrics.font_body * _DETAIL_SCALE)), SECONDARY_TEXT_RGB)
-    top = cb.close.rect[3] + bl.px(metrics, 4)
-    bottom = cb.foot - bl.px(metrics, 30 if body.source else 8)
-    if body.percent is not None:
-        bottom -= bl.px(metrics, 36)
+    box = _card_text_box(metrics, body, cb)
     width = card[2] - card[0] - 2 * bl.px(metrics, _ROW_INSET)
-    body_font = _load_font(metrics.font_body)
-    parts = (
-        _wrapped(draw, body.title, _load_font(round(metrics.font_body * _TITLE_SCALE)), width, GLYPH_RGB, 2)
-        + _wrapped(draw, body.line, body_font, width, _SEVERITY_RGB.get(body.severity, GLYPH_RGB), 2)
-        + _wrapped(draw, body.detail, _load_font(round(metrics.font_body * _DETAIL_SCALE)), width,
-                   SECONDARY_TEXT_RGB, 2)
-    )
-    _draw_centred_lines(img, parts, (card[0], top, card[2], bottom), bl.px(metrics, _LINE_GAP))
+    parts, gap = _card_text_block(draw, metrics, body, box, width)
+    _draw_centred_lines(img, parts, box, gap)
     if body.percent is not None:
-        _draw_progress(img, metrics, card, bottom, body.percent)
+        _draw_progress(img, metrics, card, box[3], body.percent)
 
 
 def _draw_progress(img, metrics: LayoutMetrics, card, y_top: int, percent: int) -> None:

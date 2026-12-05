@@ -25,6 +25,7 @@ import threading
 import time
 
 
+from dial_button_layout import keypad_fits
 from dial_display_views import ListLook, OverlayState
 from dial_display_state import (
     ApplianceScreenState,
@@ -813,8 +814,10 @@ class _TouchEntriesMixin:
 
     def _keypad_tier(self) -> bool:
         """Whether this panel draws the PIN keypad: the tiers with round
-        buttons. Plain-arithmetic read, safe from any thread."""
-        return self._layout_metrics().round_buttons
+        buttons, on a panel wide enough for its card and grid side by side
+        (see dial_button_layout.keypad_fits). Plain-arithmetic read, safe
+        from any thread."""
+        return keypad_fits(self._layout_metrics())
 
     def _compact_tier(self) -> bool:
         """True while the resolved content tier is compact — the physically

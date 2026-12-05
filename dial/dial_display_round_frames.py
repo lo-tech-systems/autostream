@@ -362,8 +362,8 @@ _TRANSPORT_FRACTION = 0.8
 def repeat_frame(state: RepeatViewState, width: int, height: int, metrics: LayoutMetrics, top_pressed) -> Frame:
     """The repeat page. Before a replay: "Repeat Play" and its on/off switch
     in one stretched button at the bottom. While replaying: round Restart
-    and Stop with the time in a readout between them (Stop held lit while
-    its fade-out runs). Both float over the artwork under the top band; the
+    and Stop with the time in a readout between them, or a row up when it
+    is too wide for that (Stop held lit while its fade-out runs). Both float over the artwork under the top band; the
     reveal slides them away with it."""
     if state.layout == "replaying":
         rb = bl.replaying_buttons(width, height, metrics)

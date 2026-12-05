@@ -5,8 +5,11 @@ Pure arithmetic like the rest of the touch geometry. Each function returns,
 for one screen, the drawn rect of every button and the larger rect a finger
 may land in (its reach), so the compositor draws exactly what the touch
 tables (dial_touch_layout) hit-test, and only the drawn shape ever lights.
-Every size scales from the tier's band height: unit(metrics) is one pixel
-on a 320x240 panel (band 48 px) and grows with the band on larger layouts.
+Heights, button sizes and vertical pitches scale from the tier's band
+height: unit(metrics) is one pixel on a 320x240 panel (band 48 px) and grows
+with the band on larger or taller-banded layouts. Widths that stretch
+across the panel use span() instead, which grows with the band but never
+takes a larger share of the panel's width than it does at 320x240.
 
 Copyright (c) 2025-2026 Lo-tech Systems Limited. All rights reserved.
 """
@@ -31,6 +34,17 @@ def unit(metrics: LayoutMetrics) -> float:
 def px(metrics: LayoutMetrics, value: float) -> int:
     """*value* reference pixels at this tier's scale, rounded."""
     return round(value * unit(metrics))
+
+
+_REFERENCE_WIDTH_PX = 320
+
+
+def span(metrics: LayoutMetrics, value: float) -> int:
+    """*value* reference pixels of width: grows with the band like px(), but
+    never takes a larger share of the panel's width than it does at 320x240,
+    so a tall band on a narrow panel cannot crowd out the controls beside
+    it."""
+    return min(px(metrics, value), round(value * metrics.width / _REFERENCE_WIDTH_PX))
 
 
 def text_unit(metrics: LayoutMetrics) -> float:
@@ -98,7 +112,7 @@ def playing_buttons(width: int, height: int, metrics: LayoutMetrics) -> tuple[Pl
 def timer_readout(width: int, metrics: LayoutMetrics) -> Rect:
     """The replay timer's readout under the top band, at the right."""
     x1, y0 = width - px(metrics, 6), metrics.band_h + px(metrics, 6)
-    return (x1 - px(metrics, 132), y0, x1, y0 + px(metrics, 34))
+    return (x1 - span(metrics, 132), y0, x1, y0 + px(metrics, 34))
 
 
 # ---- bass and treble -------------------------------------------------------
@@ -170,19 +184,20 @@ class ListHeader(NamedTuple):
 def list_header(width: int, metrics: LayoutMetrics) -> ListHeader:
     """The header the rich-tier lists, hints and speaker detail share: a
     40 px round close button, the title beside it and a 116 x 40 stretched
-    up/down button at the right, its chevrons 6 px in from the end-cap
-    centres. Each control reaches the full header height."""
+    up/down button at the right (its width and the title's gaps are spans),
+    its chevrons 6 px in from the end-cap centres. Each control reaches the
+    full header height."""
     inset, d = px(metrics, 4), px(metrics, 40)
     close = circle(inset + d / 2, inset + d / 2, d)
     header_h = inset + d + px(metrics, 4)
     x1 = width - inset
-    x0 = x1 - px(metrics, 116)
+    x0 = x1 - span(metrics, 116)
     updown = (x0, inset, x1, inset + d)
     mid = (x0 + x1) // 2
     r = d / 2
     return ListHeader(
         close=Placed(close, (0, 0, close[2] + px(metrics, 6), header_h)),
-        title=(close[2] + px(metrics, 10), inset, x0 - px(metrics, 6), inset + d),
+        title=(close[2] + span(metrics, 10), inset, x0 - span(metrics, 6), inset + d),
         updown=updown,
         up=Placed((x0, inset, mid, inset + d), (x0 - px(metrics, 6), 0, mid, header_h)),
         down=Placed((mid, inset, x1, inset + d), (mid, 0, width, header_h)),
@@ -245,9 +260,9 @@ def output_buttons(width: int, height: int, metrics: LayoutMetrics) -> OutputBut
 def repeat_capsule(width: int, height: int, metrics: LayoutMetrics) -> Placed:
     """The repeat page's one stretched button ("Repeat Play" and its
     switch), centred in the bottom band; it reaches the whole band. Its
-    width follows the label's text (see text_unit)."""
+    width follows the label's text (see text_unit), kept inside the panel."""
     d = button_d(metrics)
-    w = round(196 * text_unit(metrics))
+    w = min(round(196 * text_unit(metrics)), width - 2 * px(metrics, 6))
     cy = height - metrics.band_h / 2
     x0, y0 = round(width / 2 - w / 2), round(cy - d / 2)
     return Placed((x0, y0, x0 + w, y0 + d), (0, height - metrics.band_h, width, height))
@@ -256,22 +271,45 @@ def repeat_capsule(width: int, height: int, metrics: LayoutMetrics) -> Placed:
 class ReplayingButtons(NamedTuple):
     restart: Placed
     stop: Placed
-    readout: Rect        # the time, in a stretched readout between them
+    readout: Rect        # the time, in a stretched readout between them or, when too wide for that, a row up
+
+
+# The replaying time's widest reading and DejaVu Sans's advance of each of
+# its characters as a fraction of the font size, for the touch side, which
+# has no font: the drawing measures the real text; this decides whether the
+# readout fits between the buttons.
+_READOUT_WIDEST = "88:88 / 88:88"
+_READOUT_ADVANCE = {":": 0.34, "/": 0.34, " ": 0.32}
+
+
+def replaying_readout_width(metrics: LayoutMetrics) -> int:
+    """The width the replaying time's readout needs: the widest reading at
+    the body font, plus 8 px of padding each side."""
+    em = sum(_READOUT_ADVANCE.get(ch, _DIGIT_ADVANCE) for ch in _READOUT_WIDEST)
+    return round(em * metrics.font_body) + 2 * px(metrics, 8)
 
 
 def replaying_buttons(width: int, height: int, metrics: LayoutMetrics) -> ReplayingButtons:
     """Restart and Stop just outside the bottom band's outer thirds' centres
     (10 px further out), with the time's readout filling the space between
-    them less a 16 px gap either side. Restart and Stop reach the outer
-    thirds of the band."""
+    them less a 16 px gap either side. When the widest reading does not fit
+    there, the readout is its own capsule centred a row up (its foot 8 px
+    above the band) and Restart and Stop sit at the outer thirds' centres.
+    Restart and Stop reach the outer thirds of the band."""
     d = button_d(metrics)
     band_y0 = height - metrics.band_h
     cy = band_y0 + metrics.band_h / 2
-    out = px(metrics, 10)
-    restart = circle(width / 6 - out, cy, d)
-    stop = circle(5 * width / 6 + out, cy, d)
-    gap = px(metrics, 16)
+    out = span(metrics, 10)
+    restart = _inside(circle(width / 6 - out, cy, d), width, height)
+    stop = _inside(circle(5 * width / 6 + out, cy, d), width, height)
+    gap = span(metrics, 16)
     readout = (restart[2] + gap, stop[1], stop[0] - gap, stop[3])
+    need = replaying_readout_width(metrics)
+    if readout[2] - readout[0] < need:
+        restart = circle(width / 6, cy, d)
+        stop = circle(5 * width / 6, cy, d)
+        x0, y1 = round((width - need) / 2), band_y0 - px(metrics, 8)
+        readout = (x0, y1 - d, x0 + need, y1)
     thirds = _split(width, metrics.margin, [1, 1, 1])
     return ReplayingButtons(
         restart=Placed(restart, (thirds[0][0], band_y0, thirds[0][1], height)),
@@ -339,6 +377,12 @@ _KEYPAD_RIGHT_CX = 26
 _KEYPAD_COL_PITCH = 54
 _KEYPAD_TOP_CY = 31
 _KEYPAD_ROW_PITCH = 58
+
+
+def keypad_fits(metrics: LayoutMetrics) -> bool:
+    """Whether the keypad's card and grid, both laid out in 320 reference
+    px of width, fit this panel without overlapping."""
+    return metrics.round_buttons and metrics.width >= px(metrics, _REFERENCE_WIDTH_PX)
 
 
 class Keypad(NamedTuple):

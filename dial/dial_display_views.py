@@ -161,7 +161,7 @@ class ListState:
     this module has no idea what an "appliance" is, only rows to draw.
 
     rows: (label, checked) pairs for the CURRENT page only — at most
-        ListLayout.rows_per_page entries (3 on every shipped profile).
+        ListLayout.rows_per_page entries (2 on compact, 3 on base, 3 to 5 on the round tiers).
         checked marks the row that is CURRENT — the pipeline washes that
         row before any content is drawn (see _list_frame/_list_highlight_
         rects), rather than the body renderer drawing a marker for it. A
