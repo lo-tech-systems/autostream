@@ -409,9 +409,6 @@ def _setup_input_card_html(ctx: context.SetupCtx, index: int) -> str:
               Current Level: <span id="{prefix}_level_val">no level</span>
             </div>
             {start_after_html}
-            <div id="{prefix}_sample_rate" class="helptext" style="text-align:left;">
-              {sample_rate_line}
-            </div>
             <div style="display:flex;align-items:center;gap:0.75rem;margin-top:0.9rem;">
               <label class="output-toggle" style="margin:0;">
                 <input type="checkbox" id="{prefix}_dynamic_rate_matching" {'checked' if rate_matching else ''} onchange="if(liveEnabled) settingsSaveField('{prefix}.dynamic_rate_matching', this.checked);">
@@ -421,6 +418,9 @@ def _setup_input_card_html(ctx: context.SetupCtx, index: int) -> str:
             </div>
             <div id="{prefix}_rate_matching_note" class="helptext" style="text-align:left;">
               {rate_matching_note}
+            </div>
+            <div id="{prefix}_sample_rate" class="helptext" style="text-align:left;">
+              {sample_rate_line}
             </div>
           </div>
         """

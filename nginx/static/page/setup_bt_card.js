@@ -164,14 +164,53 @@ var pageData = (function () {
           });
         }
 
+        // Bluetooth Audio Buffer: a stepper on a 50 ms grid. Each change
+        // reopens the Bluetooth audio with a moment of silence, so it is sent
+        // only once the value has stood for BT_BUFFER_SETTLE_MS, however many
+        // presses led to it. A value off the grid (set before the stepper)
+        // steps to the grid line in the button's direction.
+        var BT_BUFFER_SETTLE_MS = 3000;
         var _btBufferTimer = null;
-        function btBufferInput(value) {
-          var lbl = document.getElementById('btBufferVal');
-          if (lbl) lbl.textContent = value + ' ms';
+        function _btBufferLimits() {
+          var s = document.getElementById('btBufferStepper');
+          return {
+            min: s ? Number(s.dataset.min) : 100,
+            max: s ? Number(s.dataset.max) : 500,
+            def: s ? Number(s.dataset.default) : 300,
+          };
+        }
+        function _btBufferShow(ms) {
+          var lim = _btBufferLimits();
+          var val = document.getElementById('btBufferVal');
+          if (val) {
+            val.dataset.ms = String(ms);
+            val.textContent = String(ms);
+          }
+          var s = document.getElementById('btBufferStepper');
+          if (!s) return;
+          s.querySelectorAll('button[data-step]').forEach(function(b) {
+            b.disabled = Number(b.dataset.step) < 0 ? ms <= lim.min : ms >= lim.max;
+          });
+        }
+        function _btBufferSet(ms) {
+          _btBufferShow(ms);
           if (_btBufferTimer) clearTimeout(_btBufferTimer);
           _btBufferTimer = setTimeout(function() {
-            settingsTransact('/api/bluetooth/buffer', {buffer_ms: parseInt(value, 10)});
-          }, 500);
+            _btBufferTimer = null;
+            settingsTransact('/api/bluetooth/buffer', {buffer_ms: ms});
+          }, BT_BUFFER_SETTLE_MS);
+        }
+        function btBufferStep(step) {
+          var lim = _btBufferLimits();
+          var val = document.getElementById('btBufferVal');
+          var current = val ? Number(val.dataset.ms) : lim.def;
+          var size = Math.abs(step);
+          var next = step > 0 ? Math.floor(current / size) * size + size
+                              : Math.ceil(current / size) * size - size;
+          _btBufferSet(Math.max(lim.min, Math.min(lim.max, next)));
+        }
+        function btBufferReset() {
+          _btBufferSet(_btBufferLimits().def);
         }
 
         // -- SD card health monitoring row (shares this card) --------------

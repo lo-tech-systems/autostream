@@ -41,7 +41,8 @@ RATE_MATCHING_NOTE_DEFAULT = (
     "Follows the sample rate of the source. Turn on for an optical (S/PDIF) "
     "adapter fed by a CD or DVD player."
 )
-SAMPLE_RATE_TEXT_NOT_RUNNING = "Sample rate: not running"
+SAMPLE_RATE_LABEL = "Current Source Sample Rate:"
+SAMPLE_RATE_TEXT_NOT_RUNNING = f"{SAMPLE_RATE_LABEL} not running"
 MISSING_RATE_TEXTS = (RATE_MATCHING_NOTE_DEFAULT, SAMPLE_RATE_TEXT_NOT_RUNNING)
 
 

@@ -44,14 +44,17 @@ def _sample_rate_text_for(mon: Optional["AudioMonitor"], connected: bool) -> str
     def keep_unit(text: str) -> str:
         return text.replace(" ", "\u00a0")
 
+    label = autostream_state.SAMPLE_RATE_LABEL
     opened = autostream_state.format_khz(mon.negotiated_hz)
     if mon.rate_mismatch_hz > 0 and opened:
+        # The source's rate leads, as the label says; the rate matching note
+        # above says what to do about it.
         return (
-            f"Sample rate: {keep_unit(opened)} (source is sending "
-            f"{keep_unit(autostream_state.format_khz(mon.rate_mismatch_hz))})"
+            f"{label} {keep_unit(autostream_state.format_khz(mon.rate_mismatch_hz))} "
+            f"(device opened at {keep_unit(opened)})"
         )
     if mon.rate_lock == "acquiring":
-        return "Sample rate: checking"
+        return f"{label} checking"
     running = autostream_state.format_khz(mon.detected_hz)
     if not running:
         return autostream_state.SAMPLE_RATE_TEXT_NOT_RUNNING
@@ -59,10 +62,10 @@ def _sample_rate_text_for(mon: Optional["AudioMonitor"], connected: bool) -> str
     # 48 kHz and is not taken for a rate step.
     if opened and opened != running:
         return (
-            f"Sample rate: {keep_unit(running)} "
+            f"{label} {keep_unit(running)} "
             f"(device opened at {keep_unit(opened)})"
         )
-    return f"Sample rate: {keep_unit(running)}"
+    return f"{label} {keep_unit(running)}"
 
 
 _inputs_writer = autostream_state.store().claim("inputs", "autostream_input_status")

@@ -472,7 +472,7 @@ def apply(scenario: Scenario, monkeypatch) -> Recorder:
     fake.session(scenario.session.get("active"), scenario.session.get("source"))
     fake.repeat(scenario.repeat)
     fake.playback(scenario.playback)
-    sample_rate_text = "Sample rate: 44.1 kHz"
+    sample_rate_text = "Current Source Sample Rate: 44.1 kHz"
     rate_note = state.RATE_MATCHING_NOTE_DEFAULT
 
     running = scenario.monitor_connected and bool(levels)

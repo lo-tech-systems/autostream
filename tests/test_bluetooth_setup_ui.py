@@ -852,7 +852,7 @@ class TestInput3Card:
         assert 'name="audio3_capture_device"' not in html_out
         assert 'name="audio3_enabled" checked onchange="btServicesToggle(this)"' in html_out
         for element_id in ("btAdapterRow", "btOnboardToggle", "btPairedRow", "btnBtForget",
-                           "btnBtPairNew", "btBufferRange", "audio3_input_type",
+                           "btnBtPairNew", "btBufferStepper", "btBufferVal", "audio3_input_type",
                            "audio3_silence_threshold", "audio3_start_after_wrap",
                            "audio3_dynamic_rate_matching", "audio3_gain_db", "audio3_buffer_card"):
             assert f'id="{element_id}"' in html_out, element_id

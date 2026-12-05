@@ -86,7 +86,7 @@ def _stub_levels_reply() -> dict:
                 {"index": 1, "device": "hw:1,0", "input_type": "turntable", "capturing": True,
                  "replay_origin": False,
                  "rate_note": _RATE_MATCHING_NOTE_STUB.format(index=1),
-                 "sample_rate_text": "Sample rate: 48 kHz", "rate_mismatch_hz": 0,
+                 "sample_rate_text": "Current Source Sample Rate: 48 kHz", "rate_mismatch_hz": 0,
                  "level": {"index": 1, "dbfs": -52.0}},
             ]},
         },
@@ -536,12 +536,12 @@ class TestInputTypeAndSensitivity:
             pytest.skip("edits the stub's levels reply; not for a real appliance")
         self._open_input1(page, base_url)
         line = page.locator("#audio1_sample_rate")
-        expect(line).to_have_text("Sample rate: 48\u00a0kHz", timeout=3000)
+        expect(line).to_have_text("Current Source Sample Rate: 48\u00a0kHz", timeout=3000)
         _STUB_LEVELS["parts"]["inputs"]["entries"][0]["sample_rate_text"] = (
-            "Sample rate: 44.1\u00a0kHz (device opened at 48\u00a0kHz)"
+            "Current Source Sample Rate: 44.1\u00a0kHz (device opened at 48\u00a0kHz)"
         )
         expect(line).to_have_text(
-            "Sample rate: 44.1\u00a0kHz (device opened at 48\u00a0kHz)", timeout=3000
+            "Current Source Sample Rate: 44.1\u00a0kHz (device opened at 48\u00a0kHz)", timeout=3000
         )
         expect(page.locator("#panel-input1")).to_be_visible()
 
@@ -565,3 +565,77 @@ class TestInputDeepLinks:
         expect(page.locator(f"#panel-input{other}")).not_to_have_class(
             re.compile(r"\bactive\b")
         )
+
+
+# ---------------------------------------------------------------------------
+# Input 3's Bluetooth Audio Buffer stepper: a 50 ms grid between 100 and
+# 500 ms, sent once the value has stood for three seconds.
+# ---------------------------------------------------------------------------
+
+@_requires_browser
+class TestBluetoothBufferStepper:
+    @pytest.fixture(autouse=True)
+    def _fresh_stub_state(self):
+        _STUB_POSTS.clear()
+
+    def _open(self, page: "Page", base_url: str) -> None:
+        if os.environ.get("AUTOSTREAM_URL"):
+            pytest.skip("changes the Bluetooth buffer; not for a real appliance")
+        page.clock.install()
+        page.goto(f"{base_url}/setup")
+        _open_setup_panel(page, "Input 3")
+        expect(page.locator("#btBufferStepper")).to_be_visible()
+
+    def _buffer_posts(self):
+        return [p for p in _STUB_POSTS if "buffer_ms" in p]
+
+    def test_presses_are_sent_once_the_value_has_stood_for_three_seconds(
+        self, page: "Page", base_url: str
+    ):
+        self._open(page, base_url)
+        value = page.locator("#btBufferVal")
+        start = int(value.text_content())
+        plus = page.locator("#btBufferStepper button[data-step='50']")
+        minus = page.locator("#btBufferStepper button[data-step='-50']")
+        plus.click()
+        page.clock.run_for(2000)
+        plus.click()
+        page.clock.run_for(2000)
+        minus.click()
+        expect(value).to_have_text(str(start + 50))
+        page.clock.run_for(2900)
+        assert self._buffer_posts() == []
+        page.clock.run_for(200)
+        expect(page.locator("#btBufferVal")).to_have_text(str(start + 50))
+        page.wait_for_timeout(200)
+        assert self._buffer_posts() == [{"buffer_ms": start + 50}]
+
+    def test_the_ends_disable_their_button_and_reset_returns_to_the_default(
+        self, page: "Page", base_url: str
+    ):
+        self._open(page, base_url)
+        minus = page.locator("#btBufferStepper button[data-step='-50']")
+        for _ in range(10):
+            if minus.is_disabled():
+                break
+            minus.click()
+        expect(page.locator("#btBufferVal")).to_have_text("100")
+        expect(minus).to_be_disabled()
+        page.locator("#btBufferWrap button", has_text="Reset").click()
+        expect(page.locator("#btBufferVal")).to_have_text("300")
+        expect(minus).to_be_enabled()
+
+    def test_a_value_off_the_grid_steps_to_the_grid(self, page: "Page", base_url: str):
+        self._open(page, base_url)
+        page.evaluate("""() => {
+            const v = document.getElementById('btBufferVal');
+            v.dataset.ms = '210'; v.textContent = '210';
+        }""")
+        page.locator("#btBufferStepper button[data-step='50']").click()
+        expect(page.locator("#btBufferVal")).to_have_text("250")
+        page.evaluate("""() => {
+            const v = document.getElementById('btBufferVal');
+            v.dataset.ms = '210'; v.textContent = '210';
+        }""")
+        page.locator("#btBufferStepper button[data-step='-50']").click()
+        expect(page.locator("#btBufferVal")).to_have_text("200")

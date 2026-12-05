@@ -38,6 +38,9 @@ from webui.browser.setup import context
 BLUETOOTH_BUFFER_MS_DEFAULT = 300
 BLUETOOTH_BUFFER_MS_MIN = 100
 BLUETOOTH_BUFFER_MS_MAX = 500
+# The buffer stepper's step; a value off this grid (set before the stepper)
+# steps to the grid line in the button's direction.
+BLUETOOTH_BUFFER_MS_STEP = 50
 
 BLUETOOTH_BUFFER_HELP = (
     "This is the delay before you hear the needle drop, and how late the wireless "
@@ -325,14 +328,29 @@ def _bluetooth_rows_html(ctx: context.SetupCtx) -> str:
 def _bluetooth_buffer_card_html(ctx: context.SetupCtx) -> str:
     """Input 3's Bluetooth audio buffer, after its gain and equaliser card.
     Shown with the rest of the input's settings while it is enabled."""
+    v = ctx.bt_buffer_ms
+    step = BLUETOOTH_BUFFER_MS_STEP
+    down = " disabled" if v <= BLUETOOTH_BUFFER_MS_MIN else ""
+    up = " disabled" if v >= BLUETOOTH_BUFFER_MS_MAX else ""
     inner_html = f"""
           <input type="hidden" name="bluetooth_present" value="1">
-          <label style="display:block;">
-            <div class="slider-header"><span>Bluetooth Audio Buffer:</span><span id="btBufferVal">{ctx.bt_buffer_ms} ms</span></div>
-            <input type="range" id="btBufferRange" min="{BLUETOOTH_BUFFER_MS_MIN}" max="{BLUETOOTH_BUFFER_MS_MAX}"
-              step="10" value="{ctx.bt_buffer_ms}" oninput="btBufferInput(this.value)">
+          <div id="btBufferWrap">
+            <div class="slider-header">
+              <span>Bluetooth Audio Buffer:</span>
+              <button type="button" class="pill-btn small" onclick="btBufferReset()">Reset</button>
+            </div>
+            <div class="value-stepper" id="btBufferStepper" role="group" aria-label="Bluetooth Audio Buffer"
+                 data-min="{BLUETOOTH_BUFFER_MS_MIN}" data-max="{BLUETOOTH_BUFFER_MS_MAX}"
+                 data-default="{BLUETOOTH_BUFFER_MS_DEFAULT}">
+              <button type="button" class="pill-btn" data-step="-{step}" aria-label="{step} ms less"
+                onclick="btBufferStep(-{step})"{down}>&minus;{step}</button>
+              <div class="value-stepper-value" aria-live="polite"><span id="btBufferVal"
+                   data-ms="{v}">{v}</span><span class="unit">ms</span></div>
+              <button type="button" class="pill-btn" data-step="{step}" aria-label="{step} ms more"
+                onclick="btBufferStep({step})"{up}>+{step}</button>
+            </div>
             <div class="helptext">{html.escape(BLUETOOTH_BUFFER_HELP)}</div>
-          </label>
+          </div>
         """
     enabled = ctx.parsed.audio_enabled(BLUETOOTH_INPUT_INDEX)
     return (
