@@ -41,6 +41,8 @@ from typing import Callable, Optional
 
 import bluetooth_feed as feed_mod
 import bluetooth_loop as loop_mod
+import bluetooth_rate_shift as rate_shift_mod
+import bluetooth_servo as servo_mod
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +80,14 @@ CAPTURE_RING_PERIODS = 16
 # Pace of capture open retries: each open is a D-Bus exchange with
 # bluealsad, so a missing transport is not asked for every period.
 CAPTURE_REOPEN_PACE_S = 0.5
+
+# The rate servo starts each transport of a device from the source clock
+# offset it learned on that device's last transport (in memory only; empty
+# at daemon start). False starts every transport from neutral.
+SERVO_SEED_FROM_MEMORY = True
+
+# Consecutive failed control writes after which the servo gives up.
+SERVO_WRITE_FAILURE_LIMIT = 3
 
 # Retry pacing for a loopback playback open refused over a parameter
 # mismatch (see _open_playback): the shared snd-aloop cable takes its
@@ -159,6 +169,7 @@ class LoopbackPump:
         alsaaudio_module=None,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
+        rate_shift_factory: Optional[Callable] = None,
     ) -> None:
         self._playback_device = playback_device
         self._rate = rate
@@ -199,6 +210,18 @@ class LoopbackPump:
         self._next_sleep = period_frames / float(rate or DEFAULT_RATE)
         self._pump_error: Optional[str] = None
         self._status: dict = {}
+
+        # The rate servo and the control it turns. ``rate_shift_factory``
+        # builds the control for the playback device (injectable for tests).
+        self._rate_shift_factory = rate_shift_factory or rate_shift_mod.RateShiftControl
+        self._rate_shift = None
+        self._rate_shift_written: Optional[int] = None
+        self._servo_write_failures = 0
+        self._servo = servo_mod.RateServo(rate, int(round(buffer_ms * rate / 1000.0)))
+        # Learned source clock offsets by capture device (which carries the
+        # MAC), and the device the servo is tracking now.
+        self._servo_seed: dict[str, float] = {}
+        self._seed_device: Optional[str] = None
         self._publish()
 
     # ---- control surface (called from bluetooth_service on bluez callbacks) ----
@@ -290,6 +313,7 @@ class LoopbackPump:
             logger.error("bluetooth pump: %s; Bluetooth audio is unavailable", self._pump_error)
             self._publish()
             return
+        self._open_rate_shift()
         playback = self._open_playback(alsaaudio)
         with self._lock:
             self._playback_pcm = playback
@@ -304,6 +328,7 @@ class LoopbackPump:
             self._thread.join(timeout=5)
             self._thread = None
         self._close_capture()
+        self._close_rate_shift()
         if self._playback_pcm is not None:
             try:
                 self._playback_pcm.close()
@@ -449,6 +474,7 @@ class LoopbackPump:
             self._feed = feed_mod.FeedMachine(geometry)
         else:
             self._feed.retarget(geometry)
+        self._servo.retarget(geometry.rate, geometry.target_frames)
 
     def _retry_playback(self) -> None:
         """While no verified playback handle exists (open refused over a
@@ -485,6 +511,16 @@ class LoopbackPump:
             self._playback_pcm = playback
             if playback is not None:
                 self._playback_rate = rate
+        # The control's unit means something else at the new rate: start
+        # the servo over and forget what this device taught it.
+        self._servo.reset()
+        if self._seed_device is not None:
+            self._servo_seed.pop(self._seed_device, None)
+        with self._lock:
+            device = self._active_capture_device
+        if device is not None:
+            self._servo_seed.pop(device, None)
+        self._seed_device = None
 
     # ---- the capture ----
 
@@ -601,6 +637,115 @@ class LoopbackPump:
             return 0
         return n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else 0
 
+    # ---- the rate servo ----
+
+    def _open_rate_shift(self) -> None:
+        """Open the cable's rate shift control and put it at neutral. The
+        value may have been left by an earlier run or restored by
+        alsa-restore at boot, so it is read first and logged."""
+        control = None
+        try:
+            control = self._rate_shift_factory(self._playback_device)
+            control.open()
+            found = control.read()
+            control.write(servo_mod.NEUTRAL_VALUE)
+        except Exception as e:
+            if control is not None:
+                try:
+                    control.close()
+                except Exception:
+                    pass
+            self._servo.set_unavailable()
+            logger.warning("bluetooth pump: rate servo unavailable (%s); the feed runs "
+                           "without it", e)
+            return
+        self._rate_shift = control
+        self._rate_shift_written = servo_mod.NEUTRAL_VALUE
+        logger.debug("bluetooth pump: rate shift was %d; reset to %d",
+                     found, servo_mod.NEUTRAL_VALUE)
+
+    def _close_rate_shift(self) -> None:
+        """Leave the cable neutral for the monitor while the daemon is down."""
+        control = self._rate_shift
+        if control is None:
+            return
+        try:
+            control.write(servo_mod.NEUTRAL_VALUE)
+            self._rate_shift_written = servo_mod.NEUTRAL_VALUE
+        except Exception as e:
+            logger.debug("bluetooth pump: rate shift reset at stop failed: %s", e)
+        try:
+            control.close()
+        except Exception:
+            pass
+        self._rate_shift = None
+
+    def _apply_servo(self, plan: feed_mod.Plan, now: float) -> None:
+        """Carry out the plan's servo action, tick the servo and write the
+        control when its value changes."""
+        handler = _SERVO_ACTIONS.get(plan.servo_action)
+        if handler is not None:
+            handler(self, plan)
+        value = self._servo.tick(now)
+        if value is not None:
+            self._write_rate_shift(value)
+
+    def _servo_reset(self, plan: feed_mod.Plan) -> None:
+        learned = self._servo.reset()
+        if learned is not None and self._seed_device is not None:
+            self._remember_seed(self._seed_device, learned)
+        self._seed_device = None
+        # Repair a value changed behind the servo's back (alsa-restore).
+        control = self._rate_shift
+        if control is not None and self._servo.state != servo_mod.SERVO_UNAVAILABLE:
+            try:
+                if control.read() != self._servo.value:
+                    self._write_rate_shift(self._servo.value)
+            except Exception as e:
+                self._rate_shift_failed(e)
+
+    def _servo_start(self, plan: feed_mod.Plan) -> None:
+        device = self._capture_device
+        seed = 0.0
+        if SERVO_SEED_FROM_MEMORY and self._servo.state == servo_mod.SERVO_OFF:
+            seed = self._servo_seed.get(device, 0.0)
+        self._servo.start(seed)
+        self._seed_device = device
+
+    def _servo_hold(self, plan: feed_mod.Plan) -> None:
+        self._servo.hold()
+        if (plan.event == feed_mod.EV_CAPTURE_ERROR
+                and self._servo.state == servo_mod.SERVO_HOLD
+                and self._seed_device is not None):
+            self._remember_seed(self._seed_device, self._servo.integrator)
+
+    def _servo_sample(self, plan: feed_mod.Plan) -> None:
+        self._servo.sample(plan.level)
+
+    def _remember_seed(self, device: str, integrator: float) -> None:
+        if SERVO_SEED_FROM_MEMORY:
+            self._servo_seed[device] = integrator
+
+    def _write_rate_shift(self, value: int) -> None:
+        control = self._rate_shift
+        if control is None:
+            return
+        try:
+            control.write(value)
+        except Exception as e:
+            self._rate_shift_failed(e)
+            return
+        self._rate_shift_written = value
+        self._servo_write_failures = 0
+
+    def _rate_shift_failed(self, error: Exception) -> None:
+        self._servo_write_failures += 1
+        if self._servo_write_failures < SERVO_WRITE_FAILURE_LIMIT:
+            return
+        self._servo.set_unavailable()
+        logger.warning("bluetooth pump: rate servo unavailable (%d control writes failed: %s); "
+                       "the feed runs without it", self._servo_write_failures, error)
+
     # ---- the wake loop ----
 
     def _log_stall(self, msg: str, *args) -> None:
@@ -661,6 +806,7 @@ class LoopbackPump:
                 self._capture_retry_at = now + CAPTURE_REOPEN_PACE_S
         if plan.open_capture and source_wanted and self._capture_pcm is None:
             self._maybe_open_capture(wanted_device, wanted_rate, now)
+        self._apply_servo(plan, now)
         self._next_sleep = plan.sleep_s
         self._publish()
 
@@ -684,10 +830,23 @@ class LoopbackPump:
             self._status = snapshot
 
     def _servo_status(self) -> dict:
+        servo = self._servo
+        source_ppm = servo.source_ppm
         return {
-            "servo": "unavailable", "servo_ppm": 0.0, "source_ppm": None,
-            "rate_shift": None, "servo_disabled_reason": None,
+            "servo": servo.state,
+            "servo_ppm": round(servo.ppm, 1),
+            "source_ppm": None if source_ppm is None else round(source_ppm, 1),
+            "rate_shift": self._rate_shift_written,
+            "servo_disabled_reason": servo.disabled_reason,
         }
+
+
+_SERVO_ACTIONS = {
+    feed_mod.SERVO_RESET: LoopbackPump._servo_reset,
+    feed_mod.SERVO_START: LoopbackPump._servo_start,
+    feed_mod.SERVO_HOLD: LoopbackPump._servo_hold,
+    feed_mod.SERVO_SAMPLE: LoopbackPump._servo_sample,
+}
 
 
 # ---------------------------------------------------------------------------

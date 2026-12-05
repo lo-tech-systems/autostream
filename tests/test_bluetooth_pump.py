@@ -22,7 +22,9 @@ for _p in (REPO_ROOT / "platform", REPO_ROOT / "tests"):
 
 import bluetooth_feed as feed_mod  # noqa: E402
 import bluetooth_pump as pump_mod  # noqa: E402
-from _bluetooth_ring import FakeAlsa, FakeClock, frame_values, steady  # noqa: E402
+from _bluetooth_ring import (  # noqa: E402
+    FakeAlsa, FakeClock, FakeRateShift, a2dp_source, frame_values, steady,
+)
 
 MAC_A = "AA:BB:CC:DD:EE:01"
 MAC_B = "AA:BB:CC:DD:EE:02"
@@ -324,6 +326,172 @@ class TestStatus:
         pump = pump_mod.LoopbackPump(alsaaudio_module=FakeAlsa(FakeClock()))
         st = pump.status()
         assert set(st) == STATUS_KEYS and st["level_ms"] is None
+
+
+def _servo_pump(connected=True, value=100000):
+    """A pump whose rate shift control is a recording fake; connected, the
+    simulated cable follows the control's value."""
+    clock = FakeClock(start=100.0)
+    rs = FakeRateShift(value=value)
+    fake = FakeAlsa(clock, rate_shift=rs if connected else None, record=False)
+    pump = pump_mod.LoopbackPump(alsaaudio_module=fake, clock=clock.monotonic,
+                                 sleep=clock.sleep, rate_shift_factory=lambda dev: rs)
+    pump._open_rate_shift()
+    pump._playback_pcm = pump._open_playback(fake)
+    return pump, fake, clock, rs
+
+
+def _source_at(ppm, seconds=900.0):
+    return lambda t0: list(a2dp_source(start_s=t0 + 0.05, end_s=t0 + seconds, ppm=ppm,
+                                       jitter_ms=5.0, burst_every_s=1e9))
+
+
+class TestRateServoWiring:
+    def test_start_reads_then_writes_neutral_and_stop_writes_it_again(self, caplog):
+        clock = FakeClock()
+        rs = FakeRateShift(value=99990)
+        fake = FakeAlsa(clock)
+        pump = pump_mod.LoopbackPump(alsaaudio_module=fake, clock=clock.monotonic,
+                                     sleep=clock.sleep, rate_shift_factory=lambda dev: rs)
+        pump._run = lambda: None
+        with caplog.at_level(logging.DEBUG, logger="bluetooth_pump"):
+            pump.start()
+        assert rs.reads == 1 and rs.writes == [100000]
+        assert any("rate shift was 99990" in r.getMessage() for r in caplog.records)
+        assert pump.status()["rate_shift"] == 100000
+        pump.stop()
+        assert rs.writes == [100000, 100000] and rs.closed
+
+    def test_a_control_that_will_not_open_leaves_the_pump_running(self, caplog):
+        clock = FakeClock()
+        rs = FakeRateShift()
+        rs.fail_open = RuntimeError("element not found")
+        fake = FakeAlsa(clock)
+        pump = pump_mod.LoopbackPump(alsaaudio_module=fake, clock=clock.monotonic,
+                                     sleep=clock.sleep, rate_shift_factory=lambda dev: rs)
+        pump._run = lambda: None
+        with caplog.at_level(logging.WARNING, logger="bluetooth_pump"):
+            pump.start()
+        assert pump.holds_loopback()
+        assert pump.status()["servo"] == "unavailable"
+        assert sum("rate servo unavailable" in r.getMessage() for r in caplog.records) == 1
+        pump.stop()
+
+    def test_three_failed_writes_make_the_servo_unavailable(self, caplog):
+        pump, fake, clock, rs = _servo_pump()
+        rs.fail_writes = 3
+        with caplog.at_level(logging.WARNING, logger="bluetooth_pump"):
+            pump._write_rate_shift(99999)
+            pump._write_rate_shift(99999)
+            assert pump._servo.state != "unavailable"
+            pump._write_rate_shift(99999)
+        assert pump._servo.state == "unavailable"
+        assert sum("rate servo unavailable" in r.getMessage() for r in caplog.records) == 1
+        _run(pump, clock, 0.5)                     # the pump carries on
+        assert pump.holds_loopback()
+
+    def test_the_servo_tracks_a_source_and_moves_the_control_one_unit_at_a_time(self):
+        pump, fake, clock, rs = _servo_pump()
+        fake.sources[DEV_A] = _source_at(200)
+        pump.set_active_source(DEV_A)
+        _run(pump, clock, 120.0)
+        st = pump.status()
+        assert st["servo"] == "tracking" and st["source_ppm"] is not None
+        assert rs.writes[-1] < 100000                  # the cable runs faster
+        steps = [abs(a - b) for a, b in zip(rs.writes, rs.writes[1:])]
+        assert steps and max(steps) == 1
+        assert st["stalls"] == 0 and st["underruns"] == 0
+
+    def test_transport_stop_slews_the_control_back_to_neutral(self):
+        pump, fake, clock, rs = _servo_pump()
+        fake.sources[DEV_A] = _source_at(300)
+        pump.set_active_source(DEV_A)
+        _run(pump, clock, 120.0)
+        assert rs.value < 100000
+        pump.set_active_source(None)
+        _run(pump, clock, 120.0)
+        assert rs.value == 100000 and pump.status()["servo"] == "off"
+        steps = [abs(a - b) for a, b in zip(rs.writes, rs.writes[1:])]
+        assert max(steps) == 1
+
+    def test_a_control_with_no_effect_trips_the_runaway_guard(self, caplog):
+        pump, fake, clock, rs = _servo_pump(connected=False)
+        fake.sources[DEV_A] = _source_at(1000)
+        pump.set_active_source(DEV_A)
+        with caplog.at_level(logging.WARNING):
+            _run(pump, clock, 300.0)
+        st = pump.status()
+        assert st["servo"] == "disabled"
+        assert set(st["servo_disabled_reason"]) == {"u", "error_slope_frames_per_s"}
+        assert rs.writes[-1] == 100000 and st["rate_shift"] == 100000
+        assert any("rate servo disabled" in r.getMessage() for r in caplog.records)
+
+    def test_reset_repairs_a_control_changed_behind_the_servo(self):
+        pump, fake, clock, rs = _servo_pump()
+        rs.value = 99990                          # alsa-restore, say
+        pump.set_active_source(DEV_A)
+        pump._step()
+        assert rs.writes[-1] == 100000
+
+
+class TestServoSeed:
+    def _learn(self, pump, clock, device, integrator):
+        pump.set_active_source(device)
+        _run(pump, clock, 0.3)
+        assert pump._servo.state == "tracking"
+        pump._servo._integrator = integrator
+        pump.set_active_source(None)
+        _run(pump, clock, 0.1)
+
+    def _start(self, pump, clock, device):
+        pump.set_active_source(device)
+        _run(pump, clock, 0.3)
+        return pump._servo.integrator
+
+    def _pump(self):
+        pump, fake, clock, rs = _servo_pump()
+        fake.sources[DEV_A] = _streaming_source()
+        fake.sources[DEV_B] = _streaming_source()
+        return pump, clock
+
+    def test_a_fresh_pump_has_no_seeds(self):
+        pump, _ = self._pump()
+        assert pump._servo_seed == {}
+
+    def test_the_same_device_starts_from_its_learned_offset(self):
+        pump, clock = self._pump()
+        self._learn(pump, clock, DEV_A, 42.0)
+        assert pump._servo_seed == {DEV_A: pytest.approx(42.0, abs=0.5)}
+        assert self._start(pump, clock, DEV_A) == pytest.approx(42.0, abs=0.5)
+
+    def test_another_device_starts_from_zero(self):
+        pump, clock = self._pump()
+        self._learn(pump, clock, DEV_A, 42.0)
+        assert self._start(pump, clock, DEV_B) == pytest.approx(0.0, abs=0.5)
+
+    def test_seeding_can_be_turned_off(self, monkeypatch):
+        monkeypatch.setattr(pump_mod, "SERVO_SEED_FROM_MEMORY", False)
+        pump, clock = self._pump()
+        self._learn(pump, clock, DEV_A, 42.0)
+        assert pump._servo_seed == {}
+        assert self._start(pump, clock, DEV_A) == pytest.approx(0.0, abs=0.5)
+
+    def test_a_capture_error_saves_the_seed(self):
+        pump, clock = self._pump()
+        pump.set_active_source(DEV_A)
+        _run(pump, clock, 0.3)
+        pump._servo._integrator = 37.0
+        pump._capture_pcm.enodev = OSError(19, "No such device")
+        pump._step()
+        assert pump._servo.state == "hold"
+        assert pump._servo_seed[DEV_A] == pytest.approx(37.0, abs=0.5)
+
+    def test_a_rate_follow_reopen_forgets_the_device(self):
+        pump, clock = self._pump()
+        self._learn(pump, clock, DEV_A, 42.0)
+        pump.set_active_source(DEV_A, rate=48000)
+        pump._step()
+        assert DEV_A not in pump._servo_seed
 
 
 class TestBlueAlsaCaptureDeviceName:
