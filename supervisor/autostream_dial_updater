@@ -158,17 +158,28 @@ MAX_ATTEMPTS = 4
 # Pause before the single in-run retry of a transient staging failure.
 TRANSIENT_RETRY_DELAY_S = 30
 
-# Health check of a freshly swapped release: how long the dial gets to come up
-# (a Pi Zero cold start to HTTP takes 20-40 s), and the poll interval.
-VERIFY_DEADLINE_S = 120
-VERIFY_POLL_S = 2
+# Health check of a freshly swapped release.  The dial and its Wi-Fi watcher
+# are judged by their own HTTP answers, not by systemd, which on a slow board
+# can take longer to answer than the services take to start.  Every check must
+# answer correctly on every poll for VERIFY_SETTLE_S in a row (any gap or wrong
+# answer restarts that count, so a crash-looping dial cannot pass), and the
+# whole check gets VERIFY_DEADLINE_S to achieve it: a slow board can take
+# minutes to start.
+VERIFY_DEADLINE_S = 300
+VERIFY_POLL_S = 5
+VERIFY_SETTLE_S = 60
+VERIFY_HTTP_TIMEOUT_S = 15
 VERIFY_START_DELAY_S = 5
 DIAL_UNIT = "autostream_dial"
 WATCHER_UNIT = "autostream_dial_wifi_watcher"
 STATUS_URL = "http://127.0.0.1:7842/update/status"
+WATCHER_STATUS_URL = "http://127.0.0.1:9080/network_status"
+WATCHER_TOKEN_HEADER = "X-Autostream-Wifi-Control"
+WATCHER_TOKEN_FILE = Path(FS_ROOT + "/run/autostream/wifi-control.token")
 
 # An HD dial (the installer left its marker) is also checked for its page
-# server and its kiosk browser.  The page server is the dial's own loopback
+# server and its kiosk browser, the latter through systemd: an HD dial is a
+# faster board, and the browser is what the owner sees.  The page server is the dial's own loopback
 # listener, the one the kiosk's start-up wait polls.
 KIOSK_UNIT = "autostream_dial_kiosk"
 HD_MARKER_NAME = "hd-kiosk"          # in the state directory
@@ -1207,7 +1218,7 @@ def _unit_state(unit: str) -> Tuple[str, int]:
 def _fetch_status() -> Tuple[int, Dict[str, Any]]:
     """GET the dial's update status; (0, {}) when it does not answer."""
     try:
-        with urllib.request.urlopen(STATUS_URL, timeout=5) as resp:
+        with urllib.request.urlopen(STATUS_URL, timeout=VERIFY_HTTP_TIMEOUT_S) as resp:
             code = getattr(resp, "status", 200)
             body = json.loads(resp.read().decode("utf-8") or "{}")
         return code, body if isinstance(body, dict) else {}
@@ -1217,6 +1228,25 @@ def _fetch_status() -> Tuple[int, Dict[str, Any]]:
         return 0, {}
 
 
+def _fetch_watcher_status() -> int:
+    """GET the Wi-Fi watcher's loopback status with its per-boot token; 0 when
+    there is no token or the watcher does not answer."""
+    try:
+        token = WATCHER_TOKEN_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        return 0
+    if not token:
+        return 0
+    request = urllib.request.Request(WATCHER_STATUS_URL, headers={WATCHER_TOKEN_HEADER: token})
+    try:
+        with urllib.request.urlopen(request, timeout=VERIFY_HTTP_TIMEOUT_S) as resp:
+            return getattr(resp, "status", 200)
+    except urllib.error.HTTPError as e:
+        return e.code
+    except Exception:
+        return 0
+
+
 def _tag_parses(tag: str) -> bool:
     return bool(tag) and _semver_re.match(tag.strip()) is not None
 
@@ -1224,7 +1254,7 @@ def _tag_parses(tag: str) -> bool:
 def _fetch_hd_state() -> int:
     """GET the HD page server's state; 0 when it does not answer."""
     try:
-        with urllib.request.urlopen(HD_STATE_URL, timeout=5) as resp:
+        with urllib.request.urlopen(HD_STATE_URL, timeout=VERIFY_HTTP_TIMEOUT_S) as resp:
             return getattr(resp, "status", 200)
     except urllib.error.HTTPError as e:
         return e.code
@@ -1279,20 +1309,13 @@ def _hd_health_check() -> Tuple[str, str]:
 
 
 def _health_check(tag: str) -> Tuple[str, str]:
-    """One pass of the post-boot health check.
+    """One pass of the post-boot health check, from the services' own answers.
 
-    Returns ("ok", note), ("wait", reason) for a condition that may yet come
-    right, or ("fail", reason) for one that cannot.  An HD dial is checked for
-    its page server and kiosk browser as well as the dial service.
+    Returns ("ok", note) when every check holds on this pass, ("wait", reason)
+    for a condition that may yet come right, or ("fail", reason) for one that
+    cannot (the dial reporting the wrong version).  An HD dial is checked for
+    its page server and kiosk browser as well.
     """
-    for unit in (DIAL_UNIT, WATCHER_UNIT):
-        state, restarts = _unit_state(unit)
-        if restarts > 0:
-            return "fail", f"{unit} restarted {restarts} time(s)"
-        if state == "failed":
-            return "fail", f"{unit} failed"
-        if state != "active":
-            return "wait", f"{unit} is {state or 'not active'}"
     code, body = _fetch_status()
     if code != 200:
         return "wait", f"status endpoint answered {code or 'nothing'}"
@@ -1300,13 +1323,21 @@ def _health_check(tag: str) -> Tuple[str, str]:
         reported = str(body.get("version") or "")
         if _version_key(reported) != _version_key(tag):
             return "fail", f"running version {reported or 'unknown'}, expected {tag}"
+    code = _fetch_watcher_status()
+    if code != 200:
+        return "wait", f"Wi-Fi watcher answered {code or 'nothing'}"
     if (STATE_DIR / HD_MARKER_NAME).exists():
         return _hd_health_check()
     return "ok", ""
 
 
 def cmd_verify() -> Dict[str, Any]:
-    """Health-check the swapped release; record success or roll back."""
+    """Health-check the swapped release; record success or roll back.
+
+    The release passes once every check has held on every poll for
+    VERIFY_SETTLE_S; a poll where one does not restarts that count.  It fails
+    at once on a wrong version, or when VERIFY_DEADLINE_S passes first.
+    """
     try:
         swap = _read_swap()
     except ValueError as e:
@@ -1322,21 +1353,36 @@ def cmd_verify() -> Dict[str, Any]:
         return {"ok": True, "verified": False}
     _set_swap_phase(swap, SWAP_VERIFYING)
     tag = _clean_tag(swap.get("TAG", ""))
-    deadline = _monotonic() + VERIFY_DEADLINE_S
-    reason = ""
+    started = _monotonic()
+    deadline = started + VERIFY_DEADLINE_S
+    good_since: Optional[float] = None
+    shown = ""
     while True:
-        verdict, reason = _health_check(tag)
-        if verdict == "ok":
-            if reason:
-                _log(f"verify: {reason}")
-            return _finish_success(swap)
+        verdict, note = _health_check(tag)
+        now = _monotonic()
+        elapsed = int(now - started)
         if verdict == "fail":
-            break
-        if _monotonic() >= deadline:
-            reason = f"timed out: {reason}"
-            break
+            return _verify_failed(swap, elapsed, note)
+        if verdict == "ok":
+            if good_since is None:
+                good_since = now
+            if now - good_since >= VERIFY_SETTLE_S:
+                _log(f"verify: passed after {elapsed} s" + (f" ({note})" if note else ""))
+                return _finish_success(swap)
+            waiting = f"all checks answering; settling for {VERIFY_SETTLE_S} s"
+        else:
+            good_since = None
+            waiting = note
+        if waiting != shown:
+            _log(f"verify: {elapsed} s: {waiting}")
+            shown = waiting
+        if now >= deadline:
+            return _verify_failed(swap, elapsed, f"timed out: {waiting}")
         _sleep(VERIFY_POLL_S)
-    _log(f"verify: health check failed ({reason}); rolling back")
+
+
+def _verify_failed(swap: Dict[str, str], elapsed: int, reason: str) -> Dict[str, Any]:
+    _log(f"verify: failed after {elapsed} s: {reason}; rolling back")
     return _rollback(swap, stop_services=True)
 
 

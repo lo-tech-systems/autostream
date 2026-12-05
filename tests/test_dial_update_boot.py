@@ -272,6 +272,7 @@ def mod(tmp_path):
     m._is_pre_boot = lambda ts: True
     m._dial_update_unit_active = lambda: False
     m._find_systemd_run = lambda: "/fake/systemd-run"
+    m._fetch_watcher_status = lambda: 200
     return m
 
 
@@ -313,6 +314,12 @@ def clock(mod):
 
 def serve_status(mod, code=200, version=TAG):
     mod._fetch_status = lambda: (code, {"version": version} if code == 200 else {})
+
+
+def sticky(*values):
+    """A callable answering VALUES in turn and then the last one for good."""
+    queue = list(values)
+    return lambda: queue.pop(0) if len(queue) > 1 else queue[0]
 
 
 def crash_after(n: int):
@@ -661,7 +668,7 @@ class TestVerify:
 
         mod._fetch_status = status
         mod.cmd_verify()
-        assert seen == ["verifying"]
+        assert seen and set(seen) == {"verifying"}
 
     def test_verify_skips_version_compare_for_unparseable_tag(self, world, mod, clock):
         world.build_staged()
@@ -684,45 +691,53 @@ class TestVerify:
         assert mod.cmd_verify()["verified"] is True
         assert world.result()["MESSAGE"] == f"Updated to {TAG}"
 
-    def test_verify_fails_on_nrestarts_then_rolls_back(self, world, mod, system, clock):
-        self.swapped(world, mod, first_update=False)
+    def test_verify_passes_only_after_a_full_settle_of_good_answers(
+            self, world, mod, system, clock):
+        self.swapped(world, mod)
         serve_status(mod)
-        system.units[mod.DIAL_UNIT] = ("active", 1)
-        result = mod.cmd_verify()
-        assert result["rolled_back"] is True
-        assert clock.sleeps == 0  # a restart is conclusive; no waiting
-        assert world.result()["PHASE"] == "rolled_back"
+        assert mod.cmd_verify()["verified"] is True
+        assert clock.now == mod.VERIFY_SETTLE_S
+
+    def test_a_gap_restarts_the_settle(self, world, mod, system, clock):
+        self.swapped(world, mod)
+        polls = {"n": 0}
+
+        def status():
+            polls["n"] += 1
+            if polls["n"] == 7:
+                return 503, {}
+            return 200, {"version": TAG}
+
+        mod._fetch_status = status
+        assert mod.cmd_verify()["verified"] is True
+        # Six good polls, the gap, then a whole settle counted from scratch.
+        assert clock.now == 7 * mod.VERIFY_POLL_S + mod.VERIFY_SETTLE_S
+
+    def test_a_service_that_keeps_dropping_out_never_settles(self, world, mod, system, clock):
+        self.swapped(world, mod)
+        polls = {"n": 0}
+
+        def status():
+            polls["n"] += 1
+            return (503, {}) if polls["n"] % 8 == 0 else (200, {"version": TAG})
+
+        mod._fetch_status = status
+        assert mod.cmd_verify()["rolled_back"] is True
+        assert clock.now >= mod.VERIFY_DEADLINE_S
         assert system.reboots == 1
-        assert world.live_files() == OLD_TREE
-        assert world.venv_marker() == "old-venv"
 
-    def test_verify_fails_on_a_watcher_restart(self, world, mod, system, clock):
-        self.swapped(world, mod)
-        serve_status(mod)
-        system.units[mod.WATCHER_UNIT] = ("active", 2)
-        assert mod.cmd_verify()["rolled_back"] is True
-
-    def test_verify_fails_when_the_service_has_failed(self, world, mod, system, clock):
-        self.swapped(world, mod)
-        serve_status(mod)
-        system.units[mod.DIAL_UNIT] = ("failed", 0)
-        assert mod.cmd_verify()["rolled_back"] is True
-        assert clock.sleeps == 0
-
-    def test_verify_fails_on_the_wrong_version(self, world, mod, system, clock):
+    def test_verify_fails_on_the_wrong_version_at_once(self, world, mod, system, clock):
         self.swapped(world, mod)
         serve_status(mod, version="1.2.0")
         assert mod.cmd_verify()["rolled_back"] is True
         assert world.result()["ROLLED_BACK"] == "1"
+        assert clock.sleeps == 0
 
-    def test_verify_deadline_rolls_back_when_service_never_becomes_active(
-            self, world, mod, system, clock):
+    def test_the_wrong_version_during_the_settle_fails_at_once(self, world, mod, system, clock):
         self.swapped(world, mod)
-        serve_status(mod)
-        system.units[mod.DIAL_UNIT] = ("activating", 0)
+        mod._fetch_status = sticky(*([(200, {"version": TAG})] * 4 + [(200, {"version": "1.2.0"})]))
         assert mod.cmd_verify()["rolled_back"] is True
-        assert clock.now >= mod.VERIFY_DEADLINE_S
-        assert system.reboots == 1
+        assert clock.sleeps == 4
 
     def test_verify_deadline_rolls_back_when_endpoint_never_answers(
             self, world, mod, system, clock):
@@ -730,13 +745,70 @@ class TestVerify:
         mod._fetch_status = lambda: (0, {})
         assert mod.cmd_verify()["rolled_back"] is True
         assert clock.now >= mod.VERIFY_DEADLINE_S
+        assert system.reboots == 1
+
+    def test_a_watcher_that_does_not_answer_is_waited_for_then_fails_at_the_deadline(
+            self, world, mod, system, clock):
+        self.swapped(world, mod)
+        serve_status(mod)
+        mod._fetch_watcher_status = lambda: 0
+        assert mod.cmd_verify()["rolled_back"] is True
+        assert clock.now >= mod.VERIFY_DEADLINE_S
+        assert "Wi-Fi watcher answered nothing" in mod.LOG_PATH.read_text(encoding="utf-8")
+
+    def test_a_watcher_that_errors_is_not_a_pass(self, world, mod, system, clock):
+        self.swapped(world, mod)
+        serve_status(mod)
+        mod._fetch_watcher_status = lambda: 403
+        assert mod.cmd_verify()["rolled_back"] is True
+
+    def test_a_slow_watcher_is_waited_for(self, world, mod, system, clock):
+        self.swapped(world, mod)
+        serve_status(mod)
+        mod._fetch_watcher_status = sticky(0, 0, 200)
+        assert mod.cmd_verify()["verified"] is True
+        assert clock.now == 2 * mod.VERIFY_POLL_S + mod.VERIFY_SETTLE_S
 
     def test_verify_waits_for_a_slow_start(self, world, mod, system, clock):
         self.swapped(world, mod)
-        answers = iter([(0, {}), (503, {}), (200, {"version": TAG})])
-        mod._fetch_status = lambda: next(answers)
+        mod._fetch_status = sticky((0, {}), (503, {}), (200, {"version": TAG}))
         assert mod.cmd_verify()["verified"] is True
-        assert clock.sleeps == 2
+        assert clock.now == 2 * mod.VERIFY_POLL_S + mod.VERIFY_SETTLE_S
+
+    def test_a_start_too_slow_to_settle_before_the_deadline_fails(
+            self, world, mod, system, clock):
+        self.swapped(world, mod)
+        late = mod.VERIFY_DEADLINE_S - mod.VERIFY_SETTLE_S // 2
+        mod._fetch_status = lambda: ((200, {"version": TAG}) if clock.now >= late else (0, {}))
+        assert mod.cmd_verify()["rolled_back"] is True
+
+    def test_the_dial_and_watcher_units_are_never_asked_of_systemd(
+            self, world, mod, system, clock):
+        self.swapped(world, mod)
+        serve_status(mod)
+        assert mod.cmd_verify()["verified"] is True
+        assert [c for c in system.calls if c[:2] == ["systemctl", "show"]] == []
+
+    def test_the_wait_reason_is_logged_only_when_it_changes(self, world, mod, system, clock):
+        self.swapped(world, mod)
+        mod._fetch_status = sticky(*([(0, {})] * 5 + [(503, {})] * 3 + [(200, {"version": TAG})]))
+        assert mod.cmd_verify()["verified"] is True
+        lines = [ln for ln in mod.LOG_PATH.read_text(encoding="utf-8").splitlines()
+                 if "verify:" in ln]
+        waits = [ln for ln in lines if "status endpoint answered" in ln]
+        assert len(waits) == 2
+        assert "status endpoint answered nothing" in waits[0] and " 0 s:" in waits[0]
+        assert "status endpoint answered 503" in waits[1] and " 25 s:" in waits[1]
+        assert len([ln for ln in lines if "settling" in ln]) == 1
+        assert sum("passed after" in ln for ln in lines) == 1
+
+    def test_a_failure_logs_one_summary_line(self, world, mod, system, clock):
+        self.swapped(world, mod)
+        serve_status(mod, version="1.2.0")
+        mod.cmd_verify()
+        text = mod.LOG_PATH.read_text(encoding="utf-8")
+        assert text.count("verify: failed after") == 1
+        assert "running version 1.2.0, expected" in text
 
     def test_verify_without_a_swap_does_nothing(self, world, mod, system, clock):
         assert mod.cmd_verify() == {"ok": True, "verified": False}
@@ -1088,10 +1160,9 @@ class TestVerifyHd:
         assert mod.cmd_verify()["rolled_back"] is True
 
     def test_a_slow_page_server_is_waited_for(self, world, mod, system, clock):
-        answers = iter([0, 0, 200])
-        self.hd(world, mod, server=lambda: next(answers))
+        self.hd(world, mod, server=sticky(0, 0, 200))
         assert mod.cmd_verify()["verified"] is True
-        assert clock.sleeps == 2
+        assert clock.now == 2 * mod.VERIFY_POLL_S + mod.VERIFY_SETTLE_S
 
     def test_the_page_server_is_required_even_when_no_display_is_connected(
             self, world, mod, system, clock):
@@ -1146,6 +1217,28 @@ class TestVerifyHd:
         assert len(timeout) == 1
         assert int(timeout[0].split("=", 1)[1]) > mod.VERIFY_DEADLINE_S
 
+    def test_the_kiosk_check_is_part_of_the_settle(self, world, mod, system, clock):
+        self.hd(world, mod)
+        kiosk = sticky(*([("active", 0)] * 5 + [("failed", 0)] + [("active", 0)]))
+
+        def show(cmd, timeout=60):
+            system.calls.append(list(cmd))
+            if cmd[:2] == ["systemctl", "show"]:
+                state, restarts = kiosk() if cmd[-1] == mod.KIOSK_UNIT else system.units[cmd[-1]]
+                return 0, f"ActiveState={state}\nNRestarts={restarts}", ""
+            return 0, "", ""
+
+        mod._run = show
+        assert mod.cmd_verify()["verified"] is True
+        assert clock.now == 6 * mod.VERIFY_POLL_S + mod.VERIFY_SETTLE_S
+
+    def test_the_kiosk_unit_is_still_asked_of_systemd_on_an_hd_dial(
+            self, world, mod, system, clock):
+        self.hd(world, mod)
+        assert mod.cmd_verify()["verified"] is True
+        shown = [c[-1] for c in system.calls if c[:2] == ["systemctl", "show"]]
+        assert shown and set(shown) == {mod.KIOSK_UNIT}
+
     def test_a_kiosk_that_keeps_restarting_rolls_back_at_the_deadline(
             self, world, mod, system, clock):
         self.hd(world, mod)
@@ -1173,13 +1266,13 @@ class TestVerifyHd:
 
     def test_a_kiosk_that_is_still_starting_is_waited_for(self, world, mod, system, clock):
         self.hd(world, mod)
-        states = iter([("activating", 0), ("activating", 0), ("active", 0)])
+        states = sticky(("activating", 0), ("activating", 0), ("active", 0))
 
         def show(cmd, timeout=60):
             system.calls.append(list(cmd))
             if cmd[:2] == ["systemctl", "show"]:
                 if cmd[-1] == mod.KIOSK_UNIT:
-                    state, restarts = next(states)
+                    state, restarts = states()
                 else:
                     state, restarts = system.units[cmd[-1]]
                 return 0, f"ActiveState={state}\nNRestarts={restarts}", ""
@@ -1208,7 +1301,7 @@ class TestVerifyHd:
         assert mod.cmd_verify()["verified"] is True
         assert world.result()["STATUS"] == "success"
         assert system.reboots == 0
-        assert clock.sleeps == 0
+        assert clock.now == mod.VERIFY_SETTLE_S
 
     def test_a_dial_with_no_display_outputs_at_all_is_not_held_to_the_kiosk(
             self, world, mod, system, clock):
@@ -1223,7 +1316,7 @@ class TestVerifyHd:
 
     def test_the_dial_service_is_still_required_without_a_display(self, world, mod, system, clock):
         self.hd(world, mod, panel="disconnected")
-        system.units[mod.DIAL_UNIT] = ("failed", 0)
+        mod._fetch_status = lambda: (0, {})
         assert mod.cmd_verify()["rolled_back"] is True
 
 
@@ -1338,8 +1431,7 @@ class TestDialUpdaterCleansAfterVerification:
     def test_a_rolled_back_update_does_not_clean(self, world, mod, system, clock):
         world.build_staged(first_update=False, migrate=False)
         mod.cmd_boot()
-        serve_status(mod)
-        system.units[mod.DIAL_UNIT] = ("failed", 0)
+        serve_status(mod, version="1.2.0")
         assert mod.cmd_verify()["rolled_back"] is True
         assert self.clean_calls(system) == []
 
