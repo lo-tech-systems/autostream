@@ -7,25 +7,26 @@ var pageData = (function () {
         // searching at once, and its poll is the heartbeat that keeps the
         // window open. Nothing pairs for audio until the user taps an entry
         // and confirms it with the button.
+        var _BT = pageData.bt_pairing_names;
         var btPaired = pageData.bt_paired;
         var _btLinkState = pageData.bt_link_state;
         var _btSelectedMac = null;
         var _btDevices = [];
-        var _btWindowState = 'idle';
+        var _btWindowState = _BT.WINDOW_IDLE;
         var _btStartPending = false;
         var _btFinished = false;
 
         var _BT_STATE_LABELS = {
-          found: 'Found', provisional: 'Wants to connect',
-          confirming: 'Pairing\u2026', paired: 'Paired'
+          [_BT.DEVICE_FOUND]: 'Found', [_BT.DEVICE_PROVISIONAL]: 'Wants to connect',
+          [_BT.DEVICE_CONFIRMING]: 'Pairing\u2026', [_BT.DEVICE_PAIRED]: 'Paired'
         };
-        var _BT_TAPPABLE = {found: true, provisional: true};
+        var _BT_TAPPABLE = {[_BT.DEVICE_FOUND]: true, [_BT.DEVICE_PROVISIONAL]: true};
         var _BT_STOP_REASONS = {
-          limit: 'The pairing screen closes after five minutes. Open it again to keep looking.',
-          no_heartbeat: 'Pairing stopped. Open it again.',
-          adapter_lost: 'The Bluetooth adapter was removed.',
-          cancel: 'Pairing was cancelled.',
-          forget: 'Pairing stopped because the paired device was forgotten.'
+          [_BT.REASON_LIMIT]: 'The pairing screen closes after five minutes. Open it again to keep looking.',
+          [_BT.REASON_NO_HEARTBEAT]: 'Pairing stopped. Open it again.',
+          [_BT.REASON_ADAPTER_LOST]: 'The Bluetooth adapter was removed.',
+          [_BT.REASON_CANCEL]: 'Pairing was cancelled.',
+          [_BT.REASON_FORGET]: 'Pairing stopped because the paired device was forgotten.'
         };
 
         var _btWindowPoller = Poller({
@@ -79,7 +80,7 @@ var pageData = (function () {
 
         function _btEntryLabel(d) {
           var label = _BT_STATE_LABELS[d.state] || '';
-          if (d.state === 'provisional' && d.passkey !== null && d.passkey !== undefined) {
+          if (d.state === _BT.DEVICE_PROVISIONAL && d.passkey !== null && d.passkey !== undefined) {
             label = 'Code ' + String(d.passkey).padStart(6, '0') + ' \u00b7 ' + label;
           }
           return label;
@@ -123,7 +124,7 @@ var pageData = (function () {
         }
 
         function _btSelectRow(d) {
-          if (!_BT_TAPPABLE[d.state] || _btWindowState !== 'open') return;
+          if (!_BT_TAPPABLE[d.state] || _btWindowState !== _BT.WINDOW_OPEN) return;
           _btSelectedMac = d.mac;
           _btRenderList(_btDevices, null);
         }
@@ -133,7 +134,7 @@ var pageData = (function () {
           var okBtn = document.getElementById('btPairingOk');
           if (!okBtn) return;
           var selected = _btDevices.filter(function(d) { return d.mac === _btSelectedMac; })[0];
-          var show = !adopting && _btWindowState === 'open' && selected && _BT_TAPPABLE[selected.state];
+          var show = !adopting && _btWindowState === _BT.WINDOW_OPEN && selected && _BT_TAPPABLE[selected.state];
           okBtn.style.display = show ? '' : 'none';
           okBtn.textContent = 'Pair this device';
           okBtn.onclick = _btPairSelected;
@@ -161,14 +162,14 @@ var pageData = (function () {
             return;
           }
           _btWindowState = body.state;
-          if (body.state === 'open' || body.state === 'adopting') {
+          if (body.state === _BT.WINDOW_OPEN || body.state === _BT.WINDOW_ADOPTING) {
             _btDevices = body.devices || [];
             _btShowCountdown(body.remaining_s);
             _btRenderList(_btDevices, body.adopting);
             _btShowWindowError(body.last_error ? 'Pairing failed: ' + body.last_error : '');
             return;
           }
-          if (body.state === 'closing') return;
+          if (body.state === _BT.WINDOW_CLOSING) return;
           if (_btStartPending) { _btStartWindow(); return; }
           _btFinish(body);
         }
@@ -218,7 +219,7 @@ var pageData = (function () {
           _btFinished = true;
           _btWindowPoller.stop();
           var close = body.last_close || {};
-          if (close.reason === 'paired') {
+          if (close.reason === _BT.REASON_PAIRED) {
             _btShowResult(true, 'Paired with ' + _btDeviceName(_btSelectedMac) + ' (' + _btSelectedMac + ').');
             return;
           }
@@ -266,7 +267,7 @@ var pageData = (function () {
         function _btOpenWindow() {
           _btSelectedMac = null;
           _btDevices = [];
-          _btWindowState = 'idle';
+          _btWindowState = _BT.WINDOW_IDLE;
           _btFinished = false;
           var titleEl = document.getElementById('btPairingModalTitle');
           if (titleEl) titleEl.textContent = 'Pair a device';

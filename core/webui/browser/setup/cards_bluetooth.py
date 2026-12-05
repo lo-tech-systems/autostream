@@ -23,7 +23,25 @@ from autostream_bluetooth_presentation import (
     bluetooth_input_fragment_text,
     bluetooth_paired_row_text,
 )
-from autostream_bluetooth_protocol import DEFAULT_BUFFER_MS, MAX_BUFFER_MS, MIN_BUFFER_MS
+from autostream_bluetooth_protocol import (
+    DEFAULT_BUFFER_MS,
+    DEVICE_CONFIRMING,
+    DEVICE_FOUND,
+    DEVICE_PAIRED,
+    DEVICE_PROVISIONAL,
+    MAX_BUFFER_MS,
+    MIN_BUFFER_MS,
+    REASON_ADAPTER_LOST,
+    REASON_CANCEL,
+    REASON_FORGET,
+    REASON_LIMIT,
+    REASON_NO_HEARTBEAT,
+    REASON_PAIRED,
+    WINDOW_ADOPTING,
+    WINDOW_CLOSING,
+    WINDOW_IDLE,
+    WINDOW_OPEN,
+)
 from autostream_config import BLUETOOTH_INPUT_INDEX
 from autostream_sysutils import SDCARD_HEALTH_METHODS, get_effective_memory_info
 from webui.common import settings_card_html
@@ -50,6 +68,25 @@ from webui.browser.setup import context
 # The buffer stepper's step; a value off this grid (set before the stepper)
 # steps to the grid line in the button's direction.
 BLUETOOTH_BUFFER_MS_STEP = 50
+
+# The daemon's names the pairing script compares the window's replies
+# against: given to the page, so the script does not type them.
+BLUETOOTH_PAIRING_NAMES = {
+    "WINDOW_IDLE": WINDOW_IDLE,
+    "WINDOW_OPEN": WINDOW_OPEN,
+    "WINDOW_ADOPTING": WINDOW_ADOPTING,
+    "WINDOW_CLOSING": WINDOW_CLOSING,
+    "DEVICE_FOUND": DEVICE_FOUND,
+    "DEVICE_PROVISIONAL": DEVICE_PROVISIONAL,
+    "DEVICE_CONFIRMING": DEVICE_CONFIRMING,
+    "DEVICE_PAIRED": DEVICE_PAIRED,
+    "REASON_PAIRED": REASON_PAIRED,
+    "REASON_CANCEL": REASON_CANCEL,
+    "REASON_LIMIT": REASON_LIMIT,
+    "REASON_NO_HEARTBEAT": REASON_NO_HEARTBEAT,
+    "REASON_ADAPTER_LOST": REASON_ADAPTER_LOST,
+    "REASON_FORGET": REASON_FORGET,
+}
 
 BLUETOOTH_BUFFER_HELP = (
     "This is the delay before you hear the needle drop, and how late the wireless "

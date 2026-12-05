@@ -469,7 +469,7 @@ def send_setup_page(
     _script_files.append("setup_bt_card.js")
     _body_suffix = "\n".join(static.script_tag(f"page/{name}") for name in _script_files)
     # The values the scripts read at load; the files themselves are the same on every page.
-    _island = static.page_data_island({
+    _page_data = {
         "app_version": _app_ver,
         "icons": {"padlock_locked": ICON_PADLOCK_LOCKED, "padlock_unlocked": ICON_PADLOCK_UNLOCKED},
         # The inputs whose cards are on this page, and the form field names
@@ -487,7 +487,11 @@ def send_setup_page(
         "bt_ui_text": cards_bluetooth._bluetooth_input_fragment_text(bt_status),
         "sd_health": sd_health,
         "missing_rate_texts": list(MISSING_RATE_TEXTS),
-    })
+    }
+    if bt_enabled:
+        # Only the pairing script reads these, and it is on the page only then.
+        _page_data["bt_pairing_names"] = cards_bluetooth.BLUETOOTH_PAIRING_NAMES
+    _island = static.page_data_island(_page_data)
     _poll_js_src = static.script_tag("poll.js")
     html_body = build_page_html(
         "autostream",

@@ -307,7 +307,7 @@ class TestBluetoothEnabledUnpaired:
 
     def test_comparison_code_shown_with_wants_to_connect(self, html):
         assert "'Code ' + String(d.passkey).padStart(6, '0')" in html
-        assert "provisional: 'Wants to connect'" in html
+        assert "[_BT.DEVICE_PROVISIONAL]: 'Wants to connect'" in html
 
     def test_countdown_rendered(self, html):
         assert "' left'" in html
@@ -956,3 +956,18 @@ def test_a_check_that_raises_gives_the_safe_default(check, wrapper, args, defaul
     import webui.browser.setup.cards_bluetooth as cards
     with patch.object(cards, check, side_effect=RuntimeError("boom")):
         assert getattr(cards, wrapper)(*args) == default
+
+
+def test_the_pairing_names_are_the_protocols():
+    import autostream_bluetooth_protocol as protocol
+    from webui.browser.setup.cards_bluetooth import BLUETOOTH_PAIRING_NAMES
+    assert BLUETOOTH_PAIRING_NAMES == {n: getattr(protocol, n) for n in BLUETOOTH_PAIRING_NAMES}
+
+
+def test_the_pairing_script_types_none_of_the_daemons_names():
+    from webui.browser.setup.cards_bluetooth import BLUETOOTH_PAIRING_NAMES
+    js = (REPO_ROOT / "nginx" / "static" / "page" / "setup_bt_pairing.js").read_text(
+        encoding="utf-8")
+    for name, value in BLUETOOTH_PAIRING_NAMES.items():
+        assert f"_BT.{name}" in js, name
+        assert not re.search(rf"""['"]{value}['"]|\b{value}\s*:""", js), value

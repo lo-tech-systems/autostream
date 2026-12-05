@@ -289,6 +289,9 @@ def test_the_setup_island_and_scripts_follow_the_bluetooth_state():
     assert "setup_bt_pairing.js" in with_bt
     assert "setup_bt_card.js" in plain and "setup_bt_card.js" in with_bt
     island = _source_text.page_data(with_bt)
+    from webui.browser.setup.cards_bluetooth import BLUETOOTH_PAIRING_NAMES  # noqa: PLC0415
+    assert island["bt_pairing_names"] == BLUETOOTH_PAIRING_NAMES
+    assert "bt_pairing_names" not in _source_text.page_data(plain)
     assert island["bt_status"]["adapter_present"] is True
     assert island["bt_services_enabled"] is True
     assert island["input_indices"] == [1, 2, 3]
