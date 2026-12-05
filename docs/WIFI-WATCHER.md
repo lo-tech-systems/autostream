@@ -529,7 +529,7 @@ is connected, every monitor pass (at most every 10 s) logs one line about the
 link, for example:
 
 ```
-Wi-Fi link wlan0: signal -61 [-61] dBm, signal avg -63 dBm, tx bitrate 72.2 MBit/s MCS 7 short GI, rx bitrate 65.0 MBit/s, tx retries +15, tx failed +0, beacon loss +0, sent 1450 kbit/s, gateway 192.168.1.1 3.4 ms
+Wi-Fi link wlan0: signal -61 [-61] dBm, signal avg -63 dBm, tx bitrate 72.2 MBit/s MCS 7 short GI, rx bitrate 65.0 MBit/s, tx failed +0, sent 1450 kbit/s, gateway 192.168.1.1 3.4 ms
 ```
 
 The figures come from `iw dev <ifname> station dump`, and the round-trip time
