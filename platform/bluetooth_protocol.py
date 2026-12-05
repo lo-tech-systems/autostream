@@ -26,6 +26,12 @@ BLUETOOTH_SERVICE_VERSION = "0.7.1"
 
 DEFAULT_SOCKET_PATH = "/run/autostream-bluetooth/bluetooth.sock"
 
+# A command's time limits. The daemon answers within REPLY_WITHIN_S, with
+# ERR_BUSY when it could not finish the command by then; the client waits
+# CLIENT_WAIT_S, long enough for that answer to reach it.
+REPLY_WITHIN_S = 1.5
+CLIENT_WAIT_S = 2.0
+
 # One JSON request per connection: {"cmd": <command>, <field>: <value>}.
 CMD_STATUS = "status"
 CMD_WINDOW_START = "window_start"
@@ -64,6 +70,7 @@ ERR_NO_WINDOW = "no_window"
 ERR_UNKNOWN_DEVICE = "unknown_device"
 ERR_WINDOW_CLOSING = "window_closing"      # the last window is still cleaning up
 ERR_WINDOW_ADOPTING = "window_adopting"    # another tap's device is being paired
+ERR_BUSY = "busy"                          # not finished in time; the next status shows the outcome
 
 # The levels set_log_level takes and the status reports.
 LOG_LEVEL_DEBUG = "debug"

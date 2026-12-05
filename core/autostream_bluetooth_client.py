@@ -53,6 +53,7 @@ from autostream_bluetooth_protocol import (
     CMD_WINDOW_POLL,
     CMD_WINDOW_START,
     CMD_WINDOW_STOP,
+    CLIENT_WAIT_S,
     DEFAULT_SOCKET_PATH,
     LOG_LEVEL_DEBUG,
     LOG_LEVEL_ERROR,
@@ -132,7 +133,7 @@ class BluetoothClient:
     """
 
     DEFAULT_SOCKET_PATH = DEFAULT_SOCKET_PATH
-    TIMEOUT = 2.0  # seconds; every call is bounded so a dead daemon can't hang callers
+    TIMEOUT = CLIENT_WAIT_S  # seconds; every call is bounded so a dead daemon can't hang callers
 
     def __init__(self, socket_path: Optional[str] = None) -> None:
         self._socket_path = socket_path or get_bluetooth_socket_path()

@@ -9,6 +9,9 @@ thread, callers running in tests). ``LoopBridge`` marshals a callable onto
 the loop via ``GLib.idle_add`` and either returns immediately
 (``call_soon``) or blocks the calling thread until it has run
 (``call_sync``).
+A ``call_sync`` that times out before the loop starts it is cancelled and
+never runs; one the loop has started runs to the end and its result is
+dropped. ``LoopCallTimeout.started`` says which.
 
 ``idle_add`` is accepted as a constructor argument (defaulting to
 ``GLib.idle_add``, imported lazily so this module stays importable without
@@ -77,8 +80,77 @@ class LogThrottle:
 
 
 class LoopCallTimeout(Exception):
-    """Raised by ``call_sync`` when the loop does not run the scheduled
-    call within the timeout -- most commonly a wedged/stalled loop."""
+    """Raised by ``call_sync`` when the call has not finished within its
+    timeout. ``started`` says whether the loop had begun it: if not, it
+    never will; if so, it runs to the end and its result is dropped."""
+
+    def __init__(self, message: str, *, started: bool = False) -> None:
+        super().__init__(message)
+        self.started = started
+
+
+# A call_sync's states. The calling thread and the loop each move a call on
+# under its lock, so exactly one of them decides what happens to a late one.
+_CALL_WAITING = "waiting"        # scheduled; the loop has not started it
+_CALL_RUNNING = "running"        # the loop is running it
+_CALL_DONE = "done"              # finished; the caller takes the result
+_CALL_CANCELLED = "cancelled"    # the caller gave up first; the loop skips it
+_CALL_ABANDONED = "abandoned"    # the caller gave up while it ran; the result is dropped
+
+
+class _SyncCall:
+    """One ``call_sync`` in flight, shared by the calling thread and the
+    loop thread."""
+
+    def __init__(self, fn: Callable[..., Any], args: tuple) -> None:
+        self._fn = fn
+        self._args = args
+        self._lock = threading.Lock()
+        self._finished = threading.Event()
+        self.state = _CALL_WAITING
+        self._result: Any = None
+        self._error: Optional[BaseException] = None
+
+    def run(self) -> bool:
+        """The idle callback, on the loop thread. Returns False: one shot."""
+        with self._lock:
+            if self.state != _CALL_WAITING:
+                return False
+            self.state = _CALL_RUNNING
+        result: Any = None
+        error: Optional[BaseException] = None
+        try:
+            result = self._fn(*self._args)
+        except Exception as e:
+            error = e
+        with self._lock:
+            abandoned = self.state == _CALL_ABANDONED
+            if not abandoned:
+                self.state = _CALL_DONE
+            self._result, self._error = result, error
+        self._finished.set()
+        if abandoned and error is not None:
+            logger.error("bluetooth_loop: a call_sync callback failed after its caller gave up",
+                         exc_info=error)
+        return False
+
+    def wait(self, timeout: float) -> Any:
+        """On the calling thread: the result, fn's error re-raised, or
+        ``LoopCallTimeout`` once *timeout* has passed."""
+        self._finished.wait(timeout=timeout)
+        with self._lock:
+            if self.state == _CALL_DONE:
+                if self._error is not None:
+                    raise self._error
+                return self._result
+            if self.state == _CALL_WAITING:
+                self.state = _CALL_CANCELLED
+                raise LoopCallTimeout(
+                    f"bluetooth_loop: call_sync not started within {timeout}s; cancelled")
+            self.state = _CALL_ABANDONED
+            raise LoopCallTimeout(
+                f"bluetooth_loop: call_sync still running after {timeout}s; its result is dropped",
+                started=True)
 
 
 class LoopBridge:
@@ -146,28 +218,14 @@ class LoopBridge:
         Calling this from the loop thread itself would deadlock -- the loop
         can never service the idle callback while it is blocked waiting for
         it -- so that case raises ``RuntimeError`` immediately instead of
-        hanging. A loop that does not get around to running the callback
-        within ``timeout`` raises ``LoopCallTimeout``.
+        hanging. A call not finished within ``timeout`` raises
+        ``LoopCallTimeout``: cancelled, so it never runs, if the loop had
+        not started it; otherwise it runs to the end and its result is
+        dropped.
         """
         if self._loop_thread_id is not None and threading.get_ident() == self._loop_thread_id:
             raise RuntimeError("bluetooth_loop: call_sync invoked from the loop thread would deadlock")
 
-        done = threading.Event()
-        result: list = []
-        error: list = []
-
-        def _run() -> bool:
-            try:
-                result.append(fn(*args))
-            except Exception as e:
-                error.append(e)
-            finally:
-                done.set()
-            return False  # one-shot
-
-        self._get_idle_add()(_run)
-        if not done.wait(timeout=timeout):
-            raise LoopCallTimeout(f"bluetooth_loop: call_sync timed out after {timeout}s")
-        if error:
-            raise error[0]
-        return result[0]
+        call = _SyncCall(fn, args)
+        self._get_idle_add()(call.run)
+        return call.wait(timeout)

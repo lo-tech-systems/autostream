@@ -14,8 +14,10 @@ from __future__ import annotations
 
 import json
 import logging
+import queue
 import re
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -27,10 +29,12 @@ for _p in (REPO_ROOT / "platform",):
         sys.path.insert(0, _s)
 
 import bluetooth_bluez as bluez_mod  # noqa: E402
+import bluetooth_loop as loop_mod  # noqa: E402
 import bluetooth_devices as dev_mod  # noqa: E402
 import bluetooth_pump as pump_mod  # noqa: E402
 import bluetooth_protocol as proto_mod  # noqa: E402
 import bluetooth_service as svc  # noqa: E402
+import bluetooth_socket  # noqa: E402
 import bluetooth_window as win  # noqa: E402
 
 MAC_A = "AA:BB:CC:DD:EE:01"
@@ -909,6 +913,89 @@ def _make_service(tmp_path, paired=None, ops=None):
     service.pump = machine.source._pump
     service._ops = ops
     return service, ops
+
+
+class TestBusyReplies:
+    """A command the loop cannot answer in time replies busy, through a real
+    bridge and the real socket dispatch."""
+
+    @staticmethod
+    def _server(service, idle_add):
+        machine = service.state_machine
+        return bluetooth_socket.BluetoothControlServer(
+            get_status=service._get_status, window_start=machine.window_start,
+            window_stop=machine.window_stop, window_poll=machine.window_poll,
+            pair=machine.tap, forget=machine.forget, configure=machine.configure,
+            set_log_level=machine.set_log_level,
+            bridge=loop_mod.LoopBridge(idle_add=idle_add),
+            socket_path="unused.sock",
+        )
+
+    @staticmethod
+    def _ask(server, request: dict) -> dict:
+        return bluetooth_socket.dispatch(json.dumps(request).encode() + b"\n", server)
+
+    def test_a_command_the_loop_never_started_is_not_applied(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(bluetooth_socket, "BRIDGE_CALL_TIMEOUT", 0.05)
+        service, _ = _make_service(tmp_path)
+        stored: list = []
+        server = self._server(service, stored.append)
+
+        reply = self._ask(server, {"cmd": "configure", "buffer_ms": 250})
+
+        assert reply == {"ok": False, "error": "busy"}
+        for callback in stored:
+            callback()
+        assert service.state_machine.get_buffer_ms() == proto_mod.DEFAULT_BUFFER_MS
+        assert not (tmp_path / "bluetooth.json").exists()
+
+    def test_a_command_still_running_replies_busy_and_its_outcome_shows_in_status(
+            self, tmp_path, monkeypatch):
+        monkeypatch.setattr(bluetooth_socket, "BRIDGE_CALL_TIMEOUT", 0.05)
+        service, _ = _make_service(tmp_path)
+        service.pump = pump_mod.LoopbackPump(alsaaudio_module=object())
+        service.state_machine.attach_pump(service.pump)
+        callbacks: queue.Queue = queue.Queue()
+        running, release = threading.Event(), threading.Event()
+        wait_until_running = [True]
+
+        def loop() -> None:
+            while True:
+                callback = callbacks.get()
+                if callback is None:
+                    return
+                callback()
+
+        thread = threading.Thread(target=loop, daemon=True)
+        thread.start()
+
+        def idle_add(callback) -> None:
+            callbacks.put(callback)
+            if wait_until_running[0]:
+                assert running.wait(timeout=5.0)
+
+        real_save = svc.save_persisted_state_atomic
+
+        def slow_save(path, data) -> None:
+            running.set()
+            assert release.wait(timeout=5.0)
+            real_save(path, data)
+
+        monkeypatch.setattr(svc, "save_persisted_state_atomic", slow_save)
+        server = self._server(service, idle_add)
+        try:
+            reply = self._ask(server, {"cmd": "configure", "buffer_ms": 250})
+            assert reply == {"ok": False, "error": "busy"}
+
+            release.set()
+            monkeypatch.setattr(bluetooth_socket, "BRIDGE_CALL_TIMEOUT", 5.0)
+            wait_until_running[0] = False
+            status = self._ask(server, {"cmd": "status"})
+            assert status["buffer_ms"] == 250
+        finally:
+            release.set()
+            callbacks.put(None)
+            thread.join(timeout=5.0)
 
 
 TRANSPORT_B = "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_02/sep1/fd0"

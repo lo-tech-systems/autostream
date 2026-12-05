@@ -40,6 +40,7 @@ from autostream_bluetooth_presentation import (
     bluetooth_input_fragment_text,
     bluetooth_paired_row_text,
 )
+import autostream_bluetooth_protocol
 from autostream_bluetooth_protocol import REQUEST_FIELDS
 
 pytestmark = pytest.mark.skipif(
@@ -249,6 +250,9 @@ class TestQuietFailures:
         result = c.status()
         srv.join()
         assert result is None
+
+    def test_the_client_waits_the_protocols_time(self):
+        assert BluetoothClient.TIMEOUT == autostream_bluetooth_protocol.CLIENT_WAIT_S
 
     def test_timeout_returns_none(self, tmp_path):
         srv = _server(tmp_path, {"ok": True}, delay=0.5)

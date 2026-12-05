@@ -53,11 +53,14 @@ class FakeBridge:
 
 
 class TimingOutBridge:
-    """Simulates a wedged loop: every call_sync() times out instead of
+    """Simulates a slow loop: every call_sync() times out instead of
     running fn."""
 
+    def __init__(self, started: bool = False) -> None:
+        self.started = started
+
     def call_sync(self, fn, *args, timeout=None):
-        raise LoopCallTimeout("simulated wedged loop")
+        raise LoopCallTimeout("simulated slow loop", started=self.started)
 
 
 class FakeServer:
@@ -492,13 +495,23 @@ class TestDispatchErrors:
         r = dispatch(big, FakeServer())
         assert r["error"] == "request_too_large"
 
-    def test_bridge_timeout_maps_to_internal_error(self):
-        """A wedged loop (bridge.call_sync raising LoopCallTimeout) must
-        reach the client as the same internal_error reply as any other
-        handler exception -- never a hang, never a new reply shape."""
-        srv = FakeServer(bridge=TimingOutBridge())
-        r = dispatch(_req({"cmd": "status"}), srv)
-        assert r == {"ok": False, "error": "internal_error"}
+    @pytest.mark.parametrize("started", [False, True])
+    def test_a_bridge_timeout_replies_busy(self, started, caplog):
+        """A bridge call that did not finish in time (never started, or
+        still running) reaches the client as busy: never a hang, never an
+        internal error."""
+        srv = FakeServer(bridge=TimingOutBridge(started=started))
+        with caplog.at_level("WARNING", logger="bluetooth_socket"):
+            r = dispatch(_req({"cmd": "status"}), srv)
+        assert r == {"ok": False, "error": "busy"}
+        warnings = [rec for rec in caplog.records
+                    if rec.name == "bluetooth_socket" and rec.levelname == "WARNING"]
+        assert len(warnings) == 1
+        assert "cmd 'status' busy" in warnings[0].getMessage()
+        assert not [rec for rec in caplog.records if rec.levelname == "ERROR"]
+
+    def test_the_bridge_waits_less_than_the_client(self):
+        assert bluetooth_socket.BRIDGE_CALL_TIMEOUT == proto_mod.REPLY_WITHIN_S
 
 
 def test_every_protocol_command_has_a_handler():
@@ -698,6 +711,69 @@ class TestUnixSocketServer:
             r2 = _send_recv(srv.socket_path, {"cmd": "window_poll"})
             assert r2["ok"] is True and r2["state"] == "idle"
         finally:
+            srv.stop()
+
+    @staticmethod
+    def _read_line(sock: socket.socket) -> bytes:
+        buf = b""
+        while b"\n" not in buf:
+            chunk = sock.recv(4096)
+            if not chunk:
+                break
+            buf += chunk
+        return buf
+
+    def test_a_request_over_4_kib_without_a_newline_is_too_large(self):
+        d = self._tmpdir()
+        srv = self._make_and_start(d)
+        try:
+            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            s.settimeout(5.0)
+            try:
+                s.connect(srv.socket_path)
+                s.sendall(b"x" * 4097)
+                reply = json.loads(self._read_line(s).split(b"\n")[0])
+            finally:
+                s.close()
+            assert reply == {"ok": False, "error": "request_too_large"}
+        finally:
+            srv.stop()
+
+    def test_a_line_just_under_the_limit_is_read_whole(self):
+        d = self._tmpdir()
+        srv = self._make_and_start(d)
+        try:
+            request = {"cmd": "status", "pad": ""}
+            pad = 4095 - len(json.dumps(request, separators=(",", ":")))
+            request["pad"] = "p" * pad
+            line = json.dumps(request, separators=(",", ":")).encode("utf-8") + b"\n"
+            assert len(line) == 4096
+            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            s.settimeout(5.0)
+            try:
+                s.connect(srv.socket_path)
+                s.sendall(line)
+                reply = json.loads(self._read_line(s).split(b"\n")[0])
+            finally:
+                s.close()
+            assert reply == {"ok": False, "error": "unexpected_field"}
+        finally:
+            srv.stop()
+
+    def test_a_sender_that_stops_mid_line_is_dropped_and_others_are_served(self, monkeypatch):
+        monkeypatch.setattr(bluetooth_socket, "CLIENT_TIMEOUT", 0.2)
+        d = self._tmpdir()
+        srv = self._make_and_start(d)
+        stalled = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        stalled.settimeout(5.0)
+        try:
+            stalled.connect(srv.socket_path)
+            stalled.sendall(b'{"cmd":"st')
+            reply = _send_recv(srv.socket_path, {"cmd": "status"})
+            assert reply["ok"] is True
+            assert stalled.recv(4096) == b""
+        finally:
+            stalled.close()
             srv.stop()
 
 

@@ -133,6 +133,14 @@ class TestDeviceScan:
         assert state.thaw(part.bluetooth_status) == status
         assert rf.call_args.args[0] is settings and lh.call_args.args[0] is settings
 
+    def test_a_refused_bluetooth_status_is_published_as_none(self):
+        with patch.object(services, "bluetooth_installed", return_value=True), \
+             patch.object(services, "BluetoothClient") as client, \
+             patch.object(services, "get_available_monitor_devices", return_value=[]):
+            client.return_value.status.return_value = {"ok": False, "error": "busy"}
+            self._run_once(MagicMock())
+        assert state.store().snapshot().devices.bluetooth_status is None
+
     def test_a_failed_scan_and_status_publish_an_empty_list_and_none(self):
         with patch.object(services, "bluetooth_installed", return_value=True), \
              patch.object(services, "BluetoothClient", side_effect=RuntimeError("x")), \

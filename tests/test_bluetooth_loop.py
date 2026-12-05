@@ -136,8 +136,141 @@ def test_call_sync_timeout(fake_loop):
 
     bridge = loop_mod.LoopBridge(idle_add=dead_idle_add)
 
-    with pytest.raises(loop_mod.LoopCallTimeout):
+    with pytest.raises(loop_mod.LoopCallTimeout) as exc:
         bridge.call_sync(lambda: None, timeout=0.1)
+    assert exc.value.started is False
+
+
+def test_a_call_the_loop_has_not_started_is_cancelled_and_never_runs():
+    scheduled: list = []
+    bridge = loop_mod.LoopBridge(idle_add=scheduled.append)
+    ran: list = []
+
+    with pytest.raises(loop_mod.LoopCallTimeout) as exc:
+        bridge.call_sync(lambda: ran.append(1), timeout=0.05)
+
+    assert exc.value.started is False
+    assert len(scheduled) == 1
+    assert scheduled[0]() is False
+    assert ran == []
+
+
+class _HandingLoop:
+    """An idle_add that runs each callback on its own thread and returns
+    only once the callback is inside its function (``inside`` set)."""
+
+    def __init__(self, inside: threading.Event) -> None:
+        self.inside = inside
+        self.threads: list = []
+
+    def __call__(self, callback) -> None:
+        thread = threading.Thread(target=callback, daemon=True)
+        self.threads.append(thread)
+        thread.start()
+        assert self.inside.wait(timeout=5.0)
+
+
+def test_a_call_still_running_at_the_timeout_finishes_and_its_result_is_dropped():
+    inside, release = threading.Event(), threading.Event()
+    applied: list = []
+
+    def fn():
+        inside.set()
+        assert release.wait(timeout=5.0)
+        applied.append(1)
+        return "late"
+
+    loop = _HandingLoop(inside)
+    bridge = loop_mod.LoopBridge(idle_add=loop)
+
+    with pytest.raises(loop_mod.LoopCallTimeout) as exc:
+        bridge.call_sync(fn, timeout=0.05)
+
+    assert exc.value.started is True
+    release.set()
+    for thread in loop.threads:
+        thread.join(timeout=5.0)
+    assert applied == [1]
+
+
+def test_a_late_failure_is_logged_once_its_caller_has_gone(caplog):
+    inside, release = threading.Event(), threading.Event()
+
+    def fn():
+        inside.set()
+        assert release.wait(timeout=5.0)
+        raise ValueError("late")
+
+    loop = _HandingLoop(inside)
+    bridge = loop_mod.LoopBridge(idle_add=loop)
+
+    with caplog.at_level("ERROR", logger="bluetooth_loop"):
+        with pytest.raises(loop_mod.LoopCallTimeout):
+            bridge.call_sync(fn, timeout=0.05)
+        release.set()
+        for thread in loop.threads:
+            thread.join(timeout=5.0)
+
+    records = [r for r in caplog.records if r.name == "bluetooth_loop"]
+    assert len(records) == 1
+    assert "after its caller gave up" in records[0].getMessage()
+    assert records[0].exc_info is not None
+
+
+class TestSyncCallTable:
+    """``_SyncCall`` moved by the caller and the loop in each order."""
+
+    def test_wait_first_cancels_and_the_loop_then_skips_it(self):
+        ran: list = []
+        call = loop_mod._SyncCall(lambda: ran.append(1), ())
+
+        with pytest.raises(loop_mod.LoopCallTimeout) as exc:
+            call.wait(0)
+
+        assert exc.value.started is False
+        assert call.state == "cancelled"
+        assert call.run() is False
+        assert ran == []
+
+    def test_run_first_gives_the_caller_the_value(self):
+        call = loop_mod._SyncCall(lambda: "value", ())
+
+        assert call.run() is False
+        assert call.wait(0) == "value"
+        assert call.state == "done"
+
+    def test_run_first_with_an_error_reraises_it_to_the_caller(self):
+        def fn():
+            raise ValueError("boom")
+
+        call = loop_mod._SyncCall(fn, ())
+        call.run()
+
+        with pytest.raises(ValueError, match="boom"):
+            call.wait(0)
+        assert call.state == "done"
+
+    def test_wait_while_running_abandons_the_call(self):
+        inside, release = threading.Event(), threading.Event()
+
+        def fn():
+            inside.set()
+            assert release.wait(timeout=5.0)
+            return "late"
+
+        call = loop_mod._SyncCall(fn, ())
+        thread = threading.Thread(target=call.run, daemon=True)
+        thread.start()
+        assert inside.wait(timeout=5.0)
+
+        with pytest.raises(loop_mod.LoopCallTimeout) as exc:
+            call.wait(0)
+
+        assert exc.value.started is True
+        assert call.state == "abandoned"
+        release.set()
+        thread.join(timeout=5.0)
+        assert call.state == "abandoned"
 
 
 def test_call_sync_from_loop_thread_raises(fake_loop):

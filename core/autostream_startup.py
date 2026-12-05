@@ -413,12 +413,15 @@ def _wait_for_bluetooth_loopback() -> bool:
     state (no audio). So a pump that has not held the loopback within
     BLUETOOTH_LOOPBACK_WAIT_SECONDS leaves input 3 stopped until the next
     reload (a rate change, a lockout heal or any settings reload) tries
-    again. A status without the field, or shutting down, does not wait.
+    again. A status without the field, or shutting down, does not wait; a
+    refusal is no answer.
     """
     bt_client = BluetoothClient()
     deadline = time.monotonic() + BLUETOOTH_LOOPBACK_WAIT_SECONDS
     while time.monotonic() < deadline and not runtime.stop_flag.is_set():
         status = bt_client.status()
+        if status is not None and status.get("ok") is False:
+            status = None   # a refusal (the daemon busy) is no answer; keep waiting
         if status is not None and "loopback_held" not in status:
             return True   # a status surface without the field; nothing to wait on
         if status is not None and status.get("loopback_held"):

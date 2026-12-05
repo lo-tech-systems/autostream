@@ -239,6 +239,8 @@ def _device_scan_loop(life: runtime.Lifecycle, settings) -> None:
                     "Web UI: error querying autostream_bluetooth status: %s", e,
                 )
                 bluetooth_status = None
+            if isinstance(bluetooth_status, dict) and bluetooth_status.get("ok") is False:
+                bluetooth_status = None   # a refusal (the daemon busy) is no answer
 
         try:
             devices = get_available_monitor_devices()

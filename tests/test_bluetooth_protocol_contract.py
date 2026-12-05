@@ -119,3 +119,11 @@ def test_each_constant_has_the_same_value_in_both_files(name):
 
 def test_below_the_docstring_the_files_are_the_same_text():
     assert _body(CORE_PATH) == _body(DAEMON_PATH)
+
+
+def test_the_daemon_answers_before_the_client_gives_up():
+    assert DAEMON.CLIENT_WAIT_S - DAEMON.REPLY_WITHIN_S >= 0.5
+
+
+def test_busy_is_on_the_wire():
+    assert DAEMON.ERR_BUSY == "busy"

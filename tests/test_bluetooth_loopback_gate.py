@@ -70,6 +70,13 @@ class TestWaitForBluetoothLoopback:
         assert startup._wait_for_bluetooth_loopback() is True
         assert client.calls == 1
 
+    def test_a_busy_reply_is_no_answer_and_the_wait_goes_on(self, monkeypatch):
+        client = _gate(
+            monkeypatch, [{"ok": False, "error": "busy"}, {"loopback_held": True}],
+        )
+        assert startup._wait_for_bluetooth_loopback() is True
+        assert client.calls == 2
+
     def test_unreachable_service_times_out_and_refuses(self, monkeypatch):
         client = _gate(monkeypatch, [], wait_seconds=0.05)
         assert startup._wait_for_bluetooth_loopback() is False

@@ -53,11 +53,14 @@ CLIENT_TIMEOUT = 2.0
 # wakes it at once, so this bounds only how long stop() takes.
 SERVE_POLL_INTERVAL_S = 1.0
 
-# Every call this module makes into the service/state machine crosses onto
-# the loop thread via the bridge; this is the one timeout for all of them --
-# generous relative to any single D-Bus call, but still bounded so a wedged
-# loop surfaces as internal_error rather than hanging the client forever.
-BRIDGE_CALL_TIMEOUT = 10.0
+# Every call this module makes into the service crosses onto the loop
+# thread via the bridge and waits at most this long, under the client's own
+# limit, so the client always gets the answer. A call the loop has not
+# started by then never runs; one it has started finishes and its result is
+# dropped. Either way the reply is busy, and the next status shows the
+# outcome. A command makes one such call, which is what keeps its reply
+# inside the limit.
+BRIDGE_CALL_TIMEOUT = proto_mod.REPLY_WITHIN_S
 
 _AF_UNIX = getattr(socket, "AF_UNIX", None)
 
@@ -89,9 +92,9 @@ def _call(server: "BluetoothControlServer", fn: Callable[..., Any], *args) -> An
     bridge, blocking this (socket) thread for the result. The one point
     where the control-socket thread reaches into the state machine --
     every handler below goes through this rather than calling ``fn``
-    directly, so a wedged loop surfaces as ``LoopCallTimeout`` (handled by
-    ``dispatch``'s catch-all) instead of a direct cross-thread dbus-python
-    call."""
+    directly, so a slow loop surfaces as ``LoopCallTimeout``, which
+    ``dispatch`` answers with busy, instead of a direct cross-thread
+    dbus-python call."""
     return server.bridge.call_sync(fn, *args, timeout=BRIDGE_CALL_TIMEOUT)
 
 
@@ -180,6 +183,9 @@ def dispatch(raw: bytes, server: "BluetoothControlServer") -> dict:
 
     try:
         return _HANDLERS[cmd](obj, server)
+    except loop_mod.LoopCallTimeout as e:
+        logger.warning("bluetooth control: cmd %r busy: %s", cmd, e)
+        return _err(proto_mod.ERR_BUSY)
     except Exception:
         logger.exception("bluetooth control: internal error handling cmd %r", cmd)
         return _err(proto_mod.ERR_INTERNAL)
@@ -296,7 +302,9 @@ class BluetoothControlServer:
     bridge: the ``LoopBridge`` every one of the callables above is marshaled
         through -- this thread (the control-socket thread) never calls them
         directly, only via ``bridge.call_sync()``, so dbus-python and the
-        state machine are touched exclusively from the loop thread.
+        state machine are touched exclusively from the loop thread. A call
+        that does not finish within BRIDGE_CALL_TIMEOUT is answered with
+        "busy".
     socket_path: Unix socket path; defaults to the protocol's DEFAULT_SOCKET_PATH.
     """
 
