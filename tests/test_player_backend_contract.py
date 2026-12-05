@@ -497,6 +497,17 @@ class TestMiniListOutputs:
             result = b.list_outputs()
         assert result.ok is False
 
+    def test_the_status_of_a_refused_answer_is_kept(self):
+        b = OwnToneMiniBackend(base_url="http://localhost:3689")
+        with patch("autostream_players._session.get", return_value=_resp(status=503)):
+            result = b.list_outputs()
+        assert (result.ok, result.error_code, result.status) == (False, "http_error", 503)
+
+    def test_an_answer_that_is_ok_has_no_status(self):
+        b = OwnToneMiniBackend(base_url="http://localhost:3689")
+        with patch("autostream_players._session.get", return_value=_resp(json_data={"outputs": []})):
+            assert b.list_outputs().status == 0
+
     def test_non_200_with_body_includes_status_and_snippet(self):
         b = OwnToneMiniBackend(base_url="http://localhost:3689")
         r = _resp(status=500, content=b"<html>Internal Server Error</html>")
@@ -1292,6 +1303,30 @@ class TestMiniSessionAndHomepodsFields:
         assert mini._normalize_output_info({**_ROW_PLAIN, "members_missing": True}).members_missing == 0
         assert mini._normalize_output_info({**_ROW_PLAIN, "members_missing": "1"}).members_missing == 0
 
+    def test_the_retry_plan_is_read(self):
+        row = {**_ROW_PLAIN, "session": {"state": "connecting", "failure": "lost",
+                                         "retry": {"state": "waiting", "due_ms": 1830, "attempt": 1}}}
+        out = _mini()._normalize_output_info(row)
+        assert (out.session_retry_state, out.session_retry_due_ms, out.session_retry_attempt) == ("waiting", 1830, 1)
+
+    def test_a_row_without_a_retry_plan_leaves_the_defaults(self):
+        out = _mini()._normalize_output_info(_ROW_PLAIN)
+        assert (out.session_retry_state, out.session_retry_due_ms, out.session_retry_attempt) == ("", 0, 0)
+
+    def test_an_unknown_retry_state_reads_none(self):
+        row = {**_ROW_PLAIN, "session": {"state": "failed", "retry": {"state": "later"}}}
+        assert _mini()._normalize_output_info(row).session_retry_state == "none"
+
+    @pytest.mark.parametrize("bad", [True, "5", -3, 6.0, None])
+    def test_retry_timings_that_are_not_counts_read_zero(self, bad):
+        row = {**_ROW_PLAIN, "session": {"state": "connecting", "retry": {"state": "waiting", "due_ms": bad, "attempt": bad}}}
+        out = _mini()._normalize_output_info(row)
+        assert (out.session_retry_due_ms, out.session_retry_attempt) == (0, 0)
+
+    def test_a_degraded_key_is_not_read(self):
+        out = _mini()._normalize_output_info({**_ROW_PLAIN, "degraded": True})
+        assert out == _mini()._normalize_output_info(_ROW_PLAIN)
+
     def test_unknown_session_states_read_as_neutral(self):
         out = _mini()._normalize_output_info({
             "id": "x",
@@ -1424,6 +1459,29 @@ class TestMiniRowFlagsAndChannelCapabilities:
             caps = b.get_capabilities()
         assert caps.supports_session_state is True
         assert caps.supports_include_tv is True
+
+    def test_recovery_in_api_features_is_a_capability(self):
+        b = _mini()
+        config = {"event_channel": 1, "event_socket": "/run/x.sock", "api_features": ["mute", "recovery"]}
+        with patch("autostream_players._session.get", side_effect=self._get(config, [])):
+            assert b.get_capabilities().supports_recovery is True
+
+    @pytest.mark.parametrize("features", [["mute"], None, "recovery", {"recovery": True}])
+    def test_without_recovery_in_the_list_there_is_no_capability(self, features):
+        b = _mini()
+        config = {"event_channel": 1, "event_socket": "/run/x.sock"}
+        if features is not None:
+            config["api_features"] = features
+        with patch("autostream_players._session.get", side_effect=self._get(config, [])):
+            caps = b.get_capabilities()
+        assert caps.supports_recovery is False
+        assert caps.event_source == "unix_socket"
+
+    def test_the_event_channel_is_unchanged_by_the_feature_list(self):
+        config = {"event_channel": 1, "event_socket": "/run/x.sock", "api_features": ["recovery"]}
+        with patch("autostream_players._session.get", return_value=_resp(json_data=config)):
+            info = _mini().event_channel_info()
+        assert info == ap.EventChannelInfo(kind="unix_socket", protocol=1, socket_path="/run/x.sock", reachable=True)
 
     def test_channel_probe_is_cached(self):
         b = _mini()

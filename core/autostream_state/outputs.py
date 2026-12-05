@@ -2491,6 +2491,10 @@ class OutputAuthority:
                             ("members_missing", ev.members_missing)):
             if value is not None:
                 fields[name] = value
+        if ev.retry_state:
+            # Events carry the plan's state, not its timing; the next read has it
+            fields["session_retry_state"] = ev.retry_state
+            fields["session_retry_due_ms"] = 0
         return dataclasses.replace(row, **fields)
 
     def _outcome_stale_locked(self, u: UnitState) -> bool:

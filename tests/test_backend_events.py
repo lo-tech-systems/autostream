@@ -669,7 +669,7 @@ class TestParseEvent:
                 "speaker": {"id": "7429", "member_id": "7430", "name": "Speaker B"},
                 "state": "streaming", "reason": "none", "member_state": "connecting", "member_reason": "none",
                 "selected": True, "held": False, "holdable": True, "muted": False, "volume": 42,
-                "pin_pending": False, "at_ms": 5532104}
+                "pin_pending": False, "retry_state": "none", "at_ms": 5532104}
         base.update(over)
         return base
 
@@ -678,7 +678,7 @@ class TestParseEvent:
         assert ev == be.DeviceEvent(
             "output_state", "7429", "Speaker B", "", None, 5532104, 3.0, "7430", seq=118,
             state="streaming", member_state="connecting", reason="none", selected=True, held=False,
-            holdable=True, muted=False, volume=42, pin_pending=False)
+            holdable=True, muted=False, volume=42, pin_pending=False, retry_state="none")
         failed = be.parse_event(self.state_msg(state="failed", reason="unreachable", selected=False), 3.0)
         assert (failed.state, failed.reason, failed.selected) == ("failed", "unreachable", False)
 
@@ -687,6 +687,13 @@ class TestParseEvent:
         assert be.parse_event(self.state_msg(members_missing=-1), 1.0).members_missing == 0
         assert be.parse_event(self.state_msg(members_missing=True), 1.0).members_missing is None
         assert be.parse_event(self.state_msg(), 1.0).members_missing is None
+
+    def test_retry_state_is_a_known_word_or_empty(self):
+        assert be.parse_event(self.state_msg(retry_state="Waiting"), 1.0).retry_state == "waiting"
+        assert be.parse_event(self.state_msg(retry_state="later"), 1.0).retry_state == ""
+        msg = self.state_msg()
+        del msg["retry_state"]
+        assert be.parse_event(msg, 1.0).retry_state == ""
 
     def test_output_state_without_a_state_is_dropped(self):
         assert be.parse_event(self.state_msg(state=None), 1.0) is None

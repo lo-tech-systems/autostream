@@ -3127,6 +3127,16 @@ def claims(monkeypatch):
 
 
 class TestOutputStateEvents:
+    def test_an_event_without_a_retry_state_keeps_the_rows_plan(self):
+        row = group_row(1, "failed", session_retry_state="exhausted", session_retry_due_ms=900, session_retry_attempt=2)
+        merged = outputs.OutputAuthority._merged_row(row, state_event("1", "failed", "lost"))
+        assert (merged.session_retry_state, merged.session_retry_due_ms, merged.session_retry_attempt) == ("exhausted", 900, 2)
+
+    def test_an_event_with_a_retry_state_sets_it_and_clears_the_timing(self):
+        row = group_row(1, "streaming", session_retry_state="none", session_retry_due_ms=900, session_retry_attempt=2)
+        merged = outputs.OutputAuthority._merged_row(row, state_event("1", "connecting", "lost", retry_state="waiting"))
+        assert (merged.session_retry_state, merged.session_retry_due_ms, merged.session_retry_attempt) == ("waiting", 0, 2)
+
     def test_an_accepted_select_then_connecting_and_streaming_reads_ok(self, ew):
         out = ew.a.select("1", Origin.USER, volume=30).outcome.result()[0]
         assert out == WriteOutcome(ok=True)

@@ -37,6 +37,7 @@ from autostream_players import (
     SettingDescriptor,
     SettingValueResult,
     failure_code,
+    SESSION_RETRY_STATES,
     session_failure_for,
     SETTING_BUFFERED_AUDIO_ENABLED,
     SETTING_DEVICE_REMOVAL_GRACE_PERIOD,
@@ -86,10 +87,11 @@ _live_offset_probe_cache: dict[str, tuple[float, bool]] = {}
 
 # Event channel probe cache (GET /api/config event_channel and event_socket).
 # Same keyed-by-base_url idiom and TTL as the live-offset cache; a transport
-# failure is not cached. The value is (protocol, socket path or None).
+# failure is not cached. The value is (protocol, socket path or None, the
+# names of the API's features).
 _EVENT_CHANNEL_PROBE_CACHE_SECONDS = 60.0
 _event_channel_probe_lock = threading.Lock()
-_event_channel_probe_cache: dict[str, tuple[float, tuple[int, Optional[str]]]] = {}
+_event_channel_probe_cache: dict[str, tuple[float, tuple[int, Optional[str], frozenset]]] = {}
 
 # What the last list of outputs from a base_url carried: session objects (the
 # rows say whether a start failed) and a boolean has_homepods (PUT takes
@@ -139,6 +141,12 @@ def _backend_error_detail(resp, err: str = "") -> str:
     if err:
         return f"HTTP {status}: {err}"
     return f"HTTP {status}"
+
+
+def _count(value) -> int:
+    """A count from a JSON value: an int that is not a bool, floored at 0;
+    anything else reads 0."""
+    return max(0, value) if isinstance(value, int) and not isinstance(value, bool) else 0
 
 
 @dataclass(frozen=True)
@@ -295,7 +303,7 @@ class OwnToneMiniBackend(OwnToneHttpBackendBase):
             ),
         )
 
-    def _event_channel_probe(self) -> Optional[tuple[int, Optional[str]]]:
+    def _event_channel_probe(self) -> Optional[tuple[int, Optional[str], frozenset]]:
         """(protocol, socket path) from /api/config, cached for a minute.
 
         None when the player could not be asked; that is not cached.
@@ -314,7 +322,7 @@ class OwnToneMiniBackend(OwnToneHttpBackendBase):
             _event_channel_probe_cache[cache_key] = (now, answer)
         return answer
 
-    def _read_event_channel(self) -> Optional[tuple[int, Optional[str]]]:
+    def _read_event_channel(self) -> Optional[tuple[int, Optional[str], frozenset]]:
         payload, resp, err = self._get_json("/api/config")
         if err or resp is None or not resp.ok or not isinstance(payload, dict):
             return None
@@ -324,14 +332,16 @@ class OwnToneMiniBackend(OwnToneHttpBackendBase):
             protocol = 0
         path = payload.get("event_socket")
         socket_path = path if isinstance(path, str) and path else None
-        return protocol, socket_path
+        features = payload.get("api_features")
+        api_features = frozenset(f for f in features if isinstance(f, str)) if isinstance(features, list) else frozenset()
+        return protocol, socket_path, api_features
 
     def event_channel_info(self) -> EventChannelInfo:
         """The event channel as /api/config reports it now (not cached)."""
         answer = self._read_event_channel()
         if answer is None:
             return EventChannelInfo(kind="poll", reachable=False)
-        protocol, socket_path = answer
+        protocol, socket_path, _features = answer
         if protocol >= 1 and socket_path:
             return EventChannelInfo(
                 kind="unix_socket", protocol=protocol, socket_path=socket_path, reachable=True
@@ -371,6 +381,7 @@ class OwnToneMiniBackend(OwnToneHttpBackendBase):
             delivers_device_events=has_channel,
             supports_session_state=rows_carry_session,
             supports_include_tv=rows_carry_has_homepods,
+            supports_recovery=channel is not None and "recovery" in channel[2],
         )
 
     def get_status(self) -> BackendStatus:
@@ -475,12 +486,16 @@ class OwnToneMiniBackend(OwnToneHttpBackendBase):
             fields["session_failure"] = session_failure_for(state, session.get("failure"))
             fields["session_held"] = session.get("held") is True
             fields["session_holdable"] = session.get("holdable") is True
+            retry = session.get("retry")
+            if isinstance(retry, dict):
+                state = str(retry.get("state") or "").strip().lower()
+                fields["session_retry_state"] = state if state in SESSION_RETRY_STATES else "none"
+                fields["session_retry_due_ms"] = _count(retry.get("due_ms"))
+                fields["session_retry_attempt"] = _count(retry.get("attempt"))
 
         if isinstance(output.get("has_homepods"), bool):
             fields["has_homepods"] = output["has_homepods"]
-        missing = output.get("members_missing")
-        if isinstance(missing, int) and not isinstance(missing, bool):
-            fields["members_missing"] = max(0, missing)
+        fields["members_missing"] = _count(output.get("members_missing"))
         return fields
 
     def list_outputs(self) -> ListOutputsResult:
@@ -491,6 +506,7 @@ class OwnToneMiniBackend(OwnToneHttpBackendBase):
                     ok=False,
                     error=f"Failed to list outputs ({_backend_error_detail(resp, err)})",
                     error_code="http_error",
+                    status=resp.status_code,
                 )
             return ListOutputsResult(
                 ok=False,

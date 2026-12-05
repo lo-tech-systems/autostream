@@ -132,6 +132,9 @@ SESSION_FAILURES = (
     "no_clock", "capacity", "cancelled", "lost",
 )
 
+# What the player will do next about a failed speaker that stays on its row
+SESSION_RETRY_STATES = ("none", "waiting", "exhausted")
+
 
 def session_failure_for(state: str, reason) -> str:
     """A row's or an event's failure reason as autostream reads it: a known
@@ -249,6 +252,8 @@ class BackendCapabilities:
     supports_session_state: bool = False
     # Rows carry has_homepods, and PUT /api/outputs/{id} takes include_tv.
     supports_include_tv: bool = False
+    # Rows carry session.retry and output_state events carry retry_state.
+    supports_recovery: bool = False
 
 
 @dataclass(frozen=True)
@@ -284,6 +289,13 @@ class OutputInfo:
     muted: bool = False
     # Speakers of the row's group not playing while another one is
     members_missing: int = 0
+    # The player's retry plan for a failed speaker of the row: "" when the
+    # row carries none (a player without the recovery feature), else none,
+    # waiting (the retry begins in session_retry_due_ms, the
+    # session_retry_attempt'th since the budget was last reset) or exhausted
+    session_retry_state: str = ""
+    session_retry_due_ms: int = 0
+    session_retry_attempt: int = 0
 
     def extra_dict(self) -> dict[str, Any]:
         """Return extra metadata as a plain dict when needed."""
@@ -309,6 +321,7 @@ class ListOutputsResult:
     outputs: tuple[OutputInfo, ...] = ()
     error: str = ""
     error_code: str = ""
+    status: int = 0  # the HTTP status of an answer that was not ok; 0 when the player gave none
 
     @property
     def message(self) -> str:

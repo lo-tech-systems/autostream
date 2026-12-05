@@ -21,7 +21,7 @@ from typing import Callable, Mapping, Optional, Protocol, Sequence
 from urllib.parse import urlparse
 
 import autostream_runtime as runtime
-from autostream_players import EventChannelInfo
+from autostream_players import SESSION_RETRY_STATES, EventChannelInfo
 
 
 LOG = logging.getLogger(__name__)
@@ -79,6 +79,7 @@ class DeviceEvent:
     volume: Optional[int] = None
     pin_pending: Optional[bool] = None
     members_missing: Optional[int] = None
+    retry_state: str = ""  # output_state only: "", or none | waiting | exhausted
 
 
 class EventSink(Protocol):
@@ -129,6 +130,13 @@ def _text(value) -> str:
     return value.strip().lower() if isinstance(value, str) else ""
 
 
+def _retry_state(value) -> str:
+    """The retry plan an output_state event carries, or "" for none or a
+    word this version does not know (the row's value then stands)."""
+    text = _text(value)
+    return text if text in SESSION_RETRY_STATES else ""
+
+
 def parse_event(msg: Mapping, received: float) -> Optional[DeviceEvent]:
     """One server "event" message as a DeviceEvent (member_id included), or
     None for an unknown kind, a message without a speaker, a receiver command
@@ -177,6 +185,7 @@ def parse_event(msg: Mapping, received: float) -> Optional[DeviceEvent]:
             volume=None if volume is None else max(0, min(100, volume)),
             pin_pending=_flag(msg.get("pin_pending")),
             members_missing=None if missing is None else max(0, missing),
+            retry_state=_retry_state(msg.get("retry_state")),
         )
     return DeviceEvent(
         verb=verb,
