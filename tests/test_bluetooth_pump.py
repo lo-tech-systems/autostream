@@ -28,7 +28,7 @@ import bluetooth_protocol as proto_mod  # noqa: E402
 import bluetooth_servo as servo_mod  # noqa: E402
 import bluetooth_source as source_mod  # noqa: E402
 from _bluetooth_ring import (  # noqa: E402
-    FakeAlsa, FakeClock, FakeRateShift, a2dp_source, frame_values, steady,
+    FakeAlsa, FakeCapturePcm, FakeClock, FakeRateShift, a2dp_source, frame_values, steady,
 )
 
 MAC_A = "AA:BB:CC:DD:EE:01"
@@ -109,14 +109,42 @@ class TestZeroFillWhenNoTransport:
 
 
 class TestTransportActiveCopiesCapture:
-    def test_opens_capture_nonblocking_with_a_16_period_ring(self):
+    def test_opens_capture_nonblocking_with_a_32_period_ring(self):
         pump, fake, _ = _make_pump()
         pump.set_active_source(DEV_A)
         pump._step()
         capture = fake.captures()[0]
         assert capture.device == DEV_A
         assert capture.mode == fake.PCM_NONBLOCK
-        assert capture.periods_requested == pump_mod.CAPTURE_RING_PERIODS == 16
+        assert capture.periods_requested == pump_mod.CAPTURE_RING_PERIODS == 32
+
+    def test_capture_open_logs_the_granted_ring_at_info(self, caplog):
+        pump, fake, _ = _make_pump()
+        pump.set_active_source(DEV_A)
+        with caplog.at_level(logging.INFO, logger="bluetooth_pump"):
+            pump._step()
+        record = next(r for r in caplog.records
+                      if r.getMessage().startswith("bluetooth pump: capture opened"))
+        assert record.levelno == logging.INFO
+        cap = fake.captures()[0]
+        assert f"ring={cap.capacity} frames ({cap.periods} periods)" in record.getMessage()
+        assert "ring=16384 frames (32 periods)" in record.getMessage()
+
+    def test_capture_open_logs_an_unknown_ring_when_info_fails(self, caplog, monkeypatch):
+        pump, fake, _ = _make_pump()
+
+        def _boom(self):
+            raise RuntimeError("no info")
+
+        monkeypatch.setattr(FakeCapturePcm, "info", _boom)
+        pump.set_active_source(DEV_A)
+        with caplog.at_level(logging.INFO, logger="bluetooth_pump"):
+            pump._step()
+        record = next(r for r in caplog.records
+                      if r.getMessage().startswith("bluetooth pump: capture opened"))
+        assert record.levelno == logging.INFO
+        assert record.getMessage().endswith("ring=?")
+        assert fake.captures()[0].closed is False
 
     def test_capture_data_copied_to_playback(self):
         pump, fake, clock = _make_pump()

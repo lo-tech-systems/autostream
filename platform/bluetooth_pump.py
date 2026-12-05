@@ -113,10 +113,14 @@ STALL_LOG_THROTTLE_SECONDS = 30.0
 # the pump writes ahead of the cable's clock.
 PLAYBACK_HEADROOM_PERIODS = feed_mod.PLAYBACK_HEADROOM_PERIODS
 
-# The BlueALSA capture ring. Every wake drains it, so it only has to cover
-# the pump's own wake interval; 16 periods is cheap insurance against the
-# pump thread being held up (a long GIL hold or a GC pause).
-CAPTURE_RING_PERIODS = 16
+# The BlueALSA capture ring. Every wake drains it, so in steady state it
+# holds a period or two whatever its size: the size adds no latency, it
+# only sets how long a hold-up of the pump thread (CPU contention on a
+# two-core board, a GC pause) can last before audio is lost to an
+# overrun. 32 periods is about 370 ms at 44.1 kHz, longer than the
+# default playback buffer, so the playback buffer is what bounds a
+# survivable hold-up, not this ring.
+CAPTURE_RING_PERIODS = 32
 
 # Pace of capture open retries: each open is a D-Bus exchange with
 # bluealsad, so a missing transport is not asked for every period.
@@ -696,13 +700,14 @@ class LoopbackPump:
         with self._lock:
             self._capture_pcm = pcm
         self._capture_device = device
-        logger.info("bluetooth pump: capture opened device=%s rate=%d", device, opened_rate)
+        ring = "?"
         try:
             info = pcm.info()
-            logger.debug("bluetooth pump: capture ring %s frames (%s periods)",
-                         info.get("buffer_size"), info.get("periods"))
+            ring = "%s frames (%s periods)" % (info.get("buffer_size"), info.get("periods"))
         except Exception:
             pass
+        logger.info("bluetooth pump: capture opened device=%s rate=%d ring=%s",
+                    device, opened_rate, ring)
         self._maybe_reopen_playback(opened_rate)
 
     def _close_capture(self) -> None:

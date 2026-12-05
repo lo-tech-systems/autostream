@@ -220,7 +220,7 @@ class FakeCapturePcm(_PcmParams):
     read returns -32 once and the ring's content is lost, as the ioplug
     does on re-prepare."""
 
-    def __init__(self, clock: FakeClock, *, periods: int = 16, periodsize: int = 512,
+    def __init__(self, clock: FakeClock, *, periods: int = 32, periodsize: int = 512,
                  source: Iterable = (), pattern: bytes = b"\x10\x01\x20\x02",
                  record: bool = False) -> None:
         self.clock = clock
