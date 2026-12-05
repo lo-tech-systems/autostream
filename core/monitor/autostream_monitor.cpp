@@ -1007,12 +1007,8 @@ void AudioMonitor::stop()
     // FIFO it writes.
     _output_stage.stop();
 
-    // Close the FIFO under _fifo_mutex so it is serialised with any in-flight
-    // write() call from the (now-stopped) output stage.
-    {
-        std::lock_guard<std::mutex> lock(_fifo_mutex);
-        _fifo_writer.close();
-    }
+    // The output stage has stopped, so this thread is the writer's only user.
+    _fifo_writer.close();
 
     LOG_INFO("[monitor] Shutdown complete");
 }
@@ -1201,14 +1197,7 @@ std::string AudioMonitor::api_get_status(bool reset_peaks, bool vu_history)
         // The output thread's own timing and loss counters; the mean lock
         // wait is over the blocks that had to wait at all.
         OutputThreadStats::Counters ot = _output_stage.counters();
-        double lock_wait_mean_us = ot.lock_contended > 0
-            ? static_cast<double>(ot.lock_wait_total_us) / static_cast<double>(ot.lock_contended)
-            : 0.0;
         oss << ",\"output_thread\":{"
-            << "\"lock_contended\":"        << ot.lock_contended        << ","
-            << "\"lock_wait_mean_us\":"     << lock_wait_mean_us        << ","
-            << "\"lock_wait_max_us\":"      << ot.lock_wait_max_us      << ","
-            << "\"lock_waits_over_1ms\":"   << ot.lock_waits_over_1ms   << ","
             << "\"sched_late_max_us\":"     << ot.sched_late_max_us     << ","
             << "\"live_wait_timeouts\":"    << ot.live_wait_timeouts    << ","
             << "\"live_late_takes\":"       << ot.live_late_takes       << ","
@@ -1495,11 +1484,17 @@ std::string AudioMonitor::api_set_fifo(const std::string& path)
         return oss.str();
     }
 
-    // Acquire _fifo_mutex so this is properly serialised with any concurrent
-    // write() call from the output stage's thread.
+    // The output thread owns the writer: it swaps the path in between blocks.
     {
-        std::lock_guard<std::mutex> lock(_fifo_mutex);
-        _fifo_writer.set_path(path);
+        OutputCommand cmd;
+        cmd.kind = OutputCommand::Kind::SetFifoPath;
+        cmd.path = path;
+        if (!_output_stage.post(cmd))
+        {
+            LOG_WARN("[monitor] set_fifo: the output thread did not take the change within 1 s");
+            return "{\"type\":\"ack\",\"command\":\"set_fifo\","
+                   "\"ok\":false,\"error\":\"output thread busy; try again\"}";
+        }
     }
 
     LOG_INFO("[monitor] FIFO path set to '%s'", path.c_str());
@@ -1600,19 +1595,13 @@ std::string AudioMonitor::api_set_allow_capture(int input_index, bool allow)
     //      deactivates its source, deliver_output() stops pushing), so the
     //      outgoing input's audio stops reaching the mixer within one block of
     //      this store -- no mutex involved on that side.
-    //   3. Acquire _fifo_mutex.  This blocks until the output stage's current
-    //      OutputProcessor::apply()+write (which run under this same mutex,
-    //      autostream_output_stage.cpp) completes.
-    //   4. If this is a true handoff, reset auto-trim while holding _fifo_mutex.
-    //      Because apply() — including the auto-trim CAS update — only runs
-    //      under _fifo_mutex, holding the lock here guarantees the next block
-    //      the stage mixes never applies a stale negative trim.
-    //   5. Enable the new input while still under _fifo_mutex, so its first
-    //      block cannot be mixed before the trim reset above has taken effect.
-    //   6. Log both changes after the lock is released. The output thread
-    //      runs at real-time priority and this thread does not, so the lock
-    //      is held for two atomic stores and nothing else: no formatting, no
-    //      allocation, no logger mutex.
+    //   3. If this is a true handoff, have the output thread take the
+    //      auto-trim between blocks (OutputStage::post()). apply(), and with
+    //      it the trim's CAS update, runs on that thread only, so once the
+    //      post returns no later block applies the stale negative trim.
+    //   4. Enable the new input only after that, so its first block cannot
+    //      be mixed before the trim reset has taken effect.
+    //   5. Log both changes. No lock is shared with the output thread.
     if (allow)
     {
         // Step 1: detect a real handoff before mutating any state.
@@ -1630,22 +1619,21 @@ std::string AudioMonitor::api_set_allow_capture(int input_index, bool allow)
                 _inputs[i]->set_allow_capture(false);
         }
 
-        // Steps 3-5: acquire mutex, conditionally reset trim, enable new input.
+        // Steps 3-4: the trim reset on the output thread, then the new input.
         float previous_trim_db = 0.0f;
+        if (is_handoff)
         {
-            std::lock_guard<std::mutex> lock(_fifo_mutex);
-
-            // Step 4: reset trim inside the mutex so the output stage's next
-            // apply() call (also under _fifo_mutex -- see OutputStage's
-            // thread_func()) never sees a stale negative trim.
-            if (is_handoff)
-                previous_trim_db = _output_processor.take_auto_trim();
-
-            // Step 5: enable the new input while holding the lock.
-            ch->store_allow_capture(true);
+            OutputCommand cmd;
+            cmd.kind = OutputCommand::Kind::TakeAutoTrim;
+            if (_output_stage.post(cmd))
+                previous_trim_db = cmd.previous_trim_db;
+            else
+                LOG_WARN("[monitor] set_allow_capture: the output thread did not take the "
+                         "trim reset within 1 s; the new input starts with the old trim");
         }
+        ch->store_allow_capture(true);
 
-        // Step 6: the log lines, once the output thread can run.
+        // Step 5: the log lines.
         if (is_handoff)
             OutputProcessor::log_auto_trim_reset(previous_trim_db);
         ch->log_allow_capture(true);

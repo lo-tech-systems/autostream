@@ -110,14 +110,13 @@ namespace
             "[output] Stream ended after %.1f s: lost bytes no_reader=%llu overflow=%llu error=%llu "
             "stranded=%llu prefill=%llu; underrun frames%s; "
             "ring_drop frames%s; repaid=%llu forgiven=%llu; stalls=%llu end_stall=%.1f s "
-            "live_wait_timeouts=%llu late_takes=%llu cushion_takes=%llu lock_waits_over_1ms=%llu",
+            "live_wait_timeouts=%llu late_takes=%llu cushion_takes=%llu",
             sm.seconds, no_reader, overflow, error, stranded, prefill,
             under_text, drops_text, repaid, forgiven,
             stalls, sm.end_stall,
             d(a.thread.live_wait_timeouts, b.thread.live_wait_timeouts),
             d(a.thread.live_late_takes, b.thread.live_late_takes),
-            d(a.thread.live_cushion_takes, b.thread.live_cushion_takes),
-            d(a.thread.lock_waits_over_1ms, b.thread.lock_waits_over_1ms));
+            d(a.thread.live_cushion_takes, b.thread.live_cushion_takes));
 
         if (lost)
             LOG_WARN("%s", line);
@@ -126,14 +125,48 @@ namespace
     }
 }
 
-OutputStage::OutputStage(OutputMixer& mixer, FifoWriter& writer, std::mutex& processor_mutex,
+OutputStage::OutputStage(OutputMixer& mixer, FifoWriter& writer,
                           OutputProcessor& processor, OutputDumpWriter& dump)
     : _mixer(mixer)
     , _writer(writer)
-    , _processor_mutex(processor_mutex)
     , _processor(processor)
     , _dump(dump)
 {
+}
+
+bool OutputStage::post(OutputCommand& cmd)
+{
+    // No output thread: before start() (nothing writes yet) or after stop()
+    // has joined it. AudioMonitor stops its control server first, so no
+    // post races a stop.
+    if (!_running.load(std::memory_order_acquire))
+    {
+        apply_command(cmd);
+        return true;
+    }
+    return _commands.post(cmd, [this] { _mixer.wake_waiter(); }, std::chrono::milliseconds(1000));
+}
+
+void OutputStage::apply_command(OutputCommand& cmd)
+{
+    switch (cmd.kind)
+    {
+        case OutputCommand::Kind::SetFifoPath:
+            _writer.swap_path(cmd.path);   // no allocation on this thread
+            break;
+        case OutputCommand::Kind::TakeAutoTrim:
+            cmd.previous_trim_db = _processor.take_auto_trim();
+            break;
+    }
+}
+
+void OutputStage::run_pending_command()
+{
+    if (OutputCommand* cmd = _commands.take())
+    {
+        apply_command(*cmd);
+        CommandSlot<OutputCommand>::finish(*cmd);
+    }
 }
 
 OutputStage::~OutputStage()
@@ -231,6 +264,10 @@ void OutputStage::thread_func()
 
     while (!_stop_requested.load(std::memory_order_relaxed))
     {
+        // Between blocks: a control thread's change to the writer or the
+        // processor (set_fifo, the trim reset on a handoff).
+        run_pending_command();
+
         if (end_pending)
         {
             log_stream_summary(pending_summary);
@@ -257,11 +294,7 @@ void OutputStage::thread_func()
             // cold start, so the two cannot disagree.
             if (stream_open && output_gap_is_cold(last_write_time, get_monotonic_time()))
             {
-                FifoWriter::StreamEnd end;
-                {
-                    std::lock_guard<std::mutex> lock(_processor_mutex);
-                    end = _writer.end_stream(last_write_time);
-                }
+                FifoWriter::StreamEnd end = _writer.end_stream(last_write_time);
                 stream_open = false;
 
                 StreamSummary summary;
@@ -347,21 +380,8 @@ void OutputStage::thread_func()
 
         _mixer.mix_block(mix_buf.data(), take);
 
-        // FifoWriter documents that every public method must be called
-        // under this mutex; holding it across the whole block -- exactly
-        // as InputChannel::deliver_output() holds _fifo_mutex today -- is
-        // what keeps that true now that the write moved here. The try
-        // first keeps the uncontended path to one atomic and reads the
-        // clock only when a control thread actually holds the mutex, so
-        // the wait is measured without adding to every block.
-        std::unique_lock<std::mutex> lock(_processor_mutex, std::try_to_lock);
-        if (!lock.owns_lock())
-        {
-            auto wait_start = std::chrono::steady_clock::now();
-            lock.lock();
-            _stats.record_lock_wait(std::chrono::steady_clock::now() - wait_start);
-        }
-
+        // The processor and the writer are this thread's alone; control
+        // threads change them through post(), applied at the loop's top.
         _processor.apply(mix_buf.data(), static_cast<int>(block_frames));
 
         // Always produced, in both wire modes: the dump tap wants the

@@ -395,23 +395,31 @@ static void test_output_thread_stats_zero_on_construction()
 {
     OutputThreadStats stats;
     OutputThreadStats::Counters c = stats.counters();
-    CHECK(c.lock_contended == 0 && c.lock_wait_total_us == 0 && c.lock_wait_max_us == 0
-          && c.lock_waits_over_1ms == 0 && c.sched_late_max_us == 0
+    CHECK(c.sched_late_max_us == 0
           && c.live_wait_timeouts == 0 && c.prefill_dropped_bytes == 0,
           "a fresh OutputThreadStats reports every counter as zero");
 }
 
-static void test_output_thread_stats_lock_waits()
+// wake_waiter() ends an idle wait early with no source active (the output
+// thread has a command to apply), and only that one wait.
+static void test_mixer_wake_waiter_ends_an_idle_wait()
 {
-    OutputThreadStats stats;
-    stats.record_lock_wait(std::chrono::microseconds(200));
-    stats.record_lock_wait(std::chrono::microseconds(1500));
-    stats.record_lock_wait(std::chrono::microseconds(700));
-    OutputThreadStats::Counters c = stats.counters();
-    CHECK(c.lock_contended == 3, "every recorded wait counts as a contended block");
-    CHECK(c.lock_wait_total_us == 2400, "waits are summed in microseconds");
-    CHECK(c.lock_wait_max_us == 1500, "the longest wait is kept");
-    CHECK(c.lock_waits_over_1ms == 1, "only the wait over one millisecond is counted as such");
+    OutputMixer mixer(48000, 960);
+    std::thread waker([&]
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        mixer.wake_waiter();
+    });
+    const auto t0 = std::chrono::steady_clock::now();
+    mixer.wait_for_activity(std::chrono::milliseconds(2000));
+    const auto woke = std::chrono::steady_clock::now() - t0;
+    waker.join();
+    CHECK(woke < std::chrono::milliseconds(1000), "wake: the idle wait ends early");
+
+    const auto t1 = std::chrono::steady_clock::now();
+    mixer.wait_for_activity(std::chrono::milliseconds(50));
+    CHECK(std::chrono::steady_clock::now() - t1 >= std::chrono::milliseconds(50),
+          "wake: it is consumed; the next wait runs its course");
 }
 
 static void test_output_thread_stats_late_keeps_maximum()
@@ -829,7 +837,7 @@ int main()
     test_output_gap_is_cold();
 
     test_output_thread_stats_zero_on_construction();
-    test_output_thread_stats_lock_waits();
+    test_mixer_wake_waiter_ends_an_idle_wait();
     test_output_thread_stats_late_keeps_maximum();
     test_output_thread_stats_accumulates_timeouts_and_prefill();
 

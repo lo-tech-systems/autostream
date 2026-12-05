@@ -52,6 +52,12 @@ void FifoWriter::set_path(const std::string& path)
     _path = path;
 }
 
+void FifoWriter::swap_path(std::string& path)
+{
+    close();
+    _path.swap(path);
+}
+
 bool FifoWriter::try_open()
 {
     if (_path.empty())

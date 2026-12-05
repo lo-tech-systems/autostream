@@ -774,10 +774,11 @@ private:
 //     backlog dropped -- there is nothing to resume once the peer is gone,
 //     so the next write() call reopens and starts clean.
 //
-// Thread safety: all public methods must be called under AudioMonitor::_fifo_mutex.
-// This is enforced by convention -- FifoWriter has no mutex of its own.
-// The two exceptions are stalled_seconds() and counters(), which read
-// relaxed atomics only and are called from the control thread without it.
+// Thread safety: the output thread only (OutputStage), which applies control
+// threads' changes itself (OutputStage::post()); before that thread starts
+// and after it stops, the owning thread. FifoWriter has no mutex of its own.
+// The exceptions are stalled_seconds(), counters() and
+// backlog_capacity_bytes(), which any thread may call: atomics and a constant.
 // =============================================================================
 
 class FifoWriter
@@ -787,8 +788,11 @@ public:
     ~FifoWriter();
 
     // Store the FIFO path.  Closes any currently open fd.
-    // Caller must hold AudioMonitor::_fifo_mutex.
     void set_path(const std::string& path);
+
+    // As set_path(), exchanging strings so the caller gets the old path back
+    // and nothing is allocated or freed here (the output thread calls this).
+    void swap_path(std::string& path);
 
     // Write len bytes from data to the FIFO, delivering any queued backlog
     // first so byte order is preserved.
@@ -799,14 +803,12 @@ public:
     // some or all of the data is now queued in the backlog for a later call
     // (pipe full), or when the backlog just overflowed its cap and both it
     // and this block were discarded (see the class comment).
-    // Caller must hold AudioMonitor::_fifo_mutex.
     bool write(const void* data, size_t len);
 
     // Close the file descriptor (does not delete the FIFO) and drop any
     // queued backlog: the backlog's position only makes sense relative to
     // this fd's pipe, so a reopen -- whether from here or from a later
     // try_open() -- always starts with an empty backlog.
-    // Caller must hold AudioMonitor::_fifo_mutex.
     void close();
 
     bool is_open()             const { return _fd >= 0; }
@@ -852,7 +854,7 @@ public:
     // streak and keeps the fd open. last_write_time is the monotonic time of
     // the stream's last write attempt; the streak is measured to that
     // moment, so idle time after the stream is not counted.
-    // Caller must hold AudioMonitor::_fifo_mutex.
+    // The output thread (see the class comment).
     StreamEnd end_stream(double last_write_time);
 
     // Seconds since this writer last moved a byte into the pipe while it had
@@ -929,7 +931,7 @@ private:
     size_t                _backlog_pos = 0;
 
     // Loss and health counters, read by counters() without a lock. Written
-    // only by the thread that holds AudioMonitor::_fifo_mutex, so counts use
+    // only by the output thread (see the class comment), so counts use
     // fetch_add and the maxima and gauges plain stores, all relaxed: enough
     // for a monitoring-only signal, and one lock-free atomic each on the
     // output thread.
@@ -1022,7 +1024,7 @@ public:
     // AudioMonitor::OUTPUT_BITS).  The WAV header written by start()
     // describes this same format, so the file is
     // self-describing end to end.
-    // Called from the output stage's thread under AudioMonitor::_fifo_mutex.
+    // Called from the output stage's thread.
     // Non-blocking: drops and counts frames when the ring is full.
     void submit_block(const int32_t* samples, int out_frames);
 
@@ -1591,7 +1593,7 @@ private:
 // provably inert (one atomic load, no further work) when disabled.
 //
 // Lock-order note: _repeat_mutex may be taken while holding nothing. This
-// class does not touch AudioMonitor::_fifo_mutex: every write to the FIFO
+// class does not touch the FIFO writer: every write to the FIFO
 // happens once, downstream, in OutputStage. The calls this class
 // does make into OutputMixer (activate()/set_gain()/deactivate()) briefly
 // take the mixer's own internal mutex, never nested with _repeat_mutex held
@@ -4513,7 +4515,6 @@ private:
     // doc comment), so this is a fixed value for the process's lifetime.
     OutputMixer      _mixer;
     FifoWriter       _fifo_writer;
-    std::mutex       _fifo_mutex;
     OutputProcessor  _output_processor;
     OutputDumpWriter _dump_writer;
 
@@ -4521,7 +4522,7 @@ private:
     // per block, feeds _dump_writer, and writes _fifo_writer -- see
     // autostream_output_stage.h. Declared after the four objects it holds
     // references to (member init order follows declaration order).
-    OutputStage      _output_stage{_mixer, _fifo_writer, _fifo_mutex, _output_processor, _dump_writer};
+    OutputStage      _output_stage{_mixer, _fifo_writer, _output_processor, _dump_writer};
 
     // Repeat feature controller. Declared before _inputs
     // so it is fully constructed before the InputChannels that hold a

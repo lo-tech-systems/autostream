@@ -24,6 +24,9 @@
 
 #include "autostream_spsc_ring.h"
 #include "autostream_pi_mutex.h"
+#include "autostream_command_slot.h"
+
+#include <string>
 #include "autostream_test_hooks.h"
 
 #include <algorithm>
@@ -240,6 +243,10 @@ public:
     // by activate().
     void wait_for_activity(std::chrono::milliseconds timeout);
 
+    // Ends a wait_for_activity() early, with no source active: the output
+    // thread has a command to apply (OutputStage::post()). Any thread.
+    void wake_waiter();
+
     // Fills exactly block_frames() frames (interleaved stereo) at
     // out_interleaved: reads one block from every active source's ring
     // (padding and counting an underrun when a source is short, except in
@@ -318,6 +325,7 @@ private:
     // block, and control and process threads take it for a few field writes.
     mutable PiMutex             _mutex;
     std::condition_variable_any _cv;
+    bool                        _wake_waiter = false;   // under _mutex: see wake_waiter()
 
     SourceControl _control[kNumSources];
 
@@ -513,11 +521,23 @@ inline void OutputMixer::wait_for_activity(std::chrono::milliseconds timeout)
     std::unique_lock<PiMutex> lock(_mutex);
     _cv.wait_for(lock, timeout, [this]()
     {
+        if (_wake_waiter)
+            return true;
         for (size_t i = 0; i < kNumSources; ++i)
             if (_control[i].active)
                 return true;
         return false;
     });
+    _wake_waiter = false;
+}
+
+inline void OutputMixer::wake_waiter()
+{
+    {
+        std::lock_guard<PiMutex> lock(_mutex);
+        _wake_waiter = true;
+    }
+    _cv.notify_all();
 }
 
 inline OutputMixer::Counters OutputMixer::counters() const
@@ -772,10 +792,6 @@ class OutputThreadStats
 public:
     struct Counters
     {
-        uint64_t lock_contended        = 0;   // blocks whose try_lock on the processor mutex failed
-        uint64_t lock_wait_total_us    = 0;   // time spent waiting for it on those blocks, summed
-        uint64_t lock_wait_max_us      = 0;
-        uint64_t lock_waits_over_1ms   = 0;
         uint64_t sched_late_max_us     = 0;   // timer-paced only: the latest wake past its deadline
         uint64_t live_wait_timeouts    = 0;   // live-clocked polls that gave up and padded the block
         uint64_t live_late_takes       = 0;   // live blocks taken whole, but only after the deadline
@@ -783,18 +799,6 @@ public:
         uint64_t live_wake_late_max_us = 0;   // live-clocked: the latest wake past the poll deadline
         uint64_t prefill_dropped_bytes = 0;   // partial cold-start prefill discarded at idle
     };
-
-    void record_lock_wait(std::chrono::steady_clock::duration waited)
-    {
-        auto     n  = std::chrono::duration_cast<std::chrono::microseconds>(waited).count();
-        uint64_t us = n > 0 ? static_cast<uint64_t>(n) : 0;
-        _lock_contended.fetch_add(1, std::memory_order_relaxed);
-        _lock_wait_total_us.fetch_add(us, std::memory_order_relaxed);
-        if (us > _lock_wait_max_us.load(std::memory_order_relaxed))
-            _lock_wait_max_us.store(us, std::memory_order_relaxed);
-        if (us > 1000)
-            _lock_waits_over_1ms.fetch_add(1, std::memory_order_relaxed);
-    }
 
     void record_late(double seconds)
     {
@@ -832,10 +836,6 @@ public:
     Counters counters() const
     {
         Counters c;
-        c.lock_contended        = _lock_contended.load(std::memory_order_relaxed);
-        c.lock_wait_total_us    = _lock_wait_total_us.load(std::memory_order_relaxed);
-        c.lock_wait_max_us      = _lock_wait_max_us.load(std::memory_order_relaxed);
-        c.lock_waits_over_1ms   = _lock_waits_over_1ms.load(std::memory_order_relaxed);
         c.sched_late_max_us     = _sched_late_max_us.load(std::memory_order_relaxed);
         c.live_wait_timeouts    = _live_wait_timeouts.load(std::memory_order_relaxed);
         c.live_late_takes       = _live_late_takes.load(std::memory_order_relaxed);
@@ -846,10 +846,6 @@ public:
     }
 
 private:
-    std::atomic<uint64_t> _lock_contended{0};
-    std::atomic<uint64_t> _lock_wait_total_us{0};
-    std::atomic<uint64_t> _lock_wait_max_us{0};
-    std::atomic<uint64_t> _lock_waits_over_1ms{0};
     std::atomic<uint64_t> _sched_late_max_us{0};
     std::atomic<uint64_t> _live_wait_timeouts{0};
     std::atomic<uint64_t> _live_late_takes{0};
@@ -876,10 +872,22 @@ class FifoWriter;
 class OutputProcessor;
 class OutputDumpWriter;
 
+// A change to state the output thread owns (the FIFO writer, the output
+// processor's auto-trim), applied by that thread between blocks; see
+// OutputStage::post().
+struct OutputCommand
+{
+    enum class Kind : uint8_t { SetFifoPath, TakeAutoTrim };
+    Kind        kind = Kind::SetFifoPath;
+    std::string path;                     // SetFifoPath: the new path in, the old one back
+    float       previous_trim_db = 0.0f;  // TakeAutoTrim: the trim it took
+    std::atomic<bool> done{false};
+};
+
 class OutputStage
 {
 public:
-    OutputStage(OutputMixer& mixer, FifoWriter& writer, std::mutex& processor_mutex,
+    OutputStage(OutputMixer& mixer, FifoWriter& writer,
                 OutputProcessor& processor, OutputDumpWriter& dump);
     ~OutputStage();
 
@@ -897,14 +905,24 @@ public:
     // safe from any thread.
     OutputThreadStats::Counters counters() const { return _stats.counters(); }
 
+    // Control threads: has the output thread apply `cmd` between blocks and
+    // waits for it (at most one block, or the wake from idle; bounded at
+    // 1 s). Before start() or after stop() there is no output thread, so it
+    // is applied here. True once applied. The output thread owns the FIFO
+    // writer and the output processor's trim; nothing else changes them
+    // while it runs, so it takes no lock a control thread holds.
+    bool post(OutputCommand& cmd);
+
 private:
     void thread_func();
+    void apply_command(OutputCommand& cmd);
+    void run_pending_command();
 
     OutputMixer&      _mixer;
     FifoWriter&       _writer;
-    std::mutex&       _processor_mutex;
     OutputProcessor&  _processor;
     OutputDumpWriter& _dump;
+    CommandSlot<OutputCommand> _commands;
 
     std::thread       _thread;
     std::atomic<bool> _running{false};
