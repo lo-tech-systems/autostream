@@ -621,7 +621,7 @@ class TestRateStatusSourceInspection:
         return src[begin:src.index(end_marker, begin)]
 
     def test_json_carries_the_keys_after_detected_hz(self, mon_src):
-        body = self._span(mon_src, "std::string AudioMonitor::api_get_status()",
+        body = self._span(mon_src, "std::string AudioMonitor::api_get_status(",
                           "// ── Validation helpers")
         positions = [body.index(f'\\"{key}\\":') for key in RATE_STATUS_KEYS]
         assert positions == sorted(positions)
@@ -646,7 +646,7 @@ class TestRateStatusSourceInspection:
         assert "_status.negotiated_hz   = 0;" in body
 
     def test_get_status_reads_only_the_atomic_accessors(self, io_src):
-        body = self._span(io_src, "InputChannelStatus InputChannel::get_status() const",
+        body = self._span(io_src, "InputChannelStatus InputChannel::get_status(",
                           "float InputChannel::compute_peak_sample(")
         for accessor in ("lock_state()", "mismatch_rate()", "relock_count()",
                          "dynamic_rate_matching()"):
