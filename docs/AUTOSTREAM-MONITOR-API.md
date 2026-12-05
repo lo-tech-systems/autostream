@@ -924,7 +924,9 @@ Behavior:
 - turning `enabled` **on** takes effect at the next capture session; a
   session already in progress when this arrives is not retroactively recorded
 - turning `enabled` **off** stops any in-progress recording and frees the
-  buffer immediately (a finished-but-unreplayed recording is freed too)
+  buffer (a finished-but-unreplayed recording is freed too). The ack comes
+  at once; if a replay is playing, its memory is returned a few tens of
+  milliseconds later, once the replay has stopped reading it
 - changing `codec` or `target_minutes` while `enabled` stays `true` does not
   affect a recording already in progress; both are read fresh at the next
   session start. This is the raw socket-command contract: a single
@@ -1284,13 +1286,22 @@ Success response:
       "truncated_head":false,
       "origin_input":1,
       "dropped_frames":0,
+      "full":false,
+      "full_dropped_bytes":0,
       "unavailable_reason":null
     },
     "replay":{
       "active":true,
+      "fading_out":false,
       "position_seconds":34.2,
       "duration_seconds":812.4,
-      "loop_count":0
+      "loop_count":0,
+      "failures":0,
+      "given_up":false
+    },
+    "queue":{
+      "edges_dropped":0,
+      "edge_latency_max_us":1830
     }
   },
   "inputs":[
@@ -1516,7 +1527,12 @@ Top-level fields:
     recording; `0` if none
   - `recording.dropped_frames`: frames dropped by the recorder's encode ring
     since the current/most recent recording began (ring overrun, e.g. under
-    CPU starvation); the live FIFO path is never affected by this
+    CPU starvation, or, for a block or two, while the recording's origin
+    input changes); the live FIFO path is never affected by this
+  - `recording.full`: `true` once a recording has filled an arena of a
+    single chunk, which cannot wrap: what it holds is kept and the rest of
+    the recording is not (logged once). `recording.full_dropped_bytes` counts
+    the encoded bytes not kept since then. Both reset at the next recording
   - `recording.unavailable_reason`: `null` normally; `"arena_not_ready"`
     when a capture session started with `enabled:true` before the arena
     finished building (the boot-settle window or mid-build -- the session
@@ -1540,6 +1556,17 @@ Top-level fields:
     in its ring before the output stage mixes and writes it
   - `replay.loop_count`: number of times playback has looped back to the
     start since replay began (`0` during the first pass)
+  - `replay.failures`: replay sessions in a row that failed (the decoder
+    would not start, a decode error, or the output source was lost). While
+    armed, a failure is retried after 1, 2 and 4 s; the next failure disarms
+    (`armed` goes `false`) and sets `replay.given_up`. A session that plays
+    any audio, a new recording, or arming again clears both
+  - `queue.edges_dropped`: capture-start, capture-stop and probation edges
+    the recorder's queue refused because it was full (the recorder worker
+    stalled for seconds); `0` in normal running
+  - `queue.edge_latency_max_us`: the longest wait, in microseconds, between
+    an input posting a capture edge and the recorder worker applying it,
+    since the daemon started
   - while `replay.active` is `true`, the origin input's `track_change_seq` in
     the `inputs[]` array below (and its `get_id_snapshot` response) are
     served from the replay path's own tap, not the (now-silent) InputChannel

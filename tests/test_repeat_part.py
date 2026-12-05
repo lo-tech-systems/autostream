@@ -79,6 +79,19 @@ def test_a_daemon_block_that_changes_nothing_shown_publishes_no_change():
     assert snap().repeat.block["replay"]["position_seconds"] == 6.0
 
 
+def test_armed_dropped_by_the_daemon_publishes_a_change():
+    # The monitor disarms itself after a replay keeps failing; the next
+    # status block carries armed false, and dials and the WebUI follow it.
+    repeat.publish_from_daemon(block(armed=True))
+    seen = collect()
+    given_up = block(armed=False)
+    given_up["replay"].update({"failures": 4, "given_up": True})
+    repeat.publish_from_daemon(given_up)
+    assert [c.parts for c in seen] == [frozenset({"repeat"})]
+    assert snap().repeat.block["armed"] is False
+    assert snap().repeat.block["replay"]["given_up"] is True
+
+
 def test_an_ack_overlay_publishes_one_change_tagged_repeat_with_its_requester():
     repeat.publish_from_daemon(block())
     seen = collect()
