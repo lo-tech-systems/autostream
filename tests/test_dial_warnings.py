@@ -290,12 +290,12 @@ class TestTheTable:
             desc = WARNING_BY_ID[wid]
             reading = ("autostream-dial_1A2B", "")
             assert desc.title_text(reading) == "Wi-Fi setup"
-            assert desc.message_text(reading) == "Connect to autostream-dial_1A2B"
+            assert desc.message_text(reading) == "autostream-dial_1A2B"
             assert desc.severity(reading) == "info"
 
     @pytest.mark.parametrize("reading", [("", ""), None, 5, ("", None), ()])
     def test_the_wifi_setup_message_without_a_usable_name_says_the_dials_hotspot(self, reading):
-        assert WARNING_BY_ID["wifi_setup"].message_text(reading) == "Connect to the dial's hotspot"
+        assert WARNING_BY_ID["wifi_setup"].message_text(reading) == "The dial's hotspot"
 
     def test_a_note_replaces_the_message_and_raises_the_severity(self):
         desc = WARNING_BY_ID["wifi_setup"]

@@ -660,8 +660,8 @@ others show the word alone.*
 
 Whenever the dial is in Wi-Fi setup mode, however it got there, it shows a
 screen of its own with the title **Wi-Fi setup** and the name of its hotspot:
-**Connect to autostream-dial_1A2B**, with the line **Use your phone to choose
-a network.** under it. Join that hotspot on your phone (it is open, with no
+**autostream-dial_1A2B**, with the line **Connect your phone to this network to
+choose one.** under it (a small screen may leave that line out). Join that hotspot on your phone (it is open, with no
 password); a page opens where you pick the network and enter its password, and
 the dial joins it. The screen goes by itself once the dial is back on a
 network. Like the other status screens it appears over whatever the dial is
@@ -688,7 +688,7 @@ What the screen offers depends on why the dial is in setup mode:
 While the screen is up, the No WiFi warning stays out of the bell, since the
 screen already says why the dial is off the network.
 
-![Wi-Fi setup screen: "Wi-Fi setup" over "Connect to autostream-dial_1A2B" and "Use your phone to choose a network.", with a wide Cancel button](images/showcase/spi-dial/wifi-setup.png)
+![Wi-Fi setup screen: "Wi-Fi setup" over "autostream-dial_1A2B" and "Connect your phone to this network to choose one.", with a wide Cancel button](images/showcase/spi-dial/wifi-setup.png)
 
 *Rich: the screen for a setup you asked for.*
 

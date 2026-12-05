@@ -1601,6 +1601,16 @@ class TestComposeCard:
             size[0], size[1], view,
             rotate=kw.get("rotate", False), bgr=kw.get("bgr", False), metrics=metrics)
 
+    @pytest.mark.parametrize("size,mm", [((128, 128), 0.2021), ((160, 128), 0.12), ((240, 240), 0.0973)])
+    def test_a_message_as_wide_as_a_hotspot_name_is_not_cut_at_the_edges(self, compositor, size, mm):
+        w, h = size
+        view = WarningView(title="Wi-Fi setup", message="autostream-dial_DDDD", buttons=("Cancel",))
+        frame = self._frame(compositor, size, view, mm)
+        metrics = metrics_for(w, h, mm)
+        divider_y = warning_layout_for(w, h, buttons=1, metrics=metrics).divider_y
+        for y in range(divider_y - 2):
+            assert frame.getpixel((0, y)) == LIST_BG_RGB and frame.getpixel((w - 1, y)) == LIST_BG_RGB
+
     @pytest.mark.parametrize("size,mm", [((160, 128), None), ((240, 240), 0.0973)])
     def test_card_is_the_whole_panel_on_a_solid_chassis_fill(self, compositor, size, mm):
         frame = self._frame(compositor, size, self._view(), mm)
@@ -3254,6 +3264,20 @@ class TestApplianceWarningText:
         assert band[2] + band[3] + sum(size * 1.2 for _, _, size, _ in plan) <= rect[3] - rect[1]
         for text, font in [(t, f) for t, f, _, _ in plan] + [(band[0], band[1])]:
             assert _text_size(draw, text, font)[0] <= max_w, text
+
+    @pytest.mark.parametrize("tier", sorted(_APPLIANCE_TIERS))
+    def test_the_setup_status_shows_the_hotspot_name_in_full(self, tier):
+        name = "autostream-dial_DDDD"
+        from PIL import ImageDraw
+        from dial_display_render_cards import _plan_warning_text
+        width, height, mm = _APPLIANCE_TIERS[tier]
+        metrics = metrics_for(width, height, mm)
+        rect = warning_layout_for(width, height, buttons=1, metrics=metrics).message
+        body = Body(BODY_WARNING, title="Wi-Fi setup", line=name, buttons=("Cancel",),
+                    detail="Connect your phone to this network to choose one.")
+        draw = ImageDraw.Draw(Image.new("RGB", (width, height)))
+        plan = _plan_warning_text(draw, rect, body, metrics)
+        assert name in [text for text, _font, _size, _colour in plan]
 
     @staticmethod
     def _detail_lines(plan, detail):

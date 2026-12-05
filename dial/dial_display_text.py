@@ -159,6 +159,17 @@ def _wrap_words(draw: ImageDraw.ImageDraw, text: str, font, max_w: int) -> "tupl
     return tuple(lines) if lines else (text,)
 
 
+def _word_overflows(draw: ImageDraw.ImageDraw, text: str, font, max_w: int) -> bool:
+    """Whether any one word of *text* is wider than *max_w* in *font*, so
+    wrapping would break it by character (a hotspot name is one word and
+    must stay whole)."""
+    for word in text.split():
+        measured = _text_size(draw, word, font)
+        if measured is not None and measured[0] > max_w:
+            return True
+    return False
+
+
 def _cap_lines(
     draw: ImageDraw.ImageDraw, lines: "tuple[str, ...]", count: int, font, max_w: int,
 ) -> "tuple[str, ...]":

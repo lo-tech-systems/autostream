@@ -30,6 +30,7 @@ from dial_display_draw import (
     _load_font,
     _text_size,
     _truncate_to_width,
+    _word_overflows,
     _wrap_words,
 )
 from dial_display_palette import (
@@ -395,8 +396,8 @@ def _card_font(metrics: LayoutMetrics, ratio: float):
 
 def _card_text_block(draw, metrics: LayoutMetrics, body: Body, room: int, width: int):
     """((line, font, colour) parts, gap) for a card's text, the first of the
-    _CARD_FIT_STEPS whose block is no taller than *room* pixels (the last
-    when none is)."""
+    _CARD_FIT_STEPS whose block is no taller than *room* pixels and keeps
+    every message word whole (the last when none does)."""
     for title_lines, message_lines, detail_lines, scale in _CARD_FIT_STEPS:
         parts = _wrapped(draw, body.title, _card_font(metrics, scale * _TITLE_SCALE), width, GLYPH_RGB, title_lines)
         if message_lines:
@@ -406,7 +407,8 @@ def _card_text_block(draw, metrics: LayoutMetrics, body: Body, room: int, width:
             parts += _wrapped(draw, body.detail, _card_font(metrics, scale * _DETAIL_SCALE), width,
                               SECONDARY_TEXT_RGB, detail_lines)
         gap = round(bl.px(metrics, _LINE_GAP) * scale)
-        if _block_height(parts, gap) <= room:
+        whole = not _word_overflows(draw, body.line, _card_font(metrics, scale), width)
+        if whole and _block_height(parts, gap) <= room:
             break
     return parts, gap
 

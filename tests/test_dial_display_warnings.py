@@ -158,7 +158,7 @@ class TestWifiSetupStatus:
         _fold(display)
         assert display._screen == "wifi_setup"
         view = _painted(display)
-        assert (view.title, view.message) == ("Wi-Fi setup", "Connect to autostream-dial_1A2B")
+        assert (view.title, view.message) == ("Wi-Fi setup", "autostream-dial_1A2B")
         assert view.buttons == ("Cancel",) and view.actions == ("wifi_setup_cancel",)
 
     def test_the_recovery_screen_offers_restart_and_says_it_is_still_looking(self):
@@ -254,9 +254,9 @@ class TestWifiSetupStatus:
         display = _rig()
         on_network_view(display, _setup_view(ssid=""))
         _fold(display)
-        assert _painted(display).message == "Connect to the dial's hotspot"
+        assert _painted(display).message == "The dial's hotspot"
         on_network_view(display, _setup_view(ssid="autostream-dial_1A2B"))
-        assert _painted(display).message == "Connect to autostream-dial_1A2B"
+        assert _painted(display).message == "autostream-dial_1A2B"
 
     def test_cancel_runs_the_cores_rejoin_and_the_screen_loses_its_button(self):
         display = _rig()

@@ -331,9 +331,25 @@ class TestCardText:
         # Centred on the box, the block clears the source line (or the foot).
         assert (box[1] + box[3]) / 2 + block / 2 <= cb.foot - bl.px(metrics, 28 if source else 0) + 1
 
+    @pytest.mark.parametrize("status_id", ["wifi_setup", "wifi_setup_recovery", "wifi_setup_first_run"])
+    def test_the_setup_cards_always_show_the_hotspot_name_in_full(self, case, status_id):
+        _name, _key, width, height, metrics = case
+        name = "autostream-dial_DDDD"  # the widest hex digits
+        desc = next(d for d in WARNING_DESCRIPTORS if d.id == status_id)
+        card = status_card(desc, (name, ""))
+        roles = card_roles(card.buttons)
+        body = views.Body(views.BODY_CARD, title=card.title, line=card.message, detail=card.detail,
+                          severity=card.severity, card_roles=roles)
+        cb = bl.card_buttons(width, height, metrics, action="a" in roles)
+        draw = ImageDraw.Draw(Image.new("RGB", (width, height)))
+        parts, _gap = _card_text_block(draw, metrics, body, _card_text_room(metrics, body, cb),
+                                       cb.card[2] - cb.card[0] - 2 * bl.px(metrics, 12))
+        lines = [line for line, _font, _colour in parts]
+        assert name in lines, lines
+
     def test_a_card_that_fits_at_full_size_is_not_trimmed(self, case):
         _name, _key, width, height, metrics = case
-        body = views.Body(views.BODY_CARD, title="Wi-Fi setup", line="Connect to autostream-dial_1A2B",
+        body = views.Body(views.BODY_CARD, title="Wi-Fi setup", line="autostream-dial_1A2B",
                           card_roles="c")
         cb = bl.card_buttons(width, height, metrics, action=False)
         draw = ImageDraw.Draw(Image.new("RGB", (width, height)))

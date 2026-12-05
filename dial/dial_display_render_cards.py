@@ -21,6 +21,7 @@ from dial_display_draw import (
     _load_font,
     _text_size,
     _truncate_to_width,
+    _word_overflows,
     _wrap_words,
 )
 from dial_display_palette import (
@@ -129,6 +130,8 @@ def _plan_warning_text(
     def fitted(title_px: int, message_px: int, extra: int = 0):
         title = _wrap_words(draw, body.title, fonts[title_px], max_w)
         message = _wrap_words(draw, body.line, fonts[message_px], max_w) if body.line else ()
+        if _word_overflows(draw, body.line, fonts[message_px], max_w):
+            return None
         if (len(title) * title_px + len(message) * message_px + extra) * 1.2 <= max_h:
             return title, message
         return None
@@ -233,7 +236,8 @@ def _body_warning(img: Image.Image, metrics: LayoutMetrics, body: Body) -> None:
     """A warning or status card's content on every tier. With no message the title
     is centred in the whole message row at readout size; with one, the
     title takes the upper three fifths of the row and the message the
-    rest at body size. Each button label is centred in its cell at body
+    rest at body size, stepped down when it is wider than the row (a hotspot
+    name shows whole). Each button label is centred in its cell at body
     size. Then the crosshair: a horizontal line at divider_y across the
     card's full width, and one vertical line per gap between cells,
     spanning the bottom row only (the message row is never split). Off
@@ -253,7 +257,6 @@ def _body_warning(img: Image.Image, metrics: LayoutMetrics, body: Body) -> None:
     layout = warning_layout_for(metrics.width, metrics.height, buttons=len(body.buttons), metrics=metrics)
     draw = ImageDraw.Draw(img)
     readout_font = _load_font(metrics.font_readout)
-    body_font = _load_font(metrics.font_body)
     mx0, my0, mx1, my1 = layout.message
     w = metrics.divider_w
     if body.percent is not None:
@@ -275,7 +278,8 @@ def _body_warning(img: Image.Image, metrics: LayoutMetrics, body: Body) -> None:
     elif body.line:
         split = my0 + (my1 - my0) * 3 // 5
         _draw_label_centered(draw, (mx0, my0, mx1, split), body.title, readout_font)
-        _draw_label_centered(draw, (mx0, split, mx1, my1), body.line, body_font)
+        line_font = _cell_label_font(draw, body.line, mx1 - mx0 - 2 * metrics.pad, metrics)
+        _draw_label_centered(draw, (mx0, split, mx1, my1), body.line, line_font)
     else:
         _draw_label_centered(draw, (mx0, my0, mx1, my1), body.title, readout_font)
     for rect, label in zip(layout.cells, body.buttons):

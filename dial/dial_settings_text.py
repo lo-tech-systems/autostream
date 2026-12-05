@@ -42,13 +42,12 @@ UPDATE_CONFIRM_BUTTON_TEXT = "Update"
 RESTART_CONFIRM_TITLE = "Restart this dial?"
 
 # The Wi-Fi setup status, shown whenever the dial's setup hotspot is up. The
-# message names the hotspot and the line under it says what to do; the
-# recovery variant says instead that the dial is still looking for its saved
-# network. Kept short: the round tiers allow two lines for each.
+# message is the hotspot's name alone, so it always shows in full, and the line
+# under it says what to do (the part a small card may drop); the recovery
+# variant says instead that the dial is still looking for its saved network.
 WIFI_SETUP_TITLE = "Wi-Fi setup"
-WIFI_SETUP_MESSAGE = "Connect to {ssid}"
-WIFI_SETUP_MESSAGE_NO_NAME = "Connect to the dial's hotspot"
-WIFI_SETUP_DETAIL = "Use your phone to choose a network."
+WIFI_SETUP_MESSAGE_NO_NAME = "The dial's hotspot"
+WIFI_SETUP_DETAIL = "Connect your phone to this network to choose one."
 WIFI_SETUP_RECOVERY_DETAIL = "Looking for the saved network. Restart if stuck."
 
 # The Wi-Fi setup confirmation card: one question over its title and message
@@ -74,9 +73,9 @@ UPDATE_REFUSED_OTHER = "Could not start the update"
 
 
 def wifi_setup_message(ssid: str) -> str:
-    """The setup status's message: connect to the hotspot *ssid* names, or
-    the same without a name while the hotspot's is not known."""
-    return WIFI_SETUP_MESSAGE.format(ssid=ssid) if ssid else WIFI_SETUP_MESSAGE_NO_NAME
+    """The setup status's message: the hotspot's name alone, or a plain
+    description while the name is not known."""
+    return ssid or WIFI_SETUP_MESSAGE_NO_NAME
 
 
 def update_version_line(installed: str, channel: str) -> str:

@@ -211,7 +211,7 @@ class TestStatusCard:
     def test_the_wifi_setup_cards_by_descriptor(self, wid, buttons):
         card = status_card(WARNING_BY_ID[wid], ("autostream-dial_1A2B", ""))
         assert card.buttons == buttons
-        assert card.title == "Wi-Fi setup" and card.message == "Connect to autostream-dial_1A2B"
+        assert card.title == "Wi-Fi setup" and card.message == "autostream-dial_1A2B"
         assert card.status_id == wid and card.percent is None
         assert card_roles(card.buttons) == ("a" if buttons else "")
 

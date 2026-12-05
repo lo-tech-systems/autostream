@@ -436,7 +436,7 @@ class TestWarnings:
         if status_id == "wifi_setup_reconnecting":
             assert status["message"] == "Reconnecting to your Wi-Fi..."
         else:
-            assert status["message"] == "Connect to autostream-dial_1A2B"
+            assert status["message"] == "autostream-dial_1A2B"
         assert state["bell"] == {"severity": None, "entries": []}
 
     def test_a_status_carries_its_detail_line(self):
