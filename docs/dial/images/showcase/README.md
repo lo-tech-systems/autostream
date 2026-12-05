@@ -49,6 +49,7 @@ Now playing:
 
 - `now-playing.png`: now playing with the controls shown.
 - `now-playing-muted.png`: the same, muted.
+- `now-playing-paused.png`: the same with every speaker paused, the pause sign in place of mute.
 - `now-playing-artwork-only.png`: the cover alone, with the controls hidden.
 - `now-playing-warnings.png`: now playing with the warning bell in the top band.
 - `now-playing-critical.png`: the same with a critical warning, the bell in red.

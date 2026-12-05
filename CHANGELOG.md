@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- changed: on dials with a 2.8 inch screen, the controls are round
+  buttons in a familiar mobile style, drawn as light glass over the artwork.
+  The playing screen's mute, pause, bass and treble, the replay screen's
+  rewind and Stop, and Repeat Play are all round buttons, with the replay
+  time in a read-out between them.
+- changed: on those dials, and on the 1.3 and 1.4 inch dials, the idle screen
+  shows the logo full size, the Wi-Fi symbol on its own top right, and a
+  round settings button top left. While there are warnings the bell takes
+  the settings button's place and pulses slowly.
+- changed: on those dials the info, speaker and appliance lists are a card of
+  rows under a header with a round close button, paged by one up and down
+  button. A speaker's page has an on/off switch and a level bar.
+- changed: on those dials a warning card has a round close top left, a round
+  next top right when another warning follows, and one wide button along the
+  bottom only when there is something to do, such as Restart. The starting
+  and restarting screens are a card too.
+- The 1.3 and 1.4 inch dials keep their other screens as they were, and the
+  1.8 inch dial is unchanged.
 - fixed: on the small-screen dial, the appliance list and the replay list
   could show "No devices" or "Nothing to replay" for a few seconds when opened,
   before the appliances appeared.

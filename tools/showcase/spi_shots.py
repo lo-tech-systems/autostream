@@ -13,6 +13,7 @@ screen.
 """
 from __future__ import annotations
 
+import dataclasses
 import sys
 from pathlib import Path
 
@@ -33,6 +34,7 @@ from dial_layout_metrics import CONTENT_COMPACT, metrics_for  # noqa: E402
 from dial_touch_layout import list_layout_for  # noqa: E402
 from autostream_sysutils import SD_LEVEL_FAILING, sd_card_text  # noqa: E402
 from dial_warning_bell import DIAL_SOURCE  # noqa: E402
+from dial_warnings import ACTION_CLOSE, ACTION_NEXT, ACTION_RESTART  # noqa: E402
 from dial_warning_text import (  # noqa: E402
     CLOSE_TEXT, NEXT_TEXT, NOWIFI_MESSAGE_TEXT, RESTART_TEXT, UPDATE_FAILED_TEXT, UPDATE_PHASE_TEXT,
     UPDATED_TEXT, UPDATING_TEXT)
@@ -83,10 +85,11 @@ class Panel:
         return dict(rotate=False, bgr=False, metrics=self.metrics)
 
 
-def now_playing(panel, track, volume, muted=False, controls=True, timer=None, bell=None):
+def now_playing(panel, track, volume, muted=False, controls=True, timer=None, bell=None, paused=False):
     overlay = views.OverlayState(
         visible=controls, muted=muted, artist=track.artist, volume=volume, name=track.appliance,
-        title=track.title, dots=True, album=track.album, eq_pages=not panel.compact, bell=bell)
+        title=track.title, dots=True, album=track.album, eq_pages=not panel.compact, bell=bell,
+        paused=paused)
     extra = {"timer_text": timer} if timer else {}
     return panel.compositor.compose(
         panel.artwork_base(track), panel.width, panel.height, is_artwork=False, overlay=overlay,
@@ -171,7 +174,13 @@ def info_list(panel, page=0):
     return panel.compositor.compose_list(panel.width, panel.height, state, **panel.kw())
 
 
+# Each card button's action by its label, as the dial's own cards pair them
+# (the round-button layouts place the buttons by what they do).
+_ACTION_OF = {CLOSE_TEXT: ACTION_CLOSE, NEXT_TEXT: ACTION_NEXT, RESTART_TEXT: ACTION_RESTART}
+
+
 def warning(panel, view):
+    view = dataclasses.replace(view, actions=tuple(_ACTION_OF[label] for label in view.buttons))
     return panel.compositor.compose_warning(
         panel.width, panel.height, view, **panel.kw())
 
@@ -238,6 +247,7 @@ def screens(panel):
         ("idle-wifi-lost", idle(panel, wifi_bars=0, wifi_style=views.WIFI_RED)),
         ("now-playing", now_playing(panel, jazz, 42)),
         ("now-playing-muted", now_playing(panel, jazz, 42, muted=True)),
+        ("now-playing-paused", now_playing(panel, jazz, 42, paused=True)),
         ("now-playing-artwork-only", now_playing(panel, jazz, 42, controls=False)),
         ("now-playing-warnings", now_playing(panel, jazz, 42, bell=views.BellBadge("warning", 2))),
         ("now-playing-critical", now_playing(panel, jazz, 42, bell=views.BellBadge("critical", 1))),

@@ -8,13 +8,16 @@ touch panel in the first place. It covers the small SPI screens. A dial
 with a full-size HDMI or DSI touchscreen has its own page: see
 [HD dial](HD-DIAL.md).
 
-The screen comes in two sizes. A small (physically tiny) panel runs a
-simplified "compact" layout: a plain 2x2 grid of controls with no text
-labels beyond what's strictly needed. A larger panel runs the full "rich"
-layout, with an appliance name, artist and track text, and a few extra
-pages the compact layout doesn't have room for. Screenshots below are
-marked rich or compact; where a page looks the same either way, only one is
-shown.
+The screen comes in three sizes. The 2.8 inch panel runs the full "rich"
+layout: the appliance name, artist and track over the artwork, round
+buttons in a familiar mobile style, and a few extra pages the smallest
+panels don't have room for. The 1.3 and 1.44 inch panels run a simplified
+"compact" layout: a plain 2x2 grid of controls with no text labels beyond
+what's strictly needed. The 1.8 inch panel shows the rich layout's pages in
+a plainer style, with dark bands across the top and bottom and the controls
+as divided cells; where it differs in a way that matters, this guide says
+so. Screenshots below are marked rich or compact; where a page looks the
+same either way, only one is shown.
 
 Everything in this guide needs the touch panel to interact with. A screen
 fitted without a touch panel still shows the same pages, but taps do
@@ -28,20 +31,27 @@ flagged rather than guessed.
 Nothing playing, on any autostream appliance the dial can see, shows the
 plain autostream logo:
 
-![Idle screen showing the autostream logo with a Wi-Fi status icon top left](images/showcase/spi-dial/idle.png)
+![Idle screen showing the autostream logo full size, a round settings button top left and the Wi-Fi icon top right](images/showcase/spi-dial/idle.png)
 
-*Rich idle screen: logo and Wi-Fi icon (top left).*
+*Rich idle screen: the logo, the settings button (top left) and the Wi-Fi
+icon (top right).*
 
 ![Idle screen on the small compact panel](images/showcase/spi-dial/compact/idle.png)
 
-*Compact idle screen: the same logo and icon, just tighter.*
+*Compact idle screen: the same, just smaller.*
 
-Two small corner controls sit on the idle screen, rich or compact:
+The idle screen has one button and one sign, rich or compact:
 
-- **Top left, the Wi-Fi icon** shows the dial's own network status (see
-  below) and opens the [Info page](#info-page).
-- **Top right, the bell**, when the dial has warnings. It is not there
-  otherwise. See [The warning bell](#the-warning-bell).
+- **Top left, the round settings button** opens the [Info page](#info-page).
+- **While the dial has warnings, the bell** takes the settings button's place
+  and pulses slowly in its colour. Tap it to read them; see
+  [The warning bell](#the-warning-bell). The settings button comes back when
+  the warnings have gone.
+- **Top right, the Wi-Fi icon** shows the dial's own network status (see
+  below). It is a sign, not a button.
+
+On the 1.8 inch panel the Wi-Fi icon is top left and opens the Info page, and
+the bell, when there is one, sits top right.
 
 Tapping anywhere else on the idle screen opens the replay picker, but only
 if a held recording is actually available to replay; otherwise the tap
@@ -49,7 +59,8 @@ does nothing. See [Repeat and replay](#repeat-and-replay).
 
 ## Wi-Fi status icon
 
-The Wi-Fi icon in the top-left corner has four looks:
+The Wi-Fi icon in the top-right corner (top left on the 1.8 inch panel) has
+four looks:
 
 ![Wi-Fi icon showing three lit signal bars](images/idle-wifi-connected.png)
 
@@ -76,8 +87,8 @@ than red. This means the dial hasn't connected since it started up (for
 example, straight after a reboot), so dropping to red would wrongly
 suggest something has gone wrong, when it may simply not have joined yet.*
 
-A tap on the icon opens the [Info page](#info-page), whatever it is showing.
-When the dial has been connected and then loses the link, it also raises a
+On the 1.8 inch panel a tap on the icon opens the [Info page](#info-page),
+whatever it is showing; on the others the settings button does. When the dial has been connected and then loses the link, it also raises a
 No WiFi warning in the [bell](#no-wifi-and-restart) after a few seconds. A
 dial that is still connecting for the first time raises none, so a reboot
 does not look like a fault.
@@ -87,13 +98,13 @@ does not look like a fault.
 The very first frame the screen shows at boot, before the dial has even
 finished starting its own backend:
 
-![Starting splash reading "Starting..." on a plain dark background](images/starting-rich.png)
+![Starting splash reading "Starting..." over three dots on a dark card](images/showcase/spi-dial/starting.png)
 
-*Rich panel.*
+*Rich panel: the word over three quiet dots, on a card.*
 
-![The same starting splash on the compact panel](images/starting-compact.png)
+![The same starting splash on the compact panel](images/showcase/spi-dial/compact/starting.png)
 
-*Compact panel: identical message, smaller frame.*
+*Compact panel: the same message, on its own.*
 
 This clears itself automatically once the dial's first status check
 completes, replaced by the idle screen or whatever is playing.
@@ -104,10 +115,10 @@ While something is playing, the appliance name, artist, track and volume
 show at the top and bottom of the artwork. Artwork, artist and track shown
 here are stand-ins, not a real recording:
 
-![Now playing screen: appliance name and page dots top left, speaker icon and volume top right, artist and track above a minus / plus / mute footer](images/now-playing-rich.png)
+![Now playing screen: page dots and appliance name top left, speaker icon and volume top right, track and artist over the artwork above round mute, minus and plus buttons](images/showcase/spi-dial/now-playing.png)
 
 *Rich now-playing screen. Top: page dots, appliance name, speaker icon and
-volume. Bottom: minus, plus, mute.*
+volume. Bottom: round mute, minus and plus buttons over the artwork.*
 
 The top and bottom bands here are two different tap targets that happen to
 both show a speaker icon, easy to mix up:
@@ -117,14 +128,14 @@ both show a speaker icon, easy to mix up:
 - The **bell**, when the dial has warnings, sits in the top band beside the
   volume (on a compact panel, beside the page dots). Tap it to read them; see
   [The warning bell](#the-warning-bell).
-- The **bottom-right mute button** toggles mute. It shows the crossed-speaker
-  icon; when muted, the whole button glows red, fading slowly between pale
-  and solid red, so you can see the state at a glance even on a dim screen.
-  While muted, the controls stay on screen without a tap.
+- The **round mute button** at the bottom left toggles mute. It shows the
+  crossed-speaker icon; when muted, the whole button glows red, fading slowly
+  between pale and solid red, so you can see the state at a glance even on a
+  dim screen. While muted, the controls stay on screen without a tap.
 
-![The same now-playing screen with the mute button glowing red to show muted](images/now-playing-rich-muted.png)
+![The same now-playing screen with the mute button glowing red to show muted](images/showcase/spi-dial/now-playing-muted.png)
 
-*Muted: the mute button (bottom right) glows red. Nothing else changes:
+*Muted: the mute button (bottom left) glows red. Nothing else changes:
 the appliance is still selected and playing, just silent.*
 
 When every speaker that is playing has paused itself, for example from its
@@ -134,13 +145,13 @@ all of those speakers playing again. A speaker that could only be muted
 rather than paused counts as paused here. If any speaker is still playing,
 the button stays the ordinary mute button.
 
-![The same now-playing screen with the mute button showing a red pause sign](images/now-playing-rich-paused.png)
+![The same now-playing screen with the mute button showing a red pause sign](images/showcase/spi-dial/now-playing-paused.png)
 
 *Everything paused: a tap on the pause sign starts the speakers again.*
 
-Tapping the artwork itself (the middle of the screen, between the two
-bands) hides both bands for about six seconds, so you can see the artwork
-without anything overlaid. Tap anywhere on the screen to bring the bands
+Tapping the artwork itself (the middle of the screen, between the name at
+the top and the buttons at the bottom) hides the controls for about six seconds, so you can see the artwork
+without anything overlaid. Tap anywhere on the screen to bring them
 back before the six seconds is up. If the dial has warnings, a bell on a dark
 disc stays in the top-right corner of the bare artwork, and a tap on it opens
 its card at once.
@@ -149,8 +160,11 @@ Other taps on this screen:
 
 - The **appliance name** (top left, next to the page dots) opens the
   [appliance selector](#appliance-selector), rich panels only.
-- **Minus** and **plus** (bottom left and centre) step the volume down or
+- **Minus** and **plus** (bottom centre and right) step the volume down or
   up by the configured step size. Hold either down to repeat.
+
+On the 1.8 inch panel the controls are cells in a dark band along the bottom
+instead: minus, plus, and mute at the right.
 
 The screen also follows changes made elsewhere. If you switch a speaker,
 change a volume, mute, turn repeat on or off, or adjust the equaliser on
@@ -165,17 +179,17 @@ On a compact panel, the now-playing screen has no text at all, just
 artwork behind a 2x2 grid of controls, and even that grid starts hidden.
 Tap anywhere to reveal it for about six seconds:
 
-![Compact controls: page dots top left, mute top right, minus and plus along the bottom](images/now-playing-compact.png)
+![Compact controls: page dots top left, mute top right, minus and plus along the bottom](images/showcase/spi-dial/compact/now-playing.png)
 
 *Compact controls, revealed. Top left: page dots. Top right: mute. Bottom:
 minus, plus.*
 
-![The same compact controls with the mute cell glowing red to show muted](images/now-playing-compact-muted.png)
+![The same compact controls with the mute cell glowing red to show muted](images/showcase/spi-dial/compact/now-playing-muted.png)
 
 *Muted: the top-right cell glows red, as the mute button does on a larger
 panel, and the grid stays up rather than hiding after six seconds.*
 
-![The same compact controls with a red pause sign in the mute cell](images/now-playing-compact-paused.png)
+![The same compact controls with a red pause sign in the mute cell](images/showcase/spi-dial/compact/now-playing-paused.png)
 
 *Everything paused: the top-right cell shows the pause sign; tap it to start
 the speakers again.*
@@ -206,15 +220,16 @@ showing, rather than bare artwork.
 Rich panels only. Tapping the appliance name opens a list of every
 appliance the dial can see and control:
 
-![Appliance list: one row playing with a play glyph, another showing its own volume, a third with nothing playing](images/selector-rich.png)
+![Appliance list: a round close button and an up and down button over a card of three rows, the first with a play glyph](images/showcase/spi-dial/appliances.png)
 
-*The currently-playing row (highlighted) shows a play glyph; other rows
-show their own volume if idle, or nothing if unreachable.*
+*The appliance list: a card of rows under a round close button (X) and one
+up and down button. The row that is playing shows a play glyph.*
 
 Tap a row to switch the dial's focus to that appliance. This works whether
 it's currently playing or idle. Tap the X to close the list without
-changing anything. The chevrons (or, on some panels, a side rail) page
-through the list if there are more appliances than fit on one screen.
+changing anything. The up and down button pages through the list if there
+are more appliances than fit on one screen: its left half goes up a page and
+its right half down. (On the 1.8 inch panel, the chevrons do the same.)
 
 Appliances that have authorised this dial are listed first, then those that
 have not. Within each group, appliances that are playing come before idle ones,
@@ -257,16 +272,16 @@ layouts depending on state.
 Shown while a live source is recording, pending, or idle with repeat
 switched on:
 
-![Repeat enable screen: the artwork with "Repeat Play" and an on switch in the bottom bar](images/repeat-enable-rich.png)
+![Repeat enable screen: the artwork with one wide Repeat Play button holding an on switch](images/showcase/spi-dial/repeat-enable.png)
 
-*Rich: the artwork, with "Repeat Play" and its switch in the bottom bar.
-The switch is white with its knob at the right when repeat is armed, and
-an outline with its knob at the left when it's disarmed. Tap the right-hand
-half of the bar to flip it. Tapping the artwork hides the bars for a few
+*Rich: the artwork, with one wide **Repeat Play** button holding its
+switch. The switch is white with its knob at the right when repeat is
+armed, and an outline with its knob at the left when it's disarmed. Tap the
+button to flip it. Tapping the artwork hides the controls for a few
 seconds, as on the now-playing page. The appliance disarms repeat by itself
 once no speaker has been on for 5 minutes, keeping the recording.*
 
-![The same enable screen on a compact panel, the "Repeat Play" row lit](images/repeat-enable-compact.png)
+![The same enable screen on a compact panel, the "Repeat Play" row lit](images/showcase/spi-dial/compact/repeat-enable.png)
 
 *Compact: "Repeat Play" fills the whole bottom row. While repeat is armed
 the row is lit, with dark text; disarmed, the text is white on the
@@ -277,15 +292,15 @@ artwork. Tap the row to flip it, or the dots cell top left to back out.*
 Shown once a held recording is running (or paused in Hold, ready to
 start):
 
-![Replaying screen: a position counter over Restart and Stop controls](images/repeat-replaying-rich.png)
+![Replaying screen: round Restart and Stop buttons either side of the position read-out](images/showcase/spi-dial/replaying.png)
 
-*Rich: the position counter ("elapsed / total") over Restart and Stop.
-Restart seeks back to the beginning; Stop fades the replay out and returns
+*Rich: round Restart and Stop buttons either side of the position read-out
+("elapsed / total"), which is not a button. Restart seeks back to the beginning; Stop fades the replay out and returns
 to Hold. The counter runs behind the appliance's reported position by the
 appliance's audio start buffer (2 seconds when the appliance does not say),
 so it reads 0:00 until sound has started and matches what you hear.*
 
-![The same replaying state on a compact panel, as a 2x2 with a restart-to-start icon and a stop square](images/repeat-replaying-compact.png)
+![The same replaying state on a compact panel, as a 2x2 with a restart-to-start icon and a stop square](images/showcase/spi-dial/compact/replaying.png)
 
 *Compact: its own 2x2, with the position counter top right, a
 restart-to-start icon bottom left, and a stop square bottom right.*
@@ -296,20 +311,20 @@ From the idle screen, tapping anywhere (when a replay is actually held)
 opens a picker to choose which appliance's held recording to start from
 the beginning:
 
-![Replay picker list showing two appliances and their held recording lengths](images/replay-picker-rich.png)
+![Replay picker list showing two appliances and their held recording lengths](images/showcase/spi-dial/replay-picker.png)
 
-*Rich: the ordinary list chassis, reused. Each row shows an appliance name
-and how much recording it's holding.*
+*Rich: the same card of rows as the other lists. Each row shows an
+appliance name and how much recording it's holding.*
 
-![Compact replay picker: a "Replay" title over a cancel/more column and two rows](images/replay-picker-compact.png)
+![Compact replay picker: a "Replay" title over a cancel/more column and two rows](images/showcase/spi-dial/compact/replay-picker.png)
 
 *Compact: its own smaller layout, with cancel (X) and "more" (next page,
 wrapping) on the left, and the two visible rows on the right.*
 
 Tapping a row starts that recording playing from the beginning straight
 away and follows it on screen. On rich and larger panels the now-playing
-screen shows the replay's position over the artwork for about ten seconds,
-so you can see it has started, then fades it away.
+screen shows the replay's position in a read-out at the top right for about
+ten seconds, so you can see it has started, then fades it away.
 
 ## Per-output control
 
@@ -319,11 +334,11 @@ right of the now-playing, repeat or EQ page). Closing the list, or leaving
 it alone until it times out, takes you back to the page you opened it
 from:
 
-![Outputs list: Lounge with a bullet and level 42, Kitchen at 30, Dining Room Paused, Bedroom Muted, and Study off](images/outputs-list-rich.png)
+![Speakers list: Lounge with a dot and level 45, Kitchen at 30, Dining Room and Bedroom off](images/showcase/spi-dial/speakers.png)
 
-*The outputs list: a level number shows for whichever outputs are switched
-on; nothing shows for ones that are off. A speaker in the appliance's Auto-Start set has
-a bullet after its name.*
+*The speakers list: a level shows for each speaker that is switched on, and
+nothing for one that is off. A speaker in the appliance's Auto-Start set has
+a dot after its name.*
 
 A speaker that was paused on the speaker itself (an Apple TV remote's Pause,
 for example) shows **Paused** in place of its level. Tap it to start it again,
@@ -332,13 +347,15 @@ shows **Muted** in place of its level.
 
 Tap any other row to open that output's own detail page:
 
-![Output detail page: the output's name and an on switch, with minus / plus below](images/outputs-detail-rich.png)
+![A speaker's page: its name and an on switch on a card, with a level bar between round minus and plus buttons below](images/showcase/spi-dial/speaker-detail.png)
 
-*The output's own switch (white, knob at the right = on) and its own
-minus/plus, independent of the appliance's master volume shown top right.*
+*A speaker's own page: its switch (white, knob at the right = on), and a
+level bar with its own minus and plus, independent of the appliance's master
+volume.*
 
-Tap the X (where the page dots normally sit) to go back to the list, or the
-row itself to switch that output on or off. Compact panels have no volume
+Tap the round X at the top left to go back to the list, or the switch row to
+turn the speaker on or off. While it is off, the level bar and its buttons
+are dimmed. Compact panels have no volume
 readout to tap, so this whole feature is unreachable there.
 
 If a speaker needs pairing (a new Apple TV, for example), the page reads
@@ -359,16 +376,17 @@ Rich and larger panels only, never available on compact, even for an
 appliance that supports bass/treble control. Reached by cycling the page
 dots to the third page:
 
-![EQ page: Bass and Treble bars, each with a dB reading and minus/plus steppers](images/eq-rich.png)
+![EQ page: Bass and Treble, each with a dB reading and a bar between round minus and plus buttons](images/showcase/spi-dial/equaliser.png)
 
-*Bass over Treble, each with its own reading in dB and its own minus/plus.
+*Bass over Treble, each with its own reading in dB, a bar, and its own round
+minus and plus.
 The master volume still shows top right, and tapping it opens the outputs
 list as on the other two pages; there's no mute control on this page.*
 
 ## Info page
 
-Opened by tapping the Wi-Fi icon in the top-left corner of the idle screen.
-It shows a handful of read-only diagnostic fields about the dial itself, in
+Opened by the round settings button at the top left of the idle screen (on
+the 1.8 inch panel, by tapping the Wi-Fi icon). It shows a handful of read-only diagnostic fields about the dial itself, in
 this order: the Wi-Fi network, its signal, the IP address, the dial's
 configured name, the firmware version, free disk space, and the SD card's
 remaining health, where monitoring is turned on. The HD dial's pull-down lists
@@ -376,8 +394,8 @@ the same fields in the same order.
 
 ![Info list showing field names and values side by side, starting with WiFi and Signal](images/showcase/spi-dial/info-list.png)
 
-*Rich: a plain scrollable list, name and value together. Rows aren't
-tappable here, there's nothing more to drill into.*
+*Rich: a card of rows, name and value together, paged by the up and down
+button. Rows aren't tappable here, there's nothing more to drill into.*
 
 Compact shows names only, since there isn't room for both:
 
@@ -406,13 +424,15 @@ no warnings there is no bell.
 
 Where the bell is drawn depends on what the screen is showing:
 
-- **Idle:** in the top-right corner, opposite the Wi-Fi icon.
+- **Idle:** in a round button at the top left, in place of the settings
+  button, pulsing slowly. (On the 1.8 inch panel it is in the top-right
+  corner, opposite the Wi-Fi icon.)
 
-  ![Idle screen with the Wi-Fi icon top left and nothing top right](images/showcase/spi-dial/idle.png)
+  ![Idle screen with the settings button top left and the Wi-Fi icon top right](images/showcase/spi-dial/idle.png)
 
-  *Idle with nothing to report: only the Wi-Fi icon.*
+  *Idle with nothing to report: the settings button.*
 
-  ![The same idle screen with a bell showing the count 2 top right](images/showcase/spi-dial/idle-warnings.png)
+  ![The same idle screen with a bell showing the count 2 in the settings button's place](images/showcase/spi-dial/idle-warnings.png)
 
   *Idle with two warnings.*
 
@@ -433,23 +453,27 @@ The knob still sets the volume whatever the screen is showing.
 
 Tap the bell to open a card:
 
-![A warnings card reading Stylus wear and Change now, with Close and Next](images/showcase/spi-dial/appliance-warning-paged.png)
+![A warnings card reading Turntable stylus and Change now, with a round close top left and a round next top right](images/showcase/spi-dial/appliance-warning-paged.png)
 
-*One warning at a time. A blue band at the top says in white where it comes
-from and which of the bell's warnings this is ("Turntable · 1 of 2"), with a
-bell at its right-hand end in the warning's colour. The rule under the band
-shows how urgent it is. The dial's own warnings (No WiFi, microSD card and
-Update this dial) show "This Dial" as their source, whatever the dial is
-called.*
+*One warning at a time, on a card: a round close (X) top left, a round next
+(>) top right, and the bell in the warning's colour between them. At the
+foot it says where the warning comes from and which of the bell's warnings
+this is ("Turntable · 1 of 2"). The dial's own warnings (No WiFi, microSD
+card and Update this dial) show "This Dial" as their source, whatever the
+dial is called.*
 
-- **Close** puts the card away. It does nothing else: nothing is hidden or
+On the 1.8 inch and compact panels the card has a blue band at the top with
+the source and the bell, and its buttons in a row along the bottom.
+
+- **Close** (the X) puts the card away. It does nothing else: nothing is hidden or
   postponed, and the bell keeps counting for as long as the cause is there. The
   card also closes by itself after a short while without a touch, and it does
   not keep the screen awake.
-- **Next** shows the following warning and wraps round to the first after the
+- **Next** (the >) shows the following warning and wraps round to the first after the
   last. It is only there when the bell holds more than one.
-- A warning with an action of its own has it between these (**Restart** for No
-  WiFi, below).
+- A warning with an action of its own has it as one wide button along the
+  bottom (**Restart** for No WiFi, below). On the 1.8 inch and compact panels
+  it sits between Close and Next.
 
 A warning leaves the bell when its cause goes. If the card is showing it at
 the time, the card moves on to the next one, and closes if there is none. A
@@ -467,11 +491,13 @@ reboot, there is no warning: it may simply not have joined yet.
 
 ![No WiFi card with Close and Restart](images/showcase/spi-dial/no-wifi.png)
 
-*Rich: the card fills the panel on a plain dark background.*
+*Rich: the card fills the panel, with Restart as one wide button along the
+bottom.*
 
 ![The same card on the compact panel](images/showcase/spi-dial/compact/no-wifi.png)
 
-*Compact: the same card and buttons.*
+*Compact: the same card, with Close and Restart side by side along the
+bottom.*
 
 **Close** puts the card away; the bell stays while the dial is off the
 network. Getting back on the network clears the warning by itself.
@@ -480,10 +506,11 @@ network. Getting back on the network clears the warning by itself.
 for the reboot in the background. If the network has come back by the time you
 tap it, the warning has gone and nothing restarts.
 
-![Restarting splash reading "Restarting..." on a plain dark background](images/restarting-rich.png)
+![Restarting splash reading "Restarting..." over three dots on a dark card](images/showcase/spi-dial/restarting.png)
 
 *Shown from the moment you tap Restart until the reboot actually takes the
-screen down. Identical on every tier.*
+screen down. The rich panel shows it on a card over three quiet dots; the
+others show the word alone.*
 
 ## SD card warning
 
@@ -510,11 +537,11 @@ An autostream appliance can ask the dial to show a warning of its own. The
 appliance sends these for maintenance and power: a stylus near or past the end
 of its life, a drive belt or main bearing due for service, or a power supply
 that has dipped below its voltage. They are counted in the dial's bell and shown
-on the same card as the others: the appliance's name in white on a blue band
-on top, with a bell in the warning's colour at its right-hand end (and the
-warning's place, "1 of 2", when there is more than one), then a title
-(for example "Stylus wear"), a short message saying what to do (for example
-"Change now") and **Close**, with **Next** when the bell holds more than one.
+on the same card as the others: the appliance's name as its source (with
+the warning's place, "1 of 2", when there is more than one), a bell in the
+warning's colour, a title (for example "Turntable stylus"), a short message
+saying what to do (for example "Change now") and **Close**, with **Next** when
+the bell holds more than one.
 Where there is room, a smaller line under the message says why (for example
 "Played 450.0 h of its 400 h life."). It is shown whole or not at all, so a
 small screen may show the message alone.
