@@ -46,6 +46,8 @@ def _imports(path: Path) -> set:
 
 
 DAEMON = _load(DAEMON_PATH, "_contract_daemon_protocol")
+CORE_PATH = REPO_ROOT / "core" / "autostream_bluetooth_protocol.py"
+CORE = _load(CORE_PATH, "_contract_core_protocol")
 
 
 def test_the_daemon_file_imports_only_the_standard_library():
@@ -95,3 +97,25 @@ def test_the_version_is_dotted():
 ])
 def test_the_mac_pattern(mac, ok):
     assert bool(DAEMON.MAC_RE.match(mac)) is ok
+
+
+def _body(path: Path) -> str:
+    """The file's text after its module docstring."""
+    return path.read_text(encoding="utf-8").split('"""', 2)[2]
+
+
+def test_the_core_file_imports_only_the_standard_library():
+    assert _imports(CORE_PATH) <= {"__future__", "re"}
+
+
+def test_both_files_hold_the_same_names():
+    assert sorted(_constants(CORE)) == sorted(_constants(DAEMON))
+
+
+@pytest.mark.parametrize("name", sorted(_constants(DAEMON)))
+def test_each_constant_has_the_same_value_in_both_files(name):
+    assert _constants(CORE).get(name) == _constants(DAEMON)[name]
+
+
+def test_below_the_docstring_the_files_are_the_same_text():
+    assert _body(CORE_PATH) == _body(DAEMON_PATH)

@@ -16,7 +16,6 @@ from __future__ import annotations
 from __future__ import annotations
 
 import logging
-import re
 
 
 from autostream_bluetooth_client import BluetoothClient
@@ -30,6 +29,16 @@ from autostream_bluetooth_facts import (
 from autostream_bluetooth_presentation import (
     bluetooth_input_fragment_text,
     bluetooth_paired_row_text,
+)
+from autostream_bluetooth_protocol import (
+    ERR_INVALID_BUFFER_MS,
+    ERR_NO_WINDOW,
+    ERR_UNKNOWN_DEVICE,
+    ERR_WINDOW_ADOPTING,
+    ERR_WINDOW_CLOSING,
+    MAC_RE,
+    MAX_BUFFER_MS,
+    MIN_BUFFER_MS,
 )
 from autostream_config import BLUETOOTH_INPUT_INDEX, audio_section_name
 from autostream_intents import Intent, submit
@@ -48,7 +57,6 @@ from webui import common
 # -----------------------------------------------------------------------------
 
 _BLUETOOTH_WINDOW_ALLOWED_ACTIONS = frozenset({"start", "stop"})
-_BLUETOOTH_MAC_RE = re.compile(r"^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$")
 _BLUETOOTH_SERVICES_ALLOWED_ACTIONS = frozenset({"enable", "disable"})
 _BLUETOOTH_SERVICES_MESSAGES = {
     ("enable", True): "Bluetooth services enabled.",
@@ -56,8 +64,9 @@ _BLUETOOTH_SERVICES_MESSAGES = {
     ("enable", False): "Failed to enable Bluetooth services.",
     ("disable", False): "Failed to disable Bluetooth services.",
 }
-_BLUETOOTH_BUFFER_MS_MIN = 100
-_BLUETOOTH_BUFFER_MS_MAX = 500
+# The reply when the subsystem is not installed, the daemon does not answer,
+# or its reply cannot be used.
+_UNAVAILABLE = "bluetooth_unavailable"
 
 
 def send_bluetooth_status_json(handler, state) -> None:
@@ -119,11 +128,11 @@ def send_bluetooth_pair_window_json(handler, state=None) -> None:
     window state, so a short WebUI restart is invisible to the window.
     """
     if not bluetooth_installed():
-        common.send_browser_api_error(handler, 503, "bluetooth_unavailable")
+        common.send_browser_api_error(handler, 503, _UNAVAILABLE)
         return
     result = BluetoothClient().window_poll()
     if not isinstance(result, dict) or result.get("ok") is not True:
-        common.send_browser_api_error(handler, 503, "bluetooth_unavailable")
+        common.send_browser_api_error(handler, 503, _UNAVAILABLE)
         return
     common.send_json(handler, 200, result)
 
@@ -139,7 +148,7 @@ def send_bluetooth_pair_window_post_json(handler, json_obj) -> None:
     ``bluetooth_unavailable``.
     """
     if not bluetooth_installed():
-        common.send_browser_api_error(handler, 503, "bluetooth_unavailable")
+        common.send_browser_api_error(handler, 503, _UNAVAILABLE)
         return
     if not isinstance(json_obj, dict):
         common.send_browser_api_error(handler, 400, "JSON object required")
@@ -153,23 +162,23 @@ def send_bluetooth_pair_window_post_json(handler, json_obj) -> None:
     client = BluetoothClient()
     result = client.window_start() if action == "start" else client.window_stop()
     if not isinstance(result, dict):
-        common.send_browser_api_error(handler, 503, "bluetooth_unavailable")
+        common.send_browser_api_error(handler, 503, _UNAVAILABLE)
         return
     error = result.get("error")
-    if result.get("ok") is True or (action == "stop" and error == "no_window"):
+    if result.get("ok") is True or (action == "stop" and error == ERR_NO_WINDOW):
         common.send_json(handler, 200, {"ok": True, "action": action})
         return
-    if error == "window_closing":
-        common.send_browser_api_error(handler, 409, "window_closing")
+    if error == ERR_WINDOW_CLOSING:
+        common.send_browser_api_error(handler, 409, ERR_WINDOW_CLOSING)
         return
-    common.send_browser_api_error(handler, 503, "bluetooth_unavailable")
+    common.send_browser_api_error(handler, 503, _UNAVAILABLE)
 
 
 # Daemon refusals of a tap -> HTTP status. Anything else is a 503.
 _BLUETOOTH_PAIR_ERRORS = {
-    "window_adopting": 409,
-    "no_window": 409,
-    "unknown_device": 404,
+    ERR_WINDOW_ADOPTING: 409,
+    ERR_NO_WINDOW: 409,
+    ERR_UNKNOWN_DEVICE: 404,
 }
 
 
@@ -184,20 +193,20 @@ def send_bluetooth_pair_post_json(handler, json_obj) -> None:
     ``unknown_device``.
     """
     if not bluetooth_installed():
-        common.send_browser_api_error(handler, 503, "bluetooth_unavailable")
+        common.send_browser_api_error(handler, 503, _UNAVAILABLE)
         return
     if not isinstance(json_obj, dict):
         common.send_browser_api_error(handler, 400, "JSON object required")
         return
     address = json_obj.get("address")
     extra = set(json_obj.keys()) - {"address", "csrf_token"}
-    if not isinstance(address, str) or not _BLUETOOTH_MAC_RE.match(address) or extra:
+    if not isinstance(address, str) or not MAC_RE.match(address) or extra:
         common.send_browser_api_error(handler, 400, "Invalid address")
         return
 
     result = BluetoothClient().pair(address)
     if not isinstance(result, dict):
-        common.send_browser_api_error(handler, 503, "bluetooth_unavailable")
+        common.send_browser_api_error(handler, 503, _UNAVAILABLE)
         return
     if result.get("ok") is not True:
         error = str(result.get("error") or "")
@@ -205,7 +214,7 @@ def send_bluetooth_pair_post_json(handler, json_obj) -> None:
         if status is not None:
             common.send_browser_api_error(handler, status, error)
         else:
-            common.send_browser_api_error(handler, 503, "bluetooth_unavailable")
+            common.send_browser_api_error(handler, 503, _UNAVAILABLE)
         return
 
     common.send_json(handler, 200, {"ok": True})
@@ -214,11 +223,11 @@ def send_bluetooth_pair_post_json(handler, json_obj) -> None:
 def send_bluetooth_forget_post_json(handler) -> None:
     """POST /api/bluetooth/forget — RemoveDevice + clear daemon state."""
     if not bluetooth_installed():
-        common.send_browser_api_error(handler, 503, "bluetooth_unavailable")
+        common.send_browser_api_error(handler, 503, _UNAVAILABLE)
         return
     result = BluetoothClient().forget()
     if not isinstance(result, dict) or result.get("ok") is not True:
-        common.send_browser_api_error(handler, 503, "bluetooth_unavailable")
+        common.send_browser_api_error(handler, 503, _UNAVAILABLE)
         return
     common.send_json(handler, 200, {"ok": True})
 
@@ -235,7 +244,7 @@ def send_bluetooth_services_post_json(handler, state, json_obj) -> None:
     rejected.
     """
     if not bluetooth_installed():
-        common.send_browser_api_error(handler, 503, "bluetooth_unavailable")
+        common.send_browser_api_error(handler, 503, _UNAVAILABLE)
         return
     if not isinstance(json_obj, dict):
         common.send_browser_api_error(handler, 400, "JSON object required")
@@ -271,7 +280,7 @@ def send_bluetooth_onboard_post_json(handler, json_obj) -> None:
     what the Setup card does not offer. Turning it off is always allowed.
     """
     if not bluetooth_installed():
-        common.send_browser_api_error(handler, 503, "bluetooth_unavailable")
+        common.send_browser_api_error(handler, 503, _UNAVAILABLE)
         return
     if not isinstance(json_obj, dict):
         common.send_browser_api_error(handler, 400, "JSON object required")
@@ -308,7 +317,7 @@ def send_bluetooth_buffer_post_json(handler, json_obj) -> None:
     too. An unreachable daemon is a 503 ``bluetooth_unavailable``.
     """
     if not bluetooth_installed():
-        common.send_browser_api_error(handler, 503, "bluetooth_unavailable")
+        common.send_browser_api_error(handler, 503, _UNAVAILABLE)
         return
     if not isinstance(json_obj, dict):
         common.send_browser_api_error(handler, 400, "JSON object required")
@@ -318,21 +327,21 @@ def send_bluetooth_buffer_post_json(handler, json_obj) -> None:
     if (
         isinstance(buffer_ms, bool)
         or not isinstance(buffer_ms, int)
-        or not (_BLUETOOTH_BUFFER_MS_MIN <= buffer_ms <= _BLUETOOTH_BUFFER_MS_MAX)
+        or not (MIN_BUFFER_MS <= buffer_ms <= MAX_BUFFER_MS)
         or extra
     ):
-        common.send_browser_api_error(handler, 400, "invalid_buffer_ms")
+        common.send_browser_api_error(handler, 400, ERR_INVALID_BUFFER_MS)
         return
 
     result = BluetoothClient().configure(buffer_ms)
     if not isinstance(result, dict):
-        common.send_browser_api_error(handler, 503, "bluetooth_unavailable")
+        common.send_browser_api_error(handler, 503, _UNAVAILABLE)
         return
     if result.get("ok") is not True:
-        if result.get("error") == "invalid_buffer_ms":
-            common.send_browser_api_error(handler, 400, "invalid_buffer_ms")
+        if result.get("error") == ERR_INVALID_BUFFER_MS:
+            common.send_browser_api_error(handler, 400, ERR_INVALID_BUFFER_MS)
             return
-        common.send_browser_api_error(handler, 503, "bluetooth_unavailable")
+        common.send_browser_api_error(handler, 503, _UNAVAILABLE)
         return
     common.send_json(handler, 200, {"ok": True, "buffer_ms": buffer_ms})
 
@@ -345,7 +354,7 @@ def send_bluetooth_discoverable_post_json(handler, json_obj) -> None:
     refusing daemon is a 503 ``bluetooth_unavailable``.
     """
     if not bluetooth_installed():
-        common.send_browser_api_error(handler, 503, "bluetooth_unavailable")
+        common.send_browser_api_error(handler, 503, _UNAVAILABLE)
         return
     if not isinstance(json_obj, dict):
         common.send_browser_api_error(handler, 400, "JSON object required")
@@ -358,7 +367,7 @@ def send_bluetooth_discoverable_post_json(handler, json_obj) -> None:
 
     result = BluetoothClient().configure(always_discoverable=enabled)
     if not isinstance(result, dict) or result.get("ok") is not True:
-        common.send_browser_api_error(handler, 503, "bluetooth_unavailable")
+        common.send_browser_api_error(handler, 503, _UNAVAILABLE)
         return
     common.send_json(handler, 200, {"ok": True, "always_discoverable": enabled})
 

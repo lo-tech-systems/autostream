@@ -23,6 +23,7 @@ from autostream_bluetooth_presentation import (
     bluetooth_input_fragment_text,
     bluetooth_paired_row_text,
 )
+from autostream_bluetooth_protocol import DEFAULT_BUFFER_MS, MAX_BUFFER_MS, MIN_BUFFER_MS
 from autostream_config import BLUETOOTH_INPUT_INDEX
 from autostream_sysutils import SDCARD_HEALTH_METHODS, get_effective_memory_info
 from webui.common import settings_card_html
@@ -46,9 +47,6 @@ from webui.browser.setup import context
 # default (not installed, off, no reason) instead of failing.
 # -----------------------------------------------------------------------------
 
-BLUETOOTH_BUFFER_MS_DEFAULT = 300
-BLUETOOTH_BUFFER_MS_MIN = 100
-BLUETOOTH_BUFFER_MS_MAX = 500
 # The buffer stepper's step; a value off this grid (set before the stepper)
 # steps to the grid line in the button's direction.
 BLUETOOTH_BUFFER_MS_STEP = 50
@@ -165,14 +163,14 @@ def _setup_compute_bluetooth_state(state: WebUIState) -> dict:
     bt_boot_config = _bluetooth_boot_config() if bt_enabled else None
     bt_onboard_on = _bluetooth_onboard_enabled(bt_boot_config) if bt_enabled else False
     bt_onboard_refused = _bluetooth_onboard_refused(bt_boot_config) if bt_enabled else None
-    bt_buffer_ms = BLUETOOTH_BUFFER_MS_DEFAULT
+    bt_buffer_ms = DEFAULT_BUFFER_MS
     try:
         if isinstance(bt_status, dict) and isinstance(bt_status.get("buffer_ms"), int):
             bt_buffer_ms = max(
-                BLUETOOTH_BUFFER_MS_MIN, min(BLUETOOTH_BUFFER_MS_MAX, int(bt_status["buffer_ms"]))
+                MIN_BUFFER_MS, min(MAX_BUFFER_MS, int(bt_status["buffer_ms"]))
             )
     except Exception:
-        bt_buffer_ms = BLUETOOTH_BUFFER_MS_DEFAULT
+        bt_buffer_ms = DEFAULT_BUFFER_MS
     bt_always_discoverable = bool(isinstance(bt_status, dict)
                                   and bt_status.get("always_discoverable") is True)
     bt_paired_row_text = _bluetooth_paired_row_text(bt_status)
@@ -326,8 +324,8 @@ def _bluetooth_buffer_card_html(ctx: context.SetupCtx) -> str:
     Shown with the rest of the input's settings while it is enabled."""
     v = ctx.bt_buffer_ms
     step = BLUETOOTH_BUFFER_MS_STEP
-    down = " disabled" if v <= BLUETOOTH_BUFFER_MS_MIN else ""
-    up = " disabled" if v >= BLUETOOTH_BUFFER_MS_MAX else ""
+    down = " disabled" if v <= MIN_BUFFER_MS else ""
+    up = " disabled" if v >= MAX_BUFFER_MS else ""
     inner_html = f"""
           <input type="hidden" name="bluetooth_present" value="1">
           <div id="btBufferWrap">
@@ -335,8 +333,8 @@ def _bluetooth_buffer_card_html(ctx: context.SetupCtx) -> str:
               <span>Bluetooth Audio Buffer:</span>
             </div>
             <div class="value-stepper value-stepper-ends" id="btBufferStepper" role="group" aria-label="Bluetooth Audio Buffer"
-                 data-min="{BLUETOOTH_BUFFER_MS_MIN}" data-max="{BLUETOOTH_BUFFER_MS_MAX}"
-                 data-default="{BLUETOOTH_BUFFER_MS_DEFAULT}">
+                 data-min="{MIN_BUFFER_MS}" data-max="{MAX_BUFFER_MS}"
+                 data-default="{DEFAULT_BUFFER_MS}">
               <button type="button" class="pill-btn" data-step="-{step}" aria-label="{step} ms less"
                 onclick="btBufferStep(-{step})"{down}>&minus;{step}</button>
               <div class="value-stepper-value" aria-live="polite"><span id="btBufferVal"

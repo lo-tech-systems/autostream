@@ -25,7 +25,7 @@ ORDER = ["L0", "L1a", "L1b", "L2", "L3", "L4"]
 
 _L0 = """
 align_tone appliance_identity artwork auth backend_events bluetooth_client
-bluetooth_facts bluetooth_presentation commissioning config debounce dial_gpio dials eq_bands
+bluetooth_facts bluetooth_presentation bluetooth_protocol commissioning config debounce dial_gpio dials eq_bands
 licensing logging mdns monitor_client nowplaying
 owntone owntone_mini peer_client peer_http peer_registry pin_pairing playback_stats player_service players protocol
 runtime runtime_state session_flag settings settings_schema start_buffer_cache system_stats
@@ -93,7 +93,7 @@ ALLOWED_FOR_WEBUI: dict[str, frozenset[str]] = {
     "autostream_system_stats": frozenset({
         "is_high_performance_pi", "get_cpu_busy_percent", "get_cpu_temperature_c",
     }),
-    "autostream_bluetooth_client": frozenset({"BluetoothClient", "BLUETOOTH_SERVICE_VERSION"}),
+    "autostream_bluetooth_client": frozenset({"BluetoothClient"}),
     # The Bluetooth input's file and boot-config checks and its row texts:
     # file reads and pure formatting, no daemon I/O.
     "autostream_bluetooth_facts": frozenset({
@@ -102,6 +102,15 @@ ALLOWED_FOR_WEBUI: dict[str, frozenset[str]] = {
     }),
     "autostream_bluetooth_presentation": frozenset({
         "bluetooth_paired_row_text", "bluetooth_input_fragment_text",
+    }),
+    # The daemon's wire contract (constants only): the version, the MAC
+    # pattern, the buffer limits, the error strings the handlers compare
+    # and the names the pairing script compares.
+    "autostream_bluetooth_protocol": frozenset({
+        "BLUETOOTH_SERVICE_VERSION", "MAC_RE",
+        "DEFAULT_BUFFER_MS", "MIN_BUFFER_MS", "MAX_BUFFER_MS",
+        "ERR_INVALID_BUFFER_MS", "ERR_NO_WINDOW", "ERR_UNKNOWN_DEVICE",
+        "ERR_WINDOW_ADOPTING", "ERR_WINDOW_CLOSING",
     }),
     "autostream_logging": frozenset({"*"}),
     "autostream_eq_bands": frozenset({"OUTPUT_PEQ_BANDS"}),

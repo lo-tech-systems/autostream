@@ -24,10 +24,8 @@ import logging
 import math
 from typing import Optional
 
-from autostream_bluetooth_client import (
-    BLUETOOTH_SERVICE_VERSION,
-    BluetoothClient,
-)
+from autostream_bluetooth_client import BluetoothClient
+from autostream_bluetooth_protocol import BLUETOOTH_SERVICE_VERSION
 from autostream_config import INPUT_INDICES
 from autostream_system_stats import get_cpu_busy_percent, get_cpu_temperature_c
 from autostream_state import store

@@ -27,7 +27,6 @@ if _core not in sys.path:
 from autostream_bluetooth_client import (
     BLUETOOTH_CAPTURE_DEVICE,
     BLUETOOTH_PLAYBACK_DEVICE,
-    BLUETOOTH_SERVICE_VERSION,
     BluetoothClient,
     classify_loopback_hw,
     get_bluetooth_socket_path,
@@ -41,6 +40,7 @@ from autostream_bluetooth_presentation import (
     bluetooth_input_fragment_text,
     bluetooth_paired_row_text,
 )
+from autostream_bluetooth_protocol import REQUEST_FIELDS
 
 pytestmark = pytest.mark.skipif(
     not hasattr(socket, "AF_UNIX"), reason="AF_UNIX sockets not available on this platform"
@@ -262,22 +262,6 @@ class TestQuietFailures:
         c = BluetoothClient(str(tmp_path / "gone.sock"))
         for _ in range(3):
             assert c.status() is None
-
-
-# ---------------------------------------------------------------------------
-# BLUETOOTH_SERVICE_VERSION — client-side fallback constant
-# ---------------------------------------------------------------------------
-
-class TestBluetoothServiceVersionConstant:
-    def test_pinned_value(self):
-        """Must stay in lock-step with platform/bluetooth_service.py's own
-        BLUETOOTH_SERVICE_VERSION copy -- this pins the current value so an
-        accidental one-sided bump is caught here rather than only surfacing
-        as a stale About-page version after the daemon is upgraded."""
-        assert BLUETOOTH_SERVICE_VERSION == "0.7.1"
-
-    def test_is_a_string(self):
-        assert isinstance(BLUETOOTH_SERVICE_VERSION, str)
 
 
 # ---------------------------------------------------------------------------
@@ -557,3 +541,15 @@ class TestHomePageFragmentNeverShowsCodecRate:
             "link": "disconnected", "codec": "SBC", "sample_rate": 44100,
         }
         assert bluetooth_input_fragment_text(status) == "Not Connected"
+
+
+class TestRequestsFollowTheProtocol:
+    def test_each_command_sends_only_its_protocol_fields(self, monkeypatch):
+        sent = []
+        monkeypatch.setattr(BluetoothClient, "_request", lambda self, cmd: sent.append(cmd))
+        c = BluetoothClient("/nonexistent.sock")
+        c.status(); c.window_start(); c.window_stop(); c.window_poll()
+        c.pair("AA:BB:CC:DD:EE:FF"); c.forget(); c.configure(300, True); c.set_log_level("info")
+        assert {cmd["cmd"] for cmd in sent} == set(REQUEST_FIELDS)
+        for cmd in sent:
+            assert set(cmd) <= {"cmd", *REQUEST_FIELDS[cmd["cmd"]]}, cmd

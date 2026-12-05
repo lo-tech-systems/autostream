@@ -16,7 +16,7 @@ absent, daemon down, timeout, malformed reply) is swallowed and surfaced as
 ``None`` so callers (the relabel hook, the web routes, the background
 status loop) can degrade gracefully without daemon-specific error handling.
 
-Also hosts the pinned wire/ALSA constants shared between the coordinator,
+Also hosts the pinned ALSA constants shared between the coordinator,
 the configuration and the web UI, and ``classify_loopback_hw()``, the small
 amount of loopback-hw-string classification logic built directly on those
 constants:
@@ -30,6 +30,9 @@ constants:
 The unprivileged fact-checks (``bluetooth_installed()`` and the rest) live
 in ``autostream_bluetooth_facts.py`` and the presentation strings in
 ``autostream_bluetooth_presentation.py``; callers import them from there.
+
+The wire contract (socket path, commands, version, log level names) is in
+``autostream_bluetooth_protocol.py``.
 """
 
 from __future__ import annotations
@@ -41,33 +44,39 @@ import socket
 from typing import Optional
 
 from autostream_bluetooth_facts import bluetooth_installed
+from autostream_bluetooth_protocol import (
+    CMD_CONFIGURE,
+    CMD_FORGET,
+    CMD_PAIR,
+    CMD_SET_LOG_LEVEL,
+    CMD_STATUS,
+    CMD_WINDOW_POLL,
+    CMD_WINDOW_START,
+    CMD_WINDOW_STOP,
+    DEFAULT_SOCKET_PATH,
+    LOG_LEVEL_DEBUG,
+    LOG_LEVEL_ERROR,
+    LOG_LEVEL_INFO,
+    LOG_LEVEL_WARNING,
+)
 
 logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
-# Pinned constants -- shared between the daemon, the coordinator relabel
-# hook, and the web UI, so they must stay in lock-step with the socket unit,
-# modprobe.d config, and the daemon's own copies.
+# Pinned constants, shared with the coordinator relabel hook, the
+# configuration and the web UI; they must stay in step with the modprobe.d
+# config.
 # ---------------------------------------------------------------------------
-
-DEFAULT_SOCKET_PATH = "/run/autostream-bluetooth/bluetooth.sock"
-
-# Client-side fallback for the About page's per-service version display,
-# used whenever the daemon can't be queried directly (disabled/stopped/never
-# started). Kept in sync with the daemon's own copy
-# (platform/bluetooth_service.py's BLUETOOTH_SERVICE_VERSION) -- both must
-# be bumped together.
-BLUETOOTH_SERVICE_VERSION = "0.7.1"
 
 # The platform log level mapped to the daemon's four levels.
 BLUETOOTH_LOG_LEVELS = {
-    "fatal": "error",
-    "log": "warning",
-    "warning": "warning",
-    "info": "info",
-    "debug": "debug",
-    "spam": "debug",
+    "fatal": LOG_LEVEL_ERROR,
+    "log": LOG_LEVEL_WARNING,
+    "warning": LOG_LEVEL_WARNING,
+    "info": LOG_LEVEL_INFO,
+    "debug": LOG_LEVEL_DEBUG,
+    "spam": LOG_LEVEL_DEBUG,
 }
 
 # ALSA loopback card id, fixed at install time via modprobe.d.
@@ -179,28 +188,28 @@ class BluetoothClient:
     # ── Commands ─────────────────────────────────────────────────────────
 
     def status(self) -> Optional[dict]:
-        return self._request({"cmd": "status"})
+        return self._request({"cmd": CMD_STATUS})
 
     def window_start(self) -> Optional[dict]:
-        return self._request({"cmd": "window_start"})
+        return self._request({"cmd": CMD_WINDOW_START})
 
     def window_stop(self) -> Optional[dict]:
-        return self._request({"cmd": "window_stop"})
+        return self._request({"cmd": CMD_WINDOW_STOP})
 
     def window_poll(self) -> Optional[dict]:
-        return self._request({"cmd": "window_poll"})
+        return self._request({"cmd": CMD_WINDOW_POLL})
 
     def pair(self, mac: str) -> Optional[dict]:
-        return self._request({"cmd": "pair", "mac": mac})
+        return self._request({"cmd": CMD_PAIR, "mac": mac})
 
     def forget(self) -> Optional[dict]:
-        return self._request({"cmd": "forget"})
+        return self._request({"cmd": CMD_FORGET})
 
     def configure(self, buffer_ms: Optional[int] = None,
                   always_discoverable: Optional[bool] = None) -> Optional[dict]:
         """Send only the settings given (``configure(300)`` still sets the
         buffer alone)."""
-        cmd: dict = {"cmd": "configure"}
+        cmd: dict = {"cmd": CMD_CONFIGURE}
         if buffer_ms is not None:
             cmd["buffer_ms"] = buffer_ms
         if always_discoverable is not None:
@@ -208,7 +217,7 @@ class BluetoothClient:
         return self._request(cmd)
 
     def set_log_level(self, level: str) -> Optional[dict]:
-        return self._request({"cmd": "set_log_level", "level": level})
+        return self._request({"cmd": CMD_SET_LOG_LEVEL, "level": level})
 
 
 def forward_log_level_to_bluetooth(platform_level: str) -> Optional[bool]:
