@@ -21,7 +21,7 @@ import time
 from typing import Optional
 
 import autostream_watcher_client as watcher_client
-import autostream_wifi_signal as wifi_signal
+from autostream_wifi_signal import grade_from_dbm, word_for_grade
 
 from webui import common
 
@@ -305,8 +305,8 @@ def _network_signal_line(device: dict, primary_kind: str) -> str:
     dbm = signal.get("dbm")
     if not isinstance(dbm, (int, float)) or isinstance(dbm, bool):
         return ""
-    word = wifi_signal.word_for_grade(str(signal.get("grade") or "")) or \
-        wifi_signal.word_for_grade(wifi_signal.grade_from_dbm(dbm))
+    word = word_for_grade(str(signal.get("grade") or "")) or \
+        word_for_grade(grade_from_dbm(dbm))
     band = str(signal.get("band") or "").strip()
     detail = f"{dbm:.0f} dBm, {band}" if band else f"{dbm:.0f} dBm"
     return f"Signal: {word} ({detail})"

@@ -29,7 +29,7 @@ bluetooth_facts bluetooth_presentation commissioning config debounce dial_gpio d
 licensing logging mdns monitor_client nowplaying
 owntone owntone_mini peer_client peer_http peer_registry pin_pairing playback_stats player_service players protocol
 runtime runtime_state session_flag settings settings_schema start_buffer_cache system_stats
-sysutils watcher_client wifi_network
+sysutils watcher_client wifi_network wifi_signal
 """.split()
 _L2 = "align appliance_state appliances audio_monitor identification input_status live_config log_policy monitor_control output_intents output_policy playback_tracking repeat repeat_idle selfheal services session startup warnings".split()
 
@@ -112,6 +112,8 @@ ALLOWED_FOR_WEBUI: dict[str, frozenset[str]] = {
         "config_airplay_mode_to_backend", "output_supported_config_modes",
     }),
     "autostream_watcher_client": frozenset({"*"}),
+    # The shared Wi-Fi signal grading (pure): the Network card's signal line.
+    "autostream_wifi_signal": frozenset({"grade_from_dbm", "word_for_grade"}),
     "track_id.models": frozenset({"*"}),
     "autostream_playback_stats": frozenset({
         "InputPlaybackSnapshot",
