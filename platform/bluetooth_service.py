@@ -75,7 +75,6 @@ ADAPTER_RETRY_INTERVAL_SECONDS = 30
 
 
 LINK_DISCONNECTED = "disconnected"
-LINK_CONNECTING = "connecting"
 LINK_CONNECTED = "connected"
 
 
@@ -331,7 +330,6 @@ class BluetoothStateMachine:
 
         self._link_state = LINK_DISCONNECTED
 
-        self._on_link_change: Optional[Callable[[str], None]] = None
         self._on_pair_success: Optional[Callable[[str], None]] = None
         self._on_buffer_change: Optional[Callable[[int], None]] = None
 
@@ -360,11 +358,6 @@ class BluetoothStateMachine:
     def _assert_on_loop(self) -> None:
         if self._bridge is not None:
             self._bridge.assert_on_loop()
-
-    def set_link_change_callback(self, cb: Callable[[str], None]) -> None:
-        """*cb(link_state)* fires whenever the paired device's link state
-        changes."""
-        self._on_link_change = cb
 
     def set_pair_success_callback(self, cb: Callable[[str], None]) -> None:
         """*cb(mac)* fires once a tapped device has been adopted, so the
@@ -587,7 +580,7 @@ class BluetoothStateMachine:
         if success:
             name = self.devices.name(mac)
             if mac != self._paired_mac:
-                self._link_state = LINK_DISCONNECTED
+                self._set_link(LINK_DISCONNECTED)
             self._paired_mac = mac
             self._paired_name = "" if name == mac else name
             self._paired_at = time.time()
@@ -666,31 +659,34 @@ class BluetoothStateMachine:
         self._paired_mac = None
         self._paired_name = ""
         self._paired_at = None
-        self._link_state = LINK_DISCONNECTED
+        self._set_link(LINK_DISCONNECTED)
         self._persist()
         self.source.handle(pump_mod.EV_FORGET)
         try:
             self._ops.remove_device(mac)
         except Exception as e:
             logger.warning("forget: failed to remove device %s from BlueZ: %s", mac, e)
-        if self._on_link_change:
-            self._on_link_change(LINK_DISCONNECTED)
 
     # ---- link state / transport ----
+
+    def _set_link(self, state: str) -> bool:
+        """The one writer of the paired device's link state after the
+        constructor. True when the state changed."""
+        if state == self._link_state:
+            return False
+        self._link_state = state
+        return True
 
     def on_link_state_changed(self, mac: str, connected: bool) -> None:
         self._assert_on_loop()
         if not mac or mac.upper() != self._paired_mac:
             return
         new_state = LINK_CONNECTED if connected else LINK_DISCONNECTED
-        if new_state == self._link_state:
+        if not self._set_link(new_state):
             return
-        self._link_state = new_state
         if not connected:
             # The transport goes with the link; do not wait for its signal.
             self.source.handle(pump_mod.EV_TRANSPORT_IDLE, mac)
-        if self._on_link_change:
-            self._on_link_change(new_state)
 
     def on_transport(self, mac: Optional[str], state: str, rate: Optional[int] = None) -> None:
         """One transport's state for *mac*: active, idle or removed."""

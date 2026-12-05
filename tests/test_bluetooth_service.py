@@ -481,12 +481,11 @@ class TestForget:
         assert ops.adapter_writes == CLOSED_WRITES
         assert machine.window_poll()["last_close"]["reason"] == win.REASON_FORGET
 
-    def test_forget_invokes_link_change_callback(self, tmp_path):
-        machine, ops, _ = _make_machine(tmp_path, paired=MAC_A)
-        seen = []
-        machine.set_link_change_callback(seen.append)
+    def test_forget_drops_the_link(self, tmp_path):
+        machine, _, _ = _make_machine(tmp_path, paired=MAC_A)
+        machine.on_link_state_changed(MAC_A, True)
         machine.forget()
-        assert seen == [svc.LINK_DISCONNECTED]
+        assert machine.get_status()["link"] == svc.LINK_DISCONNECTED
 
     def test_forget_logs_and_does_not_raise_when_remove_device_fails(self, tmp_path, caplog):
         class RaisingOps(FakeOps):
@@ -509,6 +508,15 @@ class TestLinkStateAndStatus:
     def test_link_state_ignores_other_devices(self, tmp_path):
         machine, _, _ = _make_machine(tmp_path, paired=MAC_A)
         machine.on_link_state_changed(MAC_B, True)
+        assert machine.get_status()["link"] == svc.LINK_DISCONNECTED
+
+    def test_adopting_another_device_drops_the_link(self, tmp_path):
+        machine, ops, _ = _make_machine(tmp_path, paired=MAC_A)
+        machine.on_link_state_changed(MAC_A, True)
+        _open(machine, ops)
+        machine.mark_provisional(MAC_B, None)
+        machine.tap(MAC_B)
+        assert machine.trusted_mac() == MAC_B
         assert machine.get_status()["link"] == svc.LINK_DISCONNECTED
 
     def test_status_contract_shape(self, tmp_path):
