@@ -510,7 +510,7 @@ _FAKE_ARTWORK_IMAGE = Image.new("RGB", (FakeBackend.width, FakeBackend.height))
 _PATCHES = (
     ("dial_test_support.fetch_target_status", lambda ctx, img: {"side_effect": ctx.fake_fetch}),
     ("dial_artwork.default_fetch_artwork", lambda ctx, img: {"return_value": (b"jpegdata", "")}),
-    ("dial_display.decode_artwork", lambda ctx, img: {"return_value": img}),
+    ("dial_display_fold.decode_artwork", lambda ctx, img: {"return_value": img}),
     ("dial_display_compositor.transform_artwork_for_panel", lambda ctx, img: {"return_value": img}),
     ("dial_network.request_reboot", lambda ctx, img: {}),
 )

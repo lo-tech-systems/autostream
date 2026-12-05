@@ -101,6 +101,25 @@ def test_the_display_layers_import_only_downwards(name):
     assert found <= DISPLAY_LAYER_IMPORTS[name], f"{name} imports {sorted(found - DISPLAY_LAYER_IMPORTS[name])}"
 
 
+# The manager's method groups (mixins of DialDisplay) and their shared
+# constants: none imports the manager or another group, only the support
+# module, so the manager is the one place they all meet.
+MANAGER_PARTS = {
+    "dial_display_support": set(),
+    "dial_display_touch_entries": {"dial_display_support"},
+    "dial_display_painters": {"dial_display_support"},
+    "dial_display_panel": {"dial_display_support"},
+    "dial_display_fold": {"dial_display_support"},
+}
+
+
+@pytest.mark.parametrize("name", sorted(MANAGER_PARTS))
+def test_a_manager_part_imports_no_other_part_or_the_manager(name):
+    tree = ast.parse((DIAL / f"{name}.py").read_text(encoding="utf-8"))
+    found = {m for m in _imports(tree, module_level=False) if m == "dial_display" or m in MANAGER_PARTS}
+    assert found <= MANAGER_PARTS[name], f"{name} imports {sorted(found - MANAGER_PARTS[name])}"
+
+
 # The display's collaborators hold fields and arithmetic only: the display
 # reads the clock, passes `now` in and takes its own lock around them.
 COLLABORATORS = ["dial_display_controls", "dial_display_repeat_line"]

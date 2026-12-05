@@ -503,7 +503,7 @@ class TestCyclePages:
         roster = [_roster_entry(appliance_id=appliance_id, playing=True, dial_eq=eq_available)]
         with patch("dial_test_support.fetch_target_status", return_value=result), \
              patch("dial_artwork.default_fetch_artwork", return_value=(b"jpegdata", "")), \
-             patch("dial_display.decode_artwork", return_value=Image.new("RGB", (160, 128))), \
+             patch("dial_display_fold.decode_artwork", return_value=Image.new("RGB", (160, 128))), \
              patch("dial_display_compositor.transform_artwork_for_panel", return_value=Image.new("RGB", (160, 128))):
             set_roster(display, roster)
             display.fold_for_tests()
@@ -580,7 +580,7 @@ class TestCyclePages:
         result["repeat"] = _repeat_obj(state="idle", available=True)
         with patch("dial_test_support.fetch_target_status", return_value=result), \
              patch("dial_artwork.default_fetch_artwork", return_value=(b"jpegdata", "")), \
-             patch("dial_display.decode_artwork", return_value=Image.new("RGB", (240, 240))), \
+             patch("dial_display_fold.decode_artwork", return_value=Image.new("RGB", (240, 240))), \
              patch("dial_display_compositor.transform_artwork_for_panel", return_value=Image.new("RGB", (240, 240))):
             display.fold_for_tests()
         assert display._compact_tier() is True

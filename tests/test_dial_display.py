@@ -149,7 +149,7 @@ class TestArtworkRendering:
         fake_image = Image.new("RGB", (128, 160))
         with patch("dial_test_support.fetch_target_status", return_value=_status_result(track_id=_track_id())), \
              patch("dial_artwork.default_fetch_artwork", return_value=(b"jpegdata", "")) as mock_fetch_art, \
-             patch("dial_display.decode_artwork", return_value=fake_image) as mock_decode, \
+             patch("dial_display_fold.decode_artwork", return_value=fake_image) as mock_decode, \
              patch("dial_display_compositor.transform_artwork_for_panel", return_value=fake_image):
             display.fold_for_tests()
             display.fold_for_tests()
@@ -167,7 +167,7 @@ class TestArtworkRendering:
         display.enable()
         with patch("dial_test_support.fetch_target_status", return_value=_status_result(track_id=_track_id())), \
              patch("dial_artwork.default_fetch_artwork", return_value=(b"bad", "")), \
-             patch("dial_display.decode_artwork", return_value=None):
+             patch("dial_display_fold.decode_artwork", return_value=None):
             display.fold_for_tests()
         assert display.get_status()["showing"] == "logo"
         assert display.get_status()["last_error"] == "artwork_decode_failed"
@@ -178,7 +178,7 @@ class TestArtworkRendering:
         display.enable()
         with patch("dial_test_support.fetch_target_status", return_value=_status_result(track_id=_track_id())), \
              patch("dial_artwork.default_fetch_artwork", return_value=(b"bad", "")) as mock_fetch_art, \
-             patch("dial_display.decode_artwork", return_value=None):
+             patch("dial_display_fold.decode_artwork", return_value=None):
             display.fold_for_tests()
             assert display._core.snapshot().artwork is None
             display.fold_for_tests()
@@ -189,7 +189,7 @@ class TestArtworkRendering:
         display, fb, gt = make_display(targets=[t])
         display.enable()
         fake_image = Image.new("RGB", (128, 160))
-        with patch("dial_test_support.fetch_target_status", return_value=_status_result(track_id=_track_id())),              patch("dial_artwork.default_fetch_artwork", return_value=(b"jpegdata", "")),              patch("dial_display.decode_artwork", return_value=fake_image),              patch("dial_display_compositor.transform_artwork_for_panel", return_value=fake_image):
+        with patch("dial_test_support.fetch_target_status", return_value=_status_result(track_id=_track_id())),              patch("dial_artwork.default_fetch_artwork", return_value=(b"jpegdata", "")),              patch("dial_display_fold.decode_artwork", return_value=fake_image),              patch("dial_display_compositor.transform_artwork_for_panel", return_value=fake_image):
             display.fold_for_tests()
         held = display._core.snapshot().artwork
         assert held is not None and held.data == b"jpegdata"
@@ -347,7 +347,7 @@ class TestIdleSleep:
         fake_image = Image.new("RGB", (128, 160))
         with patch("dial_test_support.fetch_target_status", return_value=_status_result(track_id=_track_id())), \
              patch("dial_artwork.default_fetch_artwork", return_value=(b"jpegdata", "")), \
-             patch("dial_display.decode_artwork", return_value=fake_image), \
+             patch("dial_display_fold.decode_artwork", return_value=fake_image), \
              patch("dial_display_compositor.transform_artwork_for_panel", return_value=fake_image):
             display.fold_for_tests()  # showing artwork
         assert display.get_status()["showing"] == "artwork"
@@ -364,7 +364,7 @@ class TestIdleSleep:
         displayed_before = len(fb.displayed)
         with patch("dial_test_support.fetch_target_status", return_value=_status_result(track_id=_track_id())), \
              patch("dial_artwork.default_fetch_artwork", return_value=(b"jpegdata", "")), \
-             patch("dial_display.decode_artwork", return_value=fake_image), \
+             patch("dial_display_fold.decode_artwork", return_value=fake_image), \
              patch("dial_display_compositor.transform_artwork_for_panel", return_value=fake_image):
             display.fold_for_tests()  # wakes and repaints same artwork url
 
@@ -502,7 +502,7 @@ class TestArtworkDoesNotStompSecondaryScreen:
         display.enable()
         with patch("dial_test_support.fetch_target_status", return_value=_status_result(track_id=_track_id())), \
              patch("dial_artwork.default_fetch_artwork", return_value=(b"jpegdata", "")), \
-             patch("dial_display.decode_artwork", return_value=Image.new("RGB", (300, 300))):
+             patch("dial_display_fold.decode_artwork", return_value=Image.new("RGB", (300, 300))):
             display.fold_for_tests()
         assert display.get_status()["showing"] == "artwork"
         return display
@@ -516,7 +516,7 @@ class TestArtworkDoesNotStompSecondaryScreen:
         display._overlay_signal.clear()
 
         with patch("dial_artwork.default_fetch_artwork", return_value=(b"jpegdata2", "")), \
-             patch("dial_display.decode_artwork", return_value=Image.new("RGB", (301, 301))):
+             patch("dial_display_fold.decode_artwork", return_value=Image.new("RGB", (301, 301))):
             self._show_fresh(display)
 
         # Stays on the repeat screen; no main-surface frame pushed here.
@@ -532,7 +532,7 @@ class TestArtworkDoesNotStompSecondaryScreen:
         display = self._to_artwork_on_main(fb)
         fb.displayed.clear()
         with patch("dial_artwork.default_fetch_artwork", return_value=(b"jpegdata2", "")), \
-             patch("dial_display.decode_artwork", return_value=Image.new("RGB", (301, 301))):
+             patch("dial_display_fold.decode_artwork", return_value=Image.new("RGB", (301, 301))):
             self._show_fresh(display)
         assert display._screen == "main"
         assert fb.displayed  # the main surface is still painted
@@ -950,7 +950,7 @@ class TestOverlaySetAndRepaintExecutor:
         with patch("dial_test_support.fetch_target_status",
                    return_value=_status_result(track_id=_track_id())), \
              patch("dial_artwork.default_fetch_artwork", return_value=(b"jpegdata", "")), \
-             patch("dial_display.decode_artwork", return_value=fake_image), \
+             patch("dial_display_fold.decode_artwork", return_value=fake_image), \
              patch("dial_display_compositor.transform_artwork_for_panel", return_value=fake_image), \
              patch.object(
                  display._compositor, "compose", wraps=display._compositor.compose
@@ -1565,7 +1565,7 @@ class TestArtworkLogging:
     def test_artwork_decode_failures_log_once_a_minute(self, caplog):
         display, result = _artwork_display()
         clock = [1000.0]
-        with patch("dial_display.time.monotonic", lambda: clock[0]),                 patch("dial_test_support.fetch_target_status", return_value=result),                 patch("dial_artwork.default_fetch_artwork", return_value=(b"bad", "")),                 patch("dial_display.decode_artwork", return_value=None),                 caplog.at_level(logging.WARNING):
+        with patch("dial_display.time.monotonic", lambda: clock[0]),                 patch("dial_test_support.fetch_target_status", return_value=result),                 patch("dial_artwork.default_fetch_artwork", return_value=(b"bad", "")),                 patch("dial_display_fold.decode_artwork", return_value=None),                 caplog.at_level(logging.WARNING):
             for _ in range(11):
                 display.fold_for_tests()
             clock[0] += 61.0
@@ -1585,7 +1585,7 @@ class TestArtworkLogging:
                 for _ in range(3):
                     display.fold_for_tests()
             with patch("dial_artwork.default_fetch_artwork", return_value=(b"jpeg", "")), \
-                    patch("dial_display.decode_artwork", return_value=fake_image), \
+                    patch("dial_display_fold.decode_artwork", return_value=fake_image), \
                     patch("dial_display_compositor.transform_artwork_for_panel",
                           return_value=fake_image):
                 display.fold_for_tests()

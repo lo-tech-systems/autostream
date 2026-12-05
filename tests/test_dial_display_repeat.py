@@ -517,7 +517,7 @@ class TestRepeatViewTopBandAndBaseImage:
 
     def test_volume_fed_from_the_repeat_screens_own_appliance(self):
         display, aid = self._opened(state="idle")
-        with patch("dial_display.shown_volume", return_value=37) as mock_shown_volume:
+        with patch("dial_display_touch_entries.shown_volume", return_value=37) as mock_shown_volume:
             with display._lock:
                 view = display._build_repeat_view_locked(display._repeat_screen, time.monotonic())
         assert view.volume == 37

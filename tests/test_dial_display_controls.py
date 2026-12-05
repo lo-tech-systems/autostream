@@ -781,7 +781,7 @@ class TestArtworkReveal:
             new_track_id = _track_id(artwork_url="https://provider.example/y.jpg")
             with patch("dial_test_support.fetch_target_status", return_value=_status_result(track_id=new_track_id)), \
                  patch("dial_artwork.default_fetch_artwork", return_value=(b"jpegdata", "")), \
-                 patch("dial_display.decode_artwork", return_value=new_image), \
+                 patch("dial_display_fold.decode_artwork", return_value=new_image), \
                  patch("dial_display_compositor.transform_artwork_for_panel", return_value=new_image):
                 display.fold_for_tests()
             frame = fb.displayed[-1]
@@ -806,13 +806,13 @@ class TestArtworkReveal:
         with patch_monotonic(clock):
             display.hide_controls()
             _repaint(display)
-            with patch("dial_display.shown_volume", return_value=40):
+            with patch("dial_display_touch_entries.shown_volume", return_value=40):
                 clock.t = 1000.1
                 _repaint(display)
                 clock.t = 1000.15
                 _repaint(display)
                 before = dd_compositor._reveal_layers.cache_info()
-                with patch("dial_display.shown_volume", return_value=45):
+                with patch("dial_display_touch_entries.shown_volume", return_value=45):
                     clock.t = 1000.2
                     _repaint(display)
                 after = dd_compositor._reveal_layers.cache_info()

@@ -29,6 +29,7 @@ from dial_layout_metrics import metrics_for
 import dial_artwork
 from dial_core import DialCore
 import dial_display as dd
+import dial_display_panel as dd_panel
 import dial_display_image as dd_image
 from dial_display import DialDisplay, create_dial_display
 from dial_display_backend import DisplayBackend, NoOpBackend
@@ -505,7 +506,7 @@ class TestPushFrameWindowed:
 
     def test_planner_unavailable_uses_the_bounding_box_path(self, monkeypatch, caplog):
         import logging
-        monkeypatch.setattr(dd, "frame_words", lambda *a, **k: None)
+        monkeypatch.setattr(dd_panel, "frame_words", lambda *a, **k: None)
         display, fb, gt = make_display(backend=FakeWindowBackend())
         display.enable()
         a = _frame(fb, (0, 0, 0))
@@ -528,7 +529,7 @@ class TestPushFrameWindowed:
         def boom(*args, **kwargs):
             raise RuntimeError("plan exploded")
 
-        monkeypatch.setattr(dd, "plan_windows", boom)
+        monkeypatch.setattr(dd_panel, "plan_windows", boom)
         display, fb, gt = make_display(backend=FakeWindowBackend())
         display.enable()
         a = _frame(fb, (0, 0, 0))
@@ -897,7 +898,7 @@ class TestScreenSizeSetting:
         fake_image = _marked_image(size=(fb.width, fb.height))
         with patch("dial_test_support.fetch_target_status", return_value=_status_result(track_id=_track_id())), \
              patch("dial_artwork.default_fetch_artwork", return_value=(b"jpegdata", "")), \
-             patch("dial_display.decode_artwork", return_value=fake_image), \
+             patch("dial_display_fold.decode_artwork", return_value=fake_image), \
              patch("dial_display_compositor.transform_artwork_for_panel", return_value=fake_image):
             display.fold_for_tests()
         fb.displayed.clear()
@@ -1065,7 +1066,7 @@ class TestScreenTypeSwap:
         fake_image = _marked_image(size=(fb_old.width, fb_old.height))
         with patch("dial_test_support.fetch_target_status", return_value=_status_result(track_id=_track_id())), \
              patch("dial_artwork.default_fetch_artwork", return_value=(b"jpegdata", "")), \
-             patch("dial_display.decode_artwork", return_value=fake_image), \
+             patch("dial_display_fold.decode_artwork", return_value=fake_image), \
              patch("dial_display_compositor.transform_artwork_for_panel", return_value=fake_image):
             display.fold_for_tests()
         assert display.get_status()["showing"] == "artwork"
@@ -1097,7 +1098,7 @@ class TestScreenTypeSwap:
         fake_image = _marked_image(size=(fb_old.width, fb_old.height))
         with patch("dial_test_support.fetch_target_status", return_value=_status_result(track_id=_track_id())), \
              patch("dial_artwork.default_fetch_artwork", return_value=(b"jpegdata", "")), \
-             patch("dial_display.decode_artwork", return_value=fake_image), \
+             patch("dial_display_fold.decode_artwork", return_value=fake_image), \
              patch("dial_display_compositor.transform_artwork_for_panel", return_value=fake_image):
             display.fold_for_tests()
         fb_new.displayed.clear()
@@ -1186,7 +1187,7 @@ class TestRotation:
         fake_image = _marked_image(size=(fb.width, fb.height))
         with patch("dial_test_support.fetch_target_status", return_value=_status_result(track_id=_track_id())), \
              patch("dial_artwork.default_fetch_artwork", return_value=(b"jpegdata", "")), \
-             patch("dial_display.decode_artwork", return_value=fake_image), \
+             patch("dial_display_fold.decode_artwork", return_value=fake_image), \
              patch("dial_display_compositor.transform_artwork_for_panel", return_value=fake_image):
             display.fold_for_tests()
         assert display.get_status()["showing"] == "artwork"
@@ -1209,7 +1210,7 @@ class TestRotation:
         fake_image = _marked_image(size=(fb.width, fb.height))
         with patch("dial_test_support.fetch_target_status", return_value=_status_result(track_id=_track_id())), \
              patch("dial_artwork.default_fetch_artwork", return_value=(b"jpegdata", "")), \
-             patch("dial_display.decode_artwork", return_value=fake_image), \
+             patch("dial_display_fold.decode_artwork", return_value=fake_image), \
              patch("dial_display_compositor.transform_artwork_for_panel", return_value=fake_image):
             display.fold_for_tests()
 
@@ -1264,7 +1265,7 @@ class TestBgr:
         fake_image = _marked_image(size=(fb.width, fb.height))
         with patch("dial_test_support.fetch_target_status", return_value=_status_result(track_id=_track_id())), \
              patch("dial_artwork.default_fetch_artwork", return_value=(b"jpegdata", "")), \
-             patch("dial_display.decode_artwork", return_value=fake_image), \
+             patch("dial_display_fold.decode_artwork", return_value=fake_image), \
              patch("dial_display_compositor.transform_artwork_for_panel", return_value=fake_image):
             display.fold_for_tests()
         fb.displayed.clear()
@@ -1284,7 +1285,7 @@ class TestBgr:
         fake_image = _marked_image(size=(fb.width, fb.height))
         with patch("dial_test_support.fetch_target_status", return_value=_status_result(track_id=_track_id())), \
              patch("dial_artwork.default_fetch_artwork", return_value=(b"jpegdata", "")), \
-             patch("dial_display.decode_artwork", return_value=fake_image), \
+             patch("dial_display_fold.decode_artwork", return_value=fake_image), \
              patch("dial_display_compositor.transform_artwork_for_panel", return_value=fake_image):
             display.fold_for_tests()
 
@@ -1318,7 +1319,7 @@ class TestSuperseededFrameRaceGuard:
         stale_sized_image = Image.new("RGB", (160, 128))
         with patch("dial_test_support.fetch_target_status", return_value=_status_result(track_id=_track_id())), \
              patch("dial_artwork.default_fetch_artwork", return_value=(b"jpegdata", "")), \
-             patch("dial_display.decode_artwork", return_value=Image.new("RGB", (300, 300))), \
+             patch("dial_display_fold.decode_artwork", return_value=Image.new("RGB", (300, 300))), \
              patch("dial_display_compositor.transform_artwork_for_panel", return_value=stale_sized_image):
             display.fold_for_tests()
 
@@ -1472,7 +1473,7 @@ class TestActiveBackendDimsPassthrough:
 
         with patch("dial_test_support.fetch_target_status", return_value=_status_result(track_id=_track_id())), \
              patch("dial_artwork.default_fetch_artwork", return_value=(b"jpegdata", "")), \
-             patch("dial_display.decode_artwork", return_value=Image.new("RGB", (300, 300))):
+             patch("dial_display_fold.decode_artwork", return_value=Image.new("RGB", (300, 300))):
             display.fold_for_tests()
 
         assert display.get_status()["showing"] == "artwork"
@@ -1507,7 +1508,7 @@ class TestNoResizeWhenSizesMatch:
         fb.displayed.clear()
         sentinel = Image.new("RGB", (320, 240))
         with patch.object(display._compositor, "compose", return_value=sentinel), \
-             patch("dial_display.resample_filter") as mock_resample:
+             patch("dial_display_panel.resample_filter") as mock_resample:
             display._display_locked(sentinel)
         assert fb.displayed[-1] is sentinel
         mock_resample.assert_not_called()
@@ -1527,7 +1528,7 @@ class TestRendersAtLogicalArrivesPhysical:
         display, fb, gt = make_display(
             screen_type="ili9341_320x240", screen_size_inches=2.8, layout_size="large", backend=fb,
         )
-        with patch("dial_display.resample_filter", wraps=dd_image.resample_filter) as spy:
+        with patch("dial_display_panel.resample_filter", wraps=dd_image.resample_filter) as spy:
             display.enable()
         assert display._current_base_image.size == (640, 480)
         assert fb.displayed[-1].size == (320, 240)
@@ -1580,7 +1581,7 @@ class TestRendersAtLogicalArrivesPhysical:
         fake_image = _marked_image(size=(640, 480))
         with patch("dial_test_support.fetch_target_status", return_value=_status_result(track_id=_track_id())), \
              patch("dial_artwork.default_fetch_artwork", return_value=(b"jpegdata", "")), \
-             patch("dial_display.decode_artwork", return_value=fake_image), \
+             patch("dial_display_fold.decode_artwork", return_value=fake_image), \
              patch("dial_display_compositor.transform_artwork_for_panel", return_value=fake_image):
             display.fold_for_tests()
         assert display._current_rendered_image.size == (640, 480)
@@ -1626,7 +1627,7 @@ class TestArtworkGuardDropsStaleLayoutSizedFrame:
         with patch.object(display, "_logical_dims", side_effect=[(320, 240), (640, 480)]), \
              patch("dial_test_support.fetch_target_status", return_value=_status_result(track_id=_track_id())), \
              patch("dial_artwork.default_fetch_artwork", return_value=(b"jpegdata", "")), \
-             patch("dial_display.decode_artwork", return_value=fake_image), \
+             patch("dial_display_fold.decode_artwork", return_value=fake_image), \
              patch("dial_display_compositor.transform_artwork_for_panel", return_value=fake_image):
             display.fold_for_tests()
         assert display._current_rendered_image is None
@@ -1645,7 +1646,7 @@ class TestUpdateConfigLayoutChange:
         fake_image = _marked_image(size=(320, 240))
         with patch("dial_test_support.fetch_target_status", return_value=_status_result(track_id=_track_id())), \
              patch("dial_artwork.default_fetch_artwork", return_value=(b"jpegdata", "")), \
-             patch("dial_display.decode_artwork", return_value=fake_image), \
+             patch("dial_display_fold.decode_artwork", return_value=fake_image), \
              patch("dial_display_compositor.transform_artwork_for_panel", return_value=fake_image):
             display.fold_for_tests()
         return display, fb, gt
@@ -1760,7 +1761,7 @@ class TestBootSplash:
         fake_image = Image.new("RGB", (128, 160))
         with patch("dial_test_support.fetch_target_status", return_value=_status_result(track_id=_track_id())), \
              patch("dial_artwork.default_fetch_artwork", return_value=(b"jpegdata", "")), \
-             patch("dial_display.decode_artwork", return_value=fake_image), \
+             patch("dial_display_fold.decode_artwork", return_value=fake_image), \
              patch("dial_display_compositor.transform_artwork_for_panel", return_value=fake_image):
             display.fold_for_tests()
         assert display.get_status()["showing"] == "artwork"

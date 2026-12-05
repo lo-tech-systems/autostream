@@ -51,7 +51,7 @@ class _Rig:
                 side_effect=lambda *a, **k: _status_result(track_id=self.track),
             ))
             stack.enter_context(patch("dial_artwork.default_fetch_artwork", return_value=(b"jpeg", "")))
-            stack.enter_context(patch("dial_display.decode_artwork", return_value=picture))
+            stack.enter_context(patch("dial_display_fold.decode_artwork", return_value=picture))
             stack.enter_context(patch(
                 "dial_display_compositor.transform_artwork_for_panel", return_value=picture,
             ))
@@ -264,7 +264,7 @@ class TestRealThreads:
         with patch("dial_test_support.fetch_target_status",
                    side_effect=lambda *a, **k: _status_result(track_id=_track_id())), \
              patch("dial_artwork.default_fetch_artwork", return_value=(b"jpeg", "")), \
-             patch("dial_display.decode_artwork", return_value=picture), \
+             patch("dial_display_fold.decode_artwork", return_value=picture), \
              patch("dial_display_compositor.transform_artwork_for_panel", return_value=picture):
             monkeypatch.setattr(dial_core, "FOLD_INTERVAL_S", 0.05)
             display.core.start()

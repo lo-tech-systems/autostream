@@ -1072,15 +1072,18 @@ class TestScreenPolicyTable:
                 assert hasattr(display, policy.state_attr)
 
     def test_open_and_paint_are_dial_display_methods(self):
+        from dial_display import DialDisplay
         for policy in SCREEN_POLICIES.values():
             assert callable(policy.open)
             # A warning row's opener is bound per row with functools.partial
             # (see _warning_policy_row); unwrap it to the underlying method.
             open_func = policy.open.func if isinstance(policy.open, functools.partial) else policy.open
-            assert open_func.__qualname__.startswith("DialDisplay.")
+            # The method may live in one of the manager's mixin modules; it
+            # is still the one DialDisplay resolves.
+            assert getattr(DialDisplay, open_func.__name__) is open_func
             if policy.paint is not None:
                 assert callable(policy.paint)
-                assert policy.paint.__qualname__.startswith("DialDisplay.")
+                assert getattr(DialDisplay, policy.paint.__name__) is policy.paint
 
     def test_back_to_names_a_table_key(self):
         for policy in SCREEN_POLICIES.values():

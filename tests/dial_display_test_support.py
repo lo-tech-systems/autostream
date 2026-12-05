@@ -55,7 +55,7 @@ def _poll_with_artwork(display, fb):
     fake_image = _marked_image(size=(fb.width, fb.height))
     with patch("dial_test_support.fetch_target_status", return_value=_status_result(track_id=_track_id())), \
          patch("dial_artwork.default_fetch_artwork", return_value=(b"jpegdata", "")), \
-         patch("dial_display.decode_artwork", return_value=fake_image), \
+         patch("dial_display_fold.decode_artwork", return_value=fake_image), \
          patch("dial_display_compositor.transform_artwork_for_panel", return_value=fake_image):
         display.fold_for_tests()
 
@@ -81,7 +81,7 @@ def _poll_focused_with_repeat(display, fb, aid, repeat_obj):
     result["repeat"] = repeat_obj
     with patch("dial_test_support.fetch_target_status", return_value=result), \
          patch("dial_artwork.default_fetch_artwork", return_value=(b"jpegdata", "")), \
-         patch("dial_display.decode_artwork", return_value=fake_image), \
+         patch("dial_display_fold.decode_artwork", return_value=fake_image), \
          patch("dial_display_compositor.transform_artwork_for_panel", return_value=fake_image):
         display.fold_for_tests()
 

@@ -57,7 +57,12 @@ Every module in `dial/` is listed, in groups.
 
 | Module | Responsibility |
 |---|---|
-| `dial_display.py` | `DialDisplay`: screen policy, the repaint thread and its timers, the snapshot fold, painters, the panel's backend and transmit, sleep and wake, the pressed channel and the touch surface. Nine sections, listed in its docstring. |
+| `dial_display.py` | `DialDisplay`: screen policy, the repaint thread and its timers, request folding and the screen openers, warnings, idle, sleep and wake. Nine sections, listed in its docstring; four of them are mixins in the next modules. |
+| `dial_display_touch_entries.py` | `DialDisplay`'s touch-thread entries, the pressed channel and the touch surface (a mixin). |
+| `dial_display_painters.py` | `DialDisplay`'s painters (a mixin). |
+| `dial_display_panel.py` | `DialDisplay`'s panel backend, geometry and transmit (a mixin). |
+| `dial_display_fold.py` | `DialDisplay`'s snapshot fold and effects (a mixin). |
+| `dial_display_support.py` | The constants and small helpers the manager and its mixins share. |
 | `dial_display_state.py` | The display's own screen records (one per secondary screen) and the pure maps from core rows to list rows and hints. |
 | `dial_display_controls.py` | `ControlsReveal`: the controls windows and the reveal slide. |
 | `dial_display_repeat_line.py` | `RepeatLine`: the replaying counter and the replay timer line. |
