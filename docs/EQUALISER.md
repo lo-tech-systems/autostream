@@ -21,6 +21,8 @@ Six fixed parametric bands shape the final tone:
 | 5     | 4 kHz                     | Peak - presence |
 | 6     | 10 kHz                    | High shelf - overall treble/air |
 
+This is the output equaliser, which acts on the final mix. Each input also has its own gain, [Hiss reduction](SETUP-INPUTS.md#hiss-reduction) and three-band equaliser, applied in that order, before the sources join.
+
 Each band is a slider running **-12 dB to +12 dB** in 1 dB steps, labelled with its frequency
 (40Hz, 100Hz, 300Hz, 1kHz, 4kHz, 10kHz) and its current value. Above the sliders, a live
 frequency-response curve redraws as you move any band, so you can see the combined shape of all

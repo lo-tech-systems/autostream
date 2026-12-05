@@ -117,6 +117,14 @@ Zero 2 W.
   and a card's text uses the room beside the corner buttons. At Small the
   replay time moves up a row when it will not fit between Restart and Stop.
 
+### Inputs
+
+- new: Hiss reduction on every input, Bluetooth included, off by default. A switch
+  and a Strength slider (Light to Strong) in the input's Gain and Equaliser
+  card soften the treble of a noisy source such as a cassette deck whenever
+  the music has little treble of its own, and leave it untouched otherwise.
+  It acts after Gain and before the Equaliser, and a repeat replay follows it.
+
 ### System
 
 - new: at the debug log level the Wi-Fi watcher logs the Wi-Fi link's signal,

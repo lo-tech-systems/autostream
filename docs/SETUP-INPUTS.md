@@ -29,7 +29,7 @@ A few behaviours worth knowing:
 
 ### Input type
 
-The **Input type** dropdown offers **Turntable**, **CD** and **Line**. Pick the one that matches what is plugged in.
+The **Input type** dropdown offers **Turntable**, **CD** and **Line**. Pick the one that matches what is plugged in. A cassette deck is a Line source, and has its own [Hiss reduction](#hiss-reduction) if its hiss bothers you.
 
 Analogue turntables will need a preamp - see [Turntable connects but the signal is too quiet](TROUBLESHOOTING.md#turntable-connects-but-the-signal-is-too-quiet).
 
@@ -90,14 +90,29 @@ A few things worth knowing:
 * It recognises sources at 32, 44.1 and 48 kHz. A source at any other rate is not corrected, and if you have **Display input detail** on, the input's card on the Home page shows **Acquiring** for as long as it does.
 * If you connect a CD player through an optical adapter, also set the input's **Input type** to CD. See [Input type](#input-type).
 
-### Gain and Equaliser
+### Gain, Equaliser and Hiss reduction
 
 Once an input is enabled, a second card appears underneath it with:
 
 * **Gain**: a slider from -10 dB to +10 dB, adjusting this input's level before it reaches the shared output stage.
 * **Equaliser**: three bands, **40Hz**, **Bass**, and **Treble**, each adjustable from -10 dB to +10 dB.
+* **Hiss reduction**: a switch and a **Strength** slider, described below.
 
 These apply to this input only (as opposed to the output equaliser, which affects everything downstream regardless of source). For guidance on setting gain and EQ without causing clipping, see [Equaliser](EQUALISER.md).
+
+#### Hiss reduction
+
+**Hiss reduction** quietens the steady background hiss of a cassette deck or another noisy source. Hiss is only easy to hear when the music has little treble of its own, so autostream softens the treble when it finds little treble in the music and leaves it alone when there is plenty. A drum hit or a cymbal opens the treble straight away, and in a quiet passage or a pause it closes over about a twentieth of a second, so the hiss is shut out before you hear it. Switched off, it does nothing at all to the sound.
+
+The **Strength** slider runs from 0 to 100 in steps of 5, with **Light** under its left end and **Strong** under its right, and shows the setting as a word and its number, for example **Medium (50)**. The slider is greyed out while the switch is off. Light is close to transparent on music and takes only part of the hiss out of a pause. Strong takes the treble down hard in a pause and starts doing so on quieter music, and may dull a quiet passage. The slider starts at 50 when you first switch it on. If hiss still comes through in quiet passages, move Strength towards Strong. If voices or cymbals sound dull, move it towards Light.
+
+A few things worth knowing:
+
+* It is off by default on every input, and each input has its own switch and Strength.
+* It is meant for sources that hiss. Leave it off for CDs, records and Bluetooth, which have none to remove; a Bluetooth stream at a low rate has hardly any treble, so the filter would sit mostly closed.
+* It works on the sound after **Gain** and before the **Equaliser**. Raising Gain raises the hiss and the music together, and the reduction judges them as you hear them. A Treble boost comes after it, so it cannot lift the hiss before the reduction sees it.
+* Changing it takes effect straight away and never interrupts playback. If autostream cannot reach its audio service at that moment, the page shows **Saved (could not apply live)** and the change takes effect once the audio service reconnects.
+* A repeat replay applies the current settings of the input it was recorded from, so switching it on during a replay changes the sound within about a second. A replay sounds very close to the live sound rather than identical, because the recording is compressed.
 
 ### Collapsed row summary
 
@@ -169,7 +184,7 @@ The screen only accepts devices while it's open and visible, and for at most fiv
 
 ### Input type and the other settings
 
-A paired device plays on Input 3; pairing doesn't change any other input. If your Bluetooth source is a record player, set Input 3's **Input type** to Turntable, which also turns on [service tracking](SERVICE.md) for it. A CD player uses **CD**, and a tape deck or cassette player uses **Line**. autostream doesn't set this for you. Sensitivity, Start after, Dynamic Rate Matching, Gain and Equaliser work exactly as they do on Input 1 and Input 2.
+A paired device plays on Input 3; pairing doesn't change any other input. If your Bluetooth source is a record player, set Input 3's **Input type** to Turntable, which also turns on [service tracking](SERVICE.md) for it. A CD player uses **CD**, and a tape deck or cassette player uses **Line**. autostream doesn't set this for you. Sensitivity, Start after, Dynamic Rate Matching, Gain, Equaliser and Hiss reduction work exactly as they do on Input 1 and Input 2.
 
 Only one Bluetooth device can be paired at a time. Pairing a different one later forgets the previous device and replaces it.
 
