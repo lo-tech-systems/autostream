@@ -181,6 +181,12 @@ automatically.
 Updates require an active internet connection. The dial cannot update while
 it's in hotspot (Wi-Fi setup) mode.
 
+To move a dial to another Wi-Fi network you can start Wi-Fi setup from the
+dial itself: on a dial with the 2.8 inch screen, open the settings button on
+the idle screen, then **Wi-Fi setup**; on an HD dial, use the pull-down. The
+dial shows the name of its setup network, and **Cancel** rejoins the old
+network. See [Using the Screen](USING-THE-SCREEN.md#wi-fi-setup).
+
 ### Update channels
 
 Each dial has its own update channel, independent of the main appliance and

@@ -8,16 +8,27 @@ touch panel in the first place. It covers the small SPI screens. A dial
 with a full-size HDMI or DSI touchscreen has its own page: see
 [HD dial](HD-DIAL.md).
 
-The screen comes in three sizes. The 2.8 inch panel runs the full "rich"
-layout: the appliance name, artist and track over the artwork, round
-buttons in a familiar mobile style, and a few extra pages the smallest
-panels don't have room for. The 1.3 and 1.44 inch panels run a simplified
-"compact" layout: a plain 2x2 grid of controls with no text labels beyond
-what's strictly needed. The 1.8 inch panel shows the rich layout's pages in
-a plainer style, with dark bands across the top and bottom and the controls
-as divided cells; where it differs in a way that matters, this guide says
-so. Screenshots below are marked rich or compact; where a page looks the
-same either way, only one is shown.
+The screen has four layouts, chosen with the **Layout** setting on the
+appliance's Setup, Dials page. **Tiny** is a plain 2x2 grid of controls with
+no text labels beyond what's strictly needed; this guide calls it the compact
+layout. **Small**, **Medium** and **Large** are the full "rich" layout: the
+appliance name, artist and track over the artwork, round buttons in a familiar
+mobile style, and a few extra pages that Tiny doesn't have room for. The three
+differ only in how big the round buttons are, so you can pick by eye what
+suits your fingers and the panel. Which layouts you are offered depends on the
+screen type:
+
+- The 2.8 inch panels (ST7789 320x240 and ILI9341) offer Tiny, Small, Medium
+  and Large, and start on Medium.
+- The 1.8 inch (160x128), 1.44 inch (128x128) and 1.3 inch (240x240) panels
+  offer Tiny only, so the setting isn't shown for them.
+
+A layout change takes effect at once. The ILI9341 panel also has a **Display
+Speed** setting on the same page, for how fast the screen is driven; see the
+[Build Guide](BUILD-GUIDE.md#optional-spi-display-module). Screenshots below
+are marked rich or compact; where a page looks the same either way, only one
+is shown. Where Tiny on the 1.8 inch panel differs in a way that matters, this
+guide says so.
 
 Everything in this guide needs the touch panel to interact with. A screen
 fitted without a touch panel still shows the same pages, but taps do
@@ -52,17 +63,13 @@ The idle screen has one button and one sign, rich or compact:
 - **Top right, the Wi-Fi icon** shows the dial's own network status (see
   below). It is a sign, not a button.
 
-On the 1.8 inch panel the Wi-Fi icon is top left and opens the Info page, and
-the bell, when there is one, sits top right.
-
 Tapping anywhere else on the idle screen opens the replay picker, but only
 if a held recording is actually available to replay; otherwise the tap
 does nothing. See [Repeat and replay](#repeat-and-replay).
 
 ## Wi-Fi status icon
 
-The Wi-Fi icon in the top-right corner (top left on the 1.8 inch panel) has
-four looks:
+The Wi-Fi icon in the top-right corner has four looks:
 
 ![Wi-Fi icon showing three lit signal bars](images/idle-wifi-connected.png)
 
@@ -89,8 +96,7 @@ than red. This means the dial hasn't connected since it started up (for
 example, straight after a reboot), so dropping to red would wrongly
 suggest something has gone wrong, when it may simply not have joined yet.*
 
-On the 1.8 inch panel a tap on the icon opens the [Info page](#info-page),
-whatever it is showing; on the others the settings button leads to it. When
+The settings button leads to the [Info page](#info-page). When
 the dial has been connected and then loses the link, it also raises a
 No WiFi warning in the [bell](#no-wifi-and-restart) after a few seconds. A
 dial that is still connecting for the first time raises none, so a reboot
@@ -166,9 +172,6 @@ Other taps on this screen:
 - **Minus** and **plus** (bottom centre and right) step the volume down or
   up by the configured step size. Hold either down to repeat.
 
-On the 1.8 inch panel the controls are cells in a dark band along the bottom
-instead: minus, plus, and mute at the right.
-
 The screen also follows changes made elsewhere. If you switch a speaker,
 change a volume, mute, turn repeat on or off, or adjust the equaliser on
 another dial or in the appliance's web page, this screen shows it within a
@@ -199,6 +202,14 @@ the speakers again.*
 
 There's no appliance name and no way to open the outputs list from a
 compact panel; see the notes on each of those sections below.
+
+The compact layout shows no volume number anywhere: turning the knob changes
+the volume, but nothing on the screen says by how much. On the 1.8 inch panel,
+which now uses this layout, that also means the appliance selector, the
+speakers list, the equaliser, the track and artist, the replay time on the
+playing screen and the bell on the repeat pages are not there. On a dial
+fitted without a touch panel the grid never appears, so the playing screen is
+the artwork alone; use the knob for volume.
 
 ## Page dots
 
@@ -232,9 +243,8 @@ Tap a row to switch the dial's focus to that appliance. This works whether
 it's currently playing or idle. Tap the X to close the list without
 changing anything. The up and down button scrolls the list if there are
 more appliances than fit on one screen: its left half moves it up a row and
-its right half down a row, and the rows slide smoothly into place. (On the
-1.8 inch panel, the chevrons move a whole page at a time.) You can change how
-many rows a tap moves; see [List settings](#list-settings).
+its right half down a row, and the rows slide smoothly into place. You can
+change how many rows a tap moves; see [List settings](#list-settings).
 
 Appliances that have authorised this dial are listed first, then those that
 have not. Within each group, appliances that are playing come before idle ones,
@@ -392,7 +402,7 @@ seconds after you switch it on (an Apple TV often does) opens the same
 keypad. The digits you type stay on the dial and are never written to its
 logs.
 
-The 1.8 inch panel has no keypad. There the page reads **Pair in
+The Tiny layout has no keypad. There the page reads **Pair in
 Autostream**: enter the PIN in the appliance's web UI, where the prompt
 appears, then try again. Tap anywhere to go back.
 
@@ -418,8 +428,7 @@ list as on the other two pages; there's no mute control on this page.*
 
 Opened by the round settings button at the top left of the idle screen (on
 the 2.8 inch panel, from the first row of the
-[settings menu](#settings-menu); on the 1.8 inch panel, by tapping the Wi-Fi
-icon). It shows a handful of read-only diagnostic fields about the dial itself, in
+[settings menu](#settings-menu)). It shows a handful of read-only diagnostic fields about the dial itself, in
 this order: the Wi-Fi network, its signal, the IP address, the dial's
 configured name, the firmware version, free disk space, and the SD card's
 remaining health, where monitoring is turned on. The HD dial's pull-down lists
@@ -449,7 +458,7 @@ short while without a touch.
 
 On the 2.8 inch panel the round settings button at the top left of the idle
 screen opens a menu. The 1.3, 1.44 and 1.8 inch panels have no menu: their
-settings button (or Wi-Fi icon) opens the [Info page](#info-page) directly.
+settings button opens the [Info page](#info-page) directly.
 
 ![Settings menu: a card of rows, the first four being Info, Software update, Change or set PIN and Wi-Fi setup, each with a chevron, under a round close button](images/showcase/spi-dial/settings.png)
 
@@ -569,8 +578,7 @@ no warnings there is no bell.
 Where the bell is drawn depends on what the screen is showing:
 
 - **Idle:** in a round button at the top left, in place of the settings
-  button, pulsing slowly. (On the 1.8 inch panel it is in the top-right
-  corner, opposite the Wi-Fi icon.)
+  button, pulsing slowly.
 
   ![Idle screen with the settings button top left and the Wi-Fi icon top right](images/showcase/spi-dial/idle.png)
 
@@ -606,7 +614,7 @@ this is ("Turntable · 1 of 2"). The dial's own warnings (No WiFi, microSD
 card and Update this dial) show "This Dial" as their source, whatever the
 dial is called.*
 
-On the 1.8 inch and compact panels the card has a blue band at the top with
+On the compact layout the card has a blue band at the top with
 the source and the bell, and its buttons in a row along the bottom.
 
 - **Close** (the X) puts the card away. It does nothing else: nothing is hidden or
@@ -616,7 +624,7 @@ the source and the bell, and its buttons in a row along the bottom.
 - **Next** (the >) shows the following warning and wraps round to the first after the
   last. It is only there when the bell holds more than one.
 - A warning with an action of its own has it as one wide button along the
-  bottom (**Restart** for No WiFi, below). On the 1.8 inch and compact panels
+  bottom (**Restart** for No WiFi, below). On the compact layout
   it sits between Close and Next.
 
 A warning leaves the bell when its cause goes. If the card is showing it at
@@ -830,10 +838,10 @@ from the appliance's Dials page keeps whatever you have set here.
   info pages some other way (for example, automatically cycling). I've
   assumed here that all of those need a touch panel to open, since every
   route into them in the code is a tap.
-- `[ ]` The EQ page is also available on a "large" physical panel tier, one
-  step up from the rich panels shown here. I haven't rendered a screenshot
-  for that tier specifically; the rich screenshots above should still be
-  representative, just smaller than the large panel would show it.
+- `[ ]` The screenshots here are the Medium layout. Small and Large draw the
+  same pages with smaller and larger round buttons; see the Small and Large
+  pictures in the showcase folder, `images/showcase/spi-dial/small` and
+  `images/showcase/spi-dial/large`.
 
 ## Next steps
 

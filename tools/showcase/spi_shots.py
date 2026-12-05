@@ -353,11 +353,20 @@ def save(images, folder: Path):
     return written
 
 
+# The screens drawn again at the other round-button layouts, to show how the
+# buttons change with the size.
+SIZE_SCREENS = ("idle", "now-playing", "appliances", "repeat-enable", "replaying", "settings")
+
+
 def capture(folder: Path) -> list:
-    """Write the rich layout to <folder>/spi-dial and the compact layout to
-    <folder>/spi-dial/compact."""
+    """Write the rich layout (Medium) to <folder>/spi-dial, the compact layout
+    to <folder>/spi-dial/compact, and a few screens at the Small and Large
+    layouts to <folder>/spi-dial/small and <folder>/spi-dial/large."""
     base = folder / "spi-dial"
     written = []
     for variant, target in (("rich", base), ("compact", base / "compact")):
         written += save(screens(Panel(variant)), target)
+    for layout in ("small", "large"):
+        shots = [(name, image) for name, image in screens(Panel("rich", layout)) if name in SIZE_SCREENS]
+        written += save(shots, base / layout)
     return written

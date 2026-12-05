@@ -18,11 +18,15 @@ The HD dial's page at 1024x600.
 
 ## spi-dial
 
-The small SPI dial's screens in the rich layout (320x240), drawn by the dial's
-own display code and scaled up two times. The same screens in the compact
-layout (240x240) are in `compact/` under the same names, apart from the ones
-that layout cannot reach: the appliance list, the speakers, the equaliser,
-the replay timer, the PIN keypad and the settings menu.
+The small SPI dial's screens in the rich layout at Medium (320x240), drawn by
+the dial's own display code and scaled up two times. The same screens in the
+compact layout, which is what Tiny shows (240x240), are in `compact/` under the
+same names, apart from the ones that layout cannot reach: the appliance list,
+the speakers, the equaliser, the replay timer, the PIN keypad and the settings
+menu. A few screens at the Small and Large round-button layouts (also 320x240)
+are in `small/` and `large/`, to compare the button sizes with Medium: the idle
+screen, now playing, the appliance list, the repeat enable and replaying
+screens and the settings menu.
 
 Start-up and system screens:
 
@@ -61,7 +65,7 @@ Appliances and speakers (rich layout only):
 - `appliances.png`: the appliance list, with the playing one marked.
 - `appliances-unauthorised.png`: an appliance this dial is not yet allowed to control.
 - `not-authorised-hint.png`: what a tap on that appliance explains.
-- `pair-hint.png`: the hint for a speaker that must be paired in the appliance's web page, as the 1.8 inch dial shows it.
+- `pair-hint.png`: the hint for a speaker that must be paired in the appliance's web page, as a layout without the keypad shows it.
 - `speaker-pin.png`: the PIN keypad that opens instead on the 2.8 inch dial, with two digits typed.
 - `speaker-pin-wrong.png`: the keypad after a wrong PIN, when the TV shows a new one.
 - `speakers.png`: the speakers list, with levels and the default marked.

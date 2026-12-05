@@ -78,15 +78,36 @@ Zero 2 W.
 - new: the HD dial's pull-down has Software update and Restart, each asking
   first. Restart no longer needs the dial to be off the network.
 - changed: the HD dial's keypad takes speaker PINs of exactly 4 digits.
-- The 1.3 and 1.4 inch dials keep their other screens as they were, and the
-  1.8 inch dial is unchanged; the keypad and the settings menu are on the 2.8
-  inch dial only.
+- The 1.3 and 1.4 inch dials keep their other screens as they were; the
+  keypad and the settings menu are on the 2.8 inch dial only.
 - fixed: on the small-screen dial, the appliance list and the replay list
   could show "No devices" or "Nothing to replay" for a few seconds when opened,
   before the appliances appeared.
 - fixed: when a wrong PIN for an Apple TV was reported just before the reply to
   it, the dialog for the new PIN did not say that the last one was not
   accepted.
+- new: a Layout setting on the appliance's Dials page, in place of Screen Size
+  and Layout Size. Tiny is the 2x2 grid of controls, and the 2.8 inch dial
+  also offers Small, Medium (the default) and Large round buttons. The 1.3,
+  1.44 and 1.8 inch dials offer Tiny only, so the row is not shown for them.
+  Changing the layout takes effect at once. Settings saved by an earlier
+  version for the removed screen size and layout size are ignored.
+- changed: the 1.8 inch dial now uses the Tiny layout, the same 2x2 grid as the
+  1.3 and 1.44 inch dials, and its older band layout is gone. It no longer
+  shows the appliance name, the speakers list, the equaliser, the track and
+  artist, a volume number, the replay time on the playing screen or the bell
+  on the repeat pages, and the controls appear when the screen is touched.
+  The volume knob still changes the volume.
+- new: a Display Speed setting for the 2.8 inch ILI9341 screen, set to
+  Standard, Fast (50 MHz) or Faster (66.7 MHz). It takes effect at once; if
+  the picture is garbled, set it back to Standard.
+- new: a dial can switch itself to Wi-Fi setup mode from its own screen: a
+  Wi-Fi setup row in the settings menu on the 2.8 inch dial and in the HD
+  dial's pull-down, and a screen that shows the setup network's name while
+  the dial is in setup mode, with Cancel to leave it.
+- changed: the round buttons keep to the panel at the Small and Large layouts,
+  and a card's text uses the room beside the corner buttons. At Small the
+  replay time moves up a row when it will not fit between Restart and Stop.
 
 ### System
 

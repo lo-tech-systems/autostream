@@ -94,6 +94,13 @@ the panel's red and blue channels appear swapped, use the **Swap Red/Blue
 breakouts and does not indicate a wiring fault. Changing the screen type or
 the BGR setting applies immediately, with no restart or re-flash required.
 
+The 1.8-inch panel, the 1.44-inch panel and the 1.3-inch panel use the plain
+2x2 **Tiny** layout; only the 2.8-inch panels (ST7789 320x240 and ILI9341)
+also offer round buttons, at **Small**, **Medium** (the default) and
+**Large**, chosen with the **Layout** control on the same page. The Layout
+control is hidden when a panel offers one layout only. A change applies at
+once. See [Using the Screen](USING-THE-SCREEN.md) for what each layout shows.
+
 The ILI9341 panel also offers a **Display Speed** control beside **Layout** on
 the same page: Standard (the default), Fast (50 MHz) and Faster (66.7 MHz). A
 faster clock makes the screen draw quicker, but not every panel and wiring

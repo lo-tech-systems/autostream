@@ -13,9 +13,10 @@ generated cover art. Nothing here is collected by the test suite.
   covers. Appliances are named for their input (Turntable, CD Player, Tape
   Deck) and speakers for their rooms.
 - `spi_shots.py`: every screen of the small SPI dial, drawn by the dial's own
-  compositor for a 320x240 panel (rich layout) and a 240x240 panel (compact
-  layout), where the screen exists on that layout. Edit `screens()` to add or
-  change one.
+  compositor for a 320x240 panel (rich layout, Medium) and a 240x240 panel
+  (compact layout, which is Tiny), where the screen exists on that layout, and
+  a few of them again at the Small and Large layouts. Edit `screens()` to add
+  or change one, and `SIZE_SCREENS` to change which are drawn at each size.
 - `capture.py`: runs it all.
 
 ## Regenerating
@@ -28,7 +29,8 @@ numpy (`spi_shots.py` needs it), Playwright and the WebKit engine installed:
 
 The default folder is `build/showcase-shots`, which git ignores. HD pictures go to `hd-dial/<scenario>-<width>x<height>.png` at 800x480
 and 1024x600; SPI pictures go to `spi-dial/<screen>.png` (rich layout) and
-`spi-dial/compact/<screen>.png`, scaled up two times with nearest-neighbour.
+`spi-dial/compact/<screen>.png`, scaled up two times with nearest-neighbour;
+the Small and Large sets go to `spi-dial/small/` and `spi-dial/large/`.
 
 `--docs` writes the published set into docs/dial/images/showcase instead:
 the HD pictures listed in `DOCS_HD` at 1024x600, and every SPI screen.

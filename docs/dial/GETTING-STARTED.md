@@ -74,11 +74,16 @@ switch to another app).
   updates and which release channel the dial follows. Saves automatically.
   See [System Maintenance](SYSTEM-MAINTENANCE.md) for what these do.
 - **Has Screen Fitted**, **Rotate Screen**, **Swap Red/Blue (BGR)**,
-  **Screen Type**, **Touch Panel**: only relevant if your dial has the
-  optional display module fitted. These apply immediately, with no restart,
-  except **Touch Panel**, which briefly restarts the dial service (about ten
-  seconds) to pick up a new touch controller. See the
-  [Build Guide](BUILD-GUIDE.md) for wiring and hardware validation status.
+  **Screen Type**, **Layout**, **Display Speed**, **Touch Panel**: only
+  relevant if your dial has the optional display module fitted. These apply
+  immediately, with no restart, except **Touch Panel**, which briefly restarts
+  the dial service (about ten seconds) to pick up a new touch controller.
+  **Layout** chooses Tiny (a 2x2 grid of controls) or, on the 2.8 inch screen,
+  Small, Medium or Large round buttons; it is hidden when the screen offers
+  one layout only. **Display Speed** is for the ILI9341 screen only: if the
+  picture turns to noise at Fast or Faster, set it back to Standard. See the
+  [Build Guide](BUILD-GUIDE.md) for wiring and hardware validation status and
+  [Using the Screen](USING-THE-SCREEN.md) for the layouts.
 
 ## Setting a PIN
 
