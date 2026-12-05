@@ -7,7 +7,7 @@ state by design, so they stay methods of the one DialDisplay object
 read and write these manager fields, all set up in DialDisplay.__init__:
 
     _core, _overlay_signal, _pressed, _screen,
-    _screen_request, _settings, _settings_card, _settings_card_request,
+    _screen_request, _settings, _settings_card,
     _wifi_setup_window_end
 
 The menu ("settings") is a list screen of SETTINGS_ROWS, each a label and
@@ -42,6 +42,7 @@ from dial_core_state import (
 )
 from dial_display_state import (
     ListScreenState,
+    ScreenRequest,
     SETTINGS_PIN_CHANGED,
     SETTINGS_PIN_FAILED,
     SETTINGS_PIN_SET,
@@ -253,10 +254,10 @@ class _SettingsMixin:
     # Thread: touch (the taps), repaint (the effects drain, the Wi-Fi setup window timer, the openers
     # and painters, under self._lock). The update start's worker and the network helper's thread post
     # their outcomes to the core's effects queue and write nothing here.
-    # Owns: _settings, _settings_card, _settings_card_request, _wifi_setup_window_end
+    # Owns: _settings, _settings_card, _wifi_setup_window_end
     #
-    # Only the touch thread and the repaint thread ask for a card (_settings_card_request, a plain
-    # write) and the opener puts it up, as every other request. The repaint thread leaves a request
+    # Only the touch thread and the repaint thread ask for a card (a ScreenRequest whose payload
+    # is a _CardRequest, one plain write) and the opener puts it up, as every other request. The repaint thread leaves a request
     # that names another screen alone, so a Back tapped as an outcome lands is not lost.
     # ---------------------------------------------------------------------------
 
@@ -267,7 +268,7 @@ class _SettingsMixin:
         if not self._settings_tier():
             self.open_info()
             return
-        self._screen_request = "settings"
+        self._screen_request = ScreenRequest("settings")
         self._overlay_signal.set()
 
     def settings_row_tap(self, index: int) -> None:
@@ -290,8 +291,7 @@ class _SettingsMixin:
                                in_place: bool = False) -> None:
         """Ask for the settings card at *step*. Lock-free, like the other
         requests."""
-        self._settings_card_request = _CardRequest(step, note, starting, in_place)
-        self._screen_request = "settings_card"
+        self._screen_request = ScreenRequest("settings_card", _CardRequest(step, note, starting, in_place))
         self._overlay_signal.set()
 
     # ---- the cards' actions (touch thread, from card_button_tap) ----
@@ -302,7 +302,7 @@ class _SettingsMixin:
         state = self._settings_card
         back = _CARD_STEPS[state.step].back if state is not None else None
         if back is None:
-            self._screen_request = "settings"
+            self._screen_request = ScreenRequest("settings")
         else:
             self._ask_for_settings_card(back, in_place=True)
 
@@ -378,11 +378,8 @@ class _SettingsMixin:
         other screen (the person tapped Back) says they have moved on, so the
         answer is no and their request stands. Plain reads."""
         pending = self._screen_request
-        if pending is not None and pending != "settings_card":
-            return False
-        request = self._settings_card_request
-        if pending is not None and request is not None:
-            return request.step == step and request.starting
+        if pending is not None:
+            return pending.screen == "settings_card" and pending.payload.step == step and pending.payload.starting
         shown = self._settings_card
         return self._screen == "settings_card" and shown is not None and shown.step == step and shown.starting
 
@@ -409,18 +406,18 @@ class _SettingsMixin:
 
     # ---- repaint thread ----
 
-    def _open_settings_locked(self) -> bool:
+    def _open_settings_locked(self, payload=None) -> bool:
         """The menu's opener: at the top with a fresh clock. Caller holds
         self._lock."""
         self._settings = ListScreenState(rows=SETTINGS_ROWS, first=0, opened_at=time.monotonic())
         self._screen = "settings"
         return True
 
-    def _open_settings_card_locked(self) -> bool:
-        """The cards' opener: put up the card last asked for, with a fresh
-        clock. A step on the same card (in_place) is refused once that card
-        has gone. Caller holds self._lock."""
-        request, self._settings_card_request = self._settings_card_request, None
+    def _open_settings_card_locked(self, payload=None) -> bool:
+        """The cards' opener: put up the card asked for (*payload*, a _CardRequest),
+        with a fresh clock. A step on the same card (in_place) is refused once that
+        card has gone. Caller holds self._lock."""
+        request = payload
         if request is None or (request.in_place and self._screen != "settings_card"):
             return False
         self._settings_card = SettingsCardState(

@@ -234,7 +234,7 @@ class TestQueuedEffects:
         display._core._effects.append(SourceEffects(restarting=True))
         display._core._publish(lambda state: None)
         display._apply_pending_snapshot()
-        assert display._screen_request == "restarting"
+        assert display._requested_screen() == "restarting"
         assert display._core.take_effects() == []
 
 

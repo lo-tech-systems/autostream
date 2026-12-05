@@ -10,7 +10,7 @@ Copyright (c) 2025-2026 Lo-tech Systems Limited. All rights reserved.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from dial_display_views import (
     DEFAULT_MARK,
@@ -80,6 +80,33 @@ class ApplianceScreenState:
     opened_at: float
     first: int = 0
     back_to: str = ""
+
+
+@dataclass(frozen=True)
+class ScreenRequest:
+    """A screen asked for on the touch thread (or by the fold, or a timer),
+    for the repaint thread's request fold to open: the screen's name and what
+    its opener needs (None when it needs nothing). Written as one reference,
+    so a reader sees the screen and its payload together or neither, and
+    consumed by the one fold. The payload is the opener's own type:
+    InfoValueAsk for "info_value", PinAsk for "pin", the output's id for
+    "output", the settings cards' own request for "settings_card"."""
+    screen: str
+    payload: object = None
+
+
+class InfoValueAsk(NamedTuple):
+    """What the info value page is asked to show: the info field at *index*,
+    or *hint* ((label, text), a notice over the screens in *over*)."""
+    index: "int | None" = None
+    hint: "tuple[str, str] | None" = None
+    over: "tuple[str, ...]" = ()
+
+
+class PinAsk(NamedTuple):
+    """The keypad asked for: its purpose, and the screens it may open over."""
+    purpose: str
+    over: "tuple[str, ...]"
 
 
 @dataclass(frozen=True)

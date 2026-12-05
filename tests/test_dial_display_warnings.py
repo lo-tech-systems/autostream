@@ -347,7 +347,7 @@ class TestWifiSetupStatus:
         with patch.object(display.core, "request_dial_reboot") as reboot:
             tap_card(display, 0)
         reboot.assert_called_once_with()
-        assert display._screen_request == "restarting"
+        assert display._requested_screen() == "restarting"
 
     def test_a_purpose_change_moves_to_the_other_screen(self):
         display = _rig()
@@ -397,7 +397,7 @@ class TestTheBell:
     def test_the_bell_tap_requests_the_card_and_an_empty_bell_opens_nothing(self):
         display = _rig()
         display.open_warnings()
-        assert display._screen_request == "warnings"
+        assert display._requested_screen() == "warnings"
         _fold(display)
         assert display._screen == "main" and display._warnings_page is None
 
@@ -497,7 +497,7 @@ class TestClosing:
         on_sd_health_view(display, _sd(15))
         open_warnings_page(display)
         tap_card(display, 0)
-        assert display._screen_request == "main"
+        assert display._requested_screen() == "main"
         _fold(display)
         assert display._screen == "main" and display._warnings_page is None
         assert display._bell_badge() == BellBadge("warning", 1)
@@ -556,7 +556,7 @@ class TestAnEntryClears:
         on_sd_health_view(display, _sd(40))
         display._apply_pending_snapshot()
         _fold(display)
-        assert display._screen_request == "main"
+        assert display._requested_screen() == "main"
         _fold(display)
         assert display._screen == "main" and display._warnings_page is None
 
@@ -567,7 +567,7 @@ class TestAnEntryClears:
         set_appliance_warnings(display, AID, ())
         display._apply_pending_snapshot()
         _fold(display)
-        assert display._screen_request == "main"
+        assert display._requested_screen() == "main"
 
     def test_a_warning_that_appears_is_not_added_to_the_open_card(self):
         display = _rig()
@@ -597,7 +597,7 @@ class TestLateTaps:
         on_network_view(display, _view(LINK_CONNECTED, bars=3))
         display._apply_pending_snapshot()
         _fold(display)
-        assert display._screen_request == "main"
+        assert display._requested_screen() == "main"
         _fold(display)
         with patch("dial_network.request_reboot") as reboot:
             tap_card(display, 0)
@@ -667,7 +667,7 @@ class TestPolicy:
     def test_it_refuses_to_open_while_restarting(self):
         display = _rig()
         on_sd_health_view(display, _sd(15))
-        display._screen_request = "restarting"
+        display._screen_request = dds.ScreenRequest("restarting")
         _fold(display)
         display.open_warnings()
         _fold(display)
@@ -913,32 +913,32 @@ class TestGenericWarningCapabilities:
         clock.t += 2.0
         tick_warnings(display)
         assert not display.core.warnings.is_active("notice")
-        assert display._screen_request == "main"
+        assert display._requested_screen() == "main"
         _fold(display)
         assert display._screen == "main" and display._warning_screen is None
 
     def test_tick_warnings_clear_drops_a_pending_request(self, rig):
         display, fb, clock = rig(auto_clear_after_s=10.0)
         warning_active(display, "notice", severity=1)
-        assert display._screen_request == "notice"
+        assert display._requested_screen() == "notice"
         clock.t += 11.0
         tick_warnings(display)
         assert display._screen_request is None
 
     def test_interrupting_opens_over_a_secondary_screen(self, rig):
         display, fb, clock = rig()
-        display._screen_request = "selector"
+        display._screen_request = dds.ScreenRequest("selector")
         _fold(display)
         assert display._screen == "selector"
         warning_active(display, "notice", severity=2)
-        assert display._screen_request == "notice"
+        assert display._requested_screen() == "notice"
         _fold(display)
         assert display._screen == "notice"
         assert display._selector is None
 
     def test_non_interrupting_does_not_open_over_a_secondary_screen(self, rig):
         display, fb, clock = rig(interrupting=False)
-        display._screen_request = "selector"
+        display._screen_request = dds.ScreenRequest("selector")
         _fold(display)
         warning_active(display, "notice", severity=2)
         assert display._screen_request is None
@@ -951,7 +951,7 @@ class TestGenericWarningCapabilities:
             display._sleep_locked()
         assert display._display_sleeping
         warning_active(display, "notice", severity=2)
-        assert display._screen_request == "notice"
+        assert display._requested_screen() == "notice"
         _fold(display)
         assert not display._display_sleeping
         assert display._screen == "notice"
@@ -979,7 +979,7 @@ class TestGenericWarningCapabilities:
 
     def test_interrupting_never_opens_over_restarting(self, rig):
         display, fb, clock = rig()
-        display._screen_request = "restarting"
+        display._screen_request = dds.ScreenRequest("restarting")
         _fold(display)
         assert display._screen == "restarting"
         warning_active(display, "notice", severity=2)
@@ -1064,7 +1064,7 @@ class TestUpdateWarnings:
 
     def test_in_progress_view_opens_update_card_over_selector_and_wakes(self, rig):
         display = rig
-        display._screen_request = "selector"
+        display._screen_request = dds.ScreenRequest("selector")
         _fold(display)
         assert display._screen == "selector"
         with display._lock:
@@ -1232,7 +1232,7 @@ class TestUpdateWarnings:
         _fold(display)
         assert display._screen == "update"
         assert display.core.warnings.reading("update").percent == 30
-        display._screen_request = "main"
+        display._screen_request = dds.ScreenRequest("main")
         _fold(display)
         tick_update_watch(display)
         assert display._screen_request is None

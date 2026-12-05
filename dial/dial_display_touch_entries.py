@@ -7,10 +7,9 @@ state by design, so they stay methods of the one DialDisplay object
 read and write these manager fields, all set up in DialDisplay.__init__:
 
     _backend_open, _config, _controls, _core, _display_sleeping, _eq,
-    _get_info_rows, _info, _info_gather_seq, _info_value, _info_value_hint,
-    _info_value_hint_over, _info_value_index, _layout,
+    _get_info_rows, _info, _info_gather_seq, _info_value, _layout,
     _lock, _mm_per_px, _noncomposited_generation, _output_detail,
-    _output_open_id, _outputs, _overlay_signal,
+    _outputs, _overlay_signal,
     _overlay_snapshot, _overlay_snapshot_lock, _page_request, _picker,
     _policy_of, _press_hold, _pressed, _repeat_close_reveal, _repeat_layout_shown,
     _repeat_line, _repeat_screen, _screen, _screen_request, _selector,
@@ -31,7 +30,9 @@ from dial_display_state import (
     ApplianceScreenState,
     INFO_PLACEHOLDER_ROWS,
     InfoRow,
+    InfoValueAsk,
     PIN_SPEAKER,
+    ScreenRequest,
     held_outputs,
     needs_update_hint,
     offerable,
@@ -80,8 +81,7 @@ class _TouchEntriesMixin:
     #
     # Thread: touch.
     # Owns: _screen_request, _page_request, _touch_activity_pending, _pressed, _repeat_close_reveal,
-    #        _info_value_hint(_over), _info_value_index, _output_open_id, _warnings_next, _info_gather_seq,
-    #        _overlay_snapshot (leaf lock)
+    #        _warnings_next, _info_gather_seq, _overlay_snapshot (leaf lock)
     #
     # The rule: an entry writes plain fields and signals the repaint thread. It never takes
     # self._lock and does no I/O, because the lock can be held across a whole SPI push and a touch
@@ -250,7 +250,7 @@ class _TouchEntriesMixin:
 
     def open_selector(self) -> None:
         """Touch-thread entry (dial_touch_wiring's on_zone_tap, for a NAME tap)."""
-        self._screen_request = "selector"
+        self._screen_request = ScreenRequest("selector")
         self._overlay_signal.set()
 
     def close_list(self) -> None:
@@ -285,17 +285,16 @@ class _TouchEntriesMixin:
                     # protocol, cannot be controlled: no focus change, and
                     # the selector stays open underneath a short hint whose
                     # back returns here.
-                    self._info_value_hint = (
-                        needs_update_hint(row.label) if row.needs_update
-                        else unauthorised_hint(row.label))
-                    self._screen_request = "info_value"
+                    hint = needs_update_hint(row.label) if row.needs_update else unauthorised_hint(row.label)
+                    self._screen_request = ScreenRequest(
+                        "info_value", InfoValueAsk(hint=hint, over=_HINT_OVER_DEFAULT))
                     self._overlay_signal.set()
                     return
                 if self._core.set_focus(row.appliance_id).reason == "unauthorized":
                     # The core knows something newer than the row: the
                     # appliance has refused this dial since the page was built.
-                    self._info_value_hint = unauthorised_hint(row.label)
-                    self._screen_request = "info_value"
+                    self._screen_request = ScreenRequest(
+                        "info_value", InfoValueAsk(hint=unauthorised_hint(row.label), over=_HINT_OVER_DEFAULT))
                     self._overlay_signal.set()
                     return
         self.close_list()
@@ -326,8 +325,7 @@ class _TouchEntriesMixin:
             return
         page_rows = self._current_page_rows(state)
         if 0 <= index < len(page_rows):
-            self._info_value_index = state.first + index
-            self._screen_request = "info_value"
+            self._screen_request = ScreenRequest("info_value", InfoValueAsk(index=state.first + index))
             self._overlay_signal.set()
 
     def cycle_pages(self) -> None:
@@ -346,19 +344,19 @@ class _TouchEntriesMixin:
         for step in range(1, len(_PAGE_ORDER) + 1):
             candidate = _PAGE_ORDER[(i + step) % len(_PAGE_ORDER)]
             if candidate == "repeat" and self._repeat_page_available():
-                self._screen_request = "repeat"
+                self._screen_request = ScreenRequest("repeat")
                 self._overlay_signal.set()
                 return
             if candidate == "eq" and self._core.snapshot().eq_available:
                 if self._capable_target_lockfree("dial_eq") is not None:
-                    self._screen_request = "eq"
+                    self._screen_request = ScreenRequest("eq")
                     self._overlay_signal.set()
                     return
             if candidate == "main":
                 if leaving_page:
                     if self._policy_of(self._screen).close_reveals_overlay:
                         self._repeat_close_reveal = True
-                    self._screen_request = "main"
+                    self._screen_request = ScreenRequest("main")
                     self._overlay_signal.set()
                 return
 
@@ -443,7 +441,7 @@ class _TouchEntriesMixin:
         inert."""
         if not self._core.snapshot().idle_affordance:
             return
-        self._screen_request = "picker"
+        self._screen_request = ScreenRequest("picker")
         self._overlay_signal.set()
 
     def picker_pick(self, index: int) -> None:
@@ -474,7 +472,7 @@ class _TouchEntriesMixin:
         lock and does no I/O itself: two plain writes, a signal and a thread start."""
         self._info_gather_seq += 1
         seq = self._info_gather_seq
-        self._screen_request = "info"
+        self._screen_request = ScreenRequest("info")
         self._overlay_signal.set()
         threading.Thread(target=self._gather_info, args=(seq,), daemon=True, name="dial-info").start()
 
@@ -486,7 +484,7 @@ class _TouchEntriesMixin:
         advertising the capability."""
         if self._capable_target_lockfree("dial_outputs") is None:
             return
-        self._screen_request = "outputs"
+        self._screen_request = ScreenRequest("outputs")
         self._overlay_signal.set()
 
     def outputs_row_tap(self, index: int) -> None:
@@ -504,8 +502,7 @@ class _TouchEntriesMixin:
                     if self._core.resume_output(state.appliance_id, row.id).accepted:
                         self._overlay_signal.set()
                     return
-                self._output_open_id = row.id
-                self._screen_request = "output"
+                self._screen_request = ScreenRequest("output", row.id)
                 self._overlay_signal.set()
                 return
         self.close_list()
@@ -561,7 +558,7 @@ class _TouchEntriesMixin:
     def open_warnings(self) -> None:
         """Touch-thread entry (dial_touch_wiring's on_zone_tap, for a bell tap):
         request the warnings card. Two plain writes and a repaint signal."""
-        self._screen_request = "warnings"
+        self._screen_request = ScreenRequest("warnings")
         self._overlay_signal.set()
 
     def card_button_tap(self, zone: "TouchZone") -> None:
@@ -603,14 +600,14 @@ class _TouchEntriesMixin:
         # bell keeps counting it).
         if status_id:
             self._core.close_status(status_id)
-        self._screen_request = "main"
+        self._screen_request = ScreenRequest("main")
 
     def _card_restart(self, status_id: str) -> None:
         # Show "Restarting..." at once, then ask for the reboot.
         # request_reboot() does its I/O on its own short-lived thread and is
         # rate-gated, so a second tap inside the cooldown only re-shows the
         # screen. Never raises.
-        self._screen_request = "restarting"
+        self._screen_request = ScreenRequest("restarting")
         self._core.request_dial_reboot()
 
     # A settings card's own actions (dial_display_settings has what they do).
@@ -669,7 +666,7 @@ class _TouchEntriesMixin:
     def _request_back(self, screen: str) -> None:
         """Lock-free request to leave *screen* for _back_target(screen)."""
         target = self._back_target(screen)
-        self._screen_request = target
+        self._screen_request = ScreenRequest(target)
         self._overlay_signal.set()
 
     def _rows_per_page(self) -> int:
@@ -791,9 +788,8 @@ class _TouchEntriesMixin:
     def _show_pairing_hint(self, state, over: tuple[str, ...] = _HINT_OVER_DEFAULT) -> None:
         """Ask for the pairing hint over the screens in *over* (by default
         the selector and a speaker's page). Lock-free."""
-        self._info_value_hint = pairing_hint(appliance_display_name(state.service_name))
-        self._info_value_hint_over = over
-        self._screen_request = "info_value"
+        hint = pairing_hint(appliance_display_name(state.service_name))
+        self._screen_request = ScreenRequest("info_value", InfoValueAsk(hint=hint, over=over))
         self._overlay_signal.set()
 
     def _ask_for_pin(self, state, over: tuple[str, ...] = _HINT_OVER_DEFAULT) -> None:

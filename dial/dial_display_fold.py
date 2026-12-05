@@ -7,7 +7,7 @@ read and write these manager fields, all set up in DialDisplay.__init__:
 
     _applied, _apply_lock, _backend, _backend_open, _compositor, _core,
     _current_rendered_image, _display_sleeping, _eq, _idle_started_at,
-    _info_value_hint, _info_value_hint_over, _last_error, _last_error_at,
+    _last_error, _last_error_at,
     _lock, _log_limiter, _output_detail, _outputs, _overlay_signal,
     _policy_of, _repeat_line, _repeat_screen, _screen, _screen_request,
     _showing, _source_artwork_key, _tick_shown_level
@@ -23,7 +23,9 @@ import time
 
 from dial_display_image import decode_artwork
 from dial_display_state import (
+    InfoValueAsk,
     ListScreenState,
+    ScreenRequest,
     held_outputs,
     offerable,
     start_failure_hint,
@@ -114,7 +116,7 @@ class _SnapshotFoldMixin:
             else:
                 self._close_status_request(change.warning_id)
         if effects.restarting:
-            self._screen_request = "restarting"
+            self._screen_request = ScreenRequest("restarting")
         if effects.signal:
             self._overlay_signal.set()
 
@@ -142,7 +144,7 @@ class _SnapshotFoldMixin:
                     and self._repeat_screen is not None
                     and self._repeat_screen.appliance_id == appliance_id
                 ):
-                    self._screen_request = "main"
+                    self._screen_request = ScreenRequest("main")
             self._overlay_signal.set()
             return
 
@@ -183,9 +185,8 @@ class _SnapshotFoldMixin:
         Lock-free, as _apply_outputs_outcome."""
         if self.is_sleeping() or effect.appliance_id != self._core.snapshot().focused_id():
             return
-        self._info_value_hint = start_failure_hint(effect.name, effect.reason)
-        self._info_value_hint_over = _START_FAILURE_OVER
-        self._screen_request = "info_value"
+        self._screen_request = ScreenRequest(
+            "info_value", InfoValueAsk(hint=start_failure_hint(effect.name, effect.reason), over=_START_FAILURE_OVER))
         self._overlay_signal.set()
 
     def _close_status_request(self, warning_id: str) -> None:
@@ -195,8 +196,8 @@ class _SnapshotFoldMixin:
         if desc is None or not desc.screen:
             return
         if self._screen == desc.screen:
-            self._screen_request = self._policy_of(desc.screen).back_to
-        elif self._screen_request == desc.screen:
+            self._screen_request = ScreenRequest(self._policy_of(desc.screen).back_to)
+        elif self._requested_screen() == desc.screen:
             self._screen_request = None
 
     def _follow_screen_data(self, prev, new) -> None:
@@ -220,7 +221,7 @@ class _SnapshotFoldMixin:
                         detail is not None and self._screen == "output"
                         and not any(r.id == detail.output_id for r in rows)
                     ):
-                        self._screen_request = "outputs"
+                        self._screen_request = ScreenRequest("outputs")
             if state is not None:
                 self._overlay_signal.set()
             if self._screen == "main" and bool(paused_ids(new.outputs)) != bool(paused_ids(prev.outputs)):
@@ -339,7 +340,7 @@ class _SnapshotFoldMixin:
             # touch thread, the repaint thread has not applied it yet)
             # counts as open too, so this never clobbers a list that is
             # opening this very tick.
-            list_open = self._defers_sleep_of(self._screen, self._screen_request)
+            list_open = self._defers_sleep_of(self._screen, self._requested_screen())
             current = self._policy_of(self._screen)
             if current.when_nothing_plays == IDLE_KEEP_WITH_FOCUS and not tick.idle_focus:
                 self._close_secondary_locked()
@@ -382,7 +383,7 @@ class _SnapshotFoldMixin:
                 first, opened_at = self._carried_paging_locked(prev, len(rows))
                 setattr(self, attr, ListScreenState(rows=rows, first=first, opened_at=opened_at))
                 changed = prev is None or prev.rows != rows
-            if changed and (self._screen == screen or self._screen_request == screen):
+            if changed and (self._screen == screen or self._requested_screen() == screen):
                 # A rebuild that actually changed the rows must repaint even
                 # with nothing else moving on screen — otherwise the list
                 # can sit on its opening placeholder until a touch elsewhere

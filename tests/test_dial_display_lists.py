@@ -134,7 +134,7 @@ class TestSelectorAndPickerRowsSignalRepaint:
     def test_selector_signals_when_rows_change_and_screen_requested(self):
         display, fb, gt = make_display(targets=[])
         display.enable()
-        display._screen_request = "selector"
+        display._screen_request = dds.ScreenRequest("selector")
         roster = [_roster_entry(name="A", appliance_id="a" * 20, auth="authorized", playing=True)]
         display._overlay_signal.clear()
 
@@ -158,7 +158,7 @@ class TestSelectorAndPickerRowsSignalRepaint:
     def test_selector_no_signal_when_rows_unchanged(self):
         display, fb, gt = make_display(targets=[])
         display.enable()
-        display._screen_request = "selector"
+        display._screen_request = dds.ScreenRequest("selector")
         roster = [_roster_entry(name="A", appliance_id="a" * 20, auth="authorized", playing=True)]
         _refresh_selector(display, roster)
         display._overlay_signal.clear()
@@ -180,7 +180,7 @@ class TestSelectorAndPickerRowsSignalRepaint:
     def test_picker_signals_when_rows_change_and_screen_requested(self):
         display, fb, gt = make_display(targets=[])
         display.enable()
-        display._screen_request = "picker"
+        display._screen_request = dds.ScreenRequest("picker")
         now = time.monotonic()
         row = _roster_entry(name="A", appliance_id="a" * 20, auth="authorized", repeat_capable=True)
         seed_repeat("a" * 20, _repeat_obj(state="hold"))
@@ -194,7 +194,7 @@ class TestSelectorAndPickerRowsSignalRepaint:
     def test_picker_no_signal_when_rows_unchanged(self):
         display, fb, gt = make_display(targets=[])
         display.enable()
-        display._screen_request = "picker"
+        display._screen_request = dds.ScreenRequest("picker")
         now = time.monotonic()
         row = _roster_entry(name="A", appliance_id="a" * 20, auth="authorized", repeat_capable=True)
         seed_repeat("a" * 20, _repeat_obj(state="hold"))
@@ -973,7 +973,7 @@ class TestPickerSurvivesIdle:
         display.enable()
         with display._lock:
             display._screen = "main"
-            display._screen_request = "picker"
+            display._screen_request = dds.ScreenRequest("picker")
         gt.return_value = []
         with patch.object(display, "_close_secondary_locked") as close:
             display.fold_for_tests()
@@ -1279,7 +1279,7 @@ class TestInfoPage:
         display.enable()
         with patch("dial_display.threading.Thread") as mock_thread_cls:
             display.open_info()
-        assert display._screen_request == "info"
+        assert display._requested_screen() == "info"
         assert display._info_gather_seq == 1
         _, kwargs = mock_thread_cls.call_args
         assert kwargs["target"] == display._gather_info
@@ -1538,8 +1538,7 @@ class TestInfoRowTap:
         display.enable()
         self._opened(display)
         display.info_row_tap(1)
-        assert display._info_value_index == 1
-        assert display._screen_request == "info_value"
+        assert display._screen_request == dds.ScreenRequest("info_value", dds.InfoValueAsk(index=1))
 
     def test_maps_row_to_absolute_index_on_page_2(self):
         display, fb, gt = _make_compact_display(targets=[])
@@ -1554,7 +1553,7 @@ class TestInfoRowTap:
         assert display._info.first == 2 * display._rows_per_page()
         display.info_row_tap(1)
         # Page 2's second row is field 2*2+1 == 5 — "Disk free".
-        assert display._info_value_index == 5
+        assert display._screen_request.payload.index == 5
         assert display._info.rows[5].label == "Disk free"
 
     def test_maps_correctly_after_a_wrap_back_to_page_0(self):
@@ -1567,7 +1566,7 @@ class TestInfoRowTap:
                 display._repaint_current_locked()
         assert display._info.first == 0 * display._rows_per_page()
         display.info_row_tap(0)
-        assert display._info_value_index == 0
+        assert display._screen_request.payload.index == 0
 
     def test_stale_index_leaves_the_list_open_and_requests_nothing(self):
         display, fb, gt = _make_compact_display(targets=[])
@@ -1576,7 +1575,6 @@ class TestInfoRowTap:
         # Only 2 rows on the current page (indices 0/1) — 5 is stale.
         display.info_row_tap(5)
         assert display._screen_request is None
-        assert display._info_value_index is None
         assert display._screen == "info"
 
     def test_no_op_with_the_list_closed(self):
@@ -1584,7 +1582,6 @@ class TestInfoRowTap:
         display.enable()
         display.info_row_tap(0)
         assert display._screen_request is None
-        assert display._info_value_index is None
 
 
 class TestInfoValueScreen:
@@ -1617,8 +1614,7 @@ class TestInfoValueScreen:
     def test_refuses_when_the_info_list_is_not_open(self):
         display, fb, gt = _make_compact_display(targets=[])
         display.enable()
-        display._info_value_index = 0
-        display._screen_request = "info_value"
+        display._screen_request = dds.ScreenRequest("info_value", dds.InfoValueAsk(index=0))
         with display._lock:
             display._repaint_current_locked()
         assert display._screen == "main"
@@ -1628,8 +1624,7 @@ class TestInfoValueScreen:
         display, fb, gt = _make_compact_display(targets=[])
         display.enable()
         self._opened_list(display)
-        display._info_value_index = 999
-        display._screen_request = "info_value"
+        display._screen_request = dds.ScreenRequest("info_value", dds.InfoValueAsk(index=999))
         with display._lock:
             display._repaint_current_locked()
         assert display._screen == "info"

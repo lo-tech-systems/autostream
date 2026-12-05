@@ -372,6 +372,17 @@ behaviour goes in the view and reads the snapshot. A screen is one row of the
 screen policy table in `dial_display.py`; a list screen's row also names the
 method that builds its rows for painting (`list_state`) and the one that
 handles a tap on a row (`row_tap`), so nothing else in the view names list
-screens. If a view needs to react to
+screens.
+
+A screen change is asked for with one frozen `ScreenRequest(screen, payload)`,
+written as a single reference by the touch thread (or by an effect or a timer
+row on the repaint thread) and opened by the repaint thread, which passes the
+payload to the screen's opener. The screen's state record says where Back goes
+(`back_to`, set by the opener from where the screen was opened), falling back to
+the policy row's. A new list screen therefore touches five places: its policy
+row and state attribute (`dial_display.py`), its state record
+(`dial_display_state.py`), its opener (`dial_display_screens.py`) with its
+builder and row tap in the module that owns the screen, and its touch surface
+constant with its geometry row (`dial_touch_surfaces.py`, `dial_touch.py`). If a view needs to react to
 a one-off event rather than a state change, add an effect rather than a second
 snapshot field the view has to diff.

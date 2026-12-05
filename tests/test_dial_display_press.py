@@ -18,6 +18,7 @@ for _p in (str(REPO_ROOT / "dial"), str(REPO_ROOT / "core")):
         sys.path.insert(0, _p)
 
 from dial_display_press import PRESS_MIN_SHOWN_S, PressHold  # noqa: E402
+from dial_display_state import ScreenRequest  # noqa: E402
 from dial_display_test_support import _fold, _view, picker_with_row, selector_display  # noqa: E402
 from dial_network import LINK_CONNECTED, LINK_DOWN  # noqa: E402
 from dial_sdhealth import STATUS_VALID, SdHealthView  # noqa: E402
@@ -118,7 +119,7 @@ class TestAQuickTapShowsItsPress:
             assert display._screen == "main"
             assert display._pressed == (TouchZone.NAME, None)
             assert _frames(display) == before + 1   # the pressed frame went out
-            assert display._screen_request == "selector"   # kept for later
+            assert display._requested_screen() == "selector"   # kept for later
 
             # Not long enough yet: still the press, still the old screen.
             clock.t += PRESS_MIN_SHOWN_S - 0.01
@@ -212,7 +213,7 @@ class TestWhatIsNotHeld:
         clock = _FakeClock()
         with patch_monotonic(clock):
             _repaint(display)
-            display._screen_request = "selector"     # as a fold does
+            display._screen_request = ScreenRequest("selector")     # as a fold does
             _repaint(display)
             assert display._screen == "selector"
 
@@ -222,7 +223,7 @@ class TestWhatIsNotHeld:
         with patch_monotonic(clock):
             _repaint(display)
             display.set_pressed(TouchZone.NAME)      # down, not released
-            display._screen_request = "selector"
+            display._screen_request = ScreenRequest("selector")
             _repaint(display)
             assert display._screen == "selector"
             assert display._pressed is None          # a screen change drops the press

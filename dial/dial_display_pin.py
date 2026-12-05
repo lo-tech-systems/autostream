@@ -7,7 +7,7 @@ state by design, so they stay methods of the one DialDisplay object
 read and write these manager fields, all set up in DialDisplay.__init__:
 
     _compositor, _core, _current_base_image, _output_detail, _outputs,
-    _overlay_signal, _pin, _pin_dismissed, _pin_request, _pin_service,
+    _overlay_signal, _pin, _pin_dismissed, _pin_service,
     _pin_shown, _screen, _screen_request
 
 The keypad is the same whatever it is for: its frame, card, touch zones and
@@ -46,7 +46,9 @@ from dial_display_state import (
     SETTINGS_PIN_FAILED,
     SETTINGS_PIN_SET,
     OutputDetailState,
+    PinAsk,
     PinScreenState,
+    ScreenRequest,
     pin_digits,
     pin_typed,
 )
@@ -330,7 +332,7 @@ class _PinKeypadMixin:
     #
     # Thread: touch (the taps), repaint (the opener, painter and timer, under self._lock
     # where noted).
-    # Owns: _pin, _pin_request, _pin_dismissed, _pin_shown, _pin_service
+    # Owns: _pin, _pin_dismissed, _pin_shown, _pin_service
     #
     # The touch thread is the only one that changes the digits: a tap replaces self._pin with a
     # new record, built from the one it read, as one reference assignment, and only while that
@@ -410,8 +412,7 @@ class _PinKeypadMixin:
     def _ask_for_keypad(self, purpose: str, over: tuple[str, ...]) -> None:
         """Ask for the keypad for *purpose* over the screens in *over*.
         Lock-free, like the hints' requests."""
-        self._pin_request = (purpose, over)
-        self._screen_request = "pin"
+        self._screen_request = ScreenRequest("pin", PinAsk(purpose, over))
         self._overlay_signal.set()
 
     def _pin_reading(self, now: float) -> "PinReading | None":
@@ -424,15 +425,14 @@ class _PinKeypadMixin:
 
     # ---- repaint thread ----
 
-    def _open_pin_locked(self) -> bool:
-        """The keypad row's opener: open for the purpose last asked for
-        (_ask_for_keypad), only while one of the screens it named is showing
+    def _open_pin_locked(self, payload=None) -> bool:
+        """The keypad row's opener: open for the purpose asked for (*payload*, a PinAsk
+        from _ask_for_keypad), only while one of the screens it named is showing
         and the purpose has something to answer, at its first step with the
         boxes empty. Caller holds self._lock."""
-        request, self._pin_request = self._pin_request, None
-        if request is None:
+        if payload is None:
             return False
-        name, over = request
+        name, over = payload
         if self._screen not in over:
             return False
         purpose = _PIN_PURPOSES[name]
@@ -456,7 +456,7 @@ class _PinKeypadMixin:
         reading = self._pin_reading(time.monotonic())
         self._pin_shown = _face(reading)
         if reading is None:
-            self._screen_request = self._back_target("pin")
+            self._screen_request = ScreenRequest(self._back_target("pin"))
             self._overlay_signal.set()
             return
         live = keys_live(reading)

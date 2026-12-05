@@ -578,5 +578,5 @@ class TestTheRoundCards:
                 patch.object(display._core, "request_dial_reboot") as reboot:
             assert display.touch_surface().surface == SURFACE_CARD_ROLES["ca"]
             display.card_button_tap(TouchZone.CARD_ACTION)
-        assert display._screen_request == "restarting"
+        assert display._requested_screen() == "restarting"
         reboot.assert_called_once()

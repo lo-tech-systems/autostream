@@ -107,7 +107,7 @@ class TestOnOutputsResult:
         )
         display._screen = "output"
         on_outputs_result(display, "fetch", "a" * 20, 200, {"ok": True, "outputs": []}, {})
-        assert display._screen_request == "outputs"
+        assert display._requested_screen() == "outputs"
 
     def test_detail_row_still_present_leaves_screen_request_alone(self):
         row = OutputRow(id="1", name="Bedroom", selected=True, volume=40)
@@ -186,40 +186,38 @@ class TestOutputsOpener:
         assert dds.held_outputs(display.core.snapshot(), display._outputs) is None
 
 
+def _hint_ask(hint):
+    """The ask a hint request carries: *hint* over the selector and a speaker's page."""
+    return dds.InfoValueAsk(hint=hint, over=("selector", "output"))
+
+
 class TestOutputDetailOpener:
     def test_refuses_without_a_chosen_id(self):
         display = _make_outputs_display()
         display._open_outputs_locked()
         seed_outputs(display, (OutputRow(id="1", name="Bedroom", selected=True, volume=40),), loaded=False)
-        display._output_open_id = None
-        assert display._open_output_locked() is False
+        assert display._open_output_locked(None) is False
         assert display._output_detail is None
 
     def test_refuses_when_id_not_in_rows(self):
         display = _make_outputs_display()
         display._open_outputs_locked()
         seed_outputs(display, (OutputRow(id="1", name="Bedroom", selected=True, volume=40),), loaded=False)
-        display._output_open_id = "not-a-row"
-        assert display._open_output_locked() is False
+        assert display._open_output_locked("not-a-row") is False
         assert display._output_detail is None
-        # Consumed either way, refused or not.
-        assert display._output_open_id is None
 
     def test_opens_for_a_valid_id(self):
         display = _make_outputs_display()
         display._open_outputs_locked()
         seed_outputs(display, (OutputRow(id="1", name="Bedroom", selected=True, volume=40),), loaded=False)
-        display._output_open_id = "1"
-        assert display._open_output_locked() is True
+        assert display._open_output_locked("1") is True
         assert display._screen == "output"
         assert display._output_detail.output_id == "1"
         assert display._output_detail.appliance_id == display._outputs.appliance_id
-        assert display._output_open_id is None
 
     def test_refuses_with_no_outputs_state(self):
         display, fb, gt = make_display(targets=[])
-        display._output_open_id = "1"
-        assert display._open_output_locked() is False
+        assert display._open_output_locked("1") is False
 
 
 class TestOutputsTouchEntries:
@@ -229,7 +227,7 @@ class TestOutputsTouchEntries:
         with patch("dial_core.DialCore._send") as send:
             display.open_outputs()
         send.assert_not_called()
-        assert display._screen_request == "outputs"
+        assert display._requested_screen() == "outputs"
 
     def test_open_outputs_noop_without_capability(self):
         display = _make_outputs_display(dial_outputs=False)
@@ -243,8 +241,7 @@ class TestOutputsTouchEntries:
         display._open_outputs_locked()
         seed_outputs(display, (OutputRow(id="1", name="Bedroom", selected=True, volume=40),), loaded=False)
         display.outputs_row_tap(0)
-        assert display._output_open_id == "1"
-        assert display._screen_request == "output"
+        assert display._screen_request == dds.ScreenRequest("output", "1")
 
     def test_a_tap_on_a_paused_row_plays_it_again_and_keeps_the_list(self):
         display = _make_outputs_display()
@@ -257,7 +254,6 @@ class TestOutputsTouchEntries:
         target, intent, _token = sent(send)
         assert (intent.name, dict(intent.args)) == ("outputs.resume", {"id": "1"})
         assert target.appliance_id == display._outputs.appliance_id
-        assert display._output_open_id is None
         assert display._screen_request is None
         assert display.core.outputs_override() is None
 
@@ -275,9 +271,8 @@ class TestOutputsTouchEntries:
         display._open_outputs_locked()
         seed_outputs(display, (OutputRow(id="1", name="Bedroom", selected=True, volume=40),), loaded=False)
         display.outputs_row_tap(9)
-        assert display._output_open_id is None
         # close_list() requests back_to for whatever screen is showing.
-        assert display._screen_request == dd._policy(display._screen).back_to
+        assert display._requested_screen() == dd._policy(display._screen).back_to
 
     def _opened_detail(self, selected=True, volume=40):
         display = _make_outputs_display()
@@ -566,7 +561,7 @@ class TestCyclePages:
         with patch("dial_core.DialCore._send") as send:
             display.cycle_pages()
         send.assert_not_called()
-        assert display._screen_request == "eq"
+        assert display._requested_screen() == "eq"
 
     def test_compact_always_two_way(self):
         """On the compact tier the snapshot's eq_available is always False,
@@ -747,7 +742,7 @@ class TestOutputsReturnToOpeningPage:
         assert display._open_outputs_locked() is True
         with patch("dial_core.DialCore._send"):
             display.close_list()
-        assert display._screen_request == origin
+        assert display._requested_screen() == origin
 
     def test_other_screens_return_to_main(self):
         display = _make_outputs_display()
@@ -770,7 +765,7 @@ class TestOutputsReturnToOpeningPage:
         display._open_outputs_locked()
         display._screen = "output"
         display.close_list()
-        assert display._screen_request == "outputs"
+        assert display._requested_screen() == "outputs"
 
     def test_back_to_eq_reopens_it_and_drops_the_outputs_state(self):
         display = _make_outputs_eq_display()
@@ -807,7 +802,7 @@ class TestOutputsReturnToOpeningPage:
         display._outputs = dataclasses.replace(display._outputs, opened_at=time.monotonic() - 3600)
         with patch("dial_core.DialCore._send"):
             display._check_secondary_timeout()
-        assert display._screen_request == "eq"
+        assert display._requested_screen() == "eq"
         assert display._screen == "outputs"
 
     def test_timeout_opened_from_main_still_closes(self):
@@ -872,7 +867,7 @@ class TestOutputsHeldByTheCore:
         )
         display._screen = "output"
         on_outputs_result(display, "fetch", self.AID, 200, self._body(("1", "Bedroom", True, 40, True)), {})
-        assert display._screen_request == "outputs"
+        assert display._requested_screen() == "outputs"
 
     def test_the_screen_rows_follow_the_core_through_a_fold(self):
         display = _make_outputs_display()
@@ -1022,7 +1017,7 @@ class TestTapsCallTheCoreActions:
             display._repaint_current_locked()
         with self._core_action(display, "set_focus", ActionResult(False, "unauthorized")):
             display.selector_pick(0)
-        assert display._screen_request == "info_value"
+        assert display._requested_screen() == "info_value"
 
     def test_picker_pick_starts_the_row_replay_and_arms_the_timer(self):
         display, fb, gt = picker_with_row(aid="a" * 20)
@@ -1337,19 +1332,16 @@ class TestPairInAutostreamPage:
 
     def test_a_hint_cannot_open_over_the_main_page(self):
         display, fb, gt = make_display(targets=[])
-        display._info_value_hint = dds.pairing_hint("Lounge")
         with display._lock:
-            assert display._open_info_value_locked() is False
+            assert display._open_info_value_locked(_hint_ask(dds.pairing_hint("Lounge"))) is False
         assert display._screen == "main"
         assert display._info_value is None
-        assert display._info_value_hint is None
 
     def test_a_hint_over_the_selector_still_returns_to_the_selector(self):
         display, fb, gt = make_display(targets=[])
         display._screen = "selector"
-        display._info_value_hint = dds.unauthorised_hint("Lounge")
         with display._lock:
-            assert display._open_info_value_locked() is True
+            assert display._open_info_value_locked(_hint_ask(dds.unauthorised_hint("Lounge"))) is True
         assert display._back_target("info_value") == "selector"
 
     def test_the_appliance_changing_while_the_page_is_up_closes_it(self):
@@ -1453,7 +1445,7 @@ class TestStartFailureNotice:
         with display._lock:
             display._sleep_locked()
         display._apply_start_failure(self._effect())
-        assert display._screen_request is None and display._info_value_hint is None
+        assert display._screen_request is None
         assert display.is_sleeping() is True
 
     def test_another_appliance_shows_nothing(self):
@@ -1467,7 +1459,7 @@ class TestStartFailureNotice:
             display.core._queue_effects(self._effect())
             display._drain_effects()
         source.assert_not_called()
-        assert display._screen_request == "info_value"
+        assert display._requested_screen() == "info_value"
 
     def test_the_notice_does_not_change_where_the_other_hints_open(self):
         display = self._display("main")
@@ -1477,9 +1469,8 @@ class TestStartFailureNotice:
         self._fold(display)
         assert display._screen == "main"
         display._screen = "outputs"
-        display._info_value_hint = dds.pairing_hint("Lounge")
         with display._lock:
-            assert display._open_info_value_locked() is False
+            assert display._open_info_value_locked(_hint_ask(dds.pairing_hint("Lounge"))) is False
 
 
 class TestLatePairingHint:
@@ -1541,6 +1532,5 @@ class TestLatePairingHint:
 
     def test_the_unauthorised_row_hint_still_opens_only_over_the_selector(self):
         display = self._display("outputs")
-        display._info_value_hint = dds.unauthorised_hint("Lounge")
         with display._lock:
-            assert display._open_info_value_locked() is False
+            assert display._open_info_value_locked(_hint_ask(dds.unauthorised_hint("Lounge"))) is False

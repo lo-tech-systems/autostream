@@ -6,9 +6,8 @@ state by design, so they stay methods of the one DialDisplay object
 read and write these manager fields, all set up in DialDisplay.__init__:
 
     _backend_open, _controls, _core, _display_sleeping, _eq, _idle_started_at,
-    _info, _info_value, _info_value_hint, _info_value_hint_over,
-    _info_value_index, _lock, _output_detail,
-    _output_open_id, _outputs, _overlay_signal,
+    _info, _info_value, _lock, _output_detail,
+    _outputs, _overlay_signal,
     _page_request, _press_hold, _pressed, _repeat_line, _repeat_screen,
     _restarting, _screen, _screen_request, _touch_activity_pending, _warning_screen,
     _warnings_next, _warnings_page
@@ -24,15 +23,17 @@ from dial_display_state import (
     ApplianceScreenState,
     INFO_PLACEHOLDER_ROWS,
     InfoState,
+    InfoValueAsk,
     InfoValueState,
     ListScreenState,
     OutputDetailState,
     RestartingState,
+    ScreenRequest,
     WarningScreenState,
     wrap_first,
 )
 from dial_warning_page import WarningsPageState
-from dial_display_support import _PAGE_ORDER, _HINT_OVER_DEFAULT, _ROW_SOURCES
+from dial_display_support import _PAGE_ORDER, _ROW_SOURCES
 
 
 class _ScreenOpenersMixin:
@@ -104,13 +105,14 @@ class _ScreenOpenersMixin:
                 self._warnings_page = self._warnings_page.stepped(self._bell())
 
         if request is not None:
-            opened = self._policy_of(request).open(self)
+            screen = request.screen
+            opened = self._policy_of(screen).open(self, payload=request.payload)
             if not opened and self._screen == previous_screen and self._policy_of(previous_screen).transient:
-                if request == self._back_target(previous_screen):
+                if screen == self._back_target(previous_screen):
                     # The screen it closes to has nothing to show any more.
                     self._close_secondary_locked()
             if (
-                request in _PAGE_ORDER and previous_screen not in _PAGE_ORDER
+                screen in _PAGE_ORDER and previous_screen not in _PAGE_ORDER
                 and self._policy_of(previous_screen).bound_to_appliance
             ):
                 # A return from an appliance's own secondary screens (its
@@ -195,7 +197,7 @@ class _ScreenOpenersMixin:
                 # Timing out of the outputs screens goes back to the main
                 # page they were opened from, like closing the list does.
                 if self._screen_request is None:
-                    self._screen_request = target
+                    self._screen_request = ScreenRequest(target)
                     self._overlay_signal.set()
                 return
             with self._lock:
@@ -225,16 +227,15 @@ class _ScreenOpenersMixin:
         for policy in self._policies():
             if policy.state_attr is not None:
                 setattr(self, policy.state_attr, None)
-        self._output_open_id = None
         self._pressed = None
         self._overlay_signal.set()
 
-    def _open_main_locked(self) -> bool:
+    def _open_main_locked(self, payload=None) -> bool:
         """The "main" row's opener: pop to main."""
         self._close_secondary_locked()
         return True
 
-    def _open_list_locked(self, screen: str, keep_page_on_return: bool = False) -> bool:
+    def _open_list_locked(self, payload=None, *, screen: str, keep_page_on_return: bool = False) -> bool:
         """The opener of the row-list screen *screen* ("selector" or "picker"): open, or re-open, at
         the top with a restarted inactivity clock, with the rows of the core's current snapshot.
         Returning to the main screen clears every screen's state, and a tick rebuilds the rows only
@@ -251,7 +252,7 @@ class _ScreenOpenersMixin:
         self._screen = screen
         return True
 
-    def _open_info_locked(self) -> bool:
+    def _open_info_locked(self, payload=None) -> bool:
         """The info row's opener: open at once with whatever rows the last
         gather left (or the placeholders, on a fresh open), a restarted
         inactivity clock, and at the top — except when this is a return from
@@ -268,35 +269,32 @@ class _ScreenOpenersMixin:
         self._screen = "info"
         return True
 
-    def _open_info_value_locked(self) -> bool:
+    def _open_info_value_locked(self, payload=None) -> bool:
         """The compact info page's own drill-in opener: refuse (the list
         stays showing) when the info list is not open or the touch-chosen
-        index (self._info_value_index, set by info_row_tap()) no longer
+        index (*payload*'s, an InfoValueAsk made by info_row_tap()) no longer
         names a row in it — either way self._info is left untouched, since
         the view is the list's child and its own back_to returns there.
 
-        A pending hint (self._info_value_hint, from an unauthorised selector
-        row, a speaker that needs pairing or one that could not start) opens
-        the view over the screen it came from instead, only while one of the
-        screens the hint named (self._info_value_hint_over) is showing; that
-        screen's state is left untouched."""
-        hint, self._info_value_hint = self._info_value_hint, None
-        over, self._info_value_hint_over = self._info_value_hint_over, _HINT_OVER_DEFAULT
-        if hint is not None:
-            if self._screen not in over:
+        A hint in the ask (from an unauthorised selector row, a speaker that
+        needs pairing or one that could not start) opens the view over the
+        screen it came from instead, only while one of the screens the ask
+        named (its `over`) is showing; that screen's state is left untouched."""
+        ask = payload if payload is not None else InfoValueAsk()
+        if ask.hint is not None:
+            if self._screen not in ask.over:
                 return False
-            self._info_value = InfoValueState(index=0, opened_at=time.monotonic(), hint=hint, back_to=self._screen)
+            self._info_value = InfoValueState(index=0, opened_at=time.monotonic(), hint=ask.hint, back_to=self._screen)
             self._screen = "info_value"
             return True
-        state, index = self._info, self._info_value_index
-        self._info_value_index = None
+        state, index = self._info, ask.index
         if self._screen != "info" or state is None or index is None or not (0 <= index < len(state.rows)):
             return False
         self._info_value = InfoValueState(index=index, opened_at=time.monotonic())
         self._screen = "info_value"
         return True
 
-    def _open_repeat_locked(self) -> bool:
+    def _open_repeat_locked(self, payload=None) -> bool:
         """The repeat row's opener: open the page for the focused/reporting
         appliance in the newest snapshot's roster, or refuse (leaving the
         current screen in place) when there is none or it has dropped out
@@ -313,7 +311,7 @@ class _ScreenOpenersMixin:
         self._screen = "repeat"
         return True
 
-    def _open_eq_locked(self) -> bool:
+    def _open_eq_locked(self, payload=None) -> bool:
         """The EQ row's opener: refuse when there is no focused/reporting
         appliance advertising the capability, or the current tier has no EQ
         page (see the snapshot's eq_available); otherwise open. The
@@ -328,7 +326,7 @@ class _ScreenOpenersMixin:
         self._screen = "eq"
         return True
 
-    def _open_outputs_locked(self) -> bool:
+    def _open_outputs_locked(self, payload=None) -> bool:
         """The outputs row's opener: refuse when there is no focused/
         reporting appliance advertising the capability (see
         _capable_target_lockfree()); otherwise open at the top. The rows are
@@ -353,13 +351,12 @@ class _ScreenOpenersMixin:
         self._screen = "outputs"
         return True
 
-    def _open_output_locked(self) -> bool:
+    def _open_output_locked(self, payload=None) -> bool:
         """The per-output detail row's opener: refuse when the outputs
-        list is not open or the touch-chosen row id (self._output_open_id,
-        set by outputs_row_tap()) is no longer in its rows — either way the
+        list is not open or the touch-chosen row id (*payload*, set by
+        outputs_row_tap()) is no longer in its rows — either way the
         current screen (the outputs list) stays showing."""
-        state, output_id = self._outputs, self._output_open_id
-        self._output_open_id = None
+        state, output_id = self._outputs, payload
         if output_id is None and self._screen in ("info_value", "pin") and self._output_detail is not None:
             # Back from a hint or the keypad that opened over this page: the
             # page's own state is still here, so show it again with a fresh
@@ -374,7 +371,7 @@ class _ScreenOpenersMixin:
         self._screen = "output"
         return True
 
-    def _open_status_locked(self, warning_id: str) -> bool:
+    def _open_status_locked(self, payload=None, *, warning_id: str) -> bool:
         """Every status row's opener (bound per row with functools.partial
         in the policy table): refuse while the dial is restarting (that
         screen must stay until the reboot lands or times out) and while a
@@ -402,13 +399,13 @@ class _ScreenOpenersMixin:
                 self._close_secondary_locked()
             if self._display_sleeping:
                 self._wake_locked()
-                if self._screen_request == desc.screen:
+                if self._requested_screen() == desc.screen:
                     self._screen_request = None
         self._warning_screen = WarningScreenState(warning_id=warning_id, opened_at=time.monotonic())
         self._screen = desc.screen
         return True
 
-    def _open_warnings_locked(self) -> bool:
+    def _open_warnings_locked(self, payload=None) -> bool:
         """The warnings row's opener: the card of what the bell holds, on
         its first entry. Refused while the dial is restarting or a status
         page is up, and when the bell is empty."""
@@ -421,7 +418,7 @@ class _ScreenOpenersMixin:
         self._screen = "warnings"
         return True
 
-    def _open_restarting_locked(self) -> bool:
+    def _open_restarting_locked(self, payload=None) -> bool:
         """The restarting row's opener: always opens, and drops the warnings
         card's own state on the way (this is the one screen reached directly
         from it, and it never returns there)."""

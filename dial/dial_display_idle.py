@@ -26,6 +26,7 @@ from dial_display_views import (
     WIFI_SIGNAL,
 )
 from dial_display_image import load_logo
+from dial_display_state import ScreenRequest
 from dial_network import (
     LINK_CONNECTED,
     LINK_DOWN,
@@ -55,13 +56,13 @@ class _IdleMixin:
         if desc is None:
             return
         if desc.interrupting:
-            if self._screen in ("restarting", desc.screen) or self._screen_request == "restarting":
+            if self._screen in ("restarting", desc.screen) or self._requested_screen() == "restarting":
                 return
             if self._display_sleeping and not wake:
                 return
         elif self._display_sleeping or self._screen != "main" or self._screen_request is not None:
             return
-        self._screen_request = desc.screen
+        self._screen_request = ScreenRequest(desc.screen)
         self._overlay_signal.set()
 
     def _bell(self, snap=None) -> Bell:
@@ -178,7 +179,7 @@ class _IdleMixin:
         screen = self._screen
         if focus_cleared and self._closes_on_focus_clear_of(screen):
             screen = "main"
-        if self._defers_sleep_of(screen, self._screen_request):
+        if self._defers_sleep_of(screen, self._requested_screen()):
             return True
         started = self._idle_started_at
         return started is not None and time.monotonic() - started >= DISPLAY_IDLE_SLEEP_SECONDS

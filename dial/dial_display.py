@@ -87,6 +87,7 @@ from dial_display_state import (
     OutputDetailState,
     PinScreenState,
     RestartingState,
+    ScreenRequest,
     SettingsCardState,
     WarningScreenState,
 )
@@ -117,7 +118,6 @@ from dial_display_support import (
     SELECTOR_TIMEOUT_SECONDS,
     SETTINGS_CARD_TIMEOUT_SECONDS,
     RESTARTING_TIMEOUT_SECONDS,
-    _HINT_OVER_DEFAULT,
     IDLE_KEEP,
     IDLE_KEEP_WITH_FOCUS,
     _card_surface,
@@ -323,12 +323,14 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
         #   _applied, _tick_shown_level  repaint thread, under _apply_lock.
         #   _wifi_setup_window_end       repaint thread only (the effects drain and its timer row).
         #   _touch_activity_pending, _screen_request, _page_request, _pressed,
-        #   _repeat_close_reveal, _info_value_index, _info_value_hint(_over),
-        #   _output_open_id, _warnings_next, _info_gather_seq
+        #   _repeat_close_reveal, _warnings_next, _info_gather_seq
         #                                requests: plain writes from the touch thread and, as the
         #                                effects drain and the timer rows apply what the core
         #                                queued, the repaint thread (no other thread writes one:
-        #                                workers post effects instead).
+        #                                workers post effects instead). _screen_request is one
+        #                                frozen ScreenRequest (the screen and its opener's payload),
+        #                                written as a single reference, so the payload is never
+        #                                seen without its screen nor the screen without it.
         #                                The repaint thread folds or clears them under _lock.
         #   _press_hold                  the pressed channel's release and shown-at: the touch
         #                                thread marks press and release, the repaint thread
@@ -344,14 +346,12 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
         #   _pin                         the keypad's state: like the state attributes
         #                                above, except that its taps on the touch thread
         #                                replace it whole (see dial_display_pin).
-        #   _pin_request, _pin_dismissed requests: plain writes from the touch thread and
-        #                                the fold; the opener consumes _pin_request.
+        #   _pin_dismissed               a request: plain writes from the touch thread and
+        #                                the fold.
         #   _pin_shown                   repaint thread only.
         #   _pin_service                 set once at startup by set_pin_service().
         #   _settings, _settings_card    the settings menu's and its cards' state: like the
         #                                state attributes above.
-        #   _settings_card_request       a request: plain writes from the touch thread and the
-        #                                update start's worker; the cards' opener consumes it.
         #   _controls, _repeat_line      collaborators; their modules' tables say who
         #                                writes what.
         #   _get_info_rows               set once at startup by set_info_provider().
@@ -484,14 +484,6 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
         # The compact info page's drill-in state, kept beside self._info (not cleared
         # when the value view opens: the view reads its rows from self._info).
         self._info_value: InfoValueState | None = None
-        # The row a LIST_ROW tap on the compact info list chose, consumed by the
-        # value view's opener.
-        self._info_value_index: int | None = None
-        # The (label, text) hint a tap on an unauthorised row asks the value view
-        # to show, consumed by the opener like self._info_value_index.
-        self._info_value_hint: tuple[str, str] | None = None
-        # The screens the pending hint may open over; reset by _open_info_value_locked.
-        self._info_value_hint_over: tuple[str, ...] = _HINT_OVER_DEFAULT
         # Zero-arg callable -> tuple[InfoRow, ...], wired by set_info_provider()
         # after the HTTP server exists. None: _gather_info() uses the placeholders.
         self._get_info_rows = None
@@ -503,9 +495,6 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
 
         # The per-output detail page's state.
         self._output_detail: OutputDetailState | None = None
-        # The row a LIST_ROW tap on the outputs list chose, consumed by the
-        # detail page's opener.
-        self._output_open_id: str | None = None
         # The restarting screen's state.
         self._restarting: "RestartingState | None" = None
         # The status page on screen, if any (shared by every status row).
@@ -514,20 +503,16 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
         # made that the repaint thread has not yet folded in.
         self._warnings_page: "WarningsPageState | None" = None
         self._warnings_next = False
-        # The PIN keypad's state while it is up; the (purpose, screens it may
-        # open over) it was last asked for; the speaker request this view's X
+        # The PIN keypad's state while it is up; the speaker request this view's X
         # turned away (its token); what its last paint showed, for its timer;
         # and the dial PIN service (set_pin_service()).
         self._pin: "PinScreenState | None" = None
-        self._pin_request: "tuple[str, tuple[str, ...]] | None" = None
         self._pin_dismissed: "float | None" = None
         self._pin_shown = None
         self._pin_service = None
-        # The settings menu's state, the settings card's, and the card last
-        # asked for (see dial_display_settings).
+        # The settings menu's state and the settings card's (see dial_display_settings).
         self._settings: "ListScreenState | None" = None
         self._settings_card: "SettingsCardState | None" = None
-        self._settings_card_request = None
         # Monotonic time the wait for the Wi-Fi setup screen runs out after the
         # watcher queued the request; None when no queued request is waiting.
         # Written by the repaint thread only (the effects drain, its timer row).
@@ -543,9 +528,10 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
         # a DOTS tap, read by consume_repeat_close_reveal()): tells the touch side
         # to reveal the main screen's volume overlay on return.
         self._repeat_close_reveal = False
-        # Pending touch-thread requests: plain str/int writes, folded into the
-        # screen state by _apply_screen_requests_locked. None: no request.
-        self._screen_request: str | None = None
+        # The screen asked for and not yet opened, with what its opener needs (one
+        # frozen record, written as one reference); and the page delta. Folded into
+        # the screen state by _apply_screen_requests_locked. None: no request.
+        self._screen_request: "ScreenRequest | None" = None
         self._page_request = 0
 
         # The repaint loop's timers, in the order they run on a timeout wake.
@@ -821,6 +807,12 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
 
 
     # ---- policy lookups, for the method groups in the mixin modules ----
+
+    def _requested_screen(self) -> "str | None":
+        """The name of the screen asked for and not yet opened, or None. One
+        read of the request, so the name and None never come from two."""
+        request = self._screen_request
+        return None if request is None else request.screen
 
     def _policy_of(self, name: str) -> "ScreenPolicy":
         """The policy row for screen/request name *name* (see _policy())."""

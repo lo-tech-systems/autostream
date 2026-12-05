@@ -2071,7 +2071,7 @@ class TestNoWifiStateMachine:
             on_network_view(display, _view(LINK_DOWN))
         with patch("dial_display.threading.Thread"):
             display.open_info()
-        assert display._screen_request == "info"
+        assert display._requested_screen() == "info"
 
     def test_callback_never_raises(self):
         display, fb = self._idle_display()

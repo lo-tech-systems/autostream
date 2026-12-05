@@ -452,7 +452,7 @@ def _snapshot(ctx: _Ctx) -> dict:
         **request_extra,
         "screen": d._screen,
         "showing": d._showing,
-        "screen_request": d._screen_request,
+        "screen_request": d._requested_screen(),
         "page_request": d._page_request,
         "selector": _list_state(d._selector),
         "picker": _list_state(d._picker),

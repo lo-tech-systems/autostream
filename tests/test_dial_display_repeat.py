@@ -1415,7 +1415,7 @@ class TestRepeatResultsHandedStraightToTheCore:
         )
         assert display._screen_request is None
         display._apply_pending_snapshot()
-        assert display._screen_request == "main"
+        assert display._requested_screen() == "main"
 
     def test_a_rejected_replay_drops_the_replay_timer(self):
         aid = "9" * 20
@@ -1450,7 +1450,7 @@ class TestOnInput:
         display, fb, gt = make_display(targets=[])
         display._screen = "repeat"
         display.on_input("volume")
-        assert display._screen_request == "main"
+        assert display._requested_screen() == "main"
 
     def test_it_leaves_any_other_screen_alone(self):
         display, fb, gt = make_display(targets=[])

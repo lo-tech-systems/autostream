@@ -43,6 +43,7 @@ from dial_display_state import (
     ApplianceScreenState,
     INFO_PLACEHOLDER_ROWS,
     INFO_TITLE,
+    ScreenRequest,
     eq_loaded,
     held_eq,
     held_outputs,
@@ -468,7 +469,7 @@ class _PaintersMixin:
         else:
             card = self._screen_card()
         if card is None:
-            self._screen_request = self._policy_of(self._screen).back_to
+            self._screen_request = ScreenRequest(self._policy_of(self._screen).back_to)
             self._overlay_signal.set()
             return
         zone = self._pressed_zone()

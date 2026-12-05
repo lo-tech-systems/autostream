@@ -466,7 +466,7 @@ class TestKeypadCloses:
         _type(display, [*"4821", PIN_OK_KEY])
         _reply(display, {"ok": True})
         assert _view(display) is None
-        assert display._screen_request == "output"
+        assert display._requested_screen() == "output"
         _fold(display)
         assert display._screen == "output" and display._pin is None
 
@@ -619,7 +619,7 @@ class TestDialPinSteps:
         _ok(display, "4821")
         saved = _ok(display, "4821")
         assert [cfg.pin for cfg in saved] == ["4821"] and holder["cfg"].pin == "4821"
-        assert display._screen_request == "settings_card"
+        assert display._requested_screen() == "settings_card"
         _fold(display)
         assert display._screen == "settings_card" and display._pin is None
         card = display._settings_card_shown()
@@ -707,7 +707,7 @@ class TestDialPinWaits:
         with patch("time.monotonic", return_value=later):
             assert display._pin_reading(later) is None
             assert _view(display) is None
-        assert display._screen_request == "settings"
+        assert display._requested_screen() == "settings"
 
 
 class TestDialPinCloses:

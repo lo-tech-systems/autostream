@@ -385,7 +385,7 @@ class TestUpdateCard:
         display = _update_card(_display())
         display.core.warnings.set_active("update", reading=None)
         with display._lock:
-            assert display._open_status_locked("update")
+            assert display._open_status_locked(warning_id="update")
         assert display._screen == "update" and display._settings_card is None
 
 
@@ -683,7 +683,7 @@ class TestWifiSetupRow:
         display._wifi_setup_window_end = 0.0            # the minute is up
         display.open_settings()                         # a tap's request, not yet folded
         display.fire_timer_for_tests("wifi_setup_window")
-        assert display._screen_request == "settings"
+        assert display._requested_screen() == "settings"
         _apply(display)
         assert display._screen == "settings"
 
@@ -695,9 +695,9 @@ class TestWifiSetupRow:
         worker = threading.Thread(target=display._on_wifi_setup_outcome, args=("busy",))
         worker.start()
         worker.join(2)
-        assert display._screen_request is None and display._settings_card_request is None
+        assert display._screen_request is None
         display._drain_effects()
-        assert display._settings_card_request is not None
+        assert display._screen_request.screen == "settings_card"
 
     def test_the_minute_changes_nothing_once_the_setup_screen_or_the_person_has_moved_on(self):
         display = self._card_up()
