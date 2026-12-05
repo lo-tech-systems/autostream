@@ -2673,6 +2673,10 @@ public:
     void handle_capture_started(int input_index, bool immediate_interrupt, uint32_t epoch);
     void handle_capture_stopped(int input_index);
 
+    // The recorder worker's side of notify_probation_block(); takes
+    // _repeat_mutex.
+    void handle_probation_block(int input_index, const SignalTime& signal, double now);
+
     // Feeds RepeatController's interrupt-probation gate, one call per
     // processed audio block, from InputChannel::process_thread_func() --
     // see that call site's comment for exactly why. `signal` is the block's
@@ -2686,9 +2690,11 @@ public:
     // UNCONDITIONALLY, for every input, every block -- deliberately cheap
     // (two relaxed atomic loads) in the overwhelmingly common case where no
     // probation is armed, via the same fast-mirror discipline as
-    // recording_wanted(); only takes _repeat_mutex
-    // while a probation for THIS input_index is actually in flight, which is
-    // at most a few seconds around a live-interrupt attempt during replay.
+    // recording_wanted(). While a probation for THIS input_index is in
+    // flight (at most a few seconds around a live-interrupt attempt during
+    // replay) the block is queued for the recorder worker, behind the
+    // input's capture edges, and applied there (handle_probation_block());
+    // the audio thread never takes _repeat_mutex.
     // See decide_repeat_transition()'s CaptureStarted (Replaying) cell for
     // where probation gets armed, and ProbationConfirmed/ProbationTimedOut
     // for the two ways it resolves.

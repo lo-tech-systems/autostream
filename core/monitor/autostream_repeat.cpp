@@ -485,7 +485,8 @@ void RepeatRecorder::submit_block(int input_index, const float* interleaved, int
 
 bool RepeatRecorder::post_edge(int input_index, RecorderItem item)
 {
-    item.posted = get_monotonic_time();
+    if (item.posted == 0.0)
+        item.posted = get_monotonic_time();
     if (!_queue.push_edge(input_index, item))
     {
         _edges_dropped.fetch_add(1, std::memory_order_relaxed);
@@ -568,6 +569,15 @@ void RepeatRecorder::worker_thread_func()
                 case RecorderItem::Kind::CaptureStopped:
                     _owner.handle_capture_stopped(item.input);
                     break;
+                case RecorderItem::Kind::ProbationBlock:
+                {
+                    SignalTime signal;
+                    signal.seconds          = item.signal_seconds;
+                    signal.trailing_seconds = item.signal_trailing;
+                    signal.gap              = item.signal_gap;
+                    _owner.handle_probation_block(item.input, signal, item.posted);
+                    break;
+                }
             }
 
             // A start just applied may have asked for a session start; do it
@@ -1261,6 +1271,19 @@ void RepeatController::notify_probation_block(int input_index, const SignalTime&
     if (_probation_input_fast.load(std::memory_order_relaxed) != input_index)
         return;
 
+    RecorderItem item;
+    item.kind            = RecorderItem::Kind::ProbationBlock;
+    item.posted          = now;
+    item.signal_seconds  = static_cast<float>(signal.seconds);
+    item.signal_trailing = static_cast<float>(signal.trailing_seconds);
+    item.signal_gap      = signal.gap;
+    _recorder.post_edge(input_index, item);
+}
+
+void RepeatController::handle_probation_block(int input_index, const SignalTime& signal,
+                                              double now)
+{
+    // The recorder worker, applying a queued probation block.
     std::lock_guard<std::mutex> lock(_repeat_mutex);
 
     // Re-validate under the lock: the fast-path check above can be stale by

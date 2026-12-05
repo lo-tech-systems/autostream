@@ -160,6 +160,17 @@ static void test_edges_are_ordered_against_blocks()
     CHECK(q.pop(item, s) && item.kind == RecorderItem::Kind::CaptureStopped && item.input == 1,
           "edges: the stop last");
     CHECK(!q.pop(item, s), "edges: then empty");
+
+    RecorderItem probation = edge(RecorderItem::Kind::ProbationBlock);
+    probation.posted          = 1234.5;
+    probation.signal_seconds  = 0.0213f;
+    probation.signal_trailing = 0.0107f;
+    probation.signal_gap      = true;
+    CHECK(q.push_edge(3, probation), "edges: a probation block");
+    CHECK(q.pop(item, s) && item.kind == RecorderItem::Kind::ProbationBlock && item.input == 3
+          && item.posted == 1234.5 && item.signal_seconds == 0.0213f
+          && item.signal_trailing == 0.0107f && item.signal_gap,
+          "edges: a probation block keeps its time and signal");
 }
 
 static void test_edge_refusals()

@@ -29,7 +29,7 @@
 
 struct RecorderItem
 {
-    enum class Kind : uint8_t { Block, CaptureStarted, CaptureStopped };
+    enum class Kind : uint8_t { Block, CaptureStarted, CaptureStopped, ProbationBlock };
 
     Kind     kind                = Kind::Block;
     bool     above_threshold     = false;   // Block
@@ -40,6 +40,12 @@ struct RecorderItem
     uint64_t seq                 = 0;       // order stamp, shared by all inputs
     uint64_t sample_pos          = 0;       // Block: float ring position of its first sample
     double   posted              = 0.0;     // edges: monotonic seconds when posted
+                                            // (ProbationBlock: the block's own time)
+    // ProbationBlock: the block's SignalTime, held as floats to keep the
+    // item small (block-length durations; float is ample).
+    float    signal_seconds      = 0.0f;
+    float    signal_trailing     = 0.0f;
+    bool     signal_gap          = false;
 };
 
 class RecorderQueue
