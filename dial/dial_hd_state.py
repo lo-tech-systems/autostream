@@ -20,7 +20,10 @@ from __future__ import annotations
 from typing import Any, Iterable, Mapping
 
 from dial_config import BRIGHTNESS_DEFAULT, BRIGHTNESS_MAX, SLEEP_AFTER_CHOICES_S, SLEEP_AFTER_DEFAULT_S
-from dial_core_state import AUTH_AUTHORIZED, AUTH_UNAUTHORIZED, awaiting_pin, pin_window_end
+from dial_core_state import (
+    AUTH_AUTHORIZED, AUTH_UNAUTHORIZED, PIN_LENGTH, awaiting_pin, pin_line, pin_prompt, pin_window_end,
+)
+from dial_pin_text import PIN_BUSY_TEXT, PIN_WAIT_TEXT
 from dial_values import clamp_percent, int_or_none
 from dial_warning_bell import appliance_bell, descriptor_map, dial_bell
 from dial_warnings import ACTION_CLOSE
@@ -31,7 +34,7 @@ STATUS_CLOSE_ACTION = "status_close"
 
 # The version of the `dial` part, bumped for a change in its shape. The page does
 # not check it: it is there for whoever reads the stream.
-DIAL_PART_VERSION = 3
+DIAL_PART_VERSION = 4
 
 # The appliance's own parts the `focused` part passes through; the page reads
 # nothing else of the appliance's state.
@@ -192,6 +195,31 @@ def _request_block(held, now: float) -> dict | None:
     }
 
 
+def _pin_prompt_block(snapshot, now: float) -> dict | None:
+    """The keypad the core would show for the outputs request, or None. The
+    page keeps its own dismissal (by `token`) and counts the window and any
+    wait down on its own clock, so the block carries the absolute times and
+    the wait's wording rather than the seconds left; `line` is what the
+    keypad says once any wait is over."""
+    held = snapshot.outputs_request
+    prompt = pin_prompt(held, snapshot.focused_id(), None, now)
+    if prompt is None:
+        return None
+    return {
+        "appliance_id": prompt.appliance_id,
+        "output_id": prompt.output_id,
+        "token": prompt.token,
+        "key": prompt.key,
+        "busy": prompt.busy,
+        "line": pin_line(held, 0)[0],
+        "until": None if prompt.until is None else _round(prompt.until, 3),
+        "wait_until": _round(prompt.wait_until, 3),
+        "length": PIN_LENGTH,
+        "busy_text": PIN_BUSY_TEXT,
+        "wait_text": PIN_WAIT_TEXT,
+    }
+
+
 def _card_progress(value) -> int | None:
     value = int_or_none(value)
     return None if value is None else clamp_percent(value)
@@ -335,6 +363,7 @@ def _dial_part(
         "artwork": _artwork_block(snapshot),
         "transport": _request_block(snapshot.transport, now),
         "outputs_request": _request_block(snapshot.outputs_request, now),
+        "pin_prompt": _pin_prompt_block(snapshot, now),
         "start_failure": _start_failure_block(snapshot),
         "bell": _bell_block(dial_bell(snapshot, descriptors)),
         "status": _status_block(snapshot, descriptors),

@@ -313,6 +313,33 @@ class TestOutputsRequest:
         state = _state("playing_artwork")
         assert state["outputs_request"] is None and state["transport"] is None
 
+    def test_the_pin_prompt_block_is_the_cores_prompt(self):
+        key = f"{hs.NOW - 1}:rejected:pin_required"
+        assert _state("pin_required")["pin_prompt"] == {
+            "appliance_id": hs.LOUNGE, "output_id": "o2", "token": hs.NOW - 1, "key": key,
+            "busy": False, "line": "", "until": hs.NOW - 1 + PIN_WINDOW_S, "wait_until": hs.NOW - 1,
+            "length": 4, "busy_text": "Pairing...", "wait_text": "Wait {seconds} seconds before retry"}
+
+    def test_the_pin_prompt_carries_the_line_and_the_busy_state(self):
+        assert _state("pin_invalid")["pin_prompt"]["line"] == "That PIN was not accepted. Try again."
+        busy = _state("pin_busy")["pin_prompt"]
+        assert busy["busy"] is True and busy["until"] is None
+
+    def test_a_rate_limit_is_sent_as_its_end_not_the_seconds_left(self):
+        prompt = _state("pin_rate_limited")["pin_prompt"]
+        assert (prompt["wait_until"], prompt["line"]) == (hs.NOW - 1 + 7, "")
+        later = dataclasses.replace(hs.SCENARIOS["pin_rate_limited"], now=hs.NOW + 2).state()["pin_prompt"]
+        assert later == prompt
+
+    def test_no_prompt_when_none_is_awaited_or_another_appliance_is_focused(self):
+        assert _state("pin_expired")["pin_prompt"] is None
+        assert _state("playing_artwork")["pin_prompt"] is None
+        assert _state("replay_elsewhere")["pin_prompt"] is None
+        scenario = hs.SCENARIOS["pin_required"]
+        request = dataclasses.replace(scenario.snapshot.outputs_request, appliance_id=hs.KITCHEN)
+        assert dataclasses.replace(scenario, snapshot=dataclasses.replace(
+            scenario.snapshot, outputs_request=request)).state()["pin_prompt"] is None
+
     def test_the_body_never_carries_a_pin_field(self):
         text = json.dumps(_state("pin_busy"))
         assert '"pin"' not in text and "pin_value" not in text

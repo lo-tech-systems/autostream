@@ -1,5 +1,5 @@
 {
-  "v": 3,
+  "v": 4,
   "started": true,
   "polling": true,
   "dial": {
@@ -52,6 +52,19 @@
     "awaiting_pin": true,
     "retry_until": 999.0,
     "awaiting_until": 1089.0
+  },
+  "pin_prompt": {
+    "appliance_id": "aaaaaaaaaaaaaaaaaaaa",
+    "output_id": "o2",
+    "token": 999.0,
+    "key": "999.0:rejected:pin_required",
+    "busy": false,
+    "line": "",
+    "until": 1089.0,
+    "wait_until": 999.0,
+    "length": 4,
+    "busy_text": "Pairing...",
+    "wait_text": "Wait {seconds} seconds before retry"
   },
   "start_failure": null,
   "bell": {

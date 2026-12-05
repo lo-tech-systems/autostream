@@ -15,6 +15,7 @@ for _p in (_ROOT / "dial", _ROOT / "core"):
 
 import dial_core_requests as rq  # noqa: E402
 from autostream_peer_client import PeerReply, PeerSnapshot  # noqa: E402
+from dial_core_effects import OutputsEffect  # noqa: E402
 from dial_core_state import AUTH_AUTHORIZED, AUTH_UNAUTHORIZED, ActionResult, TransportRequest  # noqa: E402
 from types import SimpleNamespace as NS  # noqa: E402
 
@@ -47,6 +48,10 @@ class TestIntents:
         i = rq.output_set("u1", selected=True, volume=35)
         assert (i.kind, i.name, dict(i.args), i.extra_body) == (
             "output_set", "outputs.set", {"id": "u1", "selected": True, "volume": 35}, None)
+
+    def test_output_set_says_when_the_sender_can_show_a_keypad(self):
+        assert rq.output_set("u1", selected=True, pin_capable=True).extra_body == {"pin_capable": True}
+        assert rq.output_set("u1", selected=True, pin_capable=False).extra_body is None
 
     def test_output_set_without_a_level_sends_none(self):
         assert dict(rq.output_set("u1", selected=False).args) == {"id": "u1", "selected": False}
@@ -403,10 +408,10 @@ class TestValidators:
         assert rq.row_refusal(row()) is None
 
     @pytest.mark.parametrize("pin, ok_", [
-        ("1234", True), ("12345678", True), ("123", False), ("123456789", False),
+        ("1234", True), ("0000", True), ("123", False), ("12345", False), ("12345678", False),
         ("12a4", False), ("1234\n", False), (1234, False), (None, False),
     ])
-    def test_a_pin_is_four_to_eight_digits(self, pin, ok_):
+    def test_a_pin_is_exactly_four_digits(self, pin, ok_):
         assert (rq.pin_refusal(pin) is None) is ok_
         if not ok_:
             assert refusal(rq.pin_refusal(pin)) == (False, "wrong_state")
@@ -556,6 +561,11 @@ class TestCoreIntents:
         client = kitchen(rig)
         assert rig.core.set_output(K, "u1", selected=True).accepted
         assert sent(rig, client)[0][1:] == ("outputs.set", {"id": "u1", "selected": True}, None)
+
+    def test_a_speaker_switch_from_a_screen_with_a_keypad(self, rig):
+        client = kitchen(rig)
+        assert rig.core.set_output(K, "u1", selected=True, pin_capable=True).accepted
+        assert sent(rig, client)[0][1:] == ("outputs.set", {"id": "u1", "selected": True}, {"pin_capable": True})
 
     def test_a_speaker_level(self, rig):
         client = kitchen(rig)
@@ -822,3 +832,80 @@ class TestSubmitIntent:
         client.submit = submit
         rig.core.submit_intent(K, "outputs.set", {"id": "u1", "selected": True})
         assert seen[0] is not None and seen[0].state == "pending" and seen[0].kind == "output_set"
+
+    def test_a_pin_that_is_not_four_digits_is_refused(self, rig):
+        client = kitchen(rig)
+        for pin in ("123", "12345", "12345678"):
+            assert rig.core.submit_intent(K, "output.pin.submit", {"id": "u1", "pin": pin}).error == "wrong_state"
+        assert client.sent() == []
+
+
+class TestBeginIntent:
+    def test_a_good_intent_is_recorded_pending_with_its_token(self, rig):
+        kitchen(rig)
+        refusal, token, kind = rig.core._begin_intent(K, "output.pin.submit", {"id": "u1", "pin": "1234"})
+        assert (refusal, token, kind) == (None, rig.t, "output_pin")
+        request = rig.core.snapshot().outputs_request
+        assert (request.kind, request.state, request.requested_at, request.output_id) == (
+            "output_pin", "pending", rig.t, "u1")
+
+    def test_an_intent_with_no_record_records_nothing(self, rig):
+        kitchen(rig)
+        assert rig.core._begin_intent(K, "output.eq.reset", {})[0::2] == (None, None)
+        assert rig.core.snapshot().outputs_request is None
+
+    def test_a_refusal_keeps_the_dials_own_reason(self, rig):
+        rig.add("Kitchen", peer("Kitchen", access="none", access_reason="dial_not_authorized", units=[pool_unit()]))
+        rig.fold()
+        refusal, _, kind = rig.core._begin_intent(K, "outputs.set", {"id": "u1", "selected": True})
+        assert (refusal, kind) == (ActionResult(False, "unauthorized"), None)
+        assert rig.core._begin_intent(K, "volume.step", {})[0] == ActionResult(False, "unknown_intent")
+        assert rig.core.snapshot().outputs_request is None
+
+
+class TestPostIntent:
+    def test_a_pin_goes_on_the_lane_with_the_keypad_flag(self, rig):
+        client = kitchen(rig)
+        result = rig.core.post_intent(K, "output.pin.submit", {"id": "u1", "pin": "1234", "selected": True})
+        assert result == ActionResult(True, token=rig.t)
+        assert sent(rig, client)[0][1:] == (
+            "output.pin.submit", {"id": "u1", "pin": "1234", "selected": True}, {"pin_capable": True})
+
+    def test_the_flag_follows_pin_capable_for_another_intent(self, rig):
+        client = kitchen(rig)
+        rig.core.post_intent(K, "outputs.set", {"id": "u1", "selected": True}, pin_capable=True)
+        rig.core.post_intent(K, "outputs.set", {"id": "u1", "selected": False})
+        assert [c[3] for c in sent(rig, client, 2)] == [{"pin_capable": True}, None]
+
+    def test_it_returns_before_the_reply_and_the_lane_folds_it(self, rig):
+        client = kitchen(rig)
+        client.gate = threading.Event()
+        client.reply = reply_refused("pin_invalid")
+        rig.core.take_effects()
+        result = rig.core.post_intent(K, "output.pin.submit", {"id": "u1", "pin": "1234"})
+        assert result.accepted
+        assert rig.core.snapshot().outputs_request.state == "pending"
+        client.gate.set()
+        assert rig.wait(lambda: rig.core.snapshot().outputs_request.state == "rejected")
+        request = rig.core.snapshot().outputs_request
+        assert (request.kind, request.error, request.requested_at) == ("output_pin", "pin_invalid", result.token)
+        outcomes = [e for e in rig.core.take_effects() if isinstance(e, OutputsEffect)]
+        assert [(e.output_id, e.kind, e.outcome, e.error, e.token) for e in outcomes] == [
+            ("u1", "output_pin", "rejected", "pin_invalid", result.token)]
+
+    def test_a_rate_limit_carries_its_wait(self, rig):
+        client = kitchen(rig)
+        client.reply = reply_refused("rate_limited", 6.2)
+        rig.core.post_intent(K, "output.pin.submit", {"id": "u1", "pin": "1234"})
+        assert rig.wait(lambda: rig.core.snapshot().outputs_request.state == "rejected")
+        assert rig.core.snapshot().outputs_request.retry_after_s == 7
+
+    @pytest.mark.parametrize("name, args, expected", [
+        ("volume.step", {}, "unknown_intent"),
+        ("output.pin.submit", {"id": "u1", "pin": "12345"}, "wrong_state"),
+        ("output.pin.submit", {"id": "nope", "pin": "1234"}, "wrong_state"),
+    ])
+    def test_a_local_refusal_sends_nothing(self, rig, name, args, expected):
+        client = kitchen(rig)
+        assert rig.core.post_intent(K, name, args) == ActionResult(False, expected)
+        assert client.sent() == [] and rig.core.snapshot().outputs_request is None

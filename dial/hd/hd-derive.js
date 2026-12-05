@@ -4,7 +4,7 @@
 // the held optimistic values.
 
 import {
-    CONFIG, STATUS_RULES, PIN_TEXT, PIN_LINE_RULES, ARTWORK_PREFIX, REPLAY_ROWS, NO_TIME, POWER_CARDS,
+    CONFIG, STATUS_RULES, PIN_TEXT, ARTWORK_PREFIX, REPLAY_ROWS, NO_TIME, POWER_CARDS,
     POWER_RULES, AUTO_START_CARD, DIM_FLOOR, EQ_FILTERS, EQ_GRAPH, formatLength
 } from "./hd-tables.js";
 import { responseFilters, eqLabel } from "./hd-eq.js";
@@ -160,32 +160,29 @@ function statusCard(s) {
     };
 }
 
-// The keypad card while a speaker's PIN is wanted on the focused appliance
-// and the person has not turned it away.
+// The keypad card while the dial's PIN prompt is up for the focused
+// appliance and the person has not turned it away. The window and any wait
+// count down on this page's clock; a wait's line says nothing once over.
 function derivePinCard(dial, p, focus, local) {
-    const r = dial.outputs_request;
-    if (!r || !focus || r.appliance_id !== focus.id || !r.awaiting_pin) { return null; }
-    const timed = r.state === "rejected" && typeof r.awaiting_until === "number";
-    if (timed && dialNow(local) >= r.awaiting_until) { return null; }
-    if (local.pin.dismissedAt === r.requested_at) { return null; }
-    const unit = p && p.outputs ? (p.outputs.units || []).find((u) => u.id === r.output_id) : null;
+    const prompt = dial.pin_prompt;
+    if (!prompt || !focus || prompt.appliance_id !== focus.id) { return null; }
+    const timed = typeof prompt.until === "number";
+    if (timed && dialNow(local) >= prompt.until) { return null; }
+    if (local.pin.dismissedAt === prompt.token) { return null; }
+    const unit = p && p.outputs ? (p.outputs.units || []).find((u) => u.id === prompt.output_id) : null;
     const name = unit ? unit.name : "this speaker";
-    const key = r.requested_at + ":" + r.state + ":" + (r.error || "");
-    const digits = local.pin.forKey === key ? local.pin.digits : "";
-    const busy = r.state === "pending";
-    const limited = r.state === "rejected" && r.error === "rate_limited";
-    const waitLeft = limited && typeof r.retry_until === "number"
-        ? Math.max(0, Math.ceil(r.retry_until - dialNow(local))) : 0;
-    const line = PIN_LINE_RULES.find((rule) => rule[0](r, waitLeft));
+    const digits = local.pin.forKey === prompt.key ? local.pin.digits : "";
+    const waitLeft = Math.max(0, Math.ceil(prompt.wait_until - dialNow(local)));
     return {
         kind: "pin", key: "pin", source: "", severity: "info", progress: null, closable: false, timed: timed,
         title: "Enter PIN for " + name,
-        message: busy ? PIN_TEXT.busy : PIN_TEXT.instruction(name),
+        message: prompt.busy ? prompt.busy_text : PIN_TEXT.instruction(name),
         buttons: [{ id: "cancel", label: "Cancel", act: "pin_cancel" }],
         pin: {
-            key: key, digits: digits, busy: busy, error: line[1](r, waitLeft), errorIsWait: line[2], waiting: waitLeft > 0,
-            canSubmit: !busy && waitLeft === 0 && digits.length >= CONFIG.pinLength,
-            requestedAt: r.requested_at, outputId: r.output_id
+            key: prompt.key, digits: digits, length: prompt.length, busy: prompt.busy, waiting: waitLeft > 0,
+            error: waitLeft > 0 ? prompt.wait_text.replace("{seconds}", waitLeft) : prompt.line, errorIsWait: waitLeft > 0,
+            canSubmit: !prompt.busy && waitLeft === 0 && digits.length === prompt.length,
+            requestedAt: prompt.token, outputId: prompt.output_id
         }
     };
 }

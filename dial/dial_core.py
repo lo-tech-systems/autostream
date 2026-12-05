@@ -415,14 +415,16 @@ class DialCore:
 
     def set_output(
         self, appliance_id: str, output_id: str, *,
-        selected: bool | None = None, volume: int | None = None,
+        selected: bool | None = None, volume: int | None = None, pin_capable: bool = False,
     ) -> ActionResult:
         """Enable or disable an output, or set its level. The change shows at
         once (as the request's shown value) until the appliance's state has
         caught up with the reply. Refused when the appliance is unknown,
         lacks the capability or has refused this dial, or when the output is
-        not among the rows held or another appliance has taken it. A PIN is
-        sent only through the HD page's `output.pin.submit` intent.
+        not among the rows held or another appliance has taken it.
+        *pin_capable* says the caller can show a keypad, so a speaker that
+        needs a PIN is answered pin_required with this dial holding the claim;
+        the PIN then goes as an `output.pin.submit` intent (post_intent).
         The outcome is published on `outputs_request` and queued as an
         `OutputsEffect`."""
         roster = self._state.roster
@@ -442,7 +444,8 @@ class DialCore:
             "outputs_request", appliance_id, "output_set", output_id=output_id, shown=shown,
         )
         self._publish(begin)
-        self._send(appliance_id, rq.output_set(output_id, selected=shown[0], volume=volume), token)
+        self._send(appliance_id, rq.output_set(
+            output_id, selected=shown[0], volume=volume, pin_capable=pin_capable), token)
         return ActionResult(True, token=token)
 
     def resume_output(self, appliance_id: str, output_id: str) -> ActionResult:
@@ -612,19 +615,17 @@ class DialCore:
         self._send(appliance_id, rq.repeat_arm(bool(armed)), token)
         return ActionResult(True, token=token)
 
-    def submit_intent(self, appliance_id: str, name: str, args, *, pin_entry: bool = False) -> PeerReply:
-        """Send the HD page's intent *name* with *args* to *appliance_id* on
-        the calling thread, never behind the request lane, and return the
-        reply. The checks the controls make come first, and the request is
-        recorded (on `outputs_request` or `transport`) under the core lock
-        before anything is sent, so the screens see it as they see their own.
-        A local refusal is a reply with the dial's name for it:
+    def _begin_intent(self, appliance_id: str, name: str, args: dict) -> tuple:
+        """The front half of sending the intent *name* with *args* (a dict):
+        the checks the controls make, then the request recorded (on
+        `outputs_request` or `transport`) under the core lock before anything
+        is sent, so the screens see it as they see their own. Returns
+        (refusal, token, kind): a refused intent's ActionResult (reason
         unknown_intent, unknown_appliance, wrong_state, no_record,
-        dial_not_authorized or protocol_mismatch. *pin_entry* says the caller
-        can show a keypad. Bounded by the client's own read."""
+        unauthorized or no_capability) else None, the request's token, and
+        the kind it recorded (None for an intent with no request record)."""
         if name not in rq.SUBMIT_INTENTS:
-            return _local_refusal("unknown_intent")
-        args = dict(args) if isinstance(args, dict) else {}
+            return ActionResult(False, "unknown_intent"), 0.0, None
         now = self._clock()
         begun: dict = {}
 
@@ -633,7 +634,7 @@ class DialCore:
                 state.roster, state.outputs, state.focus.manual_id or state.focus.reporting_id,
                 appliance_id, name, args)
             if refusal is not None:
-                begun["refusal"] = rq.REFUSAL_NAMES.get(refusal.reason, refusal.reason)
+                begun["refusal"] = refusal
                 return False
             record = rq.intent_record(state.outputs, appliance_id, name, args)
             if record is None:
@@ -644,17 +645,50 @@ class DialCore:
             ))
             begun["kind"] = kind
         self._publish(mutate)
-        if "refusal" in begun:
-            return _local_refusal(begun["refusal"])
+        return begun.get("refusal"), now, begun.get("kind")
+
+    def submit_intent(self, appliance_id: str, name: str, args, *, pin_entry: bool = False) -> PeerReply:
+        """Send the HD page's intent *name* with *args* to *appliance_id* on
+        the calling thread, never behind the request lane, and return the
+        reply. Checked and recorded as _begin_intent says. A local refusal is
+        a reply with the dial's name for it: unknown_intent,
+        unknown_appliance, wrong_state, no_record, dial_not_authorized or
+        protocol_mismatch. *pin_entry* says the caller can show a keypad (a
+        PIN always says so). Bounded by the client's own read."""
+        args = dict(args) if isinstance(args, dict) else {}
+        refusal, token, kind = self._begin_intent(appliance_id, name, args)
+        if refusal is not None:
+            return _local_refusal(rq.REFUSAL_NAMES.get(refusal.reason, refusal.reason))
         client = self.pool.get(appliance_id) if self.pool is not None else None
         if client is None:
             reply = PeerReply(False, "unreachable", None, None, {}, None)
         else:
-            pin_capable = pin_entry or name == "output.pin.submit"
-            reply = client.submit(name, args, extra_body={"pin_capable": True} if pin_capable else None)
-        if "kind" in begun:
-            self._fold_reply(appliance_id, begun["kind"], now, reply)
+            reply = client.submit(name, args, extra_body=rq.pin_body(pin_entry or name == "output.pin.submit"))
+        if kind is not None:
+            self._fold_reply(appliance_id, kind, token, reply)
         return reply
+
+    def post_intent(self, appliance_id: str, name: str, args, *, pin_capable: bool = False) -> ActionResult:
+        """Queue the intent *name* with *args* for *appliance_id* on the
+        request lane and return at once: the screens' way to send what the HD
+        page sends with submit_intent (a speaker's PIN). Checked and recorded
+        as _begin_intent says; the reply is folded into the request as the
+        lane's are, so the outcome reaches `outputs_request` and an
+        `OutputsEffect` as for the HD page. *pin_capable* says the caller can
+        show a keypad (a PIN always says so). Refused with _begin_intent's
+        reasons."""
+        args = dict(args) if isinstance(args, dict) else {}
+        refusal, token, kind = self._begin_intent(appliance_id, name, args)
+        if refusal is not None:
+            return refusal
+        if self._lane is None:
+            # No pool attached: nothing could carry it.
+            if kind is not None:
+                self._fold_reply(appliance_id, kind, token, PeerReply(False, "unreachable", None, None, {}, None))
+        else:
+            extra_body = rq.pin_body(pin_capable or name == "output.pin.submit")
+            self._send(appliance_id, rq.Intent(kind or name, name, args, extra_body), token)
+        return ActionResult(True, token=token)
 
     def _fold_reply(self, appliance_id: str, kind: str, token: float, reply) -> None:
         """Fold an appliance's reply into the request carrying *token*. An ok

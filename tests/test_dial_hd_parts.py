@@ -44,7 +44,7 @@ class TestDialPart:
         for key in ("seq", "now", "core_seq", "now_playing", "volume", "outputs", "outputs_available",
                     "eq", "eq_available"):
             assert key not in part
-        assert part["v"] == 3
+        assert part["v"] == 4
 
     def test_it_keeps_what_the_page_draws_from_the_dial(self):
         part = parts_of(hs.SCENARIOS["playing_artwork"])["dial"]

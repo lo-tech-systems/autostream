@@ -246,7 +246,7 @@ function onPinKey(key) {
         digits = "";
     } else if (PIN_EDITS[key]) {
         digits = PIN_EDITS[key](digits);
-    } else if (/^[0-9]$/.test(key) && digits.length < CONFIG.pinMax) {
+    } else if (/^[0-9]$/.test(key) && digits.length < p.length) {
         digits += key;
     }
     ui.pin = Object.assign({}, ui.pin, { forKey: p.key, digits: digits });

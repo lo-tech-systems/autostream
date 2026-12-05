@@ -1,5 +1,5 @@
 {
-  "v": 3,
+  "v": 4,
   "started": true,
   "polling": true,
   "dial": {
@@ -37,6 +37,7 @@
   "artwork": null,
   "transport": null,
   "outputs_request": null,
+  "pin_prompt": null,
   "start_failure": null,
   "bell": {
     "severity": null,

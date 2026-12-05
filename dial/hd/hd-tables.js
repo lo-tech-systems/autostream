@@ -22,9 +22,7 @@ export const CONFIG = {
     replayResyncS: 2,           // the replay clock jumps to the dial's position only when this far out
     replaySlewS: 10,            // a smaller difference is worked off over this long
     replayMaxSlew: 0.05,        // by running the clock at most this much fast or slow
-    replayTickLagMs: 15,        // how soon after a whole second the timer is drawn again
-    pinLength: 4,               // digits needed before OK is offered, and boxes always shown
-    pinMax: 8                   // the most digits the keypad takes
+    replayTickLagMs: 15         // how soon after a whole second the timer is drawn again
 };
 
 // What a warning entry's severity is called in the first line of its card.
@@ -57,44 +55,22 @@ export const DIAL_REFUSALS = {
 export const FALLBACK_REFUSAL = "That did not work.";
 export const OFFLINE_REFUSAL = "No connection to the dial.";
 
+// The keypad card's own words; the line under the boxes, the busy text and
+// the wait come with the dial's PIN prompt.
 export const PIN_TEXT = {
-    instruction: (name) => "Enter the PIN shown on the screen of " + name + ".", busy: "Pairing...",
-    wrong: "That PIN was not accepted. Try again.", wait: (n) => "Wait " + n + " seconds before retry", paired: "Paired",
-    wrongNew: "That PIN was not accepted. A new PIN is showing on the TV."
+    instruction: (name) => "Enter the PIN shown on the screen of " + name + ".", paired: "Paired"
 };
-// What a rejected speaker request says on the keypad card; the card's own
-// reasons for being (a PIN wanted, a wait with its own line) say nothing.
-export const SET_FAILURES = {
-    pin_invalid: PIN_TEXT.wrong,
-    invalid_pin: PIN_TEXT.wrong,
-    pin_invalid_new: PIN_TEXT.wrongNew,
-    pin_claimed: "Someone is entering a PIN for that speaker.",
-    busy: "The speaker is busy. Try the PIN again in a moment.",
-    output_in_use: "That speaker is in use by another appliance.",
-    encoder_capacity: "The appliance cannot encode another stream.",
-    unreachable: "The appliance did not answer.",
-    backend_error: "The appliance could not do that.",
-    dial_not_authorized: DIAL_REFUSALS.dial_not_authorized
-};
-export const SILENT_PIN_OUTCOMES = new Set(["pin_required", "rate_limited"]);
-// The first rule that matches gives the keypad card's line under the boxes:
-// [applies, text, is a wait].
-export const PIN_LINE_RULES = [
-    [(r, waitLeft) => waitLeft > 0, (r, waitLeft) => PIN_TEXT.wait(waitLeft), true],
-    [(r) => r.state !== "rejected" || SILENT_PIN_OUTCOMES.has(r.error), () => "", false],
-    [() => true, (r) => SET_FAILURES[r.error] || FALLBACK_REFUSAL, false]
-];
 // Whether a keypad key is unusable, by key; a digit is the default.
 export const PIN_KEY_OFF = {
     ok: (p) => !p.canSubmit,
     del: (p) => p.busy || p.waiting || !p.digits.length
 };
-export const PIN_KEY_OFF_DIGIT = (p) => p.busy || p.waiting || p.digits.length >= CONFIG.pinMax;
+export const PIN_KEY_OFF_DIGIT = (p) => p.busy || p.waiting || p.digits.length >= p.length;
 
 // The dial part before the first state arrives.
 export const EMPTY_STATE = {
     started: false, dial: { uuid: "" }, focus: { appliance_id: null, reporting_id: null }, appliances: [],
-    artwork: null, transport: null, outputs_request: null, start_failure: null,
+    artwork: null, transport: null, outputs_request: null, pin_prompt: null, start_failure: null,
     bell: { severity: null, entries: [] }, status: null,
     panel: {
         asleep: false, brightness: 80, brightness_max: 100, sleep_after_s: 300, sleep_choices: [0, 60, 300, 900],

@@ -2359,23 +2359,20 @@ class TestSpeakerPin:
         assert shown_boxes(page) == ["", "", "", ""]
         expect(pin_key(page, "del")).to_be_disabled()
 
-    def test_the_boxes_grow_to_eight_and_no_further(self, page, hd):
+    def test_the_keypad_takes_four_digits_and_no_more(self, page, hd):
         hd.show(hs.SCENARIOS["pin_required"])
         open_page(page, hd)
-        tap_keys(page, "12345")
-        assert shown_boxes(page) == ["1", "2", "3", "4", "5"]
-        tap_keys(page, "678")
-        assert shown_boxes(page) == list("12345678")
+        tap_keys(page, "1234")
+        assert shown_boxes(page) == ["1", "2", "3", "4"]
         disabled = keys_disabled(page)
         assert all(disabled[str(d)] for d in range(10))
         assert not disabled["ok"] and not disabled["del"]
-        tap_keys(page, "9")
-        assert shown_boxes(page) == list("12345678")
-        tap_keys(page, ["del"])
-        assert shown_boxes(page) == list("1234567")
-        assert not any(keys_disabled(page)[str(d)] for d in range(10))
-        tap_keys(page, ["del", "del", "del"])
+        page.evaluate("""() => document.querySelector('#card-pin-pad button[data-key="5"]').disabled = false""")
+        tap_keys(page, "5")
         assert shown_boxes(page) == ["1", "2", "3", "4"]
+        tap_keys(page, ["del"])
+        assert shown_boxes(page) == ["1", "2", "3", ""]
+        assert not any(keys_disabled(page)[str(d)] for d in range(10))
 
     def test_ok_posts_the_pin_once_and_shows_busy(self, page, hd):
         hd.show(hs.SCENARIOS["pin_required"])
@@ -2630,7 +2627,7 @@ class TestSpeakerPin:
         expect(page.locator(PIN_CARD)).to_be_visible()
         width, height = size
         if name == "pin_required":
-            tap_keys(page, "12345678")
+            tap_keys(page, "1234")
         assert page.evaluate("[document.documentElement.scrollWidth, document.documentElement.scrollHeight]") \
             == [width, height]
         box = page.locator("#card").bounding_box()

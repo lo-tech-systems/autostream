@@ -284,8 +284,8 @@ function paintModal(card) {
     paintPin(card);
 }
 
-// The keypad: one box per digit (at least pinLength), the line under
-// them, and each key's usable state.
+// The keypad: one box per digit of the PIN, the line under them, and each
+// key's usable state.
 function paintPin(card) {
     const isPin = card.kind === "pin";
     els.cardPinBoxes.hidden = !isPin;
@@ -297,14 +297,12 @@ function paintPin(card) {
         return;
     }
     const p = card.pin;
-    const shown = Math.max(CONFIG.pinLength, Math.min(CONFIG.pinMax, p.digits.length));
-    const open = !p.busy && !p.waiting && p.digits.length < shown;
-    els.cardPinBoxes.classList.toggle("dense", shown > CONFIG.pinLength);
-    els.cardPinBoxes.setAttribute("aria-label", p.digits.length < CONFIG.pinLength
-        ? p.digits.length + " of " + CONFIG.pinLength + " digits entered"
+    const open = !p.busy && !p.waiting && p.digits.length < p.length;
+    els.cardPinBoxes.setAttribute("aria-label", p.digits.length < p.length
+        ? p.digits.length + " of " + p.length + " digits entered"
         : p.digits.length + " digits entered");
     Array.from(els.cardPinBoxes.children).forEach((box, i) => {
-        box.hidden = i >= shown;
+        box.hidden = i >= p.length;
         setText(box, p.digits.charAt(i));
         box.classList.toggle("next", open && i === p.digits.length);
     });

@@ -133,7 +133,8 @@ def test_the_keypad_card_is_static_markup_the_script_only_fills_in():
     html = (HD / "index.html").read_text(encoding="utf-8")
     for element_id in ("card-pin-boxes", "card-pin-error", "card-pin-pad"):
         assert html.count(f'id="{element_id}"') == 1, element_id
-    assert len(re.findall(r'class="pin-box"', html)) == 8
+    # One box per digit of a speaker PIN (dial_core_state.PIN_LENGTH).
+    assert len(re.findall(r'class="pin-box"', html)) == 4
     keys = re.findall(r'data-key="([a-z0-9]+)"', html)
     assert keys == ["1", "2", "3", "4", "5", "6", "7", "8", "9", "del", "0", "ok"]
     # Closed until a keypad card is shown.

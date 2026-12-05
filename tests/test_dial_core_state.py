@@ -82,7 +82,7 @@ class TestDataclasses:
         classes = (
             cs.NowPlaying, cs.OutputRow, cs.SelectorRow, cs.PickerRow, cs.ApplianceState,
             cs.FocusState, cs.Artwork, cs.OutputsState, cs.EqBand, cs.EqState,
-            cs.WarningState, cs.TransportRequest, cs.DialInfo, cs.CoreSnapshot,
+            cs.WarningState, cs.TransportRequest, cs.PinPrompt, cs.DialInfo, cs.CoreSnapshot,
             cf.FocusResolution, cf.Selection,
         )
         not_frozen = [cls.__name__ for cls in classes if not cls.__dataclass_params__.frozen]
@@ -90,7 +90,7 @@ class TestDataclasses:
 
     @pytest.mark.parametrize(
         "name", ["dial_core_state.py", "dial_core_focus.py", "dial_appliance_warnings.py",
-                 "dial_core_effects.py", "dial_core_model.py"])
+                 "dial_core_effects.py", "dial_core_model.py", "dial_pin_text.py"])
     def test_a_pure_core_module_imports_no_display_thread_clock_or_volume_worker(self, name):
         src = (REPO_ROOT / "dial" / name).read_text(encoding="utf-8")
         assert "dial_display" not in src
@@ -725,11 +725,94 @@ class TestAwaitingPin:
     def test_a_pending_pin_is_awaited_past_the_window(self):
         assert cs.awaiting_pin(_request("output_pin", "pending"), 100.0 + cs.PIN_WINDOW_S + 50) is True
 
-    def test_the_pin_rule_is_four_to_eight_ascii_digits(self):
-        for good in ("1234", "12345678", "0000"):
+    def test_the_pin_rule_is_exactly_four_ascii_digits(self):
+        assert cs.PIN_LENGTH == 4
+        for good in ("1234", "0000", "9876"):
             assert cs.PIN_RE.match(good)
-        for bad in ("123", "123456789", "12a4", "1234\n", " 1234", "１２３４", ""):
+        for bad in ("123", "12345", "12345678", "12a4", "1234\n", " 1234", "１２３４", ""):
             assert not cs.PIN_RE.match(bad)
+
+
+A = "a" * 20
+
+
+def _pin_request(state, error=None, kind="output_pin", changed_at=100.0, requested_at=90.0, retry_after_s=0):
+    return cs.TransportRequest(A, kind, requested_at, state, changed_at, error, "o2", retry_after_s)
+
+
+class TestPinPrompt:
+    def test_a_pin_required_outcome_prompts_with_no_line(self):
+        prompt = cs.pin_prompt(_pin_request("rejected", "pin_required", kind="output_set"), A, None, 101.0)
+        assert prompt == cs.PinPrompt(
+            A, "o2", 90.0, "90.0:rejected:pin_required", False, 0, "", False, 100.0 + cs.PIN_WINDOW_S, 100.0)
+
+    def test_a_pin_on_its_way_is_busy_with_no_lapse(self):
+        prompt = cs.pin_prompt(_pin_request("pending", changed_at=90.0), A, None, 90.0 + cs.PIN_WINDOW_S + 5)
+        assert prompt.busy is True and prompt.until is None
+        assert (prompt.line, prompt.failed, prompt.wait_s) == ("", False, 0)
+        assert prompt.key == "90.0:pending:"
+
+    @pytest.mark.parametrize("error,line", [
+        ("pin_invalid", "That PIN was not accepted. Try again."),
+        ("invalid_pin", "That PIN was not accepted. Try again."),
+        ("pin_invalid_new", "That PIN was not accepted. A new PIN is showing on the TV."),
+        ("pin_claimed", "Someone is entering a PIN for that speaker."),
+        ("busy", "The speaker is busy. Try the PIN again in a moment."),
+        ("output_in_use", "That speaker is in use by another appliance."),
+        ("encoder_capacity", "The appliance cannot encode another stream."),
+        ("unreachable", "The appliance did not answer."),
+        ("backend_error", "The appliance could not do that."),
+        ("dial_not_authorized", "This dial is not allowed on that appliance."),
+        ("surprise", "That did not work."),
+        (None, "That did not work."),
+    ])
+    def test_each_refusal_has_its_line_and_is_a_failure(self, error, line):
+        prompt = cs.pin_prompt(_pin_request("rejected", error), A, None, 101.0)
+        assert (prompt.line, prompt.failed, prompt.busy) == (line, True, False)
+
+    def test_a_wrong_pin_on_a_switch_on_prompts_with_its_line(self):
+        prompt = cs.pin_prompt(_pin_request("rejected", "pin_invalid", kind="output_set"), A, None, 101.0)
+        assert prompt.line == "That PIN was not accepted. Try again." and prompt.failed
+
+    def test_a_rate_limit_counts_its_wait_down_and_then_says_nothing(self):
+        request = _pin_request("rejected", "rate_limited", retry_after_s=7)
+        prompt = cs.pin_prompt(request, A, None, 101.0)
+        assert (prompt.wait_s, prompt.wait_until) == (6, 107.0)
+        assert (prompt.line, prompt.failed) == ("Wait 6 seconds before retry", False)
+        assert cs.pin_prompt(request, A, None, 106.5).line == "Wait 1 seconds before retry"
+        after = cs.pin_prompt(request, A, None, 107.0)
+        assert (after.wait_s, after.line, after.failed) == (0, "", False)
+
+    def test_a_wait_belongs_to_a_rate_limit_only(self):
+        prompt = cs.pin_prompt(_pin_request("rejected", "busy", retry_after_s=7), A, None, 101.0)
+        assert (prompt.wait_s, prompt.wait_until) == (0, 100.0)
+
+    def test_the_prompt_lapses_with_the_window(self):
+        request = _pin_request("rejected", "pin_invalid")
+        assert cs.pin_prompt(request, A, None, 100.0 + cs.PIN_WINDOW_S - 0.01) is not None
+        assert cs.pin_prompt(request, A, None, 100.0 + cs.PIN_WINDOW_S) is None
+
+    def test_only_the_focused_appliance_prompts(self):
+        request = _pin_request("rejected", "pin_required")
+        assert cs.pin_prompt(request, "b" * 20, None, 101.0) is None
+        assert cs.pin_prompt(request, None, None, 101.0) is None
+
+    def test_a_dismissed_request_does_not_prompt_and_a_new_one_does(self):
+        request = _pin_request("rejected", "pin_required")
+        assert cs.pin_prompt(request, A, 90.0, 101.0) is None
+        assert cs.pin_prompt(request, A, 80.0, 101.0) is not None
+
+    def test_no_pin_wanted_is_no_prompt(self):
+        for request in (None, _pin_request("accepted"), _pin_request("pending", kind="output_set"),
+                        _pin_request("rejected", "output_in_use", kind="output_set"),
+                        _pin_request("rejected", "pin_required", kind="seek")):
+            assert cs.pin_prompt(request, A, None, 101.0) is None
+
+    def test_the_key_moves_with_each_outcome_of_one_request(self):
+        keys = {cs.pin_prompt(_pin_request(state, error), A, None, 101.0).key
+                for state, error in (("pending", None), ("rejected", "pin_invalid"), ("rejected", "busy"))}
+        assert len(keys) == 3
+        assert all(k.startswith("90.0:") for k in keys)
 
 
 class TestAwaitingTitle:

@@ -18,6 +18,7 @@ Copyright (c) 2025-2026 Lo-tech Systems Limited. All rights reserved.
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 from dataclasses import dataclass, replace
 from typing import Callable, Iterable
@@ -25,6 +26,7 @@ from typing import Callable, Iterable
 from dial_appliance_warnings import clean_text
 from dial_mdns import appliance_display_name
 from dial_network import NetworkView
+from dial_pin_text import PIN_FAILURE_OTHER, PIN_FAILURES, PIN_SILENT_ERRORS, pin_wait_line
 from dial_repeat_store import RepeatRecord
 from dial_sdhealth import SdHealthView
 from dial_update_watch import UpdateView
@@ -269,9 +271,10 @@ class PowerState:
 POWER_IDLE = PowerState("idle", 0.0)
 
 
-# The rule an appliance applies to a speaker PIN; the dial refuses anything
-# else before sending it.
-PIN_RE = re.compile(r"^[0-9]{4,8}\Z")
+# A speaker PIN is this many digits (what the speakers show, and what the
+# keypads have room for); the dial refuses anything else before sending it.
+PIN_LENGTH = 4
+PIN_RE = re.compile(rf"^[0-9]{{{PIN_LENGTH}}}\Z")
 # How long after a pairing outcome the screen may still be answering it.
 PIN_WINDOW_S = 90.0
 # Reply ids that mean the speaker is asking for a PIN; pin_invalid_new is a
@@ -307,6 +310,59 @@ def awaiting_pin(request, now: float) -> bool:
     """Whether a PIN may be entered for *request*: a pending request waits
     for its reply, any other until PIN_WINDOW_S after it ended."""
     return pin_wanted(request) and (request.state == "pending" or now < pin_window_end(request))
+
+
+@dataclass(frozen=True)
+class PinPrompt:
+    """A keypad asking for a speaker's PIN, as every surface draws it."""
+    appliance_id: str
+    output_id: str | None
+    token: float              # the request it answers (its requested_at); what a view dismisses it by
+    key: str                  # "token:state:error": typed digits belong to one outcome
+    busy: bool                # a PIN is on its way
+    wait_s: int               # whole seconds left of a rate-limit wait, else 0
+    line: str                 # the line under the boxes, or ""
+    failed: bool              # the line says why a request was refused
+    until: float | None       # when the prompt lapses; None while a PIN is on its way
+    wait_until: float         # when a rate-limit wait ends (changed_at with no wait)
+
+
+# The first rule that matches words the line under the boxes:
+# (applies(request, wait_s), text(request, wait_s), is a failure).
+_PIN_LINE_RULES = (
+    (lambda r, wait_s: wait_s > 0, lambda r, wait_s: pin_wait_line(wait_s), False),
+    (lambda r, wait_s: r.state != "rejected" or r.error in PIN_SILENT_ERRORS, lambda r, wait_s: "", False),
+    (lambda r, wait_s: True, lambda r, wait_s: PIN_FAILURES.get(r.error, PIN_FAILURE_OTHER), True),
+)
+
+
+def pin_line(request: TransportRequest, wait_s: int) -> tuple[str, bool]:
+    """(line, failed): what the keypad says under the boxes for *request*
+    with *wait_s* seconds of a wait left."""
+    _, text, failed = next(rule for rule in _PIN_LINE_RULES if rule[0](request, wait_s))
+    return text(request, wait_s), failed
+
+
+def pin_prompt(request, focus_id: str | None, dismissed_token: float | None, now: float) -> PinPrompt | None:
+    """The keypad to show for *request*, or None: a PIN must be awaited for
+    it at *now* (awaiting_pin), it must be for the focused appliance
+    *focus_id*, and the view must not have turned this request away
+    (*dismissed_token* is the token it dismissed). A rate-limited outcome
+    waits out its retry_after_s, counted from when it was refused."""
+    if not awaiting_pin(request, now) or request.appliance_id != focus_id:
+        return None
+    if dismissed_token is not None and dismissed_token == request.requested_at:
+        return None
+    busy = request.state == "pending"
+    limited = request.state == "rejected" and request.error == "rate_limited"
+    wait_until = request.changed_at + (request.retry_after_s if limited else 0)
+    wait_s = max(0, math.ceil(wait_until - now))
+    line, failed = pin_line(request, wait_s)
+    return PinPrompt(
+        request.appliance_id, request.output_id, request.requested_at,
+        f"{request.requested_at}:{request.state}:{request.error or ''}",
+        busy, wait_s, line, failed, None if busy else pin_window_end(request), wait_until,
+    )
 
 
 def outputs_tap(snapshot) -> tuple | None:

@@ -426,7 +426,9 @@ class TestRefusalSentences:
     intent errors read from the shared texts instead)."""
 
     REPO = os.path.join(os.path.dirname(__file__), "..")
-    DROPPED = {"unauthorized", "no_capability", "not_polling", "not_focused"}
+    # The page meets none of these: two reach it under the appliance's names,
+    # and it sends only the intents it knows.
+    DROPPED = {"unauthorized", "no_capability", "not_polling", "not_focused", "unknown_intent"}
 
     def _sentences(self):
         import re

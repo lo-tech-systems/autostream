@@ -792,9 +792,8 @@ HD = stub.REPO_ROOT / "dial" / "hd"
 # The HD page's modules -> the most non-blank lines each may have.
 HD_CEILINGS = {
     "hd.js": 90,
-    # The keypad's lines for a wrong PIN after which the speaker shows a new
-    # one, and for a PIN the speaker was too busy to take
-    "hd-tables.js": 193,
+    # The keypad's words and rules now come with the dial's PIN prompt
+    "hd-tables.js": 170,
     "hd-dom.js": 75,
     "hd-state.js": 150,
     # The graph's paint step and the page's one-off priming, so the first
@@ -826,7 +825,8 @@ def test_every_hd_page_module_has_a_ceiling():
 # The dial's Python modules behind the HD page -> the most non-blank lines each may have;
 # guidance: raise for a cohesive module, lower when one shrinks.
 HD_PY_CEILINGS = {
-    "dial_hd_state.py": 338,
+    # The PIN prompt block the keypad card reads
+    "dial_hd_state.py": 345,
     "dial_hd_actions.py": 145,
     "dial_hd_server.py": 700,
     "dial_hd_session.py": 143,

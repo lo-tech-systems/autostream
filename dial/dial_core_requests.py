@@ -70,12 +70,18 @@ class Intent:
     extra_body: Mapping | None = None
 
 
-def output_set(output_id: str, *, selected: bool, volume: int | None = None) -> Intent:
+def pin_body(pin_capable: bool) -> Mapping | None:
+    """The body field that tells the appliance the sender can show a keypad
+    (so a switch-on that needs a PIN makes it the pairing claimant)."""
+    return {"pin_capable": True} if pin_capable else None
+
+
+def output_set(output_id: str, *, selected: bool, volume: int | None = None, pin_capable: bool = False) -> Intent:
     """Enable or disable a speaker, or set its level."""
     args: dict = {"id": output_id, "selected": bool(selected)}
     if volume is not None:
         args["volume"] = int(volume)
-    return Intent("output_set", "outputs.set", args)
+    return Intent("output_set", "outputs.set", args, pin_body(pin_capable))
 
 
 def output_resume(output_id: str) -> Intent:
@@ -157,7 +163,7 @@ def row_refusal(row) -> ActionResult | None:
 
 
 def pin_refusal(pin) -> ActionResult | None:
-    """A PIN is four to eight digits."""
+    """A PIN is exactly PIN_LENGTH digits (PIN_RE)."""
     if not (isinstance(pin, str) and PIN_RE.match(pin)):
         return ActionResult(False, "wrong_state")
     return None
@@ -177,8 +183,9 @@ def output_shown(row, selected, volume, *, pin: bool) -> tuple[bool, int | None]
     return shown_selected, row.volume
 
 
-# The intents the HD page may send, each with what it needs of the appliance
-# and the kind of request it records (None: it records nothing).
+# The intents a surface may send by name (the HD page's, and a keypad's PIN),
+# each with what it needs of the appliance and the kind of request it records
+# (None: it records nothing).
 INTENTS = {
     "outputs.set": ("dial_outputs", "output_set"),
     "output.pin.submit": ("dial_outputs", "output_pin"),
@@ -190,7 +197,7 @@ INTENTS = {
     "repeat.seek": ("repeat_capable", "seek"),
     "repeat.transport": ("repeat_capable", "stop"),
 }
-# The intents `submit_intent` forwards; any other name is refused without a request.
+# The intents `submit_intent` and `post_intent` forward; any other name is refused without a request.
 SUBMIT_INTENTS = frozenset(INTENTS)
 # The page is sent the appliance's or the library's name where one says the
 # same as the dial's own reason.
@@ -198,7 +205,7 @@ REFUSAL_NAMES = {"unauthorized": "dial_not_authorized", "no_capability": "protoc
 
 
 def intent_refusal(roster, outputs, focused_id, appliance_id: str, name: str, args: dict) -> ActionResult | None:
-    """Why the HD page's intent *name* cannot go to *appliance_id*, or None:
+    """Why the intent *name* cannot go to *appliance_id*, or None:
     the appliance and its capability, then that it is the focused appliance,
     then the repeat record (a repeat intent) or the speaker row and, for a
     PIN, its shape. The caller holds the lock the values were read under."""

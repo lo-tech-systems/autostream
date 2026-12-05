@@ -454,8 +454,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--color-accen
     background: var(--color-surface); border: 1px solid var(--color-border-card); color: var(--color-text-strong);
 }
 .pin-box[hidden] { display: none; }
-.pin-boxes.dense { gap: 5px; }
-.pin-boxes.dense .pin-box { font-size: 1.2em; border-radius: 9px; }
 .pin-box.next { border-color: var(--color-accent); box-shadow: 0 0 0 2px rgba(80, 150, 220, 0.25); }
 .pin-error { color: var(--color-status-danger); font-size: 0.93em; min-height: 1.3em; }
 .pin-error.wait { color: var(--color-text-dim); }
