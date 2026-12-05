@@ -918,6 +918,8 @@ AudioMonitor::AudioMonitor(const std::string& socket_path, bool test_hooks_enabl
             p.gain_linear    = ch->gain_linear();
             p.eq_bands       = ch->eq_bands();
             p.eq_sample_rate = ch->eq_sample_rate();
+            p.hiss_enabled   = ch->hiss_enabled();
+            p.hiss_strength  = ch->hiss_strength();
         }
         return p;
     });

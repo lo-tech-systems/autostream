@@ -785,8 +785,26 @@ static void test_full_matrix_smoke()
     }
 }
 
+// ---------------------------------------------------------------------------
+// LiveDspParams carries the hiss-reduction setting the replay engine pulls
+// from the origin input; the defaults mean "off, middle Strength".
+// ---------------------------------------------------------------------------
+
+static void test_live_dsp_params_carry_hiss()
+{
+    RepeatController::LiveDspParams p;
+    CHECK(!p.hiss_enabled, "LiveDspParams default: hiss reduction off");
+    CHECK(p.hiss_strength == 50, "LiveDspParams default: Strength 50");
+
+    p.hiss_enabled  = true;
+    p.hiss_strength = 85;
+    RepeatController::LiveDspParams q = p;
+    CHECK(q.hiss_enabled && q.hiss_strength == 85, "LiveDspParams copy keeps the hiss fields");
+}
+
 int main()
 {
+    test_live_dsp_params_carry_hiss();
     test_enabled_on_off();
     test_capture_started();
     test_probation_confirmed_and_timed_out();

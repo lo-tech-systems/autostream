@@ -38,6 +38,7 @@
 #include "autostream_track_gap_detector.h"
 #include "autostream_input_activity.h"
 #include "autostream_dc_blocker.h"
+#include "autostream_hiss_reducer.h"
 #include "autostream_repeat_buffer.h"
 #include "autostream_id_tap.h"
 #include "autostream_spsc_ring.h"
@@ -2558,6 +2559,8 @@ public:
         float gain_linear = 1.0f;
         std::shared_ptr<const std::vector<EqBand>> eq_bands;
         float eq_sample_rate = 48000.0f;
+        bool  hiss_enabled   = false;
+        int   hiss_strength  = 50;
     };
     void set_live_dsp_query(std::function<LiveDspParams(int)> query)
     {
@@ -3273,6 +3276,11 @@ public:
     // Safe to call while running.
     void set_gain(float gain_db);
 
+    // Switch hiss reduction on or off for this input and set its Strength
+    // (0 to 100, clamped). Applied after gain and before EQ. Safe to call
+    // while running: the process thread picks both up at its next block.
+    void set_hiss_reduction(bool enabled, int strength);
+
     // Returns a snapshot of the channel's current state (thread-safe).
     InputChannelStatus get_status() const;
 
@@ -3365,6 +3373,24 @@ public:
     float gain_linear() const
     {
         return _gain_linear.load(std::memory_order_relaxed);
+    }
+
+    // The hiss-reduction setting, pulled by the replay engine the same way,
+    // and the corner the filter was at at the end of the last block (0 while
+    // off), for get_status().
+    bool hiss_enabled() const
+    {
+        return _hiss_enabled.load(std::memory_order_relaxed);
+    }
+
+    int hiss_strength() const
+    {
+        return _hiss_strength.load(std::memory_order_relaxed);
+    }
+
+    float hiss_corner_hz() const
+    {
+        return _hiss_corner_hz.load(std::memory_order_relaxed);
     }
 
     std::shared_ptr<const std::vector<EqBand>> eq_bands() const
@@ -3595,6 +3621,17 @@ private:
     // single multiply loop -- no pow() on the hot path.
     // Written by set_gain() (control thread), read by process_thread_func().
     std::atomic<float> _gain_linear{1.0f};
+
+    // ── Per-input hiss reduction ─────────────────────────────────────────────
+    // The control thread writes the setting; the process thread hands it to
+    // _hiss at the top of each block (the _hiss_applied_* pair remembers what
+    // it last handed over) and publishes the resulting corner for get_status().
+    std::atomic<bool>  _hiss_enabled{false};
+    std::atomic<int>   _hiss_strength{50};
+    std::atomic<float> _hiss_corner_hz{0.0f};
+    HissReducer        _hiss;                       // process thread only
+    bool               _hiss_applied_enabled  = false;
+    int                _hiss_applied_strength = 50;
 
     // ── Configuration ────────────────────────────────────────────────────────
     mutable std::mutex _config_mutex;

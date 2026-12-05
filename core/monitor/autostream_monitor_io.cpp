@@ -673,6 +673,7 @@ InputChannel::InputChannel(int               index,
     , _repeat_controller(repeat_controller)
 {
     _status.index = index;
+    _hiss.configure(AudioMonitor::output_rate_hz());
 }
 
 InputChannel::~InputChannel()
@@ -721,6 +722,14 @@ void InputChannel::set_eq(const std::vector<EqBand>& bands)
     // fixed output rate.  The process thread picks up the change lazily.
     _eq_chain.set_bands(bands, static_cast<float>(AudioMonitor::output_rate_hz()));
     LOG_DEBUG("[input%d] Applied %zu EQ band(s)", _index, bands.size());
+}
+
+void InputChannel::set_hiss_reduction(bool enabled, int strength)
+{
+    const int k = std::min(100, std::max(0, strength));
+    _hiss_strength.store(k, std::memory_order_relaxed);
+    _hiss_enabled.store(enabled, std::memory_order_relaxed);
+    LOG_DEBUG("[input%d] Hiss reduction %s, strength %d", _index, enabled ? "on" : "off", k);
 }
 
 void InputChannel::set_gain(float gain_db)
@@ -851,6 +860,12 @@ bool InputChannel::start(std::string* error_out)
     // block, ensuring the new session starts with zeroed delay-line state.
     _local_filters.clear();
     _current_eq_bands.reset();
+
+    // Hiss reduction starts from silence too: rate re-derived (a no-op at
+    // the usual one rate), envelope and filters cleared. The setting itself
+    // is kept and re-applied by the process thread at its first block.
+    _hiss.configure(AudioMonitor::output_rate_hz());
+    _hiss.reset();
 
     // Reset session peak accumulators so the new session starts from scratch.
     // The detection filter is process-thread state, written here before the
@@ -1713,6 +1728,7 @@ void InputChannel::handle_session_edges(bool   should_capture,
         // the ID tap carry state across silence gaps.
         if (_id_tap)
             _id_tap->reset();
+        _hiss.reset();
         _capturing.store(true);
         // Activate this input's output source (a 1 s fade-in ramp on the
         // mixer, see sync_output_source()) BEFORE notify_capture_started():
@@ -1996,6 +2012,27 @@ void InputChannel::apply_output_chain(int out_frames)
         int total_samples = out_frames * 2;
         for (int s = 0; s < total_samples; ++s)
             _float_out[s] *= gain;
+    }
+
+    // ── Hiss reduction ────────────────────────────────────────
+    // After gain, so the side-chain sees the level the listener hears; before
+    // EQ, so a treble boost cannot lift the hiss ahead of the filter. The
+    // setting is read once per block; off and settled costs one branch.
+    {
+        const int strength = _hiss_strength.load(std::memory_order_relaxed);
+        if (strength != _hiss_applied_strength)
+        {
+            _hiss.set_strength(static_cast<float>(strength));
+            _hiss_applied_strength = strength;
+        }
+        const bool enabled = _hiss_enabled.load(std::memory_order_relaxed);
+        if (enabled != _hiss_applied_enabled)
+        {
+            _hiss.set_target(enabled);
+            _hiss_applied_enabled = enabled;
+        }
+        _hiss.process(_float_out.data(), static_cast<size_t>(out_frames));
+        _hiss_corner_hz.store(_hiss.last_corner_hz(), std::memory_order_relaxed);
     }
 
     // ── Apply per-channel EQ ──────────────────────────────────

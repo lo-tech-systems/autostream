@@ -397,3 +397,22 @@ def test_all_monitor_sources_compile(tmp_path):
     assert build.returncode == 0, (
         f"monitor build failed:\n{build.stderr}"
     )
+
+
+# ---------------------------------------------------------------------------
+# Replay mirror of hiss reduction: every place the replay engine clears its
+# EQ filter state (a loop wrap and a seek) must reset the hiss reducer too,
+# and the reducer sits between gain and EQ.
+# ---------------------------------------------------------------------------
+
+def test_replay_resets_hiss_with_the_filters():
+    src = (MONITOR_DIR / "autostream_repeat.cpp").read_text(encoding="utf-8")
+    clears = src.count("ctx.replay_filters.clear();\n        ctx.replay_eq_bands_cache.reset();") \
+        + src.count("ctx.replay_filters.clear();\n    ctx.replay_eq_bands_cache.reset();")
+    resets = src.count("ctx.hiss.reset();")
+    # Two of those clears are rebuilds on an EQ change (no cache reset) and
+    # are not seams; the wrap and the seek are the two that are.
+    assert clears == 2 and resets == 2
+    process_at = src.index("ctx.hiss.process(")
+    assert src.index("ctx.live_dsp.gain_linear", process_at - 400) < process_at
+    assert process_at < src.index("filter.process(ctx.dsp_float_buf.data()", process_at)
