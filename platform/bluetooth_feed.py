@@ -39,10 +39,12 @@ When audio starts (from WAITING, which covers a source's start-up burst)
 or resumes after a stall, a window opens for up to CATCHUP_WINDOW_S. While
 it is open the ring is filled only to the target plus a margin, so any
 surplus collects in ``pending``, and the servo is held. Once the level has
-stopped rising for CATCHUP_QUIET_S (or the window runs out), the audio
-above the target plus the margin is cut once from the head of ``pending``:
-it is the oldest audio, whose time has passed. A source that lost the audio
-has no surplus, so nothing is cut. The servo then starts sampling again.
+made no new peak for CATCHUP_SETTLE_S (or the window runs out), the mean
+level since the peak, less the target and the margin, is cut once from the
+head of ``pending``: it is the oldest audio, whose time has passed. The mean
+over a settle period, not one reading, because a source that sends in
+clumps makes the level a sawtooth. A source that lost the audio has no
+surplus, so nothing is cut. The servo then starts sampling again.
 """
 from __future__ import annotations
 
@@ -67,10 +69,11 @@ PENDING_MAX_SECONDS = 2
 FADE_SECONDS = 0.005
 BACKLOG_LOG_MS = 100
 # Catch-up after a stall or at start: recordings showed arrival back on
-# time 0.1 to 2.9 s after every gap. Quiet is longer than the CD player's
-# 60 to 100 ms pauses between clumps. The margin is the ring reading's lag.
+# time 0.1 to 2.9 s after every gap. The settle period spans about ten of
+# the CD player's clumps (60 to 100 ms pauses). The margin is the ring
+# reading's lag.
 CATCHUP_WINDOW_S = 5.0
-CATCHUP_QUIET_S = 0.3
+CATCHUP_SETTLE_S = 1.0
 CATCHUP_MARGIN_PERIODS = 1
 
 STALL_INFO_THROTTLE_S = 30.0
@@ -194,7 +197,8 @@ class Catchup:
     after_stall: bool
     peak: int = -1
     peak_at: float = 0.0
-    low: int = 0
+    level_sum: int = 0
+    samples: int = 0
 
 
 class Fader:
@@ -558,21 +562,23 @@ class FeedMachine:
 
     def _run_catchup(self, plan: Plan) -> bool:
         """Advance an open window; True on the wake it closes. Closing cuts
-        once from the head of pending: what stayed above the target plus the
-        margin at the lowest level since the peak. A surplus is still there
-        at the low; a source's ordinary early packets are not."""
+        once from the head of pending: the mean level since the peak, less
+        the target and the margin. A surplus raises the mean; a source's
+        clumps and early packets average out."""
         c = self.catchup
         if c is None:
             return False
         if plan.level > c.peak:
-            c.peak, c.peak_at, c.low = plan.level, self._now, plan.level
+            c.peak, c.peak_at, c.level_sum, c.samples = plan.level, self._now, 0, 0
         else:
-            c.low = min(c.low, plan.level)
-        if (self._now - c.peak_at < CATCHUP_QUIET_S
+            c.level_sum += plan.level
+            c.samples += 1
+        if (self._now - c.peak_at < CATCHUP_SETTLE_S
                 and self._now - c.opened_at < CATCHUP_WINDOW_S):
             return False
         self.catchup = None
-        cut = min(c.low - self.g.target_frames - self._margin, self.pending_frames)
+        mean = c.level_sum // c.samples if c.samples else plan.level
+        cut = min(mean - self.g.target_frames - self._margin, self.pending_frames)
         if cut > 0:
             ring = plan.level - self.pending_frames
             self._drop_head(cut)

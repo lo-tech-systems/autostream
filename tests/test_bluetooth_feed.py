@@ -62,7 +62,7 @@ def in_audio(value=1000):
     m = waiting()
     step(m, obs(0.01, data=audio(P, value)))
     step(m, obs(0.02, data=audio(P, value)))
-    step(m, obs(0.02 + fm.CATCHUP_QUIET_S))
+    step(m, obs(0.02 + fm.CATCHUP_SETTLE_S))
     assert m.catchup is None
     return m
 
@@ -360,7 +360,7 @@ class TestTransitions:
 class TestCatchup:
     """The window after a stall or at start: the ring stops at the target
     plus one period, a surplus waits in pending and is cut once, from the
-    lowest level after the peak, when the level has been quiet."""
+    mean level since the peak, once the level has settled."""
 
     MARGIN = fm.CATCHUP_MARGIN_PERIODS * P
 
@@ -384,7 +384,7 @@ class TestCatchup:
         assert all(p.servo_action == fm.SERVO_HOLD for p in held)
         assert all(len(p.write) // FB <= P for p in held)
         pending_before = m.pending_frames
-        closing = self._wake(m, 0.4 + fm.CATCHUP_QUIET_S + 0.01)
+        closing = self._wake(m, 0.4 + fm.CATCHUP_SETTLE_S + 0.01)
         assert m.catchup is None and closing.servo_action == fm.SERVO_START
         assert m.late_drops == 1
         cut = m.late_dropped_frames
@@ -396,7 +396,7 @@ class TestCatchup:
 
     def test_no_backlog_cuts_nothing(self):
         m, _ = self._resumed(P)
-        for t in (0.5, 0.6, 0.75):
+        for t in (0.5, 0.9, 1.45):
             step(m, obs(t, ring=T, data=audio(P)))
         assert m.catchup is None
         assert m.late_drops == 0 and m.late_dropped_frames == 0
@@ -405,7 +405,7 @@ class TestCatchup:
         # The level jumps a few periods above the target and falls back:
         # the low since the peak is back at the target, so nothing is cut.
         m, _ = self._resumed(4 * P)
-        for t, ring in ((0.45, T + P), (0.5, T), (0.6, T), (0.8, T)):
+        for t, ring in ((0.45, T + P), (0.5, T), (0.6, T), (1.0, T), (1.45, T)):
             self._wake(m, t, ring=ring)
         assert m.catchup is None and m.late_drops == 0
 
@@ -422,7 +422,7 @@ class TestCatchup:
         t, level = 0.4, T + P
         while m.catchup is not None:
             t += 0.2
-            level += 50  # still rising: the quiet rule never closes it
+            level += 50  # still rising: the settle rule never closes it
             step(m, obs(t, ring=level, data=audio(1)))
         assert t == pytest.approx(0.4 + fm.CATCHUP_WINDOW_S, abs=0.21)
 
@@ -444,14 +444,14 @@ class TestCatchup:
         plan = step(m, obs(0.1, data=counted(6000)))
         assert m.catchup is not None and not m.catchup.after_stall
         assert plan.servo_action == fm.SERVO_HOLD
-        closing = self._wake(m, 0.1 + fm.CATCHUP_QUIET_S + 0.01)
+        closing = self._wake(m, 0.1 + fm.CATCHUP_SETTLE_S + 0.01)
         assert m.late_drops == 1 and closing.servo_action == fm.SERVO_START
         assert any(lvl == logging.DEBUG and "start-up backlog" in msg
                    for lvl, msg, _ in closing.log)
 
     def test_the_cut_is_counted_in_the_status(self):
         m, _ = self._resumed(4000)
-        self._wake(m, 0.8)
+        self._wake(m, 1.45)
         assert m.status()["late_drops"] == 1
         assert m.status()["late_dropped_ms"] == round(m.late_dropped_frames * 1000 / 44100)
 

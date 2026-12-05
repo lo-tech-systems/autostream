@@ -77,7 +77,7 @@ class TestZeroFillWhenNoTransport:
 
     def test_never_closes_playback_handle_while_idle(self):
         pump, fake, clock = _make_pump()
-        _run(pump, clock, 1.0)
+        _run(pump, clock, 2.0)
         assert fake.playbacks()[0].closed is False
 
     def test_no_capture_pcm_opened_without_a_source(self):
@@ -100,7 +100,7 @@ class TestTransportActiveCopiesCapture:
         pump, fake, clock = _make_pump()
         fake.sources[DEV_A] = _streaming_source()
         pump.set_active_source(DEV_A)
-        _run(pump, clock, 1.0)
+        _run(pump, clock, 2.0)
         ring = fake.playbacks()[0]
         capture = fake.captures()[0]
         assert pump.status()["feed"] == feed_mod.FEED_AUDIO
@@ -183,7 +183,7 @@ class TestSourceCleared:
         pump.set_active_source(DEV_A)
         _run(pump, clock, 0.3)
         pump.set_active_source(None)
-        _run(pump, clock, 1.0)
+        _run(pump, clock, 2.0)
         assert pump.status()["feed"] == feed_mod.FEED_IDLE
         assert fake.playbacks()[0].xruns == 0
 
@@ -441,7 +441,7 @@ class TestServoSeed:
     # for by setting the tick count.
     def _learn(self, pump, clock, device, integrator, tracked_s=servo_mod.SEED_MIN_TRACK_S):
         pump.set_active_source(device)
-        _run(pump, clock, 1.0)
+        _run(pump, clock, 2.0)
         assert pump._servo.state == "tracking"
         pump._servo._integrator = integrator
         pump._servo._tracked_ticks = int(tracked_s / servo_mod.SERVO_TICK_S)
@@ -450,7 +450,7 @@ class TestServoSeed:
 
     def _start(self, pump, clock, device):
         pump.set_active_source(device)
-        _run(pump, clock, 1.0)
+        _run(pump, clock, 2.0)
         return pump._servo.integrator
 
     def _pump(self):
@@ -484,7 +484,7 @@ class TestServoSeed:
     def test_a_capture_error_saves_the_seed(self):
         pump, clock = self._pump()
         pump.set_active_source(DEV_A)
-        _run(pump, clock, 1.0)
+        _run(pump, clock, 2.0)
         pump._servo._integrator = 37.0
         pump._servo._tracked_ticks = servo_mod.SEED_MIN_TRACK_S
         pump._capture_pcm.enodev = OSError(19, "No such device")
@@ -668,7 +668,7 @@ class TestSetBufferMs:
 
     def test_an_unchanged_value_does_not_reopen(self):
         pump, fake, _ = _make_pump()
-        pump.set_buffer_ms(pump_mod.DEFAULT_BUFFER_MS)
+        pump.set_buffer_ms(pump._open_buffer_ms)
         pump._step()
         assert len(fake.playbacks()) == 1
 
@@ -676,18 +676,18 @@ class TestSetBufferMs:
         pump, fake, clock, _ = _servo_pump()
         fake.sources[DEV_A] = _streaming_source()
         pump.set_active_source(DEV_A)
-        _run(pump, clock, 1.0)
+        _run(pump, clock, 2.0)
         assert pump._servo.state == servo_mod.SERVO_TRACKING
         pump._servo._integrator = 42.0
         pump._servo_seed[DEV_B] = 17.0
-        pump.set_buffer_ms(300)
+        pump.set_buffer_ms(pump._open_buffer_ms + 50)
         pump._step()
         assert pump._servo.state == servo_mod.SERVO_HOLD
         assert pump._servo.integrator == 42.0
         assert pump._servo_seed == {DEV_B: 17.0}
         # The same wake read the source again: audio, behind a start-up window.
         assert pump._feed.catchup is not None and not pump._feed.catchup.after_stall
-        _run(pump, clock, 1.0)
+        _run(pump, clock, 2.0)
         assert pump._servo.state == servo_mod.SERVO_TRACKING
         assert pump._servo.integrator == pytest.approx(42.0, abs=0.5)
 
@@ -717,7 +717,7 @@ class TestGrantedParamVerification:
         fake = FakeAlsa(clock)
         for k, v in grants.items():
             setattr(fake, k, v)
-        pump = pump_mod.LoopbackPump(alsaaudio_module=fake, clock=clock.monotonic,
+        pump = pump_mod.LoopbackPump(alsaaudio_module=fake, buffer_ms=200, clock=clock.monotonic,
                                      sleep=clock.sleep)
         pump._playback_pcm = pump._open_playback(fake)
         return pump, fake, clock
