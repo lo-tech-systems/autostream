@@ -45,6 +45,7 @@
 #include "autostream_spsc_ring.h"
 #include "autostream_recorder_queue.h"
 #include "autostream_published.h"
+#include "autostream_id_ring.h"
 #include "autostream_output_stage.h"
 #include "autostream_input_lifecycle.h"
 #include "autostream_replay_session.h"
@@ -1510,12 +1511,8 @@ private:
     std::atomic<uint64_t> _loop_count{0};
     std::atomic<uint32_t> _track_change_seq{0};
 
-    // ── ID tap (16 kHz mono), mirrors InputChannel's _id_buf/_id_mutex ──────
-    static constexpr unsigned ID_BUF_MASK = ID_BUF_FRAMES - 1u;
-    mutable std::mutex   _id_mutex;
-    std::vector<int16_t> _id_buf;
-    unsigned              _id_write_pos    = 0;
-    unsigned              _id_frames_avail = 0;
+    // ── ID tap (16 kHz mono), as InputChannel's (autostream_id_ring.h) ──────
+    IdSnapshotRing _id_ring{ID_BUF_FRAMES};
 };
 
 
@@ -3647,8 +3644,8 @@ public:
     // frames into out[0..return_value-1], ordered oldest-first.  Returns the
     // number of frames actually copied (may be less than max_frames if the
     // buffer has not yet accumulated that many frames since the last start()).
-    // Thread-safe; acquires _id_mutex.  Safe to call while the channel is
-    // running or after it has stopped.
+    // Thread-safe; takes the ring's lock (the process thread never waits for
+    // it).  Safe to call while the channel is running or after it has stopped.
     unsigned get_id_snapshot(int16_t* out, unsigned max_frames) const;
 
     // Returns all retained VU history bins, oldest first.
@@ -4044,7 +4041,9 @@ private:
     //
     // The process thread accumulates per-channel float peaks across each 100 ms
     // window and pushes a VuBin when the window closes.  Bins are kept in a
-    // fixed-size circular buffer; the API thread reads them under _vu_history_mutex.
+    // fixed-size circular buffer; the API thread reads them under _vu_history_mutex,
+    // which the process thread only try-locks (a busy lock leaves the closed
+    // bins for its next iteration, 5 ms later).
     //
     // All _vu_bin_* fields are written only by the process thread.
     // _vu_history, _vu_history_write_idx, and _vu_history_count are written by
@@ -4112,16 +4111,10 @@ private:
     // SRC_LINEAR converter had none, so content above 8 kHz folded back into
     // the fingerprint signal).
     //
-    // Concurrency: _id_mutex is held by the process thread during each chunk
-    // write (O(chunk_size) bytes, ~microseconds) and by the control thread for
-    // the full snapshot copy (~200 µs worst case).  The process thread is not
-    // real-time so this brief contention is acceptable.
-    static constexpr unsigned ID_BUF_MASK    = ID_BUF_FRAMES - 1u;
-
-    mutable std::mutex   _id_mutex;
-    std::vector<int16_t> _id_buf;              // allocated in start(); ID_BUF_FRAMES entries
-    unsigned             _id_write_pos   = 0;  // total frames written; use & ID_BUF_MASK for index
-    unsigned             _id_frames_avail = 0; // frames available to read; saturates at ID_BUF_FRAMES
+    // Concurrency: see IdSnapshotRing (autostream_id_ring.h). The process
+    // thread try-locks; while a snapshot copy holds the lock, its samples
+    // wait in the ring's carry buffer for the next block.
+    IdSnapshotRing _id_ring{ID_BUF_FRAMES};   // allocated in start()
 
     // ── Thread handles ────────────────────────────────────────────────────────
     std::thread _capture_thr;

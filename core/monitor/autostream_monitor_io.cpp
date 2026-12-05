@@ -949,13 +949,7 @@ bool InputChannel::start(std::string* error_out)
     // Allocate and reset the identification snapshot buffer.
     // Done here rather than in the constructor so the ~1 MB allocation only
     // happens if the channel is ever started.
-    {
-        std::lock_guard<std::mutex> lock(_id_mutex);
-        if (_id_buf.empty())
-            _id_buf.resize(ID_BUF_FRAMES);
-        _id_write_pos    = 0;
-        _id_frames_avail = 0;
-    }
+    _id_ring.allocate();
 
     // Reset the VU history ring so the new session starts with a clean
     // sequence.  The process-thread-only fields are written here before
@@ -1247,32 +1241,7 @@ void InputChannel::log_activity_start(const ActivityStartReport& report,
 
 unsigned InputChannel::get_id_snapshot(int16_t* out, unsigned max_frames) const
 {
-    std::lock_guard<std::mutex> lock(_id_mutex);
-
-    if (_id_buf.empty())
-        return 0;
-
-    unsigned avail = std::min(_id_frames_avail, max_frames);
-    if (avail == 0)
-        return 0;
-
-    // The most recent `avail` frames end at _id_write_pos.
-    // Walking backwards: start = (_id_write_pos - avail), masked.
-    unsigned start  = (_id_write_pos - avail) & ID_BUF_MASK;
-    unsigned to_end = ID_BUF_FRAMES - start;
-
-    if (avail <= to_end)
-    {
-        memcpy(out, _id_buf.data() + start, avail * sizeof(int16_t));
-    }
-    else
-    {
-        // Copy wraps around the end of the circular buffer.
-        memcpy(out,           _id_buf.data() + start, to_end           * sizeof(int16_t));
-        memcpy(out + to_end,  _id_buf.data(),          (avail - to_end) * sizeof(int16_t));
-    }
-
-    return avail;
+    return _id_ring.snapshot(out, max_frames);
 }
 
 
@@ -1613,6 +1582,14 @@ void InputChannel::process_thread_func()
 void InputChannel::close_elapsed_vu_bins()
 {
     double now = get_monotonic_time();
+    if (now - _vu_bin_start_time < VU_BIN_SECONDS)
+        return;
+    // A reader copying the history holds this lock; never wait for it. The
+    // elapsed bins are closed on a later iteration (the loop below catches
+    // up), so a busy lock delays them by a few milliseconds, no more.
+    std::unique_lock<std::mutex> lk(_vu_history_mutex, std::try_to_lock);
+    if (!lk.owns_lock())
+        return;
     while (now - _vu_bin_start_time >= VU_BIN_SECONDS)
     {
         VuBin bin;
@@ -1623,7 +1600,6 @@ void InputChannel::close_elapsed_vu_bins()
         _vu_bin_right_peak = 0.0f;
         _vu_bin_start_time += VU_BIN_SECONDS;
 
-        std::lock_guard<std::mutex> lk(_vu_history_mutex);
         _vu_history[_vu_history_write_idx] = bin;
         _vu_history_write_idx = (_vu_history_write_idx + 1) % VU_HISTORY_BINS;
         if (_vu_history_count < VU_HISTORY_BINS)
@@ -2060,23 +2036,14 @@ void InputChannel::tap_for_id_and_repeat(int out_frames, float peak_sample, floa
     // user preference and would skew Shazam's frequency-domain
     // fingerprints if applied. Downmix, resample (48000 → 16000
     // Hz, filtered SRC_SINC_FASTEST), and clamp are all done by
-    // _id_tap (IdTapResampler); this just writes its output into
-    // _id_buf under the ring's own lock.
-    if (!_id_buf.empty() && _id_tap)
+    // _id_tap (IdTapResampler); this just writes its output into the
+    // ring, which never makes this thread wait (autostream_id_ring.h).
+    if (_id_ring.allocated() && _id_tap)
     {
         int id_count = 0;
         const int16_t* id_out = _id_tap->process(_float_out.data(), out_frames, &id_count);
         if (id_out && id_count > 0)
-        {
-            std::lock_guard<std::mutex> id_lock(_id_mutex);
-            unsigned wp = _id_write_pos;
-            for (int i = 0; i < id_count; ++i)
-                _id_buf[(wp + static_cast<unsigned>(i)) & ID_BUF_MASK] = id_out[i];
-            _id_write_pos    = wp + static_cast<unsigned>(id_count);
-            _id_frames_avail = std::min(
-                _id_frames_avail + static_cast<unsigned>(id_count),
-                ID_BUF_FRAMES);
-        }
+            _id_ring.write(id_out, static_cast<unsigned>(id_count));
     }
 
     // ── Repeat-feature recorder tap -- POST-SRC / PRE-GAIN, immediately ────

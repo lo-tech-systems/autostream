@@ -2780,29 +2780,9 @@ ReplayEngine::Snapshot ReplayEngine::get_snapshot() const
 
 unsigned ReplayEngine::get_id_snapshot(int16_t* out, unsigned max_frames) const
 {
-    std::lock_guard<std::mutex> lock(_id_mutex);
-
-    if (_id_buf.empty())
-        return 0;
-
-    unsigned avail = std::min(_id_frames_avail, max_frames);
-    if (avail == 0)
-        return 0;
-
-    unsigned start  = (_id_write_pos - avail) & ID_BUF_MASK;
-    unsigned to_end = ID_BUF_FRAMES - start;
-
-    if (avail <= to_end)
-    {
-        std::memcpy(out, _id_buf.data() + start, avail * sizeof(int16_t));
-    }
-    else
-    {
-        std::memcpy(out,          _id_buf.data() + start, to_end            * sizeof(int16_t));
-        std::memcpy(out + to_end, _id_buf.data(),          (avail - to_end) * sizeof(int16_t));
-    }
-    return avail;
+    return _id_ring.snapshot(out, max_frames);
 }
+
 
 void ReplayEngine::thread_func()
 {
@@ -2903,12 +2883,7 @@ bool ReplayEngine::init_session(ReplaySessionCtx& ctx, CodecChoice codec, int ra
     // it, so carrying delay-line state across that seam would smear a
     // discontinuity into a filter-tail artefact at every loop boundary.
 
-    {
-        std::lock_guard<std::mutex> id_lock(_id_mutex);
-        _id_buf.assign(ID_BUF_FRAMES, 0);
-        _id_write_pos    = 0;
-        _id_frames_avail = 0;
-    }
+    _id_ring.allocate(/*zero=*/true);
     _track_change_seq.store(0, std::memory_order_relaxed);
 
     // ID-tap resampler (shared, filtered SRC_SINC_FASTEST helper -- see
@@ -3108,15 +3083,7 @@ ReplayEngine::PushResult ReplayEngine::process_slice(ReplaySessionCtx& ctx, cons
         const int16_t* id_out = ctx.id_tap->process(
             ctx.id_stereo_float.data(), static_cast<int>(slice_frames), &id_count);
         if (id_out && id_count > 0)
-        {
-            std::lock_guard<std::mutex> id_lock(_id_mutex);
-            unsigned wp = _id_write_pos;
-            for (int i = 0; i < id_count; ++i)
-                _id_buf[(wp + static_cast<unsigned>(i)) & ID_BUF_MASK] = id_out[i];
-            _id_write_pos    = wp + static_cast<unsigned>(id_count);
-            _id_frames_avail = std::min(_id_frames_avail + static_cast<unsigned>(id_count),
-                                         ID_BUF_FRAMES);
-        }
+            _id_ring.write(id_out, static_cast<unsigned>(id_count));
     }
 
     // ── Live DSP chain -- gain, hiss reduction, then EQ (identical order to InputChannel::

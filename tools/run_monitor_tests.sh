@@ -73,6 +73,7 @@ SUITES=(
     "test_output_stage||-lpthread|yes|"
     "test_spsc_ring||-lpthread|yes|"
     "test_published||-lpthread|yes|"
+    "test_id_ring||-lpthread|yes|"
     "test_recorder_queue||-lpthread|yes|"
     "test_repeat_buffer|||no|"
     "test_repeat_transitions||-lpthread|no|"
