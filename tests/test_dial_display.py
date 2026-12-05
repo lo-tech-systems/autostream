@@ -62,7 +62,7 @@ from dial_test_support import (
     set_focus_pending,
 )
 from dial_display_test_support import _REPLAY_AID, _fold, _poll_with_artwork, _view, idle_display
-from dial_test_support import TEST_PROFILE_KEY
+from dial_test_support import TEST_PROFILE_KEY, settle_press
 
 # ---------------------------------------------------------------------------
 # A change of the now-playing line asks for a repaint.
@@ -703,6 +703,7 @@ class TestEffectiveOverlayMerge:
         # With nothing in the channel, a snapshot that sets pressed itself
         # is overridden to None — the channel is the single source now.
         display.set_pressed(None)
+        settle_press(display)
         result = display._effective_overlay_locked(OverlayState(visible=True, pressed=TouchZone.UP))
         assert result.pressed is None
 
@@ -2104,12 +2105,12 @@ class TestAsleepIdleTouchDoesNotPressAnything:
 
         sm.set_surface(*display.touch_surface(), now)
         actions = sm.on_filter_event(TouchEvent(TouchEventType.PRESS, xy[0], xy[1]), now)
-        for a in actions:
+        released = sm.on_filter_event(TouchEvent(TouchEventType.RELEASE, xy[0], xy[1]), now + 0.05)
+        for a in actions + released:
             if a.kind == dt.ACTION_WAKE:
                 display.notify_touch_activity()
             elif a.kind == dt.ACTION_ZONE_TAP and a.zone == TouchZone.IDLE_REPLAY:
                 display.open_picker()
-        sm.on_filter_event(TouchEvent(TouchEventType.RELEASE, xy[0], xy[1]), now + 0.05)
         return actions
 
     def test_waking_touch_does_not_open_the_picker_next_touch_does(self):

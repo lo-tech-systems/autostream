@@ -5,12 +5,12 @@ state by design, so they stay methods of the one DialDisplay object
 (dial_display.py), grouped here to keep each file to one concern. They
 read and write these manager fields, all set up in DialDisplay.__init__:
 
-    _controls, _core, _display_sleeping, _eq, _idle_started_at, _info,
-    _info_value, _info_value_hint, _info_value_hint_over,
+    _backend_open, _controls, _core, _display_sleeping, _eq, _idle_started_at,
+    _info, _info_value, _info_value_hint, _info_value_hint_over,
     _info_value_index, _info_value_return, _lock, _output_detail,
     _output_open_id, _outputs, _outputs_return, _overlay_signal,
-    _page_request, _pressed, _repeat_line, _repeat_screen, _restarting,
-    _screen, _screen_request, _touch_activity_pending, _warning_screen,
+    _page_request, _press_hold, _pressed, _repeat_line, _repeat_screen,
+    _restarting, _screen, _screen_request, _touch_activity_pending, _warning_screen,
     _warnings_next, _warnings_page
 
 Copyright (c) 2025-2026 Lo-tech Systems Limited. All rights reserved.
@@ -66,13 +66,33 @@ class _ScreenOpenersMixin:
             return True
         return False
 
+    def _settle_press_locked(self) -> bool:
+        """Take down a released press, or say it must stay up a little longer. A tap acts on
+        release, so its requests are folded together with the press coming down: while a frame
+        showing the press has not yet been on the panel for PRESS_MIN_SHOWN_S, this returns True
+        and the caller folds nothing (whatever was requested keeps, the last request standing).
+        Otherwise a released press is cleared here, before the requests apply, so it never carries
+        onto the screen or card the tap opens. Nothing is held when no panel is open to show it
+        or while the finger is still down. Caller holds self._lock; repaint thread only."""
+        hold = self._press_hold
+        if not hold.released:
+            return False
+        if self._pressed is not None and self._backend_open and hold.holding(time.monotonic()):
+            return True
+        self._pressed = None
+        hold.clear()
+        return False
+
     def _apply_screen_requests_locked(self) -> None:
         """Fold pending touch-thread requests (open_selector(), close_list(), list_page(),
         cycle_pages(), open_picker() and the rest) into self._screen and the per-screen state, via
         the screen policy table. The requested row's `open` decides whether the switch happens (it
         can refuse and leave the current screen showing); a switch clears the pressed channel; a
-        pending page delta applies to the showing row when it is paged. Caller holds self._lock;
-        runs on the repaint thread only."""
+        pending page delta applies to the showing row when it is paged. A tap's requests wait for
+        its press to have been shown (_settle_press_locked()). Caller holds self._lock; runs on
+        the repaint thread only."""
+        if self._settle_press_locked():
+            return
         previous_screen = self._screen
         request = self._screen_request
         self._screen_request = None

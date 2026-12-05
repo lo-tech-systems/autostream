@@ -122,6 +122,7 @@ from dial_display_support import (
     IDLE_KEEP_WITH_FOCUS,
     _card_surface,
 )
+from dial_display_press import PressHold
 from dial_display_touch_entries import _TouchEntriesMixin
 from dial_display_painters import _PaintersMixin
 from dial_display_panel import _PanelMixin
@@ -318,6 +319,10 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
         #   _output_open_id, _warnings_next, _info_gather_seq
         #                                requests: plain writes from the touch thread.
         #                                The repaint thread folds or clears them under _lock.
+        #   _press_hold                  the pressed channel's release and shown-at: the touch
+        #                                thread marks press and release, the repaint thread
+        #                                records pushed frames and holds the folding of a
+        #                                released press's requests until it has been shown.
         #   _screen and every state attribute (_selector, _picker, _info, _info_value,
         #   _repeat_screen, _outputs, _eq, _output_detail, _restarting,
         #   _warning_screen, _warnings_page), _info_value_return, _outputs_return,
@@ -518,6 +523,9 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
         # every screen, resolved at compose time against that screen's geometry.
         # index is meaningful only for LIST_ROW.
         self._pressed: "tuple[TouchZone, int | None] | None" = None
+        # Whether that press has been released and since when a frame has shown it:
+        # what a quick tap's screen change waits on (see dial_display_press).
+        self._press_hold = PressHold()
         # One-shot, touch thread only (set by cycle_pages() when a page closes via
         # a DOTS tap, read by consume_repeat_close_reveal()): tells the touch side
         # to reveal the main screen's volume overlay on return.
@@ -546,6 +554,7 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
             _Timer("reveal", self._reveal_deadline, self._reveal_fire),
             _Timer("list_scroll", self._list_scroll_deadline, self._list_scroll_fire),
             _Timer("pin", self._pin_deadline, self._pin_fire),
+            _Timer("press_hold", self._press_hold_deadline, self._press_hold_fire),
             # Last: its deadline drops a timer that has run out.
             _Timer("replay_timer", self._replay_timer_next, self._replay_timer_fire),
         )

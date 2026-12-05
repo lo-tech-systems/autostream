@@ -48,6 +48,7 @@ from dial_test_support import (
     seed_repeat,
     sent,
     set_roster,
+    settle_press,
 )
 from dial_display_test_support import (
     _HINT_TIERS,
@@ -700,8 +701,12 @@ class TestSetPressedStorage:
 
         display.set_pressed(None)
 
-        assert display._pressed is None
+        # The release is recorded and the repaint thread takes the highlight
+        # down once a frame has shown it (see test_dial_display_press).
+        assert display._press_hold.released
         assert display._overlay_signal.is_set()
+        settle_press(display)
+        assert display._pressed is None
 
 
 class TestPressedChannelFeedsEachScreen:

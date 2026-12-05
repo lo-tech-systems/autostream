@@ -201,7 +201,9 @@ class TouchEventSource:
         which changes the zone geometry a currently-armed press was sampled
         against) just landed.
 
-        Delivers a SYNTHETIC RELEASE to the state machine and drops the zone
+        Delivers a SYNTHETIC END OF CONTACT to the state machine (a CAP, which
+        ends the press without acting, as a release over the old geometry
+        must never fire) and drops the zone
         latch — a still-down finger cannot resume where it left off; only a
         fresh touch-down (a real PRESS from the filter, which requires an
         actual release-then-recontact) can arm again. This is deliberately
@@ -213,7 +215,7 @@ class TouchEventSource:
         """
         now = self._clock()
         self._dispatch(
-            self._state_machine.on_filter_event(TouchEvent(TouchEventType.RELEASE, 0, 0), now)
+            self._state_machine.on_filter_event(TouchEvent(TouchEventType.CAP, 0, 0), now)
         )
 
     def _poll_noncomposited(self) -> None:

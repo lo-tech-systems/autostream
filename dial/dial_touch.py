@@ -18,18 +18,26 @@ When the overlay is already visible at touch-down the press arms
 immediately, sampling the zone at touch-down and starting the repeat clock
 from touch-down — the zones were on screen before the finger landed.
 
-PRESSED HIGHLIGHT: arming lights the pressed zone. How it clears depends on
-what the zone does:
+PRESSED HIGHLIGHT AND WHEN A TAP ACTS: arming lights the pressed zone, and
+the highlight stays lit for as long as the finger is down on it. What the
+press then does depends on the zone:
 
-  - UP/DOWN repeat while held, so the highlight stays lit for as long as the
-    finger is down and clears on release. It is showing a control that is
-    genuinely still active.
-  - MUTE is single-shot — it fires once and never repeats — so there is no
-    ongoing state to show. It flashes for PRESSED_FLASH_S and clears itself,
-    even if the finger stays down.
+  - A repeating zone (see _REPEATING_ZONES: the volume and speaker steppers
+    and the EQ steppers) acts at touch-down and again every
+    REPEAT_INTERVAL_S while held, so its highlight is showing a control that
+    is genuinely still active. It clears on release.
+  - Every other zone is a single action that acts on RELEASE, and only if the
+    finger is still within that control's reach (the same hit-test entry the
+    press landed on). Sliding off it before release cancels the press: the
+    highlight clears, nothing fires, and sliding onto another control does
+    not arm that one (the press is over until the finger lifts). A hold that
+    reaches the filter's cap cancels the same way.
 
-Either way the highlight is cleared explicitly rather than left for the next
-unrelated repaint, which made a brief tap look like a stuck button.
+The highlight is cleared explicitly (SET_PRESSED_ZONE with no zone), ahead of
+the action on a release that fires, rather than left for the next unrelated
+repaint. How long a quick tap's highlight stays on the panel before the
+action's screen change takes effect is the display's concern (see
+dial_display_press).
 
 DISMISS: ~DISMISS_S after the last *contact sample* (not the last
 touch-down) the overlay is dismissed. Every accepted sample while
@@ -139,12 +147,6 @@ from dial_touch_layout import (
 # cap-stop, whichever is most recent.
 DISMISS_S = 4.0
 
-# How long a single-shot (MUTE) highlight stays lit. Long enough to read as
-# deliberate feedback, short enough that it never looks like a latched
-# state; each change costs one full-frame push. Repeating zones (UP/DOWN)
-# ignore this and stay lit until release — see the module docstring.
-PRESSED_FLASH_S = 0.25
-
 # Action kinds produced by TouchStateMachine.
 ACTION_REVEAL_OVERLAY = "reveal-overlay"
 ACTION_VOLUME_UP = "volume-up"
@@ -157,10 +159,10 @@ ACTION_WAKE = "wake"
 
 # The only zones that auto-repeat while held: the volume steppers (main and
 # repeat screens) and the per-output volume steppers on the detail page.
-# Every other zone acts once per press and flashes rather than staying lit —
-# re-actuating them on a timer would be meaningless (a mute toggle, an
-# open/close/page of the selector, picking a row, opening/closing the
-# repeat screen, toggling an output, or tapping the idle affordance).
+# Every other zone acts once, on release — re-actuating them on a timer would
+# be meaningless (a mute toggle, an open/close/page of the selector, picking a
+# row, opening/closing the repeat screen, toggling an output, or tapping the
+# idle affordance).
 _REPEATING_ZONES = frozenset((
     TouchZone.UP, TouchZone.DOWN, TouchZone.OUTPUT_UP, TouchZone.OUTPUT_DOWN,
     TouchZone.EQ_BASS_DOWN, TouchZone.EQ_BASS_UP, TouchZone.EQ_TREBLE_DOWN, TouchZone.EQ_TREBLE_UP,
@@ -198,6 +200,9 @@ _PHASE_ARMED = "armed"
 # A contact that began while the panel was asleep: it only wakes the screen
 # and does nothing more until it lifts.
 _PHASE_WAKE_ONLY = "wake_only"
+# A single-action press whose finger left its control (or was held to the
+# filter's cap) before lifting: inert until the contact ends.
+_PHASE_CANCELLED = "cancelled"
 
 # Which hit-test geometry each surface uses. Many-to-one on purpose: hidden
 # and held differ only in reveal policy (not geometry); selector and picker
@@ -262,8 +267,10 @@ class TouchStateMachine:
         self._armed_index: int | None = None
         self._next_repeat_time: float | None = None
         self._dismiss_deadline: float | None = None
-        self._pressed_until: float | None = None
         self._pressed_lit = False
+        # The geometry the armed zone was sampled against, so the same
+        # hit-test can ask later whether the finger is still on it.
+        self._armed_geometry = None
         # True while the display is holding the overlay visible on its own
         # (always_show_controls) — see set_held_visible() below.
         self._held = False
@@ -311,8 +318,10 @@ class TouchStateMachine:
             return self._on_press(event, now)
         if event.type == TouchEventType.REPEAT:
             return self._on_repeat(event, now)
+        if event.type == TouchEventType.MOVE:
+            return self._on_move(event, now)
         if event.type == TouchEventType.RELEASE:
-            return self._on_release(now)
+            return self._on_release(event, now)
         if event.type == TouchEventType.CAP:
             return self._on_cap(now)
         return []
@@ -355,7 +364,6 @@ class TouchStateMachine:
         self._armed_index = None
         self._next_repeat_time = None
         self._pressed_lit = False
-        self._pressed_until = None
         if self._contact_down:
             self._phase = _PHASE_REVEAL_PENDING
         else:
@@ -409,7 +417,6 @@ class TouchStateMachine:
         self._armed_index = None
         self._next_repeat_time = None
         self._pressed_lit = False
-        self._pressed_until = None
         was_visible = self._overlay_visible
         self._overlay_visible = False
         self._dismiss_deadline = None
@@ -479,7 +486,6 @@ class TouchStateMachine:
         self._armed_index = None
         self._next_repeat_time = None
         self._pressed_lit = False
-        self._pressed_until = None
         self._surface = surface
         self._name_active = name_active
         self._dots_active = dots_active
@@ -532,21 +538,14 @@ class TouchStateMachine:
         (e.g. once per poll tick and once per idle-wait timeout) so repeats
         and the dismiss timeout fire even between filter events."""
         actions: list[TouchAction] = []
-        if self._pressed_until is not None and now >= self._pressed_until:
-            # Single-shot flash over: unlight the zone. Emitted even after a
-            # release has already returned the session to idle, so a tap
-            # shorter than the flash still gets its highlight cleared.
-            self._pressed_until = None
-            self._pressed_lit = False
-            actions.append(TouchAction(ACTION_SET_PRESSED_ZONE, None))
         if self._phase == _PHASE_ARMED and self._next_repeat_time is not None:
             if now >= self._next_repeat_time:
-                if self._armed_zone in _REPEATING_ZONES:
-                    # Each repeat acts exactly as the first arm did: the
-                    # zone's fixed action, or a zone tap for a repeating
-                    # zone with no action kind of its own.
-                    actions.append(_zone_action(self._armed_zone, self._armed_index))
-                    self._reset_dismiss(now)
+                # Only a repeating zone has a repeat clock (see _arm_zone).
+                # Each repeat acts exactly as the first arm did: the zone's
+                # fixed action, or a zone tap for a repeating zone with no
+                # action kind of its own.
+                actions.append(_zone_action(self._armed_zone, self._armed_index))
+                self._reset_dismiss(now)
                 self._next_repeat_time += REPEAT_INTERVAL_S
         if (
             self._dismiss_deadline is not None
@@ -579,13 +578,23 @@ class TouchStateMachine:
             if self._surface == SURFACE_HIDDEN and self._bell_active:
                 # The one exception to reveal-only first touch: the bell
                 # drawn in the corner of resting artwork is live.
-                hit = hit_test(GEOMETRY_ARTWORK_BELL, event.x, event.y, self._width, self._height, metrics=self._metrics)
+                hit = self._hit(GEOMETRY_ARTWORK_BELL, event.x, event.y)
                 if hit is not None:
-                    return self._arm_zone(hit.zone, None, now)
+                    return self._arm_zone(hit.zone, hit.index, GEOMETRY_ARTWORK_BELL, now)
             self._overlay_visible = True
             self._phase = _PHASE_REVEAL_PENDING
             return [TouchAction(ACTION_REVEAL_OVERLAY)]
-        return self._arm(event.x, event.y, now)
+        geometry = _GEOMETRY_FOR_SURFACE.get(self._surface, GEOMETRY_MAIN)
+        hit = self._hit(geometry, event.x, event.y)
+        if hit is None:
+            # Landed in a dead zone — nothing to actuate; still counts as a
+            # contact sample toward dismiss.
+            self._phase = _PHASE_IDLE
+            self._armed_zone = None
+            self._armed_index = None
+            self._reset_dismiss(now)
+            return []
+        return self._arm_zone(hit.zone, hit.index, geometry, now)
 
     def _on_repeat(self, event, now: float) -> list[TouchAction]:
         self._contact_down = True
@@ -597,42 +606,70 @@ class TouchStateMachine:
         self._reset_dismiss(now)
         return []
 
-    def _on_release(self, now: float) -> list[TouchAction]:
+    def _on_move(self, event, now: float) -> list[TouchAction]:
+        """The finger moved while down. Only a pending single-action press
+        cares: once the finger is off its control the press is cancelled for
+        good, so sliding back on, or onto another control, arms nothing."""
+        if self._phase != _PHASE_ARMED or self._armed_zone not in _SINGLE_SHOT_ZONES:
+            return []
+        if self._on_armed_control(event):
+            return []
+        return self._cancel_press()
+
+    def _cancel_press(self) -> list[TouchAction]:
+        """End the armed press without acting: unlight it and go inert until
+        the contact ends."""
+        self._phase = _PHASE_CANCELLED
+        self._armed_zone = None
+        self._armed_index = None
+        self._pressed_lit = False
+        return [TouchAction(ACTION_SET_PRESSED_ZONE, None)]
+
+    def _on_release(self, event, now: float) -> list[TouchAction]:
+        """The finger lifted. A single-action press that is still on its
+        control acts now, after its highlight is cleared; a repeating zone
+        already acted (and repeated) while held and only clears."""
+        tap = None
+        if self._phase == _PHASE_ARMED and self._armed_zone in _SINGLE_SHOT_ZONES and self._on_armed_control(event):
+            tap = _zone_action(self._armed_zone, self._armed_index)
+        actions = self._end_contact(now)
+        return actions + [tap] if tap is not None else actions
+
+    def _on_cap(self, now: float) -> list[TouchAction]:
+        # Implicit release that never acts: stop repeating, start the
+        # dismiss clock — the filter guarantees no further REPEAT/RELEASE
+        # will follow for this press.
+        return self._end_contact(now)
+
+    def _end_contact(self, now: float) -> list[TouchAction]:
+        """Return the session to idle at the end of a contact and unlight
+        whatever it had lit."""
         self._contact_down = False
         actions: list[TouchAction] = []
         if self._phase == _PHASE_WAKE_ONLY:
             self._phase = _PHASE_IDLE
             return actions
-        if self._phase in (_PHASE_ARMED, _PHASE_REVEAL_PENDING):
+        if self._phase in (_PHASE_ARMED, _PHASE_REVEAL_PENDING, _PHASE_CANCELLED):
             self._phase = _PHASE_IDLE
             self._armed_zone = None
             self._armed_index = None
             self._next_repeat_time = None
             self._reset_dismiss(now)
-        # A held repeating zone stays lit until exactly here; clear it. A
-        # single-shot flash may already have cleared itself, in which case
-        # there is nothing to emit.
         if self._pressed_lit:
             self._pressed_lit = False
-            self._pressed_until = None
             actions.append(TouchAction(ACTION_SET_PRESSED_ZONE, None))
         return actions
 
-    def _on_cap(self, now: float) -> list[TouchAction]:
-        # Implicit release: stop repeating, start the dismiss clock, same as
-        # a real RELEASE — the filter guarantees no further REPEAT/RELEASE
-        # will follow for this press.
-        return self._on_release(now)
+    def _hit(self, geometry, x: int, y: int):
+        """The entry of *geometry* at (x, y), or None.
 
-    def _arm(self, x: int, y: int, now: float) -> list[TouchAction]:
-        geometry = _GEOMETRY_FOR_SURFACE.get(self._surface, GEOMETRY_MAIN)
-        # DOTS/NAME/OUTPUTS are gated by their own "is it currently
-        # tappable" flag. A switched-off one is skipped by the hit-test
-        # rather than swallowing the touch, so a press in the strip its
-        # reach covers below the band lands on whatever is drawn there; a
-        # press on the band itself still finds nothing (nothing else
-        # overlaps the band). The gates only matter where these zones
-        # appear. Every bell zone shares the one bell gate.
+        DOTS/NAME/OUTPUTS are gated by their own "is it currently tappable"
+        flag. A switched-off one is skipped by the hit-test rather than
+        swallowing the touch, so a press in the strip its reach covers below
+        the band lands on whatever is drawn there; a press on the band itself
+        still finds nothing (nothing else overlaps the band). The gates only
+        matter where these zones appear. Every bell zone shares the one bell
+        gate."""
         skip = frozenset(
             gated for gated, active in (
                 (TouchZone.DOTS, self._dots_active),
@@ -640,36 +677,32 @@ class TouchStateMachine:
                 (TouchZone.OUTPUTS, self._outputs_active),
             ) if not active
         ) | (frozenset() if self._bell_active else BELL_ZONES)
-        hit = hit_test(geometry, x, y, self._width, self._height, metrics=self._metrics, skip=skip)
-        zone, index = (hit.zone, hit.index) if hit is not None else (None, None)
-        return self._arm_zone(zone, index, now)
+        return hit_test(geometry, x, y, self._width, self._height, metrics=self._metrics, skip=skip)
 
-    def _arm_zone(self, zone: "TouchZone | None", index: "int | None", now: float) -> list[TouchAction]:
-        """Arm *zone* (None: a press that landed in a dead zone)."""
-        if zone is None:
-            # Landed/arrived in a dead zone — nothing to actuate; still
-            # counts as a contact sample toward dismiss.
-            self._phase = _PHASE_IDLE
-            self._armed_zone = None
-            self._armed_index = None
-            self._reset_dismiss(now)
-            return []
+    def _on_armed_control(self, event) -> bool:
+        """Whether the finger is still on the armed control: the same
+        geometry's hit-test gives the zone and row index the press landed on."""
+        hit = self._hit(self._armed_geometry, event.x, event.y)
+        return hit is not None and hit.zone == self._armed_zone and hit.index == self._armed_index
+
+    def _arm_zone(self, zone: TouchZone, index: "int | None", geometry, now: float) -> list[TouchAction]:
+        """Arm *zone* of *geometry* and light it. A repeating zone also acts
+        at once and starts its repeat clock, the shape of a keyboard's
+        auto-repeat: the next step lands FIRST_REPEAT_S later and every
+        REPEAT_INTERVAL_S after that (see tick()). Every other zone only
+        lights; it acts when the finger lifts still on it (_on_release())."""
         self._phase = _PHASE_ARMED
         self._armed_zone = zone
         self._armed_index = index
+        self._armed_geometry = geometry
         self._pressed_lit = True
-        # Only a single-shot zone self-clears; a repeating one (UP/DOWN)
-        # stays lit while the finger holds it, because it really is still
-        # acting.
-        self._pressed_until = now + PRESSED_FLASH_S if zone in _SINGLE_SHOT_ZONES else None
-        self._next_repeat_time = now + FIRST_REPEAT_S
         self._reset_dismiss(now)
-        # Every zone acts once, immediately, on arm — a tap must do something.
-        # Holding then adds auto-repeat: the next step lands FIRST_REPEAT_S
-        # later and every REPEAT_INTERVAL_S after that (see tick()), the same
-        # shape as a keyboard's auto-repeat. Single-shot zones never repeat,
-        # since re-actuating them at 150ms intervals would be meaningless.
-        return [TouchAction(ACTION_SET_PRESSED_ZONE, zone, index), _zone_action(zone, index)]
+        lit = TouchAction(ACTION_SET_PRESSED_ZONE, zone, index)
+        if zone not in _REPEATING_ZONES:
+            self._next_repeat_time = None
+            return [lit]
+        self._next_repeat_time = now + FIRST_REPEAT_S
+        return [lit, _zone_action(zone, index)]
 
     def _reset_dismiss(self, now: float) -> None:
         self._dismiss_deadline = now + DISMISS_S

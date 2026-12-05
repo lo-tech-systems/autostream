@@ -34,6 +34,15 @@ Everything in this guide needs the touch panel to interact with. A screen
 fitted without a touch panel still shows the same pages, but taps do
 nothing: turn the dial's rotary control to change volume, as before.
 
+A control lights up the moment your finger touches it and stays lit while
+your finger is on it, and it acts when you lift your finger, as long as you
+are still on it. Slide off before lifting and the touch is cancelled: the
+light goes out and nothing happens, and sliding onto another control does
+not press that one. The exceptions are the controls you hold to repeat:
+minus and plus (the volume, a speaker's and the equaliser's) act as soon as
+you touch them and keep stepping while you hold. A very quick tap still
+shows its light for a moment before the screen changes.
+
 `[ ]` marks a couple of points I couldn't confirm from the code and have
 flagged rather than guessed.
 

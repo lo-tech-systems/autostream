@@ -12,7 +12,7 @@ read and write these manager fields, all set up in DialDisplay.__init__:
     _lock, _mm_per_px, _noncomposited_generation, _output_detail,
     _output_open_id, _outputs, _outputs_return, _overlay_signal,
     _overlay_snapshot, _overlay_snapshot_lock, _page_request, _picker,
-    _policy_of, _pressed, _repeat_close_reveal, _repeat_layout_shown,
+    _policy_of, _press_hold, _pressed, _repeat_close_reveal, _repeat_layout_shown,
     _repeat_line, _repeat_screen, _screen, _screen_request, _selector,
     _showing, _touch_activity_pending, _warnings_next, _warnings_page
 
@@ -411,9 +411,17 @@ class _TouchEntriesMixin:
         when nothing is. One channel for every screen: each frame builder
         resolves it against its own surface geometry at compose time, so a
         zone that does not exist on the current screen simply draws
-        nothing. Lock-free: a single reference assignment plus a repaint
-        signal, same discipline as notify_touch_activity()."""
-        self._pressed = (zone, index) if zone is not None else None
+        nothing. Lock-free: plain writes plus a repaint signal, same
+        discipline as notify_touch_activity().
+
+        A zone of None is the release: the highlight is not dropped here but marked released, and
+        the repaint thread takes it down once a frame has shown it (_settle_press_locked()), so a
+        tap quicker than a frame still shows its press."""
+        if zone is not None:
+            self._press_hold.press()
+            self._pressed = (zone, index)
+        elif self._pressed is not None:
+            self._press_hold.release()
         self._overlay_signal.set()
 
     def pop_secondary(self, screen: str) -> None:

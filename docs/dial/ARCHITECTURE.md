@@ -71,6 +71,7 @@ Every module in `dial/` is listed, in groups.
 | `dial_display_support.py` | The constants and small helpers the manager and its mixins share. |
 | `dial_display_state.py` | The display's own screen records (one per secondary screen) and the pure maps from core rows to list rows and hints. |
 | `dial_display_controls.py` | `ControlsReveal`: the controls windows and the reveal slide. |
+| `dial_display_press.py` | `PressHold`: how long a released tap's pressed highlight stays on the panel before the tap's effect lands. |
 | `dial_display_repeat_line.py` | `RepeatLine`: the replaying counter and the replay timer line. |
 | `dial_display_compositor.py` | The compositor: the frame pipeline, the choice of frame builder per screen and tier, and `compose()`. |
 | `dial_display_list_strip.py` | A round-tier list mid-scroll: the screen without its rows composed once, the rows drawn once into a tall strip, and each frame a window of the strip blended over the card. |
@@ -97,9 +98,9 @@ Every module in `dial/` is listed, in groups.
 
 | Module | Responsibility |
 |---|---|
-| `dial_touch.py` | `TouchStateMachine`: the touch session policy. Pure, no thread. |
+| `dial_touch.py` | `TouchStateMachine`: the touch session policy: reveal-then-arm, and when a tap acts (a repeating control at touch-down and while held, every other on release if the finger is still on it). Pure, no thread. |
 | `dial_touch_source.py` | `TouchEventSource`: the thread that reads the controller and drives the filter and the state machine. |
-| `dial_touch_filter.py` | Sample filtering and the press lifecycle. Pure. |
+| `dial_touch_filter.py` | Sample filtering and the press lifecycle: press, move, repeat and release, each with the finger's position. Pure. |
 | `dial_touch_layout.py` | The touch tables: each geometry's zone entries, built from the layouts. Pure. Re-exports the next three. |
 | `dial_touch_zones.py` | The touch zones, geometry names, the zone table entry and the split rule. Pure. |
 | `dial_touch_geometry.py` | Each screen's layout on every tier: bands, rows, controls and the rows of lists and cards. Pure arithmetic under the touch tables. |

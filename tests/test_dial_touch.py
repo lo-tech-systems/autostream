@@ -26,7 +26,6 @@ from dial_touch import (  # noqa: E402
     ACTION_VOLUME_UP,
     ACTION_ZONE_TAP,
     DISMISS_S,
-    PRESSED_FLASH_S,
     TouchAction,
     TouchStateMachine,
     _GEOMETRY_FOR_SURFACE,
@@ -112,6 +111,25 @@ def cap_event(xy=(0, 0)):
     return TouchEvent(TouchEventType.CAP, xy[0], xy[1])
 
 
+def move_event(xy):
+    return TouchEvent(TouchEventType.MOVE, xy[0], xy[1])
+
+
+def tap(sm, xy, now=0.0, held_for=0.05):
+    """A quick tap at *xy*: press, then release at the same point. Returns
+    the (down, up) actions."""
+    down = sm.on_filter_event(press_event(xy), now=now)
+    up = sm.on_filter_event(release_event(xy), now=now + held_for)
+    return down, up
+
+
+def tapped(sm, xy, now=0.0, held_for=0.05):
+    """What a quick tap at *xy* does when the finger lifts: the actions the
+    release returns, after the press (whose own actions are only the
+    highlight for a single-action zone)."""
+    return tap(sm, xy, now=now, held_for=held_for)[1]
+
+
 def kinds(actions):
     return [a.kind for a in actions]
 
@@ -168,12 +186,14 @@ class TestAlreadyVisibleArmsAtTouchDown:
         sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm._overlay_visible = True
         actions = sm.on_filter_event(press_event(MUTE_XY), now=0.0)
-        assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_MUTE_TOGGLE]
+        # Lit at touch-down; it acts when the finger lifts.
+        assert kinds(actions) == [ACTION_SET_PRESSED_ZONE]
         # tick() at the repeat instant does nothing for a MUTE zone.
         actions = sm.tick(now=FIRST_REPEAT_S)
-        assert ACTION_MUTE_TOGGLE not in kinds(actions)
-        assert ACTION_VOLUME_UP not in kinds(actions)
-        assert ACTION_VOLUME_DOWN not in kinds(actions)
+        assert actions == []
+        actions = sm.on_filter_event(release_event(MUTE_XY), now=FIRST_REPEAT_S + 0.1)
+        assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_MUTE_TOGGLE]
+        assert actions[0].zone is None
 
     def test_repeat_clock_starts_from_touchdown(self):
         sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
@@ -376,20 +396,20 @@ class TestHeldVisible:
         actions = sm.on_filter_event(press_event(UP_XY), now=0.3)
         assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_VOLUME_UP]
 
-    def test_mute_tap_while_held_flashes_and_clears_no_repeat(self):
+    def test_mute_tap_while_held_stays_lit_then_acts_on_release_no_repeat(self):
         sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_held_visible(True, now=0.0)
 
         actions = sm.on_filter_event(press_event(MUTE_XY), now=0.1)
-        assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_MUTE_TOGGLE]
-        assert kinds(actions).count(ACTION_MUTE_TOGGLE) == 1
-
-        actions = sm.tick(now=0.1 + PRESSED_FLASH_S)
-        assert clears_pressed(actions)
+        assert kinds(actions) == [ACTION_SET_PRESSED_ZONE]
 
         # No repeat behaviour for MUTE, even well past FIRST_REPEAT_S.
         actions = sm.tick(now=0.1 + FIRST_REPEAT_S + 0.1)
-        assert ACTION_MUTE_TOGGLE not in kinds(actions)
+        assert actions == []
+
+        actions = sm.on_filter_event(release_event(MUTE_XY), now=0.1 + FIRST_REPEAT_S + 0.2)
+        assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_MUTE_TOGGLE]
+        assert clears_pressed(actions)
 
 
 # ---------------------------------------------------------------------------
@@ -756,8 +776,8 @@ class TestOverlayHidden:
             TouchAction(ACTION_DISMISS_OVERLAY),
         ]
         assert sm.pressed_zone is None
-        # The flash's own clear no longer fires.
-        assert sm.tick(now=PRESSED_FLASH_S) == []
+        # Nothing is left to clear later.
+        assert sm.tick(now=10.0) == []
 
     def test_held_is_a_noop(self):
         sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
@@ -841,8 +861,9 @@ class TestConfigChanged:
 
 
 # ---------------------------------------------------------------------------
-# PRESSED HIGHLIGHT — UP/DOWN stay lit until release; MUTE self-clears after
-# PRESSED_FLASH_S even with the finger still down.
+# PRESSED HIGHLIGHT AND WHEN A TAP ACTS — a repeating zone acts at touch-down
+# and stays lit until release; every other zone stays lit while the finger is
+# on it and acts on release, if the finger is still on it.
 # ---------------------------------------------------------------------------
 
 class TestPressedHighlight:
@@ -858,58 +879,145 @@ class TestPressedHighlight:
         actions = sm.on_filter_event(press_event(zone_xy), now=0.0)
         assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, action_kind]
 
-        # Hold well past PRESSED_FLASH_S (and past a couple of repeats) —
-        # a repeating zone must never self-clear while still down.
+        # Hold well past a couple of repeats: a repeating zone must never
+        # self-clear while still down.
         t = 0.0
         for _ in range(6):
-            t += PRESSED_FLASH_S
+            t += 0.25
             actions = sm.tick(now=t)
             assert not clears_pressed(actions)
-        assert t > PRESSED_FLASH_S * 4
+        assert t > 4 * 0.25
 
         actions = sm.on_filter_event(release_event(zone_xy), now=t)
         assert kinds(actions).count(ACTION_SET_PRESSED_ZONE) == 1
         assert clears_pressed(actions)
+        assert ACTION_ZONE_TAP not in kinds(actions) and action_kind not in kinds(actions)
         assert sm.pressed_zone is None
 
-    def test_mute_self_clears_after_flash_even_with_finger_still_down(self):
-        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
-        sm._overlay_visible = True
-        actions = sm.on_filter_event(press_event(MUTE_XY), now=0.0)
-        assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_MUTE_TOGGLE]
-        assert sm.pressed_zone == TouchZone.MUTE
-
-        # Not due yet just before the flash deadline.
-        actions = sm.tick(now=PRESSED_FLASH_S - 0.01)
-        assert not clears_pressed(actions)
-        assert sm.pressed_zone == TouchZone.MUTE
-
-        # Due at the flash deadline, finger still down.
-        actions = sm.tick(now=PRESSED_FLASH_S)
-        assert clears_pressed(actions)
-        assert sm.pressed_zone is None
-
-        # Later contact/ticks must not re-light it.
-        sm.on_filter_event(repeat_event(MUTE_XY), now=PRESSED_FLASH_S + 0.1)
-        actions = sm.tick(now=PRESSED_FLASH_S + 1.0)
-        assert not clears_pressed(actions)  # nothing left to clear
-        assert sm.pressed_zone is None
-
-    def test_short_tap_clears_highlight_exactly_once(self):
+    def test_a_single_action_zone_stays_lit_however_long_the_finger_is_down(self):
         sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm._overlay_visible = True
         sm.on_filter_event(press_event(MUTE_XY), now=0.0)
+        assert sm.pressed_zone == TouchZone.MUTE
 
-        # Released well before PRESSED_FLASH_S.
-        actions = sm.on_filter_event(release_event(MUTE_XY), now=0.05)
-        assert kinds(actions).count(ACTION_SET_PRESSED_ZONE) == 1
+        t = 0.0
+        for _ in range(8):
+            t += 0.25
+            assert sm.tick(now=t) == []
+            sm.on_filter_event(repeat_event(MUTE_XY), now=t)
+            assert sm.pressed_zone == TouchZone.MUTE
+
+        actions = sm.on_filter_event(release_event(MUTE_XY), now=t + 0.01)
+        assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_MUTE_TOGGLE]
+        assert sm.pressed_zone is None
+
+    def test_a_short_tap_unlights_exactly_once_then_acts(self):
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
+        sm._overlay_visible = True
+        down, up = tap(sm, MUTE_XY)
+        assert kinds(down) == [ACTION_SET_PRESSED_ZONE]
+        assert kinds(up) == [ACTION_SET_PRESSED_ZONE, ACTION_MUTE_TOGGLE]
+        assert up[0].zone is None
+        assert sm.pressed_zone is None
+
+        # Nothing further later: the release already unlit it.
+        assert not clears_pressed(sm.tick(now=1.0))
+
+    def test_a_single_action_zone_acts_on_release_even_after_the_repeat_delay(self):
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
+        sm._overlay_visible = True
+        sm.on_filter_event(press_event(MUTE_XY), now=0.0)
+        actions = sm.on_filter_event(release_event(MUTE_XY), now=3.0)
+        assert ACTION_MUTE_TOGGLE in kinds(actions)
+
+    def test_release_elsewhere_within_the_controls_reach_still_fires(self):
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
+        sm._overlay_visible = True
+        x0, y0, x1, y1 = _ZONES[TouchZone.MUTE]
+        sm.on_filter_event(press_event(MUTE_XY), now=0.0)
+        sm.on_filter_event(move_event((x0 + 1, y0 + 1)), now=0.1)
+        actions = sm.on_filter_event(release_event((x0 + 1, y0 + 1)), now=0.2)
+        assert ACTION_MUTE_TOGGLE in kinds(actions)
+
+    def test_sliding_off_cancels_unlights_and_never_fires(self):
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
+        sm._overlay_visible = True
+        sm.on_filter_event(press_event(MUTE_XY), now=0.0)
+        actions = sm.on_filter_event(move_event(UP_XY), now=0.1)
+        assert kinds(actions) == [ACTION_SET_PRESSED_ZONE]
         assert clears_pressed(actions)
         assert sm.pressed_zone is None
 
-        # A later tick at what would have been the flash deadline must not
-        # emit a second clear — release already cancelled the flash timer.
-        actions = sm.tick(now=PRESSED_FLASH_S)
-        assert not clears_pressed(actions)
+        # Releasing anywhere, even back on the control, fires nothing.
+        assert sm.on_filter_event(release_event(MUTE_XY), now=0.2) == []
+
+    def test_sliding_off_then_back_on_does_not_relight_or_fire(self):
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
+        sm._overlay_visible = True
+        sm.on_filter_event(press_event(MUTE_XY), now=0.0)
+        sm.on_filter_event(move_event(UP_XY), now=0.1)
+        assert sm.on_filter_event(move_event(MUTE_XY), now=0.15) == []
+        assert sm.pressed_zone is None
+        assert sm.on_filter_event(release_event(MUTE_XY), now=0.2) == []
+
+    def test_sliding_onto_another_control_does_not_arm_it(self):
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
+        sm._overlay_visible = True
+        sm.on_filter_event(press_event(MUTE_XY), now=0.0)
+        actions = sm.on_filter_event(move_event(UP_XY), now=0.1)
+        assert kinds(actions) == [ACTION_SET_PRESSED_ZONE] and clears_pressed(actions)
+        assert sm.on_filter_event(move_event(DOWN_XY), now=0.12) == []
+        assert sm.on_filter_event(release_event(DOWN_XY), now=0.2) == []
+        assert sm.pressed_zone is None
+
+    def test_a_release_off_the_control_without_a_move_does_not_fire(self):
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
+        sm._overlay_visible = True
+        sm.on_filter_event(press_event(MUTE_XY), now=0.0)
+        actions = sm.on_filter_event(release_event(UP_XY), now=0.1)
+        assert kinds(actions) == [ACTION_SET_PRESSED_ZONE] and clears_pressed(actions)
+
+    def test_a_cancelled_contact_ends_cleanly_and_the_next_press_arms(self):
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
+        sm._overlay_visible = True
+        sm.on_filter_event(press_event(MUTE_XY), now=0.0)
+        sm.on_filter_event(move_event(UP_XY), now=0.1)
+        sm.on_filter_event(release_event(UP_XY), now=0.2)
+        down, up = tap(sm, MUTE_XY, now=1.0)
+        assert kinds(down) == [ACTION_SET_PRESSED_ZONE]
+        assert ACTION_MUTE_TOGGLE in kinds(up)
+
+    def test_a_hold_to_the_cap_cancels_without_firing(self):
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
+        sm._overlay_visible = True
+        sm.on_filter_event(press_event(MUTE_XY), now=0.0)
+        actions = sm.on_filter_event(cap_event(MUTE_XY), now=5.0)
+        assert kinds(actions) == [ACTION_SET_PRESSED_ZONE] and clears_pressed(actions)
+        assert sm.pressed_zone is None
+
+    def test_a_repeating_zone_ignores_the_finger_wandering(self):
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
+        sm._overlay_visible = True
+        sm.on_filter_event(press_event(UP_XY), now=0.0)
+        assert sm.on_filter_event(move_event(MUTE_XY), now=0.1) == []
+        assert sm.pressed_zone == TouchZone.UP
+        assert kinds(sm.tick(now=FIRST_REPEAT_S)) == [ACTION_VOLUME_UP]
+
+    def test_a_move_with_nothing_armed_does_nothing(self):
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
+        sm._overlay_visible = True
+        assert sm.on_filter_event(move_event(MUTE_XY), now=0.0) == []
+
+    def test_a_list_row_press_slid_to_another_row_cancels(self):
+        sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
+        sm.set_surface(SURFACE_SELECTOR, False, now=0.0)
+        rows = [e for e in zone_rects_for(GEOMETRY_LIST, WIDTH, HEIGHT, metrics=METRICS) if e.zone == TouchZone.LIST_ROW]
+        first, second = (((r.rect[0] + r.rect[2]) // 2, (r.rect[1] + r.rect[3]) // 2) for r in rows[:2])
+        sm.on_filter_event(press_event(first), now=0.0)
+        assert sm.pressed_zone == TouchZone.LIST_ROW
+        actions = sm.on_filter_event(move_event(second), now=0.1)
+        assert clears_pressed(actions)
+        assert sm.on_filter_event(release_event(second), now=0.2) == []
 
     def test_force_reveal_only_clears_lit_state(self):
         sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
@@ -1114,19 +1222,19 @@ class TestSetSurface:
         # else — provable by then arming NAME successfully.
         sm._overlay_visible = True
         assert sm.set_surface(SURFACE_HIDDEN, True, now=0.0) == []
-        actions = sm.on_filter_event(press_event(NAME_XY), now=0.1)
+        actions = tapped(sm, NAME_XY, now=0.1)
         assert any(a.kind == ACTION_ZONE_TAP for a in actions)
 
     def test_selector_surface_arms_immediately_without_reveal(self):
         sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_SELECTOR, False, now=0.0)
-        actions = sm.on_filter_event(press_event(LIST_ROW0_XY), now=0.1)
+        actions = tapped(sm, LIST_ROW0_XY, now=0.1)
         assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_ZONE_TAP]
 
     def test_list_row_tap_reports_its_index(self):
         sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_SELECTOR, False, now=0.0)
-        actions = sm.on_filter_event(press_event(_list_row_center(2)), now=0.1)
+        actions = tapped(sm, _list_row_center(2), now=0.1)
         tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
         assert tap.zone == TouchZone.LIST_ROW
         assert tap.index == 2
@@ -1140,7 +1248,7 @@ class TestSetSurface:
             (LIST_UP_XY, TouchZone.LIST_UP),
         ):
             sm.on_filter_event(release_event(), now=0.0)
-            actions = sm.on_filter_event(press_event(xy), now=0.1)
+            actions = tapped(sm, xy, now=0.1)
             tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
             assert tap.zone == expected_zone
             assert tap.index is None
@@ -1150,11 +1258,11 @@ class TestSetSurface:
         sm.set_surface(SURFACE_SELECTOR, False, now=0.0)
         sm.on_filter_event(press_event(LIST_ROW0_XY), now=0.0)
         assert sm.pressed_zone == TouchZone.LIST_ROW
-        # The flash clears itself; no ACTION_ZONE_TAP is re-emitted by tick().
-        actions = sm.tick(now=PRESSED_FLASH_S)
-        assert actions == [TouchAction(ACTION_SET_PRESSED_ZONE, None)]
-        actions = sm.tick(now=FIRST_REPEAT_S + 1.0)
-        assert actions == []
+        # It stays lit while the finger is down and tick() never repeats it.
+        assert sm.tick(now=FIRST_REPEAT_S + 1.0) == []
+        assert sm.pressed_zone == TouchZone.LIST_ROW
+        actions = sm.on_filter_event(release_event(LIST_ROW0_XY), now=FIRST_REPEAT_S + 1.1)
+        assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_ZONE_TAP]
 
     def test_name_zone_inactive_when_name_active_false(self):
         sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
@@ -1171,7 +1279,7 @@ class TestSetSurface:
         sm.set_surface(SURFACE_HIDDEN, False, now=0.0)
         sm._overlay_visible = True
         x0, y0, x1, y1 = _ZONES[TouchZone.NAME]
-        actions = sm.on_filter_event(press_event(((x0 + x1) // 2, y1 + 2)), now=0.0)
+        actions = tapped(sm, ((x0 + x1) // 2, y1 + 2), now=0.0)
         tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
         assert tap.zone == TouchZone.ARTWORK
 
@@ -1179,7 +1287,7 @@ class TestSetSurface:
         sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_HIDDEN, True, now=0.0)
         sm._overlay_visible = True
-        actions = sm.on_filter_event(press_event(NAME_XY), now=0.0)
+        actions = tapped(sm, NAME_XY, now=0.0)
         assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_ZONE_TAP]
         tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
         assert tap.zone == TouchZone.NAME
@@ -1189,7 +1297,7 @@ class TestSetSurface:
         sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_HIDDEN, True, now=0.0)
         sm._overlay_visible = True
-        actions = sm.on_filter_event(press_event(ARTWORK_XY), now=0.0)
+        actions = tapped(sm, ARTWORK_XY, now=0.0)
         assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_ZONE_TAP]
         tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
         assert tap.zone == TouchZone.ARTWORK
@@ -1201,10 +1309,10 @@ class TestSetSurface:
         sm._overlay_visible = True
         sm.on_filter_event(press_event(ARTWORK_XY), now=0.0)
         assert sm.pressed_zone == TouchZone.ARTWORK
-        actions = sm.tick(now=PRESSED_FLASH_S)
-        assert actions == [TouchAction(ACTION_SET_PRESSED_ZONE, None)]
-        actions = sm.tick(now=FIRST_REPEAT_S + 1.0)
-        assert actions == []
+        assert sm.tick(now=FIRST_REPEAT_S + 1.0) == []
+        assert sm.pressed_zone == TouchZone.ARTWORK
+        actions = sm.on_filter_event(release_event(ARTWORK_XY), now=FIRST_REPEAT_S + 1.1)
+        assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_ZONE_TAP]
 
     def test_surface_change_with_finger_down_drops_the_latch(self):
         sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
@@ -1311,7 +1419,7 @@ class TestZoneTapDispatch:
             driver, touch_filter, sm,
             on_zone_tap=lambda zone, index: calls.append((zone, index)),
         )
-        source._dispatch(sm.on_filter_event(press_event(_list_row_center(1)), now=0.0))
+        source._dispatch(tapped(sm, _list_row_center(1), now=0.0))
         assert calls == [(TouchZone.LIST_ROW, 1)]
 
     def test_no_callback_injected_is_a_safe_noop(self):
@@ -1369,7 +1477,7 @@ class TestSetPressedZoneDispatch:
             driver, touch_filter, sm,
             on_set_pressed_zone=lambda zone, index=None: calls.append((zone, index)),
         )
-        source._dispatch(sm.tick(now=PRESSED_FLASH_S))
+        source._dispatch(sm.on_filter_event(release_event(LIST_ROW0_XY), now=0.1))
         assert (None, None) in calls
 
 
@@ -1416,7 +1524,7 @@ class TestNewSurfacesArmImmediately:
     def test_repeat_play_arms_immediately_without_reveal(self):
         sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_REPEAT, False, now=0.0)
-        actions = sm.on_filter_event(press_event(REPEAT_PLAY_XY), now=0.1)
+        actions = tapped(sm, REPEAT_PLAY_XY, now=0.1)
         assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_ZONE_TAP]
 
     def test_outputs_zone_opens_outputs_list_on_the_repeat_surface(self):
@@ -1424,7 +1532,7 @@ class TestNewSurfacesArmImmediately:
         # same as main -- it has no mute control of its own.
         sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_REPEAT, False, now=0.0, outputs_active=True)
-        actions = sm.on_filter_event(press_event(REPEAT_OUTPUTS_XY), now=0.1)
+        actions = tapped(sm, REPEAT_OUTPUTS_XY, now=0.1)
         assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_ZONE_TAP]
         tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
         assert tap.zone == TouchZone.OUTPUTS
@@ -1438,19 +1546,19 @@ class TestNewSurfacesArmImmediately:
     def test_idle_replay_arms_immediately_without_reveal(self):
         sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_IDLE, False, now=0.0)
-        actions = sm.on_filter_event(press_event(IDLE_XY), now=0.1)
+        actions = tapped(sm, IDLE_XY, now=0.1)
         assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_ZONE_TAP]
 
     def test_idle_bell_arms_immediately_without_reveal(self):
         sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_IDLE, False, now=0.0, bell_active=True)
-        actions = sm.on_filter_event(press_event(IDLE_BELL_XY), now=0.1)
+        actions = tapped(sm, IDLE_BELL_XY, now=0.1)
         assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_ZONE_TAP]
 
     def test_idle_wifi_arms_immediately_without_reveal(self):
         sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_IDLE, False, now=0.0)
-        actions = sm.on_filter_event(press_event(IDLE_SETTINGS_XY), now=0.1)
+        actions = tapped(sm, IDLE_SETTINGS_XY, now=0.1)
         assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_ZONE_TAP]
         tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
         assert tap.zone == TouchZone.IDLE_SETTINGS
@@ -1458,13 +1566,13 @@ class TestNewSurfacesArmImmediately:
     def test_picker_row_arms_immediately_without_reveal(self):
         sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_PICKER, False, now=0.0)
-        actions = sm.on_filter_event(press_event(LIST_ROW0_XY), now=0.1)
+        actions = tapped(sm, LIST_ROW0_XY, now=0.1)
         assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_ZONE_TAP]
 
     def test_picker_list_row_reports_its_index(self):
         sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_PICKER, False, now=0.0)
-        actions = sm.on_filter_event(press_event(_list_row_center(2)), now=0.1)
+        actions = tapped(sm, _list_row_center(2), now=0.1)
         tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
         assert tap.zone == TouchZone.LIST_ROW
         assert tap.index == 2
@@ -1500,13 +1608,13 @@ class TestInfoSurface:
     def test_back_and_down_still_resolve(self):
         sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_INFO, False, now=0.0)
-        actions = sm.on_filter_event(press_event(LIST_BACK_XY), now=0.1)
+        actions = tapped(sm, LIST_BACK_XY, now=0.1)
         tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
         assert tap.zone == TouchZone.LIST_BACK
 
         sm2 = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm2.set_surface(SURFACE_INFO, False, now=0.0)
-        actions = sm2.on_filter_event(press_event(LIST_DOWN_XY), now=0.1)
+        actions = tapped(sm2, LIST_DOWN_XY, now=0.1)
         tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
         assert tap.zone == TouchZone.LIST_DOWN
 
@@ -1514,7 +1622,7 @@ class TestInfoSurface:
         p = compact_picker_layout_for(240, 240, metrics=_COMPACT_METRICS)
         sm = TouchStateMachine(240, 240, metrics=_COMPACT_METRICS)
         sm.set_surface(SURFACE_INFO, False, now=0.0)
-        actions = sm.on_filter_event(press_event(_rect_center(p.row1)), now=0.1)
+        actions = tapped(sm, _rect_center(p.row1), now=0.1)
         tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
         assert tap.zone == TouchZone.LIST_ROW
         assert tap.index == 1
@@ -1539,7 +1647,7 @@ class TestInfoValueSurface:
     def test_a_press_anywhere_reports_list_back(self, xy):
         sm = TouchStateMachine(240, 240, metrics=_COMPACT_METRICS)
         sm.set_surface(SURFACE_INFO_VALUE, False, now=0.0)
-        actions = sm.on_filter_event(press_event(xy), now=0.1)
+        actions = tapped(sm, xy, now=0.1)
         tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
         assert tap.zone == TouchZone.LIST_BACK
 
@@ -1559,7 +1667,7 @@ class TestDotsGating:
         sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_HIDDEN, False, now=0.0, dots_active=True)
         sm._overlay_visible = True
-        actions = sm.on_filter_event(press_event(DOTS_XY), now=0.0)
+        actions = tapped(sm, DOTS_XY, now=0.0)
         tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
         assert tap.zone == TouchZone.DOTS
 
@@ -1572,7 +1680,7 @@ class TestDotsGating:
     def test_dots_active_on_repeat_emits_zone_tap(self):
         sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_REPEAT, False, now=0.0, dots_active=True)
-        actions = sm.on_filter_event(press_event(DOTS_XY), now=0.0)
+        actions = tapped(sm, DOTS_XY, now=0.0)
         tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
         assert tap.zone == TouchZone.DOTS
 
@@ -1580,7 +1688,7 @@ class TestDotsGating:
         sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_REPEAT, False, now=0.0, dots_active=False)
         assert sm.set_surface(SURFACE_REPEAT, False, now=0.0, dots_active=True) == []
-        actions = sm.on_filter_event(press_event(DOTS_XY), now=0.0)
+        actions = tapped(sm, DOTS_XY, now=0.0)
         assert any(a.kind == ACTION_ZONE_TAP for a in actions)
 
     def test_name_inactive_on_repeat_is_a_dead_zone(self):
@@ -1592,7 +1700,7 @@ class TestDotsGating:
     def test_name_active_on_repeat_emits_zone_tap(self):
         sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_REPEAT, True, now=0.0)
-        actions = sm.on_filter_event(press_event(NAME_XY), now=0.0)
+        actions = tapped(sm, NAME_XY, now=0.0)
         tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
         assert tap.zone == TouchZone.NAME
 
@@ -1608,7 +1716,7 @@ class TestRepeatAndIdleZoneTaps:
         ):
             sm.set_surface(surface, False, now=0.0)
             sm.on_filter_event(release_event(), now=0.0)
-            actions = sm.on_filter_event(press_event(xy), now=0.1)
+            actions = tapped(sm, xy, now=0.1)
             tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
             assert tap.zone == expected_zone
             assert tap.index is None
@@ -1616,7 +1724,7 @@ class TestRepeatAndIdleZoneTaps:
     def test_idle_replay_tap(self):
         sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_IDLE, False, now=0.0)
-        actions = sm.on_filter_event(press_event(IDLE_XY), now=0.1)
+        actions = tapped(sm, IDLE_XY, now=0.1)
         tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
         assert tap.zone == TouchZone.IDLE_REPLAY
 
@@ -1626,7 +1734,7 @@ class TestRepeatAndIdleZoneTaps:
         # would resolve to a replay tap.
         sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_IDLE, False, now=0.0, bell_active=True)
-        actions = sm.on_filter_event(press_event(IDLE_BELL_XY), now=0.1)
+        actions = tapped(sm, IDLE_BELL_XY, now=0.1)
         tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
         assert tap.zone == TouchZone.IDLE_BELL
         assert tap.index is None
@@ -1647,7 +1755,7 @@ class TestRepeatAndIdleZoneTaps:
         source = TouchEventSource(FakeDriver(), TouchFilter(WIDTH, HEIGHT), sm, get_touch_surface=lambda: next(values))
         source._poll_surface()
         source._poll_surface()
-        actions = sm.on_filter_event(press_event(IDLE_BELL_XY), now=0.1)
+        actions = tapped(sm, IDLE_BELL_XY, now=0.1)
         assert any(a.kind == ACTION_ZONE_TAP and a.zone == TouchZone.IDLE_BELL for a in actions)
 
     def test_repeat_and_idle_taps_are_single_shot_no_repeat(self):
@@ -1659,10 +1767,10 @@ class TestRepeatAndIdleZoneTaps:
             sm.set_surface(surface, False, now=0.0)
             sm.on_filter_event(press_event(xy), now=0.0)
             assert sm.pressed_zone == zone
-            actions = sm.tick(now=PRESSED_FLASH_S)
-            assert actions == [TouchAction(ACTION_SET_PRESSED_ZONE, None)]
-            actions = sm.tick(now=FIRST_REPEAT_S + 1.0)
-            assert actions == []
+            assert sm.tick(now=FIRST_REPEAT_S + 1.0) == []
+            assert sm.pressed_zone == zone
+            actions = sm.on_filter_event(release_event(xy), now=FIRST_REPEAT_S + 1.1)
+            assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_ZONE_TAP]
 
 
 class TestTouchSurfacePollingTupleContracts:
@@ -1680,7 +1788,7 @@ class TestTouchSurfacePollingTupleContracts:
         source._poll_surface()
         assert sm.surface == SURFACE_HIDDEN
         sm._overlay_visible = True
-        actions = sm.on_filter_event(press_event(DOTS_XY), now=0.0)
+        actions = tapped(sm, DOTS_XY, now=0.0)
         assert any(a.kind == ACTION_ZONE_TAP for a in actions)
 
     def test_dots_only_change_still_triggers_set_surface(self):
@@ -1700,7 +1808,7 @@ class TestTouchSurfacePollingTupleContracts:
         source._poll_surface()
         source._poll_surface()
         sm._overlay_visible = True
-        actions = sm.on_filter_event(press_event(DOTS_XY), now=0.0)
+        actions = tapped(sm, DOTS_XY, now=0.0)
         assert any(a.kind == ACTION_ZONE_TAP for a in actions)
 
     def test_raising_getter_is_treated_as_hidden(self):
@@ -1857,7 +1965,7 @@ class TestNewSurfaceMapsToGeometryRepeatReplay:
     def test_bl_arms_repeat_start(self):
         sm = TouchStateMachine(240, 240, metrics=_COMPACT_METRICS)
         sm.set_surface(SURFACE_REPEAT_REPLAY, True, now=0.0)
-        actions = sm.on_filter_event(press_event(_rect_center(_COMPACT_LAYOUT.bl)), now=0.1)
+        actions = tapped(sm, _rect_center(_COMPACT_LAYOUT.bl), now=0.1)
         assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_ZONE_TAP]
         tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
         assert tap.zone == TouchZone.REPEAT_START
@@ -1865,7 +1973,7 @@ class TestNewSurfaceMapsToGeometryRepeatReplay:
     def test_br_arms_repeat_stop(self):
         sm = TouchStateMachine(240, 240, metrics=_COMPACT_METRICS)
         sm.set_surface(SURFACE_REPEAT_REPLAY, True, now=0.0)
-        actions = sm.on_filter_event(press_event(_rect_center(_COMPACT_LAYOUT.br)), now=0.1)
+        actions = tapped(sm, _rect_center(_COMPACT_LAYOUT.br), now=0.1)
         tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
         assert tap.zone == TouchZone.REPEAT_STOP
 
@@ -1876,7 +1984,7 @@ class TestNewSurfaceMapsToGeometryRepeatReplay:
         sm.set_surface(SURFACE_REPEAT_REPLAY, True, now=0.0, dots_active=False)
         assert sm.on_filter_event(press_event(_rect_center(_COMPACT_LAYOUT.tl)), now=0.1) == []
         sm.set_surface(SURFACE_REPEAT_REPLAY, True, now=0.2, dots_active=True)
-        actions = sm.on_filter_event(press_event(_rect_center(_COMPACT_LAYOUT.tl)), now=0.3)
+        actions = tapped(sm, _rect_center(_COMPACT_LAYOUT.tl), now=0.3)
         tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
         assert tap.zone == TouchZone.DOTS
 
@@ -1966,7 +2074,7 @@ class TestCardAndRestartingSurfaces:
         for rect, zone in zip(l.cells, zones):
             sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
             sm.set_surface(surface, False, now=0.0)
-            actions = sm.on_filter_event(press_event(_rect_center(rect)), now=0.1)
+            actions = tapped(sm, _rect_center(rect), now=0.1)
             assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_ZONE_TAP]
             assert actions[-1].zone == zone
 
@@ -2051,7 +2159,7 @@ class TestOutputsSurfaceMapping:
     def test_surface_outputs_maps_to_list_geometry(self):
         sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_OUTPUTS, False, now=0.0)
-        actions = sm.on_filter_event(press_event(LIST_ROW0_XY), now=0.1)
+        actions = tapped(sm, LIST_ROW0_XY, now=0.1)
         tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
         assert tap.zone == TouchZone.LIST_ROW
         assert tap.index == 0
@@ -2065,7 +2173,7 @@ class TestOutputsSurfaceMapping:
     def test_surface_output_maps_to_geometry_output(self):
         sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_OUTPUT, False, now=0.0)
-        actions = sm.on_filter_event(press_event(OUTPUT_TOGGLE_XY), now=0.1)
+        actions = tapped(sm, OUTPUT_TOGGLE_XY, now=0.1)
         tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
         assert tap.zone == TouchZone.OUTPUT_TOGGLE
 
@@ -2081,7 +2189,7 @@ class TestOutputsSurfaceMapping:
         name_xy = OUTPUT_NAME_XY
         sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_OUTPUT, True, now=0.0)
-        actions = sm.on_filter_event(press_event(name_xy), now=0.1)
+        actions = tapped(sm, name_xy, now=0.1)
         tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
         assert tap.zone == TouchZone.NAME
 
@@ -2097,27 +2205,23 @@ class TestOutputZoneTaps:
     def test_output_back_is_single_shot_zone_tap(self):
         sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_OUTPUT, False, now=0.0)
-        actions = sm.on_filter_event(press_event(OUTPUT_BACK_XY), now=0.0)
+        sm.on_filter_event(press_event(OUTPUT_BACK_XY), now=0.0)
+        assert sm.pressed_zone == TouchZone.OUTPUT_BACK
+        # Single-shot: it stays lit and never repeats while held.
+        assert sm.tick(now=FIRST_REPEAT_S + 1.0) == []
+        actions = sm.on_filter_event(release_event(OUTPUT_BACK_XY), now=FIRST_REPEAT_S + 1.1)
         tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
         assert tap.zone == TouchZone.OUTPUT_BACK
-        assert sm.pressed_zone == TouchZone.OUTPUT_BACK
-        # Single-shot: the flash clears itself even if held.
-        actions = sm.tick(now=PRESSED_FLASH_S)
-        assert actions == [TouchAction(ACTION_SET_PRESSED_ZONE, None)]
-        actions = sm.tick(now=FIRST_REPEAT_S + 1.0)
-        assert actions == []
+        assert sm.pressed_zone is None
 
     def test_output_toggle_is_single_shot_zone_tap(self):
         sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_OUTPUT, False, now=0.0)
-        actions = sm.on_filter_event(press_event(OUTPUT_TOGGLE_XY), now=0.0)
-        assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_ZONE_TAP]
-        tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
-        assert tap.zone == TouchZone.OUTPUT_TOGGLE
-        actions = sm.tick(now=PRESSED_FLASH_S)
-        assert actions == [TouchAction(ACTION_SET_PRESSED_ZONE, None)]
-        actions = sm.tick(now=FIRST_REPEAT_S + 1.0)
-        assert actions == []
+        down, up = tap(sm, OUTPUT_TOGGLE_XY, now=0.0)
+        assert kinds(down) == [ACTION_SET_PRESSED_ZONE]
+        assert kinds(up) == [ACTION_SET_PRESSED_ZONE, ACTION_ZONE_TAP]
+        assert up[1].zone == TouchZone.OUTPUT_TOGGLE
+        assert sm.tick(now=FIRST_REPEAT_S + 1.0) == []
 
     def test_output_up_and_down_are_in_the_repeating_set(self):
         assert TouchZone.OUTPUT_UP in _REPEATING_ZONES
@@ -2154,8 +2258,7 @@ class TestOutputZoneTaps:
         sm.set_surface(SURFACE_OUTPUT, False, now=0.0)
         sm.on_filter_event(press_event(OUTPUT_DOWN_XY), now=0.0)
         assert sm.pressed_zone == TouchZone.OUTPUT_DOWN
-        # Not cleared by the single-shot flash timer.
-        sm.tick(now=PRESSED_FLASH_S)
+        sm.tick(now=0.25)
         assert sm.pressed_zone == TouchZone.OUTPUT_DOWN
         sm.on_filter_event(release_event(OUTPUT_DOWN_XY), now=0.5)
         assert sm.pressed_zone is None
@@ -2176,7 +2279,7 @@ class TestOutputsGate:
         sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(SURFACE_HIDDEN, False, now=0.0, outputs_active=True)
         sm._overlay_visible = True
-        actions = sm.on_filter_event(press_event(OUTPUTS_XY), now=0.0)
+        actions = tapped(sm, OUTPUTS_XY, now=0.0)
         tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
         assert tap.zone == TouchZone.OUTPUTS
 
@@ -2185,7 +2288,7 @@ class TestOutputsGate:
         sm.set_surface(SURFACE_HIDDEN, False, now=0.0, outputs_active=False)
         assert sm.set_surface(SURFACE_HIDDEN, False, now=0.0, outputs_active=True) == []
         sm._overlay_visible = True
-        actions = sm.on_filter_event(press_event(OUTPUTS_XY), now=0.0)
+        actions = tapped(sm, OUTPUTS_XY, now=0.0)
         assert any(a.kind == ACTION_ZONE_TAP for a in actions)
 
     def test_mute_is_still_a_fixed_action_zone_not_outputs(self):
@@ -2193,7 +2296,7 @@ class TestOutputsGate:
         it still fires the fixed mute-toggle action, never a zone tap."""
         sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm._overlay_visible = True
-        actions = sm.on_filter_event(press_event(MUTE_XY), now=0.0)
+        actions = tapped(sm, MUTE_XY, now=0.0)
         assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_MUTE_TOGGLE]
 
 
@@ -2212,7 +2315,7 @@ class TestTouchSurfaceFourTupleContract:
         source._poll_surface()
         assert sm.surface == SURFACE_HIDDEN
         sm._overlay_visible = True
-        actions = sm.on_filter_event(press_event(OUTPUTS_XY), now=0.0)
+        actions = tapped(sm, OUTPUTS_XY, now=0.0)
         assert any(a.kind == ACTION_ZONE_TAP for a in actions)
 
     def test_outputs_active_only_change_still_triggers_set_surface(self):
@@ -2234,7 +2337,7 @@ class TestTouchSurfaceFourTupleContract:
         source._poll_surface()
         source._poll_surface()
         sm._overlay_visible = True
-        actions = sm.on_filter_event(press_event(OUTPUTS_XY), now=0.0)
+        actions = tapped(sm, OUTPUTS_XY, now=0.0)
         assert any(a.kind == ACTION_ZONE_TAP for a in actions)
 
 
@@ -2352,7 +2455,7 @@ class TestAsleepTouchOnlyWakes:
         assert kinds(sm.on_filter_event(press_event(centre), now=1.0)) == [ACTION_WAKE]
         sm.on_filter_event(release_event(centre), now=1.1)
         sleep.asleep = False
-        actions = sm.on_filter_event(press_event(centre), now=2.0)
+        actions = tapped(sm, centre, now=2.0)
         assert any(a.kind == ACTION_ZONE_TAP and a.zone == TouchZone.IDLE_REPLAY for a in actions)
 
     def test_default_predicate_leaves_behaviour_unchanged(self):
@@ -2393,14 +2496,14 @@ class TestBandBell:
     def test_the_bell_is_live_on_the_screens_sharing_the_top_band(self, surface):
         sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(surface, True, now=0.0, dots_active=True, outputs_active=True, bell_active=True)
-        actions = sm.on_filter_event(press_event(BAND_BELL_XY), now=0.1)
+        actions = tapped(sm, BAND_BELL_XY, now=0.1)
         assert _tap_kinds(actions) == [TouchZone.BAND_BELL]
 
     @pytest.mark.parametrize("surface", [SURFACE_HELD, SURFACE_REPEAT, SURFACE_EQ])
     def test_without_a_bell_the_tap_falls_through_to_the_volume_readout(self, surface):
         sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
         sm.set_surface(surface, True, now=0.0, dots_active=True, outputs_active=True, bell_active=False)
-        actions = sm.on_filter_event(press_event(BAND_BELL_XY), now=0.1)
+        actions = tapped(sm, BAND_BELL_XY, now=0.1)
         assert _tap_kinds(actions) == [TouchZone.OUTPUTS]
 
 
@@ -2411,13 +2514,13 @@ class TestDotsBell:
         xy = _rect_center(dots_bell_rect(compact_layout_for(240, 240, metrics=m).tl))
         live = TouchStateMachine(240, 240, metrics=m)
         live.set_surface(SURFACE_HELD, False, now=0.0, dots_active=True, bell_active=True)
-        assert _tap_kinds(live.on_filter_event(press_event(xy), now=0.1)) == [TouchZone.DOTS_BELL]
+        assert _tap_kinds(tapped(live, xy, now=0.1)) == [TouchZone.DOTS_BELL]
         off = TouchStateMachine(240, 240, metrics=m)
         off.set_surface(SURFACE_HELD, False, now=0.0, dots_active=True, bell_active=False)
-        assert _tap_kinds(off.on_filter_event(press_event(xy), now=0.1)) == [TouchZone.DOTS]
+        assert _tap_kinds(tapped(off, xy, now=0.1)) == [TouchZone.DOTS]
         # The rest of the quadrant keeps its dots action.
         left = _rect_center((0, 0, 40, 114))
-        assert _tap_kinds(live.on_filter_event(release_event(), now=0.2) + live.on_filter_event(press_event(left), now=0.3)) == [TouchZone.DOTS]
+        assert _tap_kinds(tapped(live, left, now=0.3)) == [TouchZone.DOTS]
 
 
 class TestArtworkBell:
@@ -2431,7 +2534,7 @@ class TestArtworkBell:
 
     def test_a_first_touch_on_the_corner_bell_arms_it_straight_away(self):
         sm = self._hidden(True)
-        actions = sm.on_filter_event(press_event(CORNER_XY), now=0.1)
+        actions = tapped(sm, CORNER_XY, now=0.1)
         assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_ZONE_TAP]
         assert _tap_kinds(actions) == [TouchZone.ARTWORK_BELL]
         assert sm._overlay_visible is False          # nothing was revealed
@@ -2492,7 +2595,7 @@ class TestTinyCellsAcrossPanelShapes:
         layout = compact_layout_for(width, height, metrics=metrics)
         sm = TouchStateMachine(width, height, metrics=metrics)
         sm.set_surface(SURFACE_REPEAT_REPLAY, True, now=0.0)
-        actions = sm.on_filter_event(press_event(_rect_center(getattr(layout, cell))), now=0.1)
+        actions = tapped(sm, _rect_center(getattr(layout, cell)), now=0.1)
         assert next(a for a in actions if a.kind == ACTION_ZONE_TAP).zone == zone
 
     @pytest.mark.parametrize("width,height,mm", _TINY_SHAPES)
@@ -2501,5 +2604,5 @@ class TestTinyCellsAcrossPanelShapes:
         layout = compact_layout_for(width, height, metrics=metrics)
         sm = TouchStateMachine(width, height, metrics=metrics)
         sm.set_surface(SURFACE_REPEAT_REPLAY, True, now=0.0, dots_active=True)
-        actions = sm.on_filter_event(press_event(_rect_center(layout.tl)), now=0.1)
+        actions = tapped(sm, _rect_center(layout.tl), now=0.1)
         assert next(a for a in actions if a.kind == ACTION_ZONE_TAP).zone == TouchZone.DOTS

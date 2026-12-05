@@ -554,6 +554,15 @@ def fold(display) -> None:
     display._apply_pending_snapshot()
 
 
+def settle_press(display) -> None:
+    """Let a released press's highlight come down, as the repaint thread does
+    once a frame has shown it for long enough: the frame is taken to have
+    gone out long ago."""
+    display._press_hold._shown_at = time.monotonic() - 1.0
+    with display._lock:
+        display._settle_press_locked()
+
+
 def on_network_view(display, view) -> None:
     """A network reading, handed to the core as the poller does, which
     guards its callback: a reading the core cannot fold is dropped."""

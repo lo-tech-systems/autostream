@@ -10,7 +10,7 @@ read and write these manager fields, all set up in DialDisplay.__init__:
     _backend_open, _config, _controls, _current_rendered_image,
     _display_sleeping, _idle_started_at, _last_error, _last_error_at,
     _last_frame, _layout, _lock, _log_limiter, _noncomposited_generation,
-    _panel_words, _pressed, _showing, _source_artwork_key
+    _panel_words, _press_hold, _pressed, _showing, _source_artwork_key
 
 Copyright (c) 2025-2026 Lo-tech Systems Limited. All rights reserved.
 """
@@ -174,7 +174,20 @@ class _PanelMixin:
         The transmit is _transmit_locked(), which sends only the part that differs from the frame on
         the panel when the backend can write a window. A transmit failure drops self._last_frame,
         since the panel may hold part of the new frame and the next push must write all of it. A
-        compose failure sends nothing and leaves self._last_frame as it was."""
+        compose failure sends nothing and leaves self._last_frame as it was.
+
+        Every frame that reaches the panel passes here, so this is where a press counts as shown
+        (PressHold.frame_pushed()), whether or not the push succeeded: a failing panel must not
+        hold a tap's screen change back."""
+        lit = self._pressed is not None
+        try:
+            self._compose_and_transmit_locked(compose)
+        finally:
+            if lit:
+                self._press_hold.frame_pushed(time.monotonic())
+
+    def _compose_and_transmit_locked(self, compose) -> None:
+        """The body of _push_frame_locked(): compose, transmit, record a failure. Never raises."""
         try:
             composed = compose()
         except Exception as e:

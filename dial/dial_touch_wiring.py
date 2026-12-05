@@ -123,9 +123,9 @@ class TouchWiring:
         # scope "all" it enqueues a fleet toggle the volume worker decides at
         # dispatch instead. Either way this does no network I/O and takes no
         # DialDisplay lock, so this stays as cheap as the volume callbacks
-        # above. on_set_pressed_zone() always runs immediately before this
-        # for the MUTE zone (see TouchStateMachine._arm) and already
-        # recorded the press on the pressed channel. While everything
+        # above. The MUTE zone acts when the finger lifts: on_set_pressed_zone()
+        # recorded the press when it landed and releases it just before this
+        # (see TouchStateMachine._on_release). While everything
         # playing is paused the button shows the pause sign and plays them
         # all again instead (core.resume_paused()).
         if not self._core.resume_paused().accepted:

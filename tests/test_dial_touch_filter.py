@@ -287,7 +287,8 @@ class TestLivePosition:
         pre_repeat_t = press_time + FIRST_REPEAT_S - 0.02
         for i in range(MEDIAN_N):
             events = f.feed((slide_x, slide_y, Z_HIGH), pre_repeat_t + i * 0.001)
-            assert events == []
+            # Only the position change is reported, never a repeat yet.
+            assert all(e.type == TouchEventType.MOVE for e in events)
 
         t = press_time + FIRST_REPEAT_S
         events = f.feed((slide_x, slide_y, Z_HIGH), t)
@@ -296,6 +297,51 @@ class TestLivePosition:
         assert repeat.type == TouchEventType.REPEAT
         # Position tracks the live, current location.
         assert (repeat.x, repeat.y) == (slide_x, slide_y)
+
+
+class TestMove:
+    def test_a_slide_while_held_reports_where_the_finger_went(self):
+        f = make_filter()
+        press_time, _ = press_to_confirmed(f, UP_XY, 0.0)
+        moves = []
+        for i in range(MEDIAN_N + 1):
+            moves += f.feed((*DOWN_XY, Z_HIGH), press_time + 0.01 * (i + 1))
+        assert moves and all(e.type == TouchEventType.MOVE for e in moves)
+        assert (moves[-1].x, moves[-1].y) == DOWN_XY
+
+    def test_a_finger_that_stays_put_reports_no_move(self):
+        f = make_filter()
+        press_time, _ = press_to_confirmed(f, UP_XY, 0.0)
+        for i in range(10):
+            assert f.feed((*UP_XY, Z_HIGH), press_time + 0.01 * (i + 1)) == []
+
+    def test_each_position_is_reported_once(self):
+        f = make_filter()
+        press_time, _ = press_to_confirmed(f, UP_XY, 0.0)
+        events = []
+        for i in range(MEDIAN_N * 3):
+            events += f.feed((*DOWN_XY, Z_HIGH), press_time + 0.01 * (i + 1))
+        assert len([e for e in events if (e.x, e.y) == DOWN_XY]) == 1
+
+    def test_a_new_press_starts_from_its_own_position(self):
+        f = make_filter()
+        press_time, _ = press_to_confirmed(f, UP_XY, 0.0)
+        f.feed(None, press_time + 0.1)
+        f.feed(None, press_time + 0.2)
+        _, events = press_to_confirmed(f, DOWN_XY, press_time + 1.0)
+        assert [e.type for e in events] == [TouchEventType.PRESS]
+
+    def test_release_is_where_the_finger_last_touched(self):
+        f = make_filter()
+        press_time, _ = press_to_confirmed(f, UP_XY, 0.0)
+        t = press_time + 0.05
+        # The lifting finger's last readings wander off to a corner before
+        # contact is lost; they are not where the finger was.
+        f.feed((0, 0, Z_LOW), t)
+        events = f.feed((0, 0, Z_LOW), t + DEBOUNCE_S + 0.001)
+        release = [e for e in events if e.type == TouchEventType.RELEASE]
+        assert len(release) == 1
+        assert (release[0].x, release[0].y) == UP_XY
 
 
 # ---------------------------------------------------------------------------

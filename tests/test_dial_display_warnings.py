@@ -49,6 +49,7 @@ import dial_warning_text as dwt  # noqa: E402
 from dial_warning_text import WARNING_DESCRIPTORS  # noqa: E402
 from dial_warnings import KIND_STATUS, WarningManager  # noqa: E402
 from dial_display_test_support import _fold, _view  # noqa: E402
+from dial_test_support import settle_press  # noqa: E402
 
 AID = "a" * 20
 
@@ -486,6 +487,7 @@ class TestTheCard:
         display.set_pressed(CARD_BUTTON_ZONES[1])
         assert _painted(display).pressed == 1
         display.set_pressed(None)
+        settle_press(display)
         assert _painted(display).pressed is None
 
 

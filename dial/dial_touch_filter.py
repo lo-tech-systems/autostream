@@ -21,7 +21,9 @@ Pipeline per feed() call, in order:
      it is trusted; a bounce back within that window aborts the pending
      transition with no event at all,
   5. press lifecycle: PRESS (at the confirming sample's position) -> REPEAT (first at FIRST_REPEAT_S after PRESS, then every
-     REPEAT_INTERVAL_S) -> RELEASE, or CAP if MAX_HOLD_S is reached while
+     REPEAT_INTERVAL_S), with a MOVE whenever the smoothed position changes
+     while held -> RELEASE (at the last contact position), or CAP if
+     MAX_HOLD_S is reached while
      still held (auto-stops repeating; a fresh contact is required to
      resume — no further REPEAT or RELEASE is emitted for that press after
      CAP fires).
@@ -77,6 +79,7 @@ MAX_HOLD_S = 5.0
 class TouchEventType(str, Enum):
     PRESS = "press"
     REPEAT = "repeat"
+    MOVE = "move"
     RELEASE = "release"
     CAP = "cap"
 
@@ -143,6 +146,8 @@ class TouchFilter:
         self._press_time: float | None = None
         self._next_repeat_time: float | None = None
         self._last_xy: tuple[int, int] | None = None
+        # Where the press or the last MOVE said the finger was.
+        self._reported_xy: tuple[int, int] | None = None
         self._capped = False
 
     def set_axis_transform(self, *, swap_xy: bool, invert_x: bool, invert_y: bool) -> None:
@@ -222,7 +227,9 @@ class TouchFilter:
             # still-touching samples lingering in the window.
             contact = raw_sample[2] >= self._z_threshold
 
-        if mx is not None and my is not None:
+        # The position of the last contact sample only: a lifting finger's
+        # readings drift, and the release is reported where the finger was.
+        if contact and mx is not None and my is not None:
             self._last_xy = (mx, my)
 
         events: list[TouchEvent] = []
@@ -246,6 +253,7 @@ class TouchFilter:
                 self._next_repeat_time = now + FIRST_REPEAT_S
                 self._phase = _HELD
                 self._edge_since = None
+                self._reported_xy = (x, y)
                 events.append(TouchEvent(TouchEventType.PRESS, x, y))
             return events
 
@@ -264,6 +272,11 @@ class TouchFilter:
                 self._capped = True
                 events.append(TouchEvent(TouchEventType.CAP, x, y))
                 return events
+            if self._last_xy != self._reported_xy:
+                # The finger moved: say where, so a consumer can tell
+                # whether it is still on what it pressed.
+                self._reported_xy = self._last_xy
+                events.append(TouchEvent(TouchEventType.MOVE, *self._last_xy))
             if self._next_repeat_time is not None and now >= self._next_repeat_time:
                 # Only ever emit one REPEAT per feed() call, even if *now*
                 # has jumped far past several would-be repeat instants — a
@@ -299,5 +312,6 @@ class TouchFilter:
         self._edge_since = None
         self._press_time = None
         self._next_repeat_time = None
+        self._reported_xy = None
         self._window.clear()
         self._capped = False

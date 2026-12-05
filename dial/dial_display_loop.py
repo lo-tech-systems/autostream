@@ -6,8 +6,8 @@ state by design, so they stay methods of the one DialDisplay object
 read and write these manager fields, all set up in DialDisplay.__init__:
 
     _backend_open, _controls, _core, _display_sleeping, _lock,
-    _overlay_signal, _repaint_stop_event, _repeat_line, _repeat_screen,
-    _screen, _timers
+    _overlay_signal, _press_hold, _repaint_stop_event, _repeat_line,
+    _repeat_screen, _screen, _timers
 
 Copyright (c) 2025-2026 Lo-tech Systems Limited. All rights reserved.
 """
@@ -249,6 +249,19 @@ class _RepaintLoopMixin:
             with self._lock:
                 controls.clear_slide_if(started)
         return True
+
+    def _press_hold_deadline(self) -> "float | None":
+        """When a released press has been shown long enough for its tap's effect to land, so the
+        loop wakes onto it (PressHold.deadline()). Lock-free plain reads."""
+        due = self._press_hold.deadline()
+        return None if due is None else due + DEADLINE_PAD_S
+
+    def _press_hold_fire(self) -> bool:
+        """Whether a released press is due to be taken down: the repaint this asks for folds the
+        tap's held requests (_settle_press_locked()). False while the finger is still down or the
+        press has not been shown yet."""
+        due = self._press_hold.deadline()
+        return due is not None and time.monotonic() >= due
 
     def _replay_timer_deadline(self, now: float) -> "float | None":
         """When the main page's replay timer line next needs a paint (_replay_timer_locked()), or
