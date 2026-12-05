@@ -1,6 +1,6 @@
 # Changelog
 
-## Version 0.8.0-beta.3 - 2026-11-25
+## Unreleased
 
 Update every appliance and every dial together, as for 0.8.0-beta.2. The
 update rebuilds owntone-mini (now 1.6.2), which takes a long time on a Pi
@@ -8,6 +8,10 @@ Zero 2 W.
 
 ### Highlights
 
+- Bluetooth input plays steadily, recovers by itself, and refuses a built-in
+  radio that cannot carry audio.
+- The audio monitor is sturdier and lighter, with click-free EQ and gain
+  changes.
 - A speaker that drops out is tried again by the player with one shared,
   growing wait, and the appliance takes over only when the player gives up.
 - owntone-mini keeps its settings safely, so a power cut can no longer leave
@@ -116,6 +120,8 @@ Zero 2 W.
 - changed: the round buttons keep to the panel at the Small and Large layouts,
   and a card's text uses the room beside the corner buttons. At Small the
   replay time moves up a row when it will not fit between Restart and Stop.
+- changed: the dial reads its knob, buttons and touch screen through gpiod
+  edge events.
 
 ### Inputs
 
@@ -130,23 +136,66 @@ Zero 2 W.
   on every pass instead of waiting on its own output, so bursts from the
   source are held rather than lost. When a source runs late the gap is
   faded in and out, the delay is restored straight after, and the appliance
-  follows the source's clock so a long session never drifts into a gap. The
-  Bluetooth service is now version 0.7.0.
+  follows the source's clock so a long session never drifts into a gap.
+  Smaller build-ups are played out slightly faster, inaudibly, instead of
+  cut.
 - changed: the Bluetooth Audio Buffer is now exactly the delay the Bluetooth
-  input adds, and how late the source may run before there is a gap. At the
-  default of 200 ms the delay is about 55 ms shorter than before.
+  input adds, and how late the source may run before there is a gap. The
+  default is now 300 ms; appliances still on the old 200 ms default move to
+  it, and a value you chose is kept. A change applies at once, with a moment
+  of silence.
 - new: an **Always discoverable** switch on Input 3's card keeps the
   appliance visible to Bluetooth devices at all times, for players that only
   reconnect to a speaker they can see. Pairing a new device still needs the
   pairing screen. The Bluetooth service's log level now follows the
   appliance's log level.
+- changed: the Bluetooth service was restructured. It no longer waits on the
+  system's Bluetooth stack, so Input 3's card stays responsive; if the
+  appliance is very busy the card says Bluetooth is still working and
+  catches up a moment later.
+- new: Bluetooth recovers by itself when the system's Bluetooth service
+  restarts, and an adapter that is present but will not start shows
+  "Not ready, retrying" instead of "No Bluetooth adapter found".
+- new: Bluetooth input is refused on a board whose built-in radio runs over
+  the mini UART (a power board that needs the main serial port), where
+  Bluetooth audio breaks up too badly to use; plug in a USB adapter. The
+  built-in radio is switched off there.
+- fixed: a 44.1 kHz Bluetooth source following a refused sample-rate change
+  could play at the wrong speed.
+- changed: the Bluetooth capture ring is 32 periods (about 370 ms) and its
+  granted size is logged, following the report in issue #49.
+- fixed: turning Bluetooth input on no longer times out on a Pi Zero 2 W.
+- fixed: the onboard Bluetooth switch asks for a restart only when the boot
+  configuration actually changed, and says so.
+- fixed: fewer audio glitches on a Pi Zero 2 W: a background check that
+  started a helper program every minute now runs it only when something has
+  changed.
+- changed: BlueZ's mpris-proxy no longer runs, and the BlueALSA plugin's
+  debug lines are kept out of the journal.
+- The Bluetooth service is now version 0.7.3.
+
+### Audio engine
+
+- changed: the audio monitor was reworked where its threads hand work to
+  each other: stopping or unplugging an input, the repeat recording and
+  replay, and its control connection. It recovers from more faults by itself
+  and uses noticeably less CPU while playing. The monitor is now build 0.8.3.
+- fixed: moving an EQ slider or the output gain no longer clicks, and an
+  automatic trim cut eases in rather than stepping.
+- fixed: turning **Automatically trim gain** off gives the level straight
+  back.
+- changed: a repeat replay that keeps failing is retried after 1, 2 and 4
+  seconds, then disarmed.
 
 ### System
 
 - new: at the debug log level the Wi-Fi watcher logs the Wi-Fi link's signal,
   bit rates, retries, throughput sent and gateway round-trip time every pass,
   so a link that is up but too poor for several speakers shows in the logs.
-  The watcher is now version 1.2.0.
+- changed: the Wi-Fi watcher does a full check only when something has
+  changed, and checks the router from the kernel's tables instead of pinging
+  it, so it adds less load while playing. The watcher is now version 1.3.0.
+- new: the Network card shows the Wi-Fi signal and band.
 - new: Setup, System, Network has a Wi-Fi transmit power setting for the
   built-in radio: Low (6 dBm), Medium (12 dBm, the previous fixed value and
   still the default) or High (20 dBm). High can help an appliance a long way
@@ -158,7 +207,11 @@ Zero 2 W.
 - changed: owntone-mini 1.6.2. Its settings now live in
   `/var/lib/owntone-mini/`; the installer moves an existing settings file
   there and leaves the old path as a link to it, and a factory reset or an
-  uninstall clears the new directory too.
+  uninstall clears the new directory too. It keeps only the audio path's
+  libraries locked in memory, about 22 MiB less on a Pi Zero 2 W.
+- fixed: volume sliders catch up after the browser tab has been in the
+  background.
+- changed: the SD card health card shows the date it was last checked.
 
 ## Version 0.8.0-beta.2 - 2026-11-22
 
