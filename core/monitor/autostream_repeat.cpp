@@ -1407,11 +1407,24 @@ void RepeatController::perform_pending_start()
         // arena was fine but codec-state construction itself failed. All
         // three are refused via the same PendingStartFailed path -- see
         // decide_repeat_transition()'s cell for that event.
+        // Only a build that has run and failed means no memory: it leaves
+        // its reason in place until a build succeeds or the arena is torn
+        // down. Before the first build (the settle period after start) and
+        // during one, the arena is simply not ready yet.
+        const bool build_failed = !_arena_build_in_progress
+                                  && _unavailable_reason == "insufficient_memory";
         _unavailable_reason = (arena_ready && !encoder)
             ? "encoder_init_failed"
-            : (_arena_build_in_progress ? "arena_not_ready" : "insufficient_memory");
-        LOG_WARN("[repeat] begin_session refused (input %d): %s",
-                  input_index, _unavailable_reason.c_str());
+            : (build_failed ? "insufficient_memory" : "arena_not_ready");
+        // Not ready yet is expected for the first seconds after a start (the
+        // session begins on its own once the build completes); the other
+        // two are faults.
+        if (_unavailable_reason == "arena_not_ready")
+            LOG_INFO("[repeat] begin_session deferred (input %d): arena_not_ready",
+                     input_index);
+        else
+            LOG_WARN("[repeat] begin_session refused (input %d): %s",
+                      input_index, _unavailable_reason.c_str());
         RepeatEventCtx ctx;
         ctx.has_hold_bytes      = _buffer.total_bytes() > 0;
         ctx.revert_origin_input = _pending_interrupt_revert_origin;
