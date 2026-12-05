@@ -1,0 +1,112 @@
+"""dial_display_round_frames.py -- the rich and large tiers' frame builders:
+each screen's state turned into a Frame whose controls are round and
+stretched buttons in a familiar mobile style.
+
+The compositor picks these over its own builders, once per screen, whenever
+the metrics say the tier draws round buttons (LayoutMetrics.round_buttons);
+the base and compact tiers never reach this module, so their frames stay
+exactly as they were. Every button comes from dial_button_layout (where it
+sits, the same rects the touch tables hit-test) and buttons_for() (whether
+the touch side reports it pressed); a button draws its own press, so these
+frames list no pressed rect for one.
+
+Copyright (c) 2025-2026 Lo-tech Systems Limited. All rights reserved.
+"""
+from __future__ import annotations
+
+import dataclasses
+
+from PIL import Image, ImageDraw
+
+import dial_button_layout as bl
+from dial_display_buttons import ButtonSpec, buttons_for, draw_button
+from dial_display_draw import GLYPH_MINUS, GLYPH_MUTE, GLYPH_PAUSE, GLYPH_PLUS, _load_font, _text_size
+from dial_display_palette import ALERT_ALPHA_LOW
+from dial_display_views import (
+    BG_BASE,
+    BODY_NOW_PLAYING,
+    SHAPE_CAPSULE,
+    SHAPE_CIRCLE,
+    Body,
+    Button,
+    ButtonFace,
+    Frame,
+    Header,
+    OverlayState,
+)
+from dial_layout_metrics import LayoutMetrics
+from dial_touch_zones import Rect, TouchZone
+
+# The alert's see-through end, as a fraction of the solid red glass: the
+# same share of solid the band tiers' alert wash has at its low end.
+_ALERT_LOW = ALERT_ALPHA_LOW / 255
+
+# The playing screen's buttons, left to right, and the zone each acts for.
+_PLAYING_ZONES = (TouchZone.MUTE, TouchZone.DOWN, TouchZone.UP)
+
+
+def playing_specs(overlay: OverlayState, width: int, height: int, metrics: LayoutMetrics) -> tuple[ButtonSpec, ...]:
+    """Mute (pause while everything playing is paused), minus and plus, in
+    the bottom band's thirds. The mute button's glass fills red while muted
+    or paused (the compositor's pulse fades it)."""
+    mute, down, up = bl.playing_buttons(width, height, metrics)
+    return (
+        ButtonSpec(Button(SHAPE_CIRCLE, mute.rect, faces=(ButtonFace(glyph=GLYPH_PAUSE if overlay.paused else GLYPH_MUTE),),
+                          alert=1.0 if overlay.alert else 0.0), TouchZone.MUTE),
+        ButtonSpec(Button(SHAPE_CIRCLE, down.rect, faces=(ButtonFace(glyph=GLYPH_MINUS),)), TouchZone.DOWN),
+        ButtonSpec(Button(SHAPE_CIRCLE, up.rect, faces=(ButtonFace(glyph=GLYPH_PLUS),)), TouchZone.UP),
+    )
+
+
+def playing_frame(overlay: OverlayState, width: int, height: int, metrics: LayoutMetrics, top_pressed) -> Frame:
+    """The now-playing screen: the dimmed top band as on every tier, the
+    title lines over the artwork, and round mute, minus and plus floating
+    over the artwork in the bottom band (which is no longer dimmed: the
+    reveal slide moves the buttons alone). *top_pressed* are the pressed
+    rects of the top band's own controls, which are not buttons."""
+    pressed_zone = overlay.pressed
+    return Frame(
+        background=BG_BASE,
+        dim_top=True,
+        pressed=() if pressed_zone in _PLAYING_ZONES else top_pressed,
+        header=Header(
+            name=overlay.name, volume=overlay.volume,
+            dots_filled=0 if overlay.dots else None,
+            dots_count=3 if overlay.eq_pages else 2, bell=overlay.bell,
+        ),
+        body=Body(BODY_NOW_PLAYING, title=overlay.title, artist=overlay.artist, album=overlay.album),
+        buttons=buttons_for(playing_specs(overlay, width, height, metrics), pressed_zone),
+    )
+
+
+def alert_cell(width: int, height: int, metrics: LayoutMetrics) -> Rect:
+    """The region the mute/pause alert changes: the mute button and its
+    trace."""
+    x0, y0, x1, y1 = bl.playing_buttons(width, height, metrics)[0].rect
+    return (max(0, x0 - 1), max(0, y0 - 1), min(width, x1 + 1), min(height, y1 + 1))
+
+
+def alert_low(frame: Frame) -> Frame:
+    """*frame* with its alert button at the pulse's see-through end."""
+    return dataclasses.replace(frame, buttons=tuple(
+        dataclasses.replace(b, alert=_ALERT_LOW) if b.alert > 0 else b for b in frame.buttons
+    ))
+
+
+def draw_timer_readout(img: Image.Image, text: str, alpha: float, metrics: LayoutMetrics) -> Image.Image:
+    """The replay timer in a readout under the top band at the right, drawn
+    like a button (see dial_display_buttons) and faded in or out at *alpha*.
+    The readout grows leftwards when the time is wider than its usual size.
+    Returns a new image; never raises (a failure returns *img*)."""
+    try:
+        x0, y0, x1, y1 = bl.timer_readout(img.width, metrics)
+        font = _load_font(metrics.font_body)
+        measured = _text_size(ImageDraw.Draw(img), text, font) if font is not None else None
+        if measured is not None:
+            x0 = min(x0, x1 - measured[0] - bl.px(metrics, 28))
+        out = img.copy()
+        draw_button(out, Button(SHAPE_CAPSULE, (max(0, x0), y0, x1, y1), faces=(ButtonFace(text=text),),
+                                opacity=max(0.0, min(1.0, alpha))), metrics)
+        return out
+    except Exception:
+        return img

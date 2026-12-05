@@ -109,6 +109,7 @@ from dial_touch_layout import (
     list_layout_for,
     repeat_layout_for,
 )
+from dial_button_layout import band_bell_box
 from dial_display_render_cards import _body_warning, _body_centred_label
 
 
@@ -159,12 +160,13 @@ def _draw_top_band_content(
 
     The header speaker is never slashed on any screen — mute has one home,
     the main screen's own footer glyph and wash (see FOOTER_VOLUME_MUTE).
+    Returns the speaker icon's left edge.
     """
     name_font = _load_font(metrics.font_body)
     volume_font = _load_font(metrics.font_readout)
 
     draw = ImageDraw.Draw(frame)
-    _draw_volume_cluster(frame, volume_cluster_rect, volume, volume_font, metrics)
+    x_icon = _draw_volume_cluster(frame, volume_cluster_rect, volume, volume_font, metrics)
     pad = metrics.pad
     _draw_label(draw, name_rect, name_text, name_font, pad)
     if dots_rect is not None and dots_filled is not None:
@@ -172,6 +174,7 @@ def _draw_top_band_content(
             _draw_glyph(frame, dots_rect, GLYPH_PAGE_DOTS, 3, dots_filled, supersample=metrics.supersample)
         else:
             _draw_glyph(frame, dots_rect, GLYPH_TWO_DOTS, dots_filled, supersample=metrics.supersample)
+    return x_icon
 
 
 def _draw_band_divider(
@@ -226,7 +229,8 @@ def _draw_volume_cluster(
     safe, since _load_font() never raises and this function never assumes a
     font is present. The glyph goes through _draw_glyph() at the tier's
     supersample factor, so its cone and arcs are antialiased like every
-    other small glyph rather than drawn straight onto the frame.
+    other small glyph rather than drawn straight onto the frame. Returns
+    the icon's left edge (the round tiers' bell sits just left of it).
     """
     draw = ImageDraw.Draw(frame)
     pad = metrics.pad
@@ -247,6 +251,7 @@ def _draw_volume_cluster(
 
     icon_box = (x_icon, cy - icon // 2, x_icon + icon, cy - icon // 2 + icon)
     _draw_glyph(frame, icon_box, GLYPH_SPEAKER, supersample=metrics.supersample)
+    return x_icon
 
 # Fraction of the corner bell zone's own short side the bell's box occupies.
 # Sized to read as one pair with the Wi-Fi glyph in the opposite corner
@@ -263,9 +268,11 @@ _DOTS_BELL_FRACTION = 0.85
 
 def _draw_header(img: Image.Image, layout, header: Header, metrics: LayoutMetrics) -> None:
     bell_rect = band_bell_rect(layout.name, metrics.band_h)
-    # The bell sits over the name's right end, so the name is drawn shorter.
-    name_rect = layout.name if header.bell is None else (*layout.name[:2], bell_rect[0], layout.name[3])
-    _draw_top_band_content(
+    # On the band tiers the bell sits over the name's right end, so the name
+    # is drawn shorter; on the round tiers it sits by the volume readout.
+    beside_name = header.bell is not None and not metrics.round_buttons
+    name_rect = (*layout.name[:2], bell_rect[0], layout.name[3]) if beside_name else layout.name
+    x_icon = _draw_top_band_content(
         img,
         dots_rect=layout.dots if (header.dots_filled is not None and not header.back) else None,
         dots_filled=None if header.back else header.dots_filled,
@@ -275,8 +282,10 @@ def _draw_header(img: Image.Image, layout, header: Header, metrics: LayoutMetric
         volume=header.volume,
         metrics=metrics,
     )
-    if header.bell is not None:
+    if beside_name:
         _draw_bell(img, bell_rect, header.bell, metrics, _BAND_BELL_FRACTION)
+    elif header.bell is not None:
+        _draw_bell(img, band_bell_box(x_icon, layout.volume_cluster, metrics), header.bell, metrics, 1.0)
     if header.back:
         # The per-output detail page's own back control: an X, the same
         # glyph and icon-sized box the rail's own cancel control uses,

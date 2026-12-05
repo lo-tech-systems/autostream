@@ -1026,7 +1026,9 @@ class TestPhysicalToLogicalRoundTrip:
         from dial_touch_filter import TouchFilter as _RealTouchFilter
 
         metrics = metrics_for(640, 480, mm_per_px=0.0889, size_chosen=True)
-        down = layout_for(640, 480, metrics).down
+        # The DOWN control as the geometry draws it on this tier.
+        from dial_touch_layout import zone_rects_for
+        down = next(e.rect for e in zone_rects_for(GEOMETRY_MAIN, 640, 480, metrics) if e.zone == TouchZone.DOWN)
         cx = (down[0] + down[2]) // 2
         cy = (down[1] + down[3]) // 2
 

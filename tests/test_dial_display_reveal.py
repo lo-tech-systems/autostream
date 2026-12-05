@@ -19,6 +19,8 @@ for _p in (_DIAL, _CORE):
         sys.path.insert(0, _p)
 
 import dial_display_reveal as _dr  # noqa: E402
+from dial_button_layout import playing_buttons  # noqa: E402
+from dial_display_round_frames import playing_frame  # noqa: E402
 from dial_display_views import (  # noqa: E402
     OverlayState,
     RepeatViewState,
@@ -190,17 +192,18 @@ class TestRevealProgress:
         band_h = layout.top_band[3]
         dy = round(p * band_h)
 
-        # The bottom band's divider column: white where the chrome has
-        # moved to, the bare artwork in the rows it has left.
-        x = layout.footer_dividers[0]
-        for y in range(h - band_h + dy, h):
-            assert out.getpixel((x, y)) == (255, 255, 255)
+        # The plus button's upright stroke: white where the button has
+        # moved to, the bare artwork in the rows the band has left.
+        plus = playing_buttons(w, h, metrics)[2].rect
+        x, cy = (plus[0] + plus[2]) // 2, (plus[1] + plus[3]) // 2
+        for y in range(cy - 4 + dy, min(h, cy + 4 + dy)):
+            assert min(out.getpixel((x, y))) > 200
         for y in range(h - band_h, h - band_h + dy):
             assert out.getpixel((x, y)) == bare.getpixel((x, y))
 
         # The top band's chrome is the ordinary frame's rows [dy, band_h),
         # laid over the artwork at rows [0, band_h - dy).
-        frame = _now_playing_frame(overlay, w, h, metrics)
+        frame = playing_frame(overlay, w, h, metrics, ())
         layers = _reveal_layers(
             frame, w, h, metrics, layout.top_band, layout.bottom_band, layout.artwork,
         )

@@ -294,3 +294,37 @@ def card_buttons(width: int, height: int, metrics: LayoutMetrics, *, action: boo
         bell=bell,
         action=act,
     )
+
+
+# ---- the top band's warning bell --------------------------------------------
+
+# On the round tiers the bell sits in the top band just left of the volume
+# readout's speaker icon, this far from it, at this share of the band.
+BAND_BELL_GAP = 9
+_BAND_BELL_SIDE_FRACTION = 0.6
+# DejaVu Sans's digit advance as a fraction of the font size, for the touch
+# side, which has no font: where the speaker icon lands for a readout of
+# each width.
+_DIGIT_ADVANCE = 0.64
+
+
+def band_bell_box(x_icon: int, cluster: Rect, metrics: LayoutMetrics) -> Rect:
+    """The bell's box, drawn just left of a speaker icon whose left edge is
+    *x_icon*, centred on the icon (the volume cluster's centre line)."""
+    side = round(metrics.band_h * _BAND_BELL_SIDE_FRACTION)
+    x1 = x_icon - px(metrics, BAND_BELL_GAP)
+    cy = (cluster[1] + cluster[3]) // 2
+    return (x1 - side, cy - side // 2, x1, cy - side // 2 + side)
+
+
+def band_bell_slot(cluster: Rect, metrics: LayoutMetrics) -> Rect:
+    """The top band's bell zone on the round tiers: every place the bell
+    can be drawn, from beside a three-digit readout to beside a bare icon,
+    the band's full height. The drawing measures the digits; this estimates
+    them, so it spans the whole range rather than guess one width."""
+    def x_icon(digits: int) -> int:
+        text_w = round(digits * _DIGIT_ADVANCE * metrics.font_readout)
+        gap = metrics.icon_gap if digits else 0
+        return cluster[2] - metrics.pad - text_w - gap - metrics.icon
+    return (band_bell_box(x_icon(3), cluster, metrics)[0], 0,
+            band_bell_box(x_icon(0), cluster, metrics)[2], metrics.band_h)

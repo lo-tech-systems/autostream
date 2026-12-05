@@ -2472,6 +2472,8 @@ class TestTouchReach:
 
     @pytest.mark.parametrize("geometry", [GEOMETRY_MAIN, GEOMETRY_REPEAT, GEOMETRY_EQ])
     def test_a_point_just_below_the_band_takes_the_band_control(self, geometry):
+        # No warning to show: the bells are gated off, as the touch side
+        # gates them (on the round tiers the bell's zone sits by the volume).
         metrics = _RICH_320x240
         layout = layout_for(320, 240, metrics=metrics)
         y = metrics.band_h + 2
@@ -2480,7 +2482,7 @@ class TestTouchReach:
             (TouchZone.NAME, layout.name),
             (TouchZone.OUTPUTS, layout.volume_cluster),
         ):
-            assert self._hit(geometry, (rect[0] + rect[2]) // 2, y) == zone
+            assert self._hit(geometry, (rect[0] + rect[2]) // 2, y, skip=BELL_ZONES) == zone
 
     def test_a_point_past_the_reach_is_what_it_was_before(self):
         metrics = _RICH_320x240

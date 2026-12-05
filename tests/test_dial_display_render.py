@@ -23,6 +23,10 @@ for _p in (_DIAL, _CORE):
 import dial_display_draw  # noqa: E402
 import dial_display_render  # noqa: E402
 import dial_display_render_cards  # noqa: E402
+import dial_display_round_frames  # noqa: E402
+from dial_button_layout import band_bell_slot, playing_buttons, timer_readout  # noqa: E402
+from dial_display_draw import GLYPH_MINUS, GLYPH_MUTE, GLYPH_PLUS  # noqa: E402
+from dial_display_views import FOOTER_NONE  # noqa: E402
 import dial_eq_model  # noqa: E402
 from dial_display_views import (  # noqa: E402
     BODY_EQ_BARS,
@@ -1765,18 +1769,31 @@ class TestBellInTheBand:
             metrics=metrics_for(*size, mm))
 
     def test_the_bell_is_drawn_in_its_rect_and_the_name_is_drawn_shorter(self, compositor):
-        metrics = metrics_for(320, 240, 0.1778)
-        layout = layout_for(320, 240, metrics=metrics)
+        metrics = metrics_for(160, 128)
+        layout = layout_for(160, 128, metrics=metrics)
         bell = band_bell_rect(layout.name, metrics.band_h)
-        plain = self._frame(compositor, self._overlay())
-        belled = self._frame(compositor, self._overlay(bell=_BELL))
+        plain = self._frame(compositor, self._overlay(), size=(160, 128), mm=None)
+        belled = self._frame(compositor, self._overlay(bell=_BELL), size=(160, 128), mm=None)
         box = _diff_box(plain, belled)
         assert box is not None
         assert box[0] >= layout.name[0] and box[2] <= layout.name[2] and box[3] <= metrics.band_h
         # Nothing outside the name zone moved: the dots, the volume and the bodies are as before.
-        for rect in (layout.dots, layout.volume_cluster, (0, metrics.band_h, 320, 240)):
+        for rect in (layout.dots, layout.volume_cluster, (0, metrics.band_h, 160, 128)):
             assert list(plain.crop(rect).getdata()) == list(belled.crop(rect).getdata())
         assert list(belled.crop(bell).getdata()) != list(plain.crop(bell).getdata())
+
+    @pytest.mark.parametrize("volume", [5, 40, 100])
+    def test_on_the_round_tiers_the_bell_sits_just_left_of_the_speaker_inside_its_zone(self, compositor, volume):
+        metrics = metrics_for(320, 240, 0.1778)
+        layout = layout_for(320, 240, metrics=metrics)
+        slot = band_bell_slot(layout.volume_cluster, metrics)
+        plain = self._frame(compositor, OverlayState(visible=True, name="Turntable", volume=volume))
+        belled = self._frame(compositor, OverlayState(visible=True, name="Turntable", volume=volume, bell=_BELL))
+        box = _diff_box(plain, belled)
+        assert box is not None
+        assert box[0] >= slot[0] and box[2] <= slot[2] and box[3] <= metrics.band_h
+        # The name keeps its full width: nothing in the name zone moved.
+        assert list(plain.crop(layout.name).getdata()) == list(belled.crop(layout.name).getdata())
 
     def test_no_bell_is_byte_identical_to_before(self, compositor):
         a = self._frame(compositor, self._overlay(bell=None))
@@ -1794,8 +1811,10 @@ class TestBellInTheBand:
         ):
             plain = compose(*size, state, rotate=False, bgr=False, metrics=metrics)
             belled = compose(*size, dataclasses.replace(state, bell=_BELL), rotate=False, bgr=False, metrics=metrics)
-            bell = band_bell_rect(layout_for(*size, metrics=metrics_for(*size, mm) if mm else metrics_for(*size)).name,
-                                  (metrics or metrics_for(*size)).band_h)
+            m = metrics or metrics_for(*size)
+            band = layout_for(*size, metrics=m)
+            bell = (band_bell_slot(band.volume_cluster, m) if m.round_buttons
+                    else band_bell_rect(band.name, m.band_h))
             assert list(plain.crop(bell).getdata()) != list(belled.crop(bell).getdata())
 
     def test_the_bell_slides_with_the_top_band_during_a_reveal(self, compositor):
@@ -2343,10 +2362,7 @@ class TestFooterVolumeMute:
         frame = _now_playing_frame(OverlayState(visible=True), 160, 128, metrics_for(160, 128))
         assert frame.footer.kind == FOOTER_VOLUME_MUTE
 
-    @pytest.mark.parametrize(
-        "size,metrics",
-        [((160, 128), None), ((320, 240), _RICH_METRICS)],
-    )
+    @pytest.mark.parametrize("size,metrics", [((160, 128), None)])
     def test_dividers_drawn_between_the_three_thirds(self, compositor, size, metrics):
         from dial_display_palette import DIVIDER_RGB
         img = Image.new("RGB", size, (60, 60, 60))
@@ -2358,6 +2374,16 @@ class TestFooterVolumeMute:
         mid_y = (layout.bottom_band[1] + layout.bottom_band[3]) // 2
         for x in layout.footer_dividers:
             assert result.getpixel((x, mid_y)) == DIVIDER_RGB
+
+    @pytest.mark.parametrize("metrics", [_RICH_METRICS, _LARGE_METRICS])
+    def test_the_round_tiers_float_mute_minus_plus_left_to_right_with_no_dividers(self, metrics):
+        frame = dial_display_round_frames.playing_frame(
+            OverlayState(visible=True), metrics.width, metrics.height, metrics, ())
+        assert frame.footer.kind == FOOTER_NONE and not frame.dim_bottom
+        glyphs = [b.faces[0].glyph for b in frame.buttons]
+        assert glyphs == [GLYPH_MUTE, GLYPH_MINUS, GLYPH_PLUS]
+        assert [b.rect for b in frame.buttons] == [
+            p.rect for p in playing_buttons(metrics.width, metrics.height, metrics)]
 
     def test_thirds_sit_between_the_footer_dividers_in_order(self):
         """The order: minus (DOWN) left, plus (UP) middle, mute
@@ -2434,10 +2460,29 @@ class TestPersistentMuteWash:
         """The faint grey wash this replaced all but vanished on a dim
         panel. At its see-through end the red still stands well clear of
         the dimmed band, and at its solid end it is the alert red itself."""
+        size = (160, 128)
+        img = Image.new("RGB", size, (150, 150, 150))
+        layout = layout_for(*size)
+        corner = (layout.footer_mute[0] + 1, layout.footer_mute[3] - 2)
+
+        def frame(**fields):
+            return compositor.compose(
+                img, *size, rotate=False, bgr=False, is_artwork=False,
+                overlay=OverlayState(visible=True, **fields),
+            )
+
+        plain = frame(muted=False).getpixel(corner)
+        faint = frame(muted=True, pulse=0.0).getpixel(corner)
+        assert frame(muted=True).getpixel(corner) == ALERT_RGB
+        assert faint[0] - plain[0] >= 40 and faint[1] <= plain[1]
+
+    def test_the_round_mute_button_fills_red_over_a_mid_grey_base(self, compositor):
+        """On the round tiers the alert is the mute button's own glass: red
+        at its see-through end and clearly red at its solid end."""
         size = (320, 240)
         img = Image.new("RGB", size, (150, 150, 150))
-        layout = layout_for(*size, metrics=_RICH_METRICS)
-        corner = (layout.footer_mute[0] + 1, layout.footer_mute[3] - 2)
+        x0, y0, x1, y1 = playing_buttons(*size, _RICH_METRICS)[0].rect
+        probe = (x0 + 6, (y0 + y1) // 2)
 
         def frame(**fields):
             return compositor.compose(
@@ -2445,10 +2490,11 @@ class TestPersistentMuteWash:
                 overlay=OverlayState(visible=True, **fields), metrics=_RICH_METRICS,
             )
 
-        plain = frame(muted=False).getpixel(corner)
-        faint = frame(muted=True, pulse=0.0).getpixel(corner)
-        assert frame(muted=True).getpixel(corner) == ALERT_RGB
-        assert faint[0] - plain[0] >= 40 and faint[1] <= plain[1]
+        plain = frame(muted=False).getpixel(probe)
+        faint = frame(muted=True, pulse=0.0).getpixel(probe)
+        solid = frame(muted=True).getpixel(probe)
+        assert faint[0] - faint[1] > plain[0] - plain[1]
+        assert solid[0] > solid[1] + 80
 
     def test_paused_shows_the_pause_sign_in_the_mute_cell_only(self, compositor):
         size = (320, 240)
@@ -2462,8 +2508,9 @@ class TestPersistentMuteWash:
             )
 
         paused, muted = frame(paused=True), frame(muted=True)
-        assert list(paused.crop(layout.footer_mute).getdata()) != list(muted.crop(layout.footer_mute).getdata())
-        for rect in (layout.footer_down, layout.footer_up, layout.top_band):
+        mute, down, up = (p.rect for p in playing_buttons(*size, _RICH_METRICS))
+        assert list(paused.crop(mute).getdata()) != list(muted.crop(mute).getdata())
+        for rect in (down, up, layout.top_band):
             assert list(paused.crop(rect).getdata()) == list(muted.crop(rect).getdata())
 
 
@@ -2479,17 +2526,24 @@ class TestAlertPulse:
 
     @pytest.fixture(params=["rich", "compact"])
     def setup(self, request):
+        # The cell is the region a pulse step may change: the round mute
+        # button (and its trace) on rich, the mute quadrant on compact. The
+        # probe is a pixel of that cell's red: inside the button's glass, by
+        # its left edge, or the quadrant's corner.
         metrics = _RICH_METRICS if request.param == "rich" else _COMPACT_240
         size = (metrics.width, metrics.height)
         img = Image.effect_noise(size, 60).convert("RGB")
         if request.param == "rich":
-            cell = layout_for(*size, metrics=metrics).footer_mute
+            cell = dial_display_round_frames.alert_cell(*size, metrics)
+            x0, y0, x1, y1 = playing_buttons(*size, metrics)[0].rect
+            probe = (x0 + 6, (y0 + y1) // 2)
         else:
             cell = compact_layout_for(*size, metrics=metrics).tr
-        return metrics, size, img, cell
+            probe = (cell[0] + 2, cell[3] - 3)
+        return metrics, size, img, cell, probe
 
     def frame(self, compositor, setup, **fields):
-        metrics, size, img, _cell = setup
+        metrics, size, img = setup[:3]
         return compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
             overlay=OverlayState(visible=True, **fields), metrics=metrics,
@@ -2514,17 +2568,19 @@ class TestAlertPulse:
         assert self.frame(compositor, setup, muted=True, pulse=1.0).tobytes() == direct.tobytes()
 
     def test_the_see_through_end_is_fainter_red(self, compositor, setup):
-        x0, y0, x1, y1 = setup[3]
-        corner = (x0 + 2, y1 - 3)
-        faint = self.frame(compositor, setup, muted=True, pulse=0.0).getpixel(corner)
-        solid = self.frame(compositor, setup, muted=True, pulse=1.0).getpixel(corner)
-        assert solid == ALERT_RGB and faint != solid
+        probe = setup[4]
+        faint = self.frame(compositor, setup, muted=True, pulse=0.0).getpixel(probe)
+        solid = self.frame(compositor, setup, muted=True, pulse=1.0).getpixel(probe)
+        if setup[0].round_buttons:
+            # Red glass over the artwork: red dominates at the solid end.
+            assert solid[0] > solid[1] + 80 and solid[0] - solid[1] > faint[0] - faint[1]
+        else:
+            assert solid == ALERT_RGB and faint != solid
 
     def test_a_press_still_washes_over_the_pulse(self, compositor, setup):
-        x0, y0, x1, y1 = setup[3]
-        corner = (x0 + 2, y1 - 3)
-        plain = self.frame(compositor, setup, muted=True, pulse=0.5).getpixel(corner)
-        pressed = self.frame(compositor, setup, muted=True, pulse=0.5, pressed=TouchZone.MUTE).getpixel(corner)
+        probe = setup[4]
+        plain = self.frame(compositor, setup, muted=True, pulse=0.5).getpixel(probe)
+        pressed = self.frame(compositor, setup, muted=True, pulse=0.5, pressed=TouchZone.MUTE).getpixel(probe)
         assert sum(pressed) > sum(plain)
 
 
@@ -2960,7 +3016,14 @@ class TestComposeTimerLine:
         )
 
     def _timer_rect(self, metrics):
-        return timer_area(metrics.width, metrics.height, metrics)
+        """Where the timer may draw: the band tiers' pill area, or on the
+        round tiers anywhere between the top band and the first title line
+        (the readout grows left with the text)."""
+        if not metrics.round_buttons:
+            return timer_area(metrics.width, metrics.height, metrics)
+        layout = layout_for(metrics.width, metrics.height, metrics=metrics)
+        first = layout.album if layout.album is not None else layout.title
+        return (0, layout.top_band[3], metrics.width, first[1])
 
     def test_no_timer_is_byte_identical(self, compositor):
         _, without = self._compose(compositor, _RICH_METRICS)
@@ -2996,7 +3059,22 @@ class TestComposeTimerLine:
     def test_the_default_profile_is_the_base_tier(self):
         assert _BASE_METRICS.content_tier == CONTENT_BASE
 
-    @pytest.mark.parametrize("metrics", [_BASE_METRICS, _RICH_METRICS, _LARGE_METRICS])
+    @pytest.mark.parametrize("metrics", [_RICH_METRICS, _LARGE_METRICS])
+    @pytest.mark.parametrize("text", ["0:05 / 1:12", "72:04 / 77:30", _LONGEST])
+    def test_the_round_tiers_readout_is_top_right_and_fully_drawn(self, compositor, metrics, text):
+        _, out = self._on_flat_cover(compositor, metrics, text)
+        x0, y0, x1, y1 = self._pill_bbox(metrics, out)
+        rx0, ry0, rx1, ry1 = timer_readout(metrics.width, metrics)
+        # The readout (and its half-pixel trace) anchors at its right and
+        # top, grows only leftwards, and stays inside the timer's room.
+        assert abs(x1 - rx1) <= 1 and abs(y0 - ry0) <= 1 and y1 <= ry1 + 1
+        assert (x0, y0, x1, y1) == self._clipped((x0, y0, x1, y1), self._timer_rect(metrics))
+
+    @staticmethod
+    def _clipped(box, rect):
+        return (max(box[0], rect[0]), max(box[1], rect[1]), min(box[2], rect[2]), min(box[3], rect[3]))
+
+    @pytest.mark.parametrize("metrics", [_BASE_METRICS])
     @pytest.mark.parametrize("text", ["0:05 / 1:12", "72:04 / 77:30", _LONGEST])
     def test_pill_is_top_right_and_fully_drawn(self, compositor, metrics, text):
         _, out = self._on_flat_cover(compositor, metrics, text)
@@ -3036,7 +3114,8 @@ class TestComposeTimerLine:
         layout = layout_for(metrics.width, metrics.height, metrics=metrics)
         first = layout.album if layout.album is not None else layout.title
         assert y0 >= layout.top_band[3] and y1 <= first[1]
-        assert x0 >= 0 and x1 <= metrics.width - metrics.pad
+        right = timer_readout(metrics.width, metrics)[2] + 1 if metrics.round_buttons else metrics.width - metrics.pad
+        assert x0 >= 0 and x1 <= right
 
     def test_drawn_with_no_overlay_too(self, compositor):
         base, timed = self._compose(compositor, _RICH_METRICS, overlay=None, timer_text="0:07 / 3:12")

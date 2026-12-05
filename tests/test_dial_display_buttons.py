@@ -213,3 +213,17 @@ class TestTheLayout:
         placed = bl.repeat_capsule(320, 240, RICH)
         x0, y0, x1, y1 = placed.rect
         assert x1 - x0 == 196 and y0 >= 240 - 48 and y1 <= 240
+
+
+class TestTouchAndDrawingAgree:
+    """What the touch tables hit-test is what the screens draw: each round
+    button's zone rect is its drawn circle (so only the circle lights) and
+    its reach is the generous cell a finger may land in."""
+
+    @pytest.mark.parametrize("metrics", [RICH, LARGE])
+    def test_the_playing_zones_are_the_drawn_buttons(self, metrics):
+        from dial_touch_layout import GEOMETRY_MAIN, TouchZone, zone_rects_for
+        w, h = metrics.width, metrics.height
+        entries = {e.zone: e for e in zone_rects_for(GEOMETRY_MAIN, w, h, metrics=metrics)}
+        for zone, placed in zip((TouchZone.MUTE, TouchZone.DOWN, TouchZone.UP), bl.playing_buttons(w, h, metrics)):
+            assert entries[zone].rect == placed.rect and entries[zone].reach == placed.reach

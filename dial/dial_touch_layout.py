@@ -128,6 +128,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from dial_layout_metrics import CONTENT_COMPACT, LayoutMetrics, metrics_for
+from dial_button_layout import band_bell_slot, playing_buttons
 from dial_touch_zones import (
     TouchZone,
     Rect,
@@ -298,10 +299,22 @@ def _main_zone_rects(width: int, height: int, metrics: "LayoutMetrics | None" = 
             ZoneRect(TouchZone.UP, c.br),
         )
     layout = layout_for(width, height, metrics=metrics)
-    return _top_band_rects(layout, metrics) + (
-        ZoneRect(TouchZone.MUTE, layout.footer_mute),
-        ZoneRect(TouchZone.DOWN, layout.footer_down),
-        ZoneRect(TouchZone.UP, layout.footer_up),
+    if metrics.round_buttons:
+        # Round mute, minus and plus, left to right: each lights only its
+        # circle and takes a touch anywhere in its third of the band.
+        mute, down, up = playing_buttons(width, height, metrics)
+        footer = (
+            ZoneRect(TouchZone.MUTE, mute.rect, reach=mute.reach),
+            ZoneRect(TouchZone.DOWN, down.rect, reach=down.reach),
+            ZoneRect(TouchZone.UP, up.rect, reach=up.reach),
+        )
+    else:
+        footer = (
+            ZoneRect(TouchZone.MUTE, layout.footer_mute),
+            ZoneRect(TouchZone.DOWN, layout.footer_down),
+            ZoneRect(TouchZone.UP, layout.footer_up),
+        )
+    return _top_band_rects(layout, metrics) + footer + (
         # Last: the bands' own zones above do not overlap this strip at
         # all, so the order only matters for readability, not correctness.
         ZoneRect(TouchZone.ARTWORK, layout.artwork),
@@ -314,7 +327,8 @@ def _top_band_rects(layout, metrics: "LayoutMetrics") -> tuple[ZoneRect, ...]:
     band (see _band_reach). Listed first in every table so the reach wins
     over the artwork strip, repeat row or EQ steppers under it; the bell is
     listed ahead of the name it overlaps."""
-    bell = band_bell_rect(layout.name, metrics.band_h)
+    bell = (band_bell_slot(layout.volume_cluster, metrics) if metrics.round_buttons
+            else band_bell_rect(layout.name, metrics.band_h))
     return (
         ZoneRect(TouchZone.BAND_BELL, bell, reach=_band_reach(bell, metrics)),
         ZoneRect(TouchZone.DOTS, layout.dots, reach=_band_reach(layout.dots, metrics)),

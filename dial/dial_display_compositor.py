@@ -70,6 +70,7 @@ from dial_display_draw import (
     _new_frame,
 )
 from dial_display_buttons import draw_button
+import dial_display_round_frames as round_frames
 import dial_display_reveal
 from dial_display_reveal import (
     RevealLayers,
@@ -238,7 +239,8 @@ class DialDisplayCompositor:
         reveal_size = None if timer else _reveal_output_size(image.width, image.height, output_size)
         framed = self._compose_main(image, metrics, overlay, reveal_progress, reveal_size)
         if timer:
-            framed = _draw_timer_line(framed, timer_text, timer_alpha, metrics)
+            draw_timer = round_frames.draw_timer_readout if metrics.round_buttons else _draw_timer_line
+            framed = draw_timer(framed, timer_text, timer_alpha, metrics)
         return _finish(framed, rotate, bgr)
 
     @staticmethod
@@ -257,6 +259,11 @@ class DialDisplayCompositor:
             # The bands have left the panel: the same frame a hidden overlay
             # produces, through the same call.
             return _with_corner_bell(image, overlay, metrics)
+        elif metrics.round_buttons:
+            frame = round_frames.playing_frame(
+                overlay, image.width, image.height, metrics,
+                _main_pressed_rects(overlay.pressed, image.width, image.height, metrics),
+            )
         else:
             frame = _now_playing_frame(overlay, image.width, image.height, metrics)
         if metrics.content_tier == CONTENT_COMPACT or not reveal_progress > 0.0:
@@ -581,6 +588,16 @@ def _alert_cell(metrics: LayoutMetrics, width: int, height: int) -> Rect:
     return layout_for(width, height, metrics=metrics).footer_mute
 
 
+def _alert_ends(frame: Frame, metrics: LayoutMetrics, width: int, height: int) -> "tuple[Rect, Frame]":
+    """The region the alert pulse changes, and *frame* (which carries the
+    solid alert) at the pulse's see-through end: the round tiers' red mute
+    button, or the other tiers' red wash over the mute cell."""
+    if metrics.round_buttons:
+        return round_frames.alert_cell(width, height, metrics), round_frames.alert_low(frame)
+    cell = _alert_cell(metrics, width, height)
+    return cell, dataclasses.replace(frame, washes=_alert_washes(cell, ALERT_ALPHA_LOW))
+
+
 def _pulse_frame(image, frame: Frame, metrics: LayoutMetrics, pulse: float) -> Image.Image:
     """*frame* (which carries the solid alert wash) over *image* with the
     wash at *pulse* of the way from see-through to solid. Every drawing step
@@ -591,8 +608,7 @@ def _pulse_frame(image, frame: Frame, metrics: LayoutMetrics, pulse: float) -> I
     global _alert_memo
     memo = _alert_memo
     if memo is None or memo[0] is not image or memo[1] != frame:
-        cell = _alert_cell(metrics, image.width, image.height)
-        low = dataclasses.replace(frame, washes=_alert_washes(cell, ALERT_ALPHA_LOW))
+        cell, low = _alert_ends(frame, metrics, image.width, image.height)
         see = _compose_frame(image, image.width, image.height, low, rotate=False, bgr=False, metrics=metrics)
         solid = _compose_frame(image, image.width, image.height, frame, rotate=False, bgr=False, metrics=metrics)
         memo = (image, frame, solid, cell,
