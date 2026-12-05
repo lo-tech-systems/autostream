@@ -201,9 +201,10 @@ class ListState:
     title: str | None = None
     plain_background: bool = False
     # The tiers with round buttons: the header's title is `title` on every
-    # list, and row_chevrons marks a list whose rows each open something
-    # further (the replay picker), drawn with a chevron at the right.
-    row_chevrons: bool = False
+    # list, and row_plays marks a list whose rows each start something
+    # playing (the replay picker), drawn with the orange play mark at the
+    # right.
+    row_plays: bool = False
 
 
 # The list titles the tiers with round buttons show in their header (the
@@ -476,7 +477,7 @@ class Body:
     source: str = ""               # BODY_WARNING: the band above the title; non-empty fits the text to the rest of the row
     severity: str = ""             # BODY_WARNING: colours the rule under the source band
     detail: str = ""               # BODY_WARNING: the reason under the message, drawn only where it fits whole
-    chevrons: bool = False         # BODY_LIST_CARD: every row opens something further (a chevron at its right)
+    plays: bool = False            # BODY_LIST_CARD: every row starts something playing (a play mark at its right)
     pressed_index: "int | None" = None  # BODY_LIST_CARD: the row under the finger, washed inside the card
     card_roles: str = ""           # BODY_CARD: the roles its buttons fill (close, next, action; see dial_warning_page)
     see_through: bool = False      # BODY_LIST_CARD: over the artwork, so its card lets the artwork show through

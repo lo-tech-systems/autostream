@@ -13,7 +13,9 @@
   the settings button's place and pulses slowly.
 - changed: on those dials the info, speaker and appliance lists are a card of
   rows under a header with a round close button, paged by one up and down
-  button. A speaker's page has an on/off switch and a level bar.
+  button. Over the artwork the card is see-through, and the bass and treble
+  page sits on the same blurred artwork. In the replay list each row has the
+  orange play mark. A speaker's page has an on/off switch and a level bar.
 - changed: on those dials a warning card has a round close top left, a round
   next top right when another warning follows, and one wide button along the
   bottom only when there is something to do, such as Restart. The starting

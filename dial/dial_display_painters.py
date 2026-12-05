@@ -359,7 +359,7 @@ class _PaintersMixin:
         )
         # The header's title; the replay picker's rows each open a replay.
         title = PICKER_TITLE if screen == "picker" else SELECTOR_TITLE
-        return dataclasses.replace(list_state, title=title, row_chevrons=screen == "picker")
+        return dataclasses.replace(list_state, title=title, row_plays=screen == "picker")
 
     def _build_info_list_state_locked(self, width: int, height: int, metrics: "LayoutMetrics | None" = None) -> ListState:
         """Build the compositor's ListState for the info page's current page: read-only rows, all
@@ -582,7 +582,9 @@ class _PaintersMixin:
         _display_repeat_locked(). Bypasses _display_locked() and never picks up the main overlay.
         Caller holds self._lock."""
         view = dataclasses.replace(self._build_eq_view_locked(self._eq, time.monotonic()), bell=self._bell_badge())
-        self._paint_locked(self._compositor.compose_eq, after=(view,))
+        # The round tiers draw the page over the current artwork, blurred and
+        # dimmed like the speakers list; the band tiers ignore it.
+        self._paint_locked(self._compositor.compose_eq, after=(view,), base=self._current_base_image)
 
     def _build_eq_view_locked(self, screen: "ApplianceScreenState | None", now: float) -> EqViewState:
         """Build the compositor's EqViewState from *screen*, reading bass and treble through the

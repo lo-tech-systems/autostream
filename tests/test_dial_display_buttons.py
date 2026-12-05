@@ -339,6 +339,15 @@ class TestTheRoundList:
         out = self._list(rows=(("Turntable", False, PLAY_GLYPH),))
         assert any(r > 200 and 80 < g < 140 and b < 80 for r, g, b in out.crop(rows[0]).getdata())
 
+    def test_the_replay_picker_rows_carry_the_accent_play_mark(self):
+        _, _, rows = bl.list_rows(320, RICH)
+        state = (("Turntable", False, "18:42"),)
+        marked = self._list(rows=state, row_plays=True)
+        plain = self._list(rows=state)
+        mark = (rows[0][2] - 30, rows[0][1], rows[0][2], rows[0][3])
+        assert any(r > 200 and 80 < g < 140 and b < 80 for r, g, b in marked.crop(mark).getdata())
+        assert not any(r > 200 and 80 < g < 140 and b < 80 for r, g, b in plain.crop(mark).getdata())
+
     def test_a_pressed_row_lights_inside_the_card_only(self):
         from dial_touch_layout import TouchZone
         _, _, rows = bl.list_rows(320, RICH)
@@ -369,6 +378,18 @@ class TestTheRoundList:
         cool = self._list(rows=state.rows, base=Image.new("RGB", (320, 240), (40, 140, 220)))
         x, y = rows[0][2] - 12, (rows[0][1] + rows[0][3]) // 2
         assert abs(warm.getpixel((x, y))[0] - cool.getpixel((x, y))[0]) > 8
+
+    def test_the_eq_page_sits_on_the_artwork_like_the_lists(self):
+        from dial_display_compositor import DialDisplayCompositor
+        from dial_display_views import EqViewState
+        state = EqViewState(name="Turntable", bass_db=0, treble_db=0, loaded=True, volume=30)
+        compose = lambda base: DialDisplayCompositor().compose_eq(  # noqa: E731
+            320, 240, state, rotate=False, bgr=False, metrics=RICH, base=base)
+        warm = compose(Image.new("RGB", (320, 240), (220, 140, 40)))
+        plain = compose(None)
+        corner = (5, 235)
+        assert warm.getpixel(corner) != plain.getpixel(corner)
+        assert warm.getpixel(corner)[0] > warm.getpixel(corner)[2]
 
     def test_the_header_shows_the_title(self):
         header = bl.list_header(320, RICH)

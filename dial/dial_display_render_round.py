@@ -21,7 +21,6 @@ from PIL import Image, ImageDraw
 import dial_button_layout as bl
 from dial_display_draw import (
     GLYPH_BELL,
-    GLYPH_CHEVRON,
     GLYPH_SWITCH,
     SWITCH_ASPECT,
     _draw_glyph,
@@ -64,7 +63,7 @@ _SS = 4
 _CARD_ALPHA = 235
 # A list's card over the artwork (appliances, speakers, replay picker) is
 # lighter, so the blurred artwork shows through it.
-_SEE_THROUGH_CARD_ALPHA = 150
+_SEE_THROUGH_CARD_ALPHA = 80
 _CARD_RADIUS = 10
 # Rows: the text inset from the card's left, the separators' inset, the
 # play mark's half-size and the default speaker's dot.
@@ -171,11 +170,11 @@ def _draw_play_mark(img: Image.Image, cx: float, cy: float, half: int) -> None:
     img.paste(Image.alpha_composite(region, tile).convert("RGB"), (x0, y0))
 
 
-def _draw_row(img, metrics: LayoutMetrics, rect, row: tuple, chevron: bool) -> None:
-    """One row: the label at the left; at the right a play mark, a value in
-    secondary grey (smaller for an unavailable appliance's reason), a
-    chevron for a row that opens something further; the default speaker's
-    dot right after its label."""
+def _draw_row(img, metrics: LayoutMetrics, rect, row: tuple, play: bool) -> None:
+    """One row: the label at the left; at the right a play mark (the
+    playing appliance, or every row of a list whose rows start something
+    playing), a value in secondary grey (smaller for an unavailable
+    appliance's reason); the default speaker's dot right after its label."""
     draw = ImageDraw.Draw(img)
     font = _load_font(metrics.font_body)
     small = _load_font(round(metrics.font_body * 14 / 18))
@@ -187,13 +186,9 @@ def _draw_row(img, metrics: LayoutMetrics, rect, row: tuple, chevron: bool) -> N
     inset = bl.px(metrics, _ROW_INSET)
     right = x1 - inset
     unavailable = secondary in _UNAVAILABLE
-    if chevron:
-        cx = x1 - bl.px(metrics, 14)
-        side = bl.px(metrics, 14)
-        _draw_glyph(img, (round(cx - side / 2), round(cy - side / 2), round(cx - side / 2) + side,
-                          round(cy - side / 2) + side), GLYPH_CHEVRON, "right", True,
-                    supersample=metrics.supersample, alpha=0.6)
-        right = x1 - bl.px(metrics, 30)
+    if play:
+        _draw_play_mark(img, x1 - bl.px(metrics, 18), cy, bl.px(metrics, _PLAY_HALF))
+        right = x1 - bl.px(metrics, 34)
     if secondary is PLAY_GLYPH:
         _draw_play_mark(img, x1 - bl.px(metrics, 18), cy, bl.px(metrics, _PLAY_HALF))
         draw = ImageDraw.Draw(img)
@@ -234,7 +229,7 @@ def _body_list_card(img: Image.Image, metrics: LayoutMetrics, body: Body) -> Non
         y = rows[i][1]
         draw.line([(card[0] + inset, y), (card[2] - 1, y)], fill=CARD_SEPARATOR_RGB, width=1)
     for i, row in enumerate(body.rows[:count]):
-        _draw_row(img, metrics, rows[i], row, body.chevrons)
+        _draw_row(img, metrics, rows[i], row, body.plays)
 
 
 def _body_message_card(img: Image.Image, metrics: LayoutMetrics, body: Body) -> None:

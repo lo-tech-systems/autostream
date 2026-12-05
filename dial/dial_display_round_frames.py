@@ -115,10 +115,12 @@ def playing_frame(overlay: OverlayState, width: int, height: int, metrics: Layou
 _EQ_ZONES = (TouchZone.EQ_BASS_DOWN, TouchZone.EQ_BASS_UP, TouchZone.EQ_TREBLE_DOWN, TouchZone.EQ_TREBLE_UP)
 
 
-def eq_frame(state: EqViewState, width: int, height: int, metrics: LayoutMetrics, top_pressed) -> Frame:
+def eq_frame(state: EqViewState, width: int, height: int, metrics: LayoutMetrics, top_pressed,
+             ground=None) -> Frame:
     """The bass and treble page: the shared top band, each bar's caption
     and track level with its round minus and plus, which fade while the
-    value has not loaded or at the range's limit."""
+    value has not loaded or at the range's limit. *ground* is the image
+    behind it (the blurred, dimmed artwork) or None for a plain chassis."""
     layout = eq_layout_for(width, height, metrics=metrics)
     specs = []
     for bar, value, (down_zone, up_zone) in (
@@ -130,7 +132,7 @@ def eq_frame(state: EqViewState, width: int, height: int, metrics: LayoutMetrics
         specs.append(ButtonSpec(Button(SHAPE_CIRCLE, bl.eq_button(bar.up, metrics),
                                        faces=(ButtonFace(glyph=GLYPH_PLUS, lit=can_up),)), up_zone))
     return Frame(
-        background=BG_CHASSIS,
+        background=BG_BASE if ground is not None else BG_CHASSIS,
         dim_top=True,
         pressed=() if state.pressed in _EQ_ZONES else top_pressed,
         header=Header(name=state.name, volume=state.volume, dots_filled=2, dots_count=3, bell=state.bell),
@@ -209,7 +211,7 @@ def list_frame(state: ListState, width: int, height: int, metrics: LayoutMetrics
     )
     return Frame(
         background=BG_BASE if ground is not None else BG_CHASSIS,
-        body=Body(BODY_LIST_CARD, rows=state.rows, title=state.title or "", chevrons=state.row_chevrons,
+        body=Body(BODY_LIST_CARD, rows=state.rows, title=state.title or "", plays=state.row_plays,
                   pressed_index=index if zone == TouchZone.LIST_ROW else None, see_through=ground is not None),
         buttons=buttons_for(specs, zone, index),
     )
@@ -234,7 +236,7 @@ def hint_frame(view: InfoValueView, width: int, height: int, metrics: LayoutMetr
 # this much toward black. Memoised per base image, as the reveal's shrunk
 # base is, so a press flash or a page turn never blurs again.
 _GROUND_BLUR = 16
-_GROUND_DIM = 0.72
+_GROUND_DIM = 0.5
 _ground_memo: "tuple | None" = None
 
 

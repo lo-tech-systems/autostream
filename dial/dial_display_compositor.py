@@ -410,7 +410,7 @@ class DialDisplayCompositor:
 
     def compose_eq(
         self, width: int, height: int, state: "EqViewState", *, rotate: bool, bgr: bool,
-        metrics: LayoutMetrics | None = None,
+        metrics: LayoutMetrics | None = None, base=None,
     ):
         """Build one display-ready frame for the EQ page: a dark chassis
         background (no artwork: the bars fill the panel below the top
@@ -421,12 +421,19 @@ class DialDisplayCompositor:
         are applied last, in the same order every other compose*() call
         uses. Never raises: a font or glyph failure degrades to a plainer
         frame, matching every other screen's discipline. metrics: see
-        compose().
+        compose(). On the round tiers the page sits on the list's ground
+        (*base*, the current artwork, blurred and dimmed) as the speakers
+        list does; the band tiers ignore *base*.
         """
+        if metrics is None:
+            metrics = metrics_for(width, height)
+        if metrics.round_buttons:
+            ground = round_frames.list_ground(base, width, height, metrics)
+            frame = round_frames.eq_frame(
+                state, width, height, metrics, _eq_pressed_rects(state.pressed, width, height, metrics), ground)
+            return _compose_frame(ground, width, height, frame, rotate=rotate, bgr=bgr, metrics=metrics)
         return _compose_screen(
-            None, width, height,
-            lambda w, h, m: (round_frames.eq_frame(state, w, h, m, _eq_pressed_rects(state.pressed, w, h, m))
-                             if m.round_buttons else _eq_frame(state, w, h, m)),
+            None, width, height, lambda w, h, m: _eq_frame(state, w, h, m),
             rotate=rotate, bgr=bgr, metrics=metrics,
         )
 
