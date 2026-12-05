@@ -1,36 +1,28 @@
 """dial_display_render.py -- the screen renderers.
 
-What each body kind and each footer kind draws, the header, the card, the
-replay timer line and the corner bell. A body renderer takes
-(img, metrics, body) and a footer renderer (img, layout, metrics, footer);
-both draw in place onto the frame the compositor's pipeline has prepared.
-The two dispatch tables, _BODY_RENDERERS and _FOOTER_RENDERERS, are keyed by
-the kind constants in dial_display_views. An unrecognised kind is a
+What each body kind draws, the header and the corner bell. A body renderer
+takes (img, metrics, body) and draws in place onto the frame the
+compositor's pipeline has prepared. The dispatch table, _BODY_RENDERERS, is
+keyed by the kind constants in dial_display_views. An unrecognised kind is a
 programming error and is left to raise.
 
 Copyright (c) 2025-2026 Lo-tech Systems Limited. All rights reserved.
 """
 from __future__ import annotations
 
-import functools
-
-from PIL import Image, ImageDraw, ImageEnhance
+from PIL import Image, ImageDraw
 
 from dial_display_draw import (
-    GLYPH_BELL,
     GLYPH_CHEVRON,
     GLYPH_CROSS,
     GLYPH_MUTE,
     GLYPH_PAGE_DOTS,
     GLYPH_PAUSE,
-    GLYPH_PLAY,
     GLYPH_RESTART,
     GLYPH_SPEAKER,
     GLYPH_STOP,
-    GLYPH_SWITCH,
     GLYPH_TWO_DOTS,
     GLYPH_WIFI,
-    SWITCH_ASPECT,
     _LANCZOS,
     _centred_box,
     _draw_bell,
@@ -44,7 +36,6 @@ from dial_display_draw import (
     _draw_text_with_halo,
     _fit_value_lines,
     _load_font,
-    _place_label,
     _text_size,
     _tone,
     _truncate_to_width,
@@ -53,11 +44,9 @@ from dial_display_palette import (
     ARMED_LABEL_RGB,
     GLYPH_RGB,
     DIVIDER_RGB,
-    LIST_SEPARATOR_RGB,
     DIMMED_GLYPH_RGB,
     ALARM_RGB,
     CORNER_DISC_RGBA,
-    OVERLAY_DIM_FACTOR,
 )
 from dial_display_views import (
     BODY_CENTRED_LABEL,
@@ -65,29 +54,16 @@ from dial_display_views import (
     BODY_COMPACT_LIST,
     BODY_COMPACT_REPLAY,
     BODY_COMPACT_TOGGLE,
-    BODY_EQ_BARS,
     BODY_EQ_TRACKS,
     BODY_IDLE_WIFI,
-    BODY_IDLE_BADGE,
     BODY_INFO_VALUE,
-    BODY_LIST_ROWS,
     BODY_NONE,
     BODY_NOW_PLAYING,
-    BODY_REPEAT_LINE,
-    BODY_TOGGLE_ROW,
     BODY_WARNING,
     Body,
-    FOOTER_LABELS,
-    FOOTER_LIST_BAR,
-    FOOTER_NONE,
-    FOOTER_TOGGLE,
-    FOOTER_VOLUME,
-    FOOTER_VOLUME_MUTE,
-    Footer,
     Header,
     NEEDS_UPDATE_TEXT,
     NOT_AUTHORISED_TEXT,
-    PLAY_GLYPH,
     WIFI_GREY,
     WIFI_OFF,
     WIFI_RED,
@@ -101,13 +77,10 @@ from dial_touch_layout import (
     compact_layout_for,
     compact_picker_layout_for,
     eq_layout_for,
-    band_bell_rect,
     dots_bell_rect,
     idle_layout_for,
     info_value_layout_for,
     layout_for,
-    list_layout_for,
-    repeat_layout_for,
 )
 from dial_button_layout import band_bell_box, band_bell_slot, px
 from dial_display_render_cards import _body_warning, _body_centred_label
@@ -159,7 +132,7 @@ def _draw_top_band_content(
     three-dot page glyph (exactly 3) — see Header.dots_count.
 
     The header speaker is never slashed on any screen — mute has one home,
-    the main screen's own footer glyph and wash (see FOOTER_VOLUME_MUTE).
+    the main screen's own mute button and wash.
     Returns the speaker icon's left edge.
     """
     name_font = _load_font(metrics.font_body)
@@ -175,40 +148,6 @@ def _draw_top_band_content(
         else:
             _draw_glyph(frame, dots_rect, GLYPH_TWO_DOTS, dots_filled, supersample=metrics.supersample)
     return x_icon
-
-
-def _draw_band_divider(
-    draw: ImageDraw.ImageDraw, layout, metrics: LayoutMetrics, xs: "tuple[int, ...]",
-) -> None:
-    """Draw one or more white vertical divider lines, each spanning the
-    bottom band from its top edge to its last visible row — the boundary
-    between two adjacent footer controls. A two-way footer (repeat, the
-    per-output detail page) passes a single x; the main screen's three-way
-    footer passes both of its own."""
-    line_width = metrics.divider_w
-    y0 = layout.bottom_band[1]
-    y1 = layout.bottom_band[3] - 1
-    for x in xs:
-        draw.line([(x, y0), (x, y1)], fill=DIVIDER_RGB, width=line_width)
-
-
-def _draw_bottom_band(
-    frame: Image.Image, layout, metrics: LayoutMetrics, *,
-    left_rect, right_rect, draw_left, draw_right,
-) -> None:
-    """Draw the bottom band's two controls with the white divider between
-    them — the footer shared by the volume screen (minus/plus glyphs) and
-    the repeat screen's replaying layout (Restart/Stop labels), the
-    counterpart to the shared _draw_top_band_content() header. draw_left and
-    draw_right are callables (draw, rect) that render the left and right
-    control into their rect — the only part that differs between screens.
-    The caller has already dimmed the band and drawn any pressed highlight;
-    text/glyphs land on top. *layout* need only carry divider_x and
-    bottom_band (both OverlayLayout and RepeatLayout do)."""
-    draw = ImageDraw.Draw(frame)
-    draw_left(draw, left_rect)
-    draw_right(draw, right_rect)
-    _draw_band_divider(draw, layout, metrics, (layout.divider_x,))
 
 
 def _draw_volume_cluster(
@@ -253,80 +192,37 @@ def _draw_volume_cluster(
     _draw_glyph(frame, icon_box, GLYPH_SPEAKER, supersample=metrics.supersample)
     return x_icon
 
-# Fraction of the corner bell zone's own short side the bell's box occupies.
-# Sized to read as one pair with the Wi-Fi glyph in the opposite corner
-# (outer arc radius 0.33 of its zone).
-_BELL_GLYPH_FRACTION = 0.80
-
 # The corner bell on resting artwork sits on a dark translucent disc
 # (CORNER_DISC_RGBA); this is the bell's share of the disc. The bell's share
-# of its zone in the top band and in the compact dots quadrant.
+# of its zone in the compact dots quadrant is _DOTS_BELL_FRACTION.
 _CORNER_BELL_FRACTION = 0.62
-_BAND_BELL_FRACTION = 0.8
 _DOTS_BELL_FRACTION = 0.85
 
 
 def _draw_header(img: Image.Image, layout, header: Header, metrics: LayoutMetrics) -> None:
-    bell_rect = band_bell_rect(layout.name, metrics.band_h)
-    # On the band tiers the bell sits over the name's right end, so the name
-    # is drawn shorter; on the round tiers it sits by the volume readout.
-    beside_name = header.bell is not None and not metrics.round_buttons
-    name_rect = (*layout.name[:2], bell_rect[0], layout.name[3]) if beside_name else layout.name
-    if header.bell is not None and metrics.round_buttons:
-        # The bell's slot can reach into the name's box when the band is
-        # tall (Small), so the name ends short of it rather than run under
-        # the bell.
+    name_rect = layout.name
+    if header.bell is not None:
+        # The bell sits by the volume readout. Its slot can reach into the
+        # name's box when the band is tall (Small), so the name ends short
+        # of it rather than run under the bell.
         slot = band_bell_slot(layout.volume_cluster, metrics)
         name_rect = (*name_rect[:2], min(name_rect[2], slot[0] - px(metrics, 4)), name_rect[3])
     x_icon = _draw_top_band_content(
         img,
-        dots_rect=layout.dots if (header.dots_filled is not None and not header.back) else None,
-        dots_filled=None if header.back else header.dots_filled,
+        dots_rect=layout.dots if header.dots_filled is not None else None,
+        dots_filled=header.dots_filled,
         dots_count=header.dots_count,
         name_rect=name_rect, name_text=header.name,
         volume_cluster_rect=layout.volume_cluster,
         volume=header.volume,
         metrics=metrics,
     )
-    if beside_name:
-        _draw_bell(img, bell_rect, header.bell, metrics, _BAND_BELL_FRACTION)
-    elif header.bell is not None:
+    if header.bell is not None:
         _draw_bell(img, band_bell_box(x_icon, layout.volume_cluster, metrics), header.bell, metrics, 1.0)
-    if header.back:
-        # The per-output detail page's own back control: an X in an
-        # icon-sized box,
-        # drawn into the same rect the pager dots would otherwise occupy —
-        # the two are mutually exclusive (dots_filled is suppressed above
-        # whenever back is set).
-        _draw_glyph(img, _centred_box(layout.dots, metrics.icon), GLYPH_CROSS, supersample=metrics.supersample)
 
 
 def _body_none(img: Image.Image, metrics: LayoutMetrics, body: Body) -> None:
     pass
-
-
-def _body_idle_badge(img: Image.Image, metrics: LayoutMetrics, body: Body) -> None:
-    """The idle screen's own corner glyphs, drawn regardless of which base
-    image (the plain logo or the replay-available one) is showing
-    underneath — see compose_idle(): the warning bell top-right (only when
-    body.bell is set), and the Wi-Fi status glyph top-left as
-    body.wifi_style says. WIFI_SIGNAL
-    lights body.wifi_bars arcs, WIFI_GREY dims every part, WIFI_RED paints
-    every part in alarm red, and WIFI_OFF draws no glyph at all — the base
-    shows through untouched, so the flash's blank half really is blank (no
-    tile is built or cached for it). An unrecognised style is treated as
-    WIFI_SIGNAL."""
-    layout = idle_layout_for(metrics.width, metrics.height, metrics=metrics)
-    if body.bell is not None:
-        x0, y0, x1, y1 = layout.info
-        side = round(min(x1 - x0, y1 - y0) * _BELL_GLYPH_FRACTION)
-        _draw_glyph(
-            img, _centred_box(layout.info, side), GLYPH_BELL, body.bell.severity, body.bell.count,
-            supersample=metrics.supersample,
-        )
-    wifi = _wifi_glyph_args(body)
-    if wifi is not None:
-        _draw_glyph(img, layout.wifi, GLYPH_WIFI, *wifi, supersample=metrics.supersample)
 
 
 def _wifi_glyph_args(body: Body) -> "tuple[int, tuple] | None":
@@ -343,10 +239,12 @@ def _wifi_glyph_args(body: Body) -> "tuple[int, tuple] | None":
 
 
 def _body_idle_wifi(img: Image.Image, metrics: LayoutMetrics, body: Body) -> None:
-    """The idle screen's Wi-Fi glyph on the tiers with round buttons: bare
-    top right, sized to fill its box's height (the bell's height), styled
-    as _body_idle_badge styles it. The round button top left is the
-    frame's."""
+    """The idle screen's Wi-Fi glyph: bare top right, sized to fill its
+    box's height (the bell's height). WIFI_SIGNAL lights body.wifi_bars (0..3)
+    arcs, 0 drawing the whole glyph dimmed; WIFI_GREY dims every part;
+    WIFI_RED paints every part in alarm red; WIFI_OFF draws no glyph at all,
+    so the flash's blank half really is blank. An unrecognised style is
+    treated as WIFI_SIGNAL. The round button top left is the frame's."""
     wifi = _wifi_glyph_args(body)
     box = idle_layout_for(metrics.width, metrics.height, metrics=metrics).wifi_glyph
     if wifi is not None and box is not None:
@@ -362,146 +260,6 @@ def _body_now_playing(img: Image.Image, metrics: LayoutMetrics, body: Body) -> N
     _draw_text_with_halo(img, layout.artist, body.artist, font, metrics)
 
 
-# An on/off switch's height as a fraction of the bottom band's, wherever it
-# is drawn, so the per-output page's switch matches the repeat screen's.
-_SWITCH_BAND_FRACTION = 0.62
-
-
-def _draw_toggle_row(
-    img: Image.Image, metrics: LayoutMetrics, row_rect: tuple[int, int, int, int], label: str, on: bool,
-) -> None:
-    """A label plus its on/off switch drawn into *row_rect*, the switch
-    right-aligned and vertically centred — shared by the per-output detail
-    page's own enable row (repeat_layout_for(...).row) and the repeat
-    screen's enable layout (its bottom band). The switch is the same size
-    in either, a fixed fraction of the bottom band's height."""
-    pad = metrics.pad
-    row_font = _load_font(metrics.font_body)
-    draw = ImageDraw.Draw(img)
-    band = repeat_layout_for(metrics.width, metrics.height, metrics=metrics).bottom_band
-    sh = max(4, round((band[3] - band[1]) * _SWITCH_BAND_FRACTION))
-    sw = round(sh * SWITCH_ASPECT)
-    top = (row_rect[1] + row_rect[3]) // 2 - sh // 2
-    switch_rect = (row_rect[2] - pad - sw, top, row_rect[2] - pad, top + sh)
-    label_rect = (row_rect[0], row_rect[1], switch_rect[0] - pad, row_rect[3])
-    _draw_label(draw, label_rect, label, row_font, pad)
-    _draw_glyph(img, switch_rect, GLYPH_SWITCH, on, supersample=metrics.supersample)
-
-
-def _body_toggle_row(img: Image.Image, metrics: LayoutMetrics, body: Body) -> None:
-    """A label plus its on/off switch on the shared toggle-row rect — the
-    per-output detail page's own enable row."""
-    layout = repeat_layout_for(metrics.width, metrics.height, metrics=metrics)
-    _draw_toggle_row(img, metrics, layout.row, body.label, body.armed)
-
-
-def _body_repeat_line(img: Image.Image, metrics: LayoutMetrics, body: Body) -> None:
-    layout = repeat_layout_for(metrics.width, metrics.height, metrics=metrics)
-    font = _load_font(metrics.font_readout)
-    _draw_text_with_halo(img, layout.line, body.line, font, metrics, align="center")
-
-
-# The timer's backing pill: padding as fractions of the digits' height, and
-# a fully rounded end (radius is half the pill's height).
-_TIMER_PILL_PAD_X = 0.55
-_TIMER_PILL_PAD_Y = 0.35
-
-
-@functools.lru_cache(maxsize=8)
-def _pill_mask(w: int, h: int) -> Image.Image:
-    """An antialiased capsule mask of (w, h), memoised: the same pill is
-    reused every frame of a timer's life."""
-    ss = 4
-    big = Image.new("L", (w * ss, h * ss), 0)
-    ImageDraw.Draw(big).rounded_rectangle((0, 0, w * ss - 1, h * ss - 1), radius=h * ss // 2, fill=255)
-    return big.resize((w, h), Image.LANCZOS)
-
-
-def timer_area(width: int, height: int, metrics: LayoutMetrics) -> "tuple[int, int, int, int] | None":
-    """The rect the replay timer's pill lives in, in compose space: from the
-    layout's side margin to the header's own right margin (the edge the
-    speaker glyph and volume number end at), and from one layout margin
-    below the top band to the top of the first album/title line. None when
-    the artwork has no room between them."""
-    layout = layout_for(width, height, metrics=metrics)
-    first_line = layout.album if layout.album is not None else layout.title
-    rect = (metrics.margin, layout.top_band[3] + metrics.margin, width - metrics.pad, first_line[1])
-    return rect if rect[2] > rect[0] and rect[3] > rect[1] else None
-
-
-_TIMER_MIN_FONT_PX = 8
-
-
-@functools.lru_cache(maxsize=32)
-def _timer_fit(text: str, font_px: int, area_w: int, area_h: int):
-    """How the timer *text* is drawn: (font, text_w, text_h, bbox, pill_w,
-    pill_h) for the largest font size at or below *font_px* whose text plus
-    the pill's padding fits *area_w*, stepping down a pixel at a time to a
-    floor (half the starting size, never below _TIMER_MIN_FONT_PX). At the
-    floor the pill is returned at its full width even when that is wider
-    than *area_w*: the pill is never clipped. None when the text cannot be
-    measured. Memoised, so the common case costs nothing per frame."""
-    scratch = ImageDraw.Draw(Image.new("L", (1, 1)))
-    floor = min(font_px, max(_TIMER_MIN_FONT_PX, font_px // 2))
-    for size in range(font_px, floor - 1, -1):
-        font = _load_font(size)
-        measured = _text_size(scratch, text, font)
-        if measured is None:
-            return None
-        text_w, text_h, bbox = measured
-        pill_w = text_w + 2 * round(text_h * _TIMER_PILL_PAD_X)
-        if pill_w <= area_w or size == floor:
-            pill_h = min(area_h, text_h + 2 * round(text_h * _TIMER_PILL_PAD_Y))
-            return font, text_w, text_h, bbox, pill_w, pill_h
-    return None
-
-
-def _draw_timer_line(img: Image.Image, text: str, alpha: float, metrics: LayoutMetrics) -> Image.Image:
-    """The main screen's replay position line (see compose()'s timer_text):
-    *text* on a dimmed capsule at the top right of the artwork, just below
-    the header band and ending at the header's right margin (see
-    timer_area()), blended in at *alpha*. The capsule is always complete:
-    the font steps down until it fits the area (see _timer_fit()). It is
-    dimmed to OVERLAY_DIM_FACTOR like the top and bottom bands, grows
-    leftwards, and costs one small crop, one brightness pass and one masked
-    paste per frame. Returns a new image; *img* is never drawn on, since it
-    may be the caller's cached base. Never raises: any failure returns *img*
-    unchanged."""
-    try:
-        area = timer_area(img.width, img.height, metrics)
-        if area is None:
-            return img
-        fit = _timer_fit(text, metrics.font_readout, area[2] - area[0], area[3] - area[1])
-        if fit is None:
-            return img
-        font, text_w, text_h, bbox, w, h = fit
-        x = max(0, area[2] - w)
-        # The paste box: the pill itself, widened left of the area only when
-        # even the smallest font's pill is wider than it.
-        box = (x, area[1], area[2], area[1] + h)
-        out = img.copy()
-        region = out.crop(box)
-        drawn = region.copy()
-        dimmed = ImageEnhance.Brightness(drawn).enhance(OVERLAY_DIM_FACTOR)
-        drawn.paste(dimmed, (0, 0), _pill_mask(box[2] - box[0], h))
-        draw = ImageDraw.Draw(drawn)
-        pw = box[2] - box[0]
-        _draw_text_safe(draw, ((pw - text_w) // 2 - bbox[0], (h - text_h) // 2 - bbox[1]), text, font)
-        if alpha < 1.0:
-            drawn = Image.blend(region, drawn, max(0.0, alpha))
-        out.paste(drawn, box[:2])
-        return out
-    except Exception:
-        return img
-
-
-# The row marker's box side as a fraction of the row height. At 0.75 the
-# glyph's reach (0.28 of the box each way) gives a 25 px triangle on a
-# 60 px row against a 24 px body font: the marker reads at the text's own
-# size rather than taller than it, as a row-height box did.
-_MARKER_BOX_FRACTION = 0.75
-
-
 def _row_text_color(secondary) -> tuple:
     """The text colour of a list row: dimmed when its secondary text is the
     selector's "not authorised" or "needs an update" label, the plain glyph
@@ -509,76 +267,12 @@ def _row_text_color(secondary) -> tuple:
     return _tone(secondary not in (NOT_AUTHORISED_TEXT, NEEDS_UPDATE_TEXT))
 
 
-def _body_list_rows(img: Image.Image, metrics: LayoutMetrics, body: Body) -> None:
-    layout = list_layout_for(metrics.width, metrics.height, metrics=metrics)
-    draw = ImageDraw.Draw(img)
-    row_font = _load_font(metrics.font_body)
-    pad = metrics.pad
-
-    for i, (x0, y0, x1, y1) in enumerate(layout.rows):
-        draw.line([(x0, y1 - 1), (x1 - 1, y1 - 1)], fill=LIST_SEPARATOR_RGB, width=1)
-        if i >= len(body.rows):
-            continue
-        row = body.rows[i]
-        label = row[0]
-        secondary = row[2] if len(row) > 2 else ""
-        row_color = _row_text_color(secondary)
-        cy = (y0 + y1) // 2
-        right_edge = x1 - pad
-
-        # One marker box at the row's right, smaller than the row and in
-        # the plain glyph white: the play marker when the row carries one,
-        # else nothing. "Current" is not a marker: the pipeline washes the
-        # current row before any content is drawn (see _list_frame).
-        if secondary is PLAY_GLYPH:
-            box = max(2, round(layout.row_h * _MARKER_BOX_FRACTION))
-            top = y0 + (layout.row_h - box) // 2
-            marker_rect = (right_edge - box, top, right_edge, top + box)
-            _draw_glyph(img, marker_rect, GLYPH_PLAY, supersample=metrics.supersample)
-            draw = ImageDraw.Draw(img)
-            right_edge -= box
-
-        if isinstance(secondary, str) and secondary and row_font is not None:
-            sec_x = _place_label(
-                draw, (x0, y0, x1, y1), secondary, row_font, row_color, lambda r, w, edge=right_edge: edge - w,
-            )
-            if sec_x is not None:
-                right_edge = sec_x - pad
-
-        # A trailing mark keeps its own room: the label is cut to leave it,
-        # so the mark is always drawn whole, right after the label.
-        mark = row[3] if len(row) > 3 else ""
-        measured_mark = None
-        mark_w = 0
-        if mark and row_font is not None:
-            measured_mark = _text_size(draw, mark, row_font)
-            if measured_mark is not None:
-                mark_w = measured_mark[0] + pad // 2
-
-        if label and row_font is not None and right_edge > x0 + pad + mark_w:
-            text = _truncate_to_width(draw, label, row_font, right_edge - (x0 + pad) - mark_w)
-            if text:
-                measured = _text_size(draw, text, row_font)
-                if measured is not None:
-                    text_w, text_h, bbox = measured
-                    left, top, _, _ = bbox
-                    _draw_text_safe(draw, (x0 + pad - left, cy - text_h // 2 - top), text, row_font, fill=row_color)
-                    if mark_w:
-                        mark_x = x0 + pad + text_w + pad // 2
-                        _draw_text_safe(
-                            draw,
-                            (mark_x - measured_mark[2][0], cy - measured_mark[1] // 2 - measured_mark[2][1]),
-                            mark, row_font, fill=row_color,
-                        )
-
-
 # ---------------------------------------------------------------------------
 # Compact-tier (2x2) body renderers. Every one of them draws straight onto
 # the compact_layout_for() grid — the four cells plus the two divider
 # lines, always drawn last so they sit on top of any glyph's own edges —
-# rather than layout_for()'s band/body/footer rects, which the compact
-# screens never use for drawing (only zone_rects_for() reads them, and only
-# off the compact tier).
+# rather than layout_for()'s band rects, which the compact screens never
+# use for drawing.
 # ---------------------------------------------------------------------------
 
 
@@ -675,8 +369,7 @@ def _draw_compact_list_row(
     page's own names-only rows) has no lower half to share the cell with, so
     its label is centred on the whole cell instead — the picker's own rows
     always carry "m:ss", so their placement is unchanged. No halo: the whole
-    compact frame is already dimmed by Frame.dim_all, unlike the base
-    tier's own artwork-backed labels."""
+    compact frame is already dimmed by Frame.dim_all."""
     x0, y0, x1, y1 = cell
     mid = (y0 + y1) // 2
     upper = (x0, y0, x1, mid)
@@ -737,7 +430,7 @@ def _body_compact_replay(img: Image.Image, metrics: LayoutMetrics, body: Body) -
     """The compact tier's repeat-replaying screen, its own 2x2: the back
     control (second dot lit) top-left, the position-only time (never the
     duration — the manager's own "m:ss / m:ss" line, split before " / ")
-    top-right with a halo, like the base tier's own repeat line, Restart
+    top-right with a halo, Restart
     bottom-left and Stop bottom-right, each dimmed when its own action is
     not currently accepted."""
     c = compact_layout_for(metrics.width, metrics.height, metrics=metrics)
@@ -817,34 +510,6 @@ def eq_steps_open(value: "int | None") -> tuple[bool, bool]:
     return value > -EQ_BASS_TREBLE_LIMIT_DB, value < EQ_BASS_TREBLE_LIMIT_DB
 
 
-def _draw_eq_bar(img: Image.Image, bar, label: str, value: "int | None", metrics: LayoutMetrics) -> None:
-    """One EQ bar row on the band tiers: the caption and track (see
-    _draw_eq_track) and the minus/plus controls, dimmed at the range's own
-    limit or while the value has not yet loaded."""
-    _draw_eq_track(img, bar, label, value, metrics)
-    draw = ImageDraw.Draw(img)
-    at_min = value is not None and value <= -EQ_BASS_TREBLE_LIMIT_DB
-    at_max = value is not None and value >= EQ_BASS_TREBLE_LIMIT_DB
-    minus_color = _tone(value is not None and not at_min)
-    plus_color = _tone(value is not None and not at_max)
-    _draw_minus_glyph(draw, bar.down, color=minus_color)
-    _draw_plus_glyph(draw, bar.up, color=plus_color)
-
-
-def _body_eq_bars(img: Image.Image, metrics: LayoutMetrics, body: Body) -> None:
-    """The EQ page's own body: the bass bar over the treble bar (see
-    eq_layout_for), plus a thin white divider between the two rows at the
-    midpoint of the gap between them — the band-divider colour, matching
-    every other inter-row boundary in the compositor."""
-    layout = eq_layout_for(metrics.width, metrics.height, metrics=metrics)
-    _draw_eq_bar(img, layout.bass, "Bass", body.bass_db, metrics)
-    _draw_eq_bar(img, layout.treble, "Treble", body.treble_db, metrics)
-    divider_y = (layout.bass.row[3] + layout.treble.row[1]) // 2
-    ImageDraw.Draw(img).line(
-        [(0, divider_y), (metrics.width - 1, divider_y)], fill=DIVIDER_RGB, width=metrics.divider_w,
-    )
-
-
 def _body_eq_tracks(img: Image.Image, metrics: LayoutMetrics, body: Body) -> None:
     """The round tiers' EQ body: the bass and treble captions and tracks
     alone, with no divider; the steppers are the frame's round buttons."""
@@ -858,93 +523,13 @@ _BODY_RENDERERS = {
     BODY_EQ_TRACKS: _body_eq_tracks,
     BODY_IDLE_WIFI: _body_idle_wifi,
     BODY_NOW_PLAYING: _body_now_playing,
-    BODY_TOGGLE_ROW: _body_toggle_row,
-    BODY_REPEAT_LINE: _body_repeat_line,
-    BODY_LIST_ROWS: _body_list_rows,
-    BODY_IDLE_BADGE: _body_idle_badge,
     BODY_COMPACT_CONTROLS: _body_compact_controls,
     BODY_COMPACT_LIST: _body_compact_list,
     BODY_COMPACT_TOGGLE: _body_compact_toggle,
     BODY_COMPACT_REPLAY: _body_compact_replay,
     BODY_INFO_VALUE: _body_info_value,
-    BODY_EQ_BARS: _body_eq_bars,
     BODY_WARNING: _body_warning,
     BODY_CENTRED_LABEL: _body_centred_label,
-}
-
-
-def _footer_none(img: Image.Image, layout, metrics: LayoutMetrics, footer: Footer) -> None:
-    pass
-
-
-def _footer_volume(img: Image.Image, layout, metrics: LayoutMetrics, footer: Footer) -> None:
-    """The two-way minus/plus footer (the repeat screen's replaying layout,
-    the per-output detail page). Each glyph dims to DIMMED_GLYPH_RGB when
-    its own side is disabled (Footer.left_enabled/right_enabled) — the
-    detail page's own steppers when the output is not selected, matching
-    the shade the disabled Restart/Stop labels already use elsewhere."""
-    left_color = _tone(footer.left_enabled)
-    right_color = _tone(footer.right_enabled)
-    _draw_bottom_band(
-        img, layout, metrics,
-        left_rect=layout.down, right_rect=layout.up,
-        draw_left=lambda d, r: _draw_minus_glyph(d, r, color=left_color),
-        draw_right=lambda d, r: _draw_plus_glyph(d, r, color=right_color),
-    )
-
-
-def _footer_volume_mute(img: Image.Image, layout, metrics: LayoutMetrics, footer: Footer) -> None:
-    """The main screen's own three-way footer: minus | plus | mute, left to
-    right (vol-/vol+ stay at today's thumb
-    positions, mute moves off the header into its own cell). The mute cell
-    shows the crossed-speaker glyph (GLYPH_MUTE) — this control IS the mute
-    toggle, not a state readout — or the pause sign while everything playing
-    is paused, when a tap plays them again. It carries the alert wash while
-    muted or paused (see _now_playing_frame's `washes`), on top of which a
-    genuine press adds the momentary wash."""
-    draw = ImageDraw.Draw(img)
-    _draw_minus_glyph(draw, layout.footer_down)
-    _draw_plus_glyph(draw, layout.footer_up)
-    glyph = GLYPH_PAUSE if footer.paused else GLYPH_MUTE
-    _draw_glyph(img, layout.footer_mute, glyph, supersample=metrics.supersample)
-    draw = ImageDraw.Draw(img)  # _draw_glyph pastes into img; get a fresh Draw handle
-    _draw_band_divider(draw, layout, metrics, layout.footer_dividers)
-
-
-def _footer_toggle(img: Image.Image, layout, metrics: LayoutMetrics, footer: Footer) -> None:
-    """The repeat screen's enable layout: its label left and its on/off
-    switch right across the whole bottom band, no divider. The switch's half
-    of the band is the control (the REPEAT_PLAY zone)."""
-    _draw_toggle_row(img, metrics, layout.bottom_band, footer.left_text, footer.armed)
-
-
-def _footer_labels(img: Image.Image, layout, metrics: LayoutMetrics, footer: Footer) -> None:
-    font = _load_font(metrics.font_readout)
-    left_color = _tone(footer.left_enabled)
-    right_color = _tone(footer.right_enabled)
-    _draw_bottom_band(
-        img, layout, metrics,
-        left_rect=layout.down, right_rect=layout.up,
-        draw_left=lambda d, r: _draw_label_centered(d, r, footer.left_text, font, color=left_color),
-        draw_right=lambda d, r: _draw_label_centered(d, r, footer.right_text, font, color=right_color),
-    )
-
-
-def _footer_list_bar(img: Image.Image, layout, metrics: LayoutMetrics, footer: Footer) -> None:
-    ll = list_layout_for(metrics.width, metrics.height, metrics=metrics)
-    ss = metrics.supersample
-    _draw_glyph(img, ll.back, GLYPH_CHEVRON, "left", True, supersample=ss)
-    _draw_glyph(img, ll.down, GLYPH_CHEVRON, "down", footer.has_next, supersample=ss)
-    _draw_glyph(img, ll.up, GLYPH_CHEVRON, "up", footer.has_prev, supersample=ss)
-
-
-_FOOTER_RENDERERS = {
-    FOOTER_NONE: _footer_none,
-    FOOTER_VOLUME: _footer_volume,
-    FOOTER_VOLUME_MUTE: _footer_volume_mute,
-    FOOTER_TOGGLE: _footer_toggle,
-    FOOTER_LABELS: _footer_labels,
-    FOOTER_LIST_BAR: _footer_list_bar,
 }
 
 

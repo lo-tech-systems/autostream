@@ -8,9 +8,9 @@ access, no persistent state and no lock; every call is independent of every
 other.
 
 Every screen is drawn by one pipeline, _compose_frame(): background, dims,
-row highlights, pressed-zone wash, header, body, footer, then rotate/BGR.
+row highlights, pressed-zone wash, header, body, buttons, then rotate/BGR.
 Screens differ only in data: a frozen Frame descriptor made of a background
-choice plus a Header/Body/Footer triple, never the drawing order. Each
+choice plus a Header and a Body, never the drawing order. Each
 public entry point turns its own state snapshot into a Frame and hands it
 to the pipeline:
 
@@ -41,10 +41,10 @@ the clock; this module never knows a frame is part of an animation.
 The pipeline sits on four layers, lowest first: dial_display_views (the
 view and frame data), dial_display_draw (fonts, text, glyphs and the canvas
 primitives), dial_display_reveal (the reveal frames) and dial_display_render
-(the body, footer and header renderers).
+(the body and header renderers).
 
-Drawing never raises (see dial_display_draw). An unrecognised Body/Footer
-kind is a programming error and is left to raise. The appliance name sits
+Drawing never raises (see dial_display_draw). An unrecognised Body kind is a
+programming error and is left to raise. The appliance name sits
 over the dimmed top band and is drawn plain.
 
 Copyright (c) 2025-2026 Lo-tech Systems Limited. All rights reserved.
@@ -70,19 +70,15 @@ from dial_display_draw import (
     _load_font,
     _new_frame,
 )
-from dial_display_band_frames import (
+from dial_display_compact_frames import (
     _alert_washes,
     _main_pressed_rects,
     _compact_controls_frame,
-    _now_playing_frame,
     _repeat_pressed_rects,
-    _repeat_frame,
+    _compact_repeat_frame,
     _eq_pressed_rects,
-    _eq_frame,
     _warning_frame,
-    _output_frame,
     _compact_list_frame,
-    _list_frame,
 )
 from dial_display_buttons import draw_button
 import dial_display_list_strip as list_strip
@@ -99,10 +95,7 @@ from dial_display_reveal import (
 )
 from dial_display_render import (
     _BODY_RENDERERS as _BAND_BODY_RENDERERS,
-    _FOOTER_RENDERERS,
     _draw_header,
-    _draw_timer_line,
-    _timer_fit,
     _with_corner_bell,
 )
 from dial_display_palette import ALERT_ALPHA_LOW
@@ -112,7 +105,6 @@ from dial_display_views import (
     ListLook,
     BG_CHASSIS,
     BODY_CENTRED_LABEL,
-    BODY_IDLE_BADGE,
     BODY_INFO_VALUE,
     BellBadge,
     Body,
@@ -131,7 +123,6 @@ from dial_display_views import (
 from dial_layout_metrics import CONTENT_COMPACT, LayoutMetrics
 from dial_touch_layout import (
     Rect,
-    idle_layout_for,
     TouchZone,
     compact_layout_for,
     layout_for,
@@ -139,8 +130,8 @@ from dial_touch_layout import (
 )
 
 
-# Every body kind's renderer: the band and compact tiers' and the round
-# tiers' own, which never share a kind.
+# Every body kind's renderer: the compact tier's and the round tiers' own,
+# which never share a kind.
 _BODY_RENDERERS = {**_BAND_BODY_RENDERERS, **_ROUND_BODY_RENDERERS}
 
 
@@ -219,14 +210,13 @@ class DialDisplayCompositor:
         if is_artwork:
             image = transform_artwork_for_panel(image, width, height, blur_radius=metrics.blur_radius)
 
-        timer = bool(timer_text) and timer_alpha > 0.0 and metrics.content_tier != CONTENT_COMPACT
+        timer = bool(timer_text) and timer_alpha > 0.0 and metrics.round_buttons
         # The timer line is drawn in compose space after the main frame, so
         # a frame carrying it stays at the compose size throughout.
         reveal_size = None if timer else _reveal_output_size(image.width, image.height, output_size)
         framed = self._compose_main(image, metrics, overlay, reveal_progress, reveal_size)
         if timer:
-            draw_timer = round_frames.draw_timer_readout if metrics.round_buttons else _draw_timer_line
-            framed = draw_timer(framed, timer_text, timer_alpha, metrics)
+            framed = round_frames.draw_timer_readout(framed, timer_text, timer_alpha, metrics)
         return _finish(framed, rotate, bgr)
 
     @staticmethod
@@ -245,13 +235,11 @@ class DialDisplayCompositor:
             # The bands have left the panel: the same frame a hidden overlay
             # produces, through the same call.
             return _with_corner_bell(image, overlay, metrics)
-        elif metrics.round_buttons:
+        else:
             frame = round_frames.playing_frame(
                 overlay, image.width, image.height, metrics,
                 _main_pressed_rects(overlay.pressed, image.width, image.height, metrics),
             )
-        else:
-            frame = _now_playing_frame(overlay, image.width, image.height, metrics)
         if metrics.content_tier == CONTENT_COMPACT or not reveal_progress > 0.0:
             if overlay.alert and overlay.pulse < 1.0:
                 return _pulse_frame(image, frame, metrics, overlay.pulse,
@@ -274,54 +262,43 @@ class DialDisplayCompositor:
         self, width: int, height: int, state: ListState, *, rotate: bool, bgr: bool,
         metrics: LayoutMetrics, base=None, look: ListLook = DEFAULT_LIST_LOOK,
     ):
-        """Build one display-ready frame for the appliance-selector screen.
+        """Build one display-ready frame for a list screen: the appliance
+        selector, the replay picker, the outputs list and the info page.
 
-        Always starts from a flat dark background (LIST_BG_RGB) — there is
-        no artwork on this screen. Draws up to ListLayout.rows_per_page rows
-        (label, plus a faint wash on the row `state` marks current, and the
-        play marker on rows whose secondary is PLAY_GLYPH), a 1px separator
-        under each row, and the bottom back|down|up bar (dimmed like
-        compose()'s bottom band, with the down/up chevrons drawn at
-        OVERLAY_DIM_FACTOR brightness when no next/previous page exists).
+        On the round tiers the rows sit in a card under a header of round
+        buttons, over the artwork blurred and dimmed (*base*; a flat dark
+        ground when state.plain_background), and slide while a scroll runs
+        (see dial_display_list_strip). On the compact tier the picker's own
+        2x2 screen dims the manager's current base image behind it, same as
+        every other compact screen (see _compact_list_frame).
         rotate/bgr are applied last, in the same order compose() uses.
 
         Shares dial_touch_layout.list_layout_for()'s geometry with
         dial_touch.py's selector-surface hit-test — the single source of
-        truth for where each row and bar zone sits. Never raises: a font or
-        glyph failure degrades to a plainer row, matching compose()'s own
+        truth for where each row sits. Never raises: a font or glyph
+        failure degrades to a plainer row, matching compose()'s own
         text-failure discipline. metrics: see compose().
-
-        *base* is used only on the compact tier — the picker's own 2x2
-        screen dims the manager's current base image behind it, same as
-        every other compact screen (see _compact_list_frame); every other
-        tier ignores it entirely and keeps its flat chassis background,
-        byte-identical to before this parameter existed.
         """
         if metrics.content_tier == CONTENT_COMPACT:
             return _compose_frame(
                 base, width, height, _compact_list_frame(state, width, height, metrics),
                 rotate=rotate, bgr=bgr, metrics=metrics,
             )
-        if metrics.round_buttons:
-            ground = (None if state.plain_background
-                      else round_frames.list_ground(base, width, height, metrics, look.ground_dim))
-            if state.scroll is not None:
-                # Mid-scroll: the rows slide over a static screen (see
-                # dial_display_list_strip).
-                sliding = list_strip.scrolling_frame(
-                    state, metrics, ground,
-                    lambda s, g: round_frames.list_frame(s, width, height, metrics, g, look.card_alpha),
-                    lambda frame: _compose_frame(ground, width, height, frame, rotate=False, bgr=False,
-                                                 metrics=metrics),
-                )
-                if sliding is not None:
-                    return _finish(sliding, rotate, bgr)
-            return _compose_frame(
-                ground, width, height, round_frames.list_frame(state, width, height, metrics, ground, look.card_alpha),
-                rotate=rotate, bgr=bgr, metrics=metrics,
+        ground = (None if state.plain_background
+                  else round_frames.list_ground(base, width, height, metrics, look.ground_dim))
+        if state.scroll is not None:
+            # Mid-scroll: the rows slide over a static screen (see
+            # dial_display_list_strip).
+            sliding = list_strip.scrolling_frame(
+                state, metrics, ground,
+                lambda s, g: round_frames.list_frame(s, width, height, metrics, g, look.card_alpha),
+                lambda frame: _compose_frame(ground, width, height, frame, rotate=False, bgr=False,
+                                             metrics=metrics),
             )
+            if sliding is not None:
+                return _finish(sliding, rotate, bgr)
         return _compose_frame(
-            None, width, height, _list_frame(state, width, height, metrics),
+            ground, width, height, round_frames.list_frame(state, width, height, metrics, ground, look.card_alpha),
             rotate=rotate, bgr=bgr, metrics=metrics,
         )
 
@@ -387,32 +364,19 @@ class DialDisplayCompositor:
         self, width: int, height: int, state: OutputViewState, *, rotate: bool, bgr: bool,
         metrics: LayoutMetrics, base=None, look: ListLook = DEFAULT_LIST_LOOK,
     ):
-        """Build one display-ready frame for the per-output detail page.
-
-        A thin adapter like compose_repeat(): a dark chassis background (no
-        artwork here either, matching the appliance selector/replay picker
-        and the repeat screen's own enable layout), the shared top band
-        with a back control (an X) in place of the pager dots (Header.back) and
-        this output's own level in the readout in place of the master
-        volume, the toggle row (this output's own name plus its enable
-        dot, through the same renderer the repeat screen's "Repeat Play"
-        row uses), and the two-way minus/plus footer (FOOTER_VOLUME, the
-        same one the repeat screen's replaying layout uses) stepping this
-        output's own level. rotate/bgr are applied last, in the same order
-        every other compose*() call uses. Never raises: a font or glyph
-        failure degrades to a plainer frame, matching every other screen's
-        discipline. metrics: see compose().
+        """Build one display-ready frame for the per-output detail page
+        (the round tiers only; see round_frames.output_frame): the list
+        header with a round close, this output's switch row and its level
+        bar between round minus and plus buttons, on the list's ground
+        (*base*, the current artwork blurred and dimmed), as the speakers
+        list has. rotate/bgr are applied last, in the same order every other
+        compose*() call uses. Never raises: a font or glyph failure degrades
+        to a plainer frame, matching every other screen's discipline.
+        metrics: see compose().
         """
-        if metrics.round_buttons:
-            # On the round tiers the page sits on the list's ground (the
-            # artwork blurred and dimmed), as the speakers list does.
-            ground = round_frames.list_ground(base, width, height, metrics, look.ground_dim)
-            return _compose_frame(
-                ground, width, height, round_frames.output_frame(state, width, height, metrics, ground),
-                rotate=rotate, bgr=bgr, metrics=metrics,
-            )
-        return _compose_screen(
-            None, width, height, lambda w, h, m: _output_frame(state, w, h, m),
+        ground = round_frames.list_ground(base, width, height, metrics, look.ground_dim)
+        return _compose_frame(
+            ground, width, height, round_frames.output_frame(state, width, height, metrics, ground),
             rotate=rotate, bgr=bgr, metrics=metrics,
         )
 
@@ -436,28 +400,21 @@ class DialDisplayCompositor:
         self, width: int, height: int, state: "EqViewState", *, rotate: bool, bgr: bool,
         metrics: LayoutMetrics, base=None, look: ListLook = DEFAULT_LIST_LOOK,
     ):
-        """Build one display-ready frame for the EQ page: a dark chassis
-        background (no artwork: the bars fill the panel below the top
-        band), the shared top band with three pager dots (the third one
-        filled) and the master-volume readout (the OUTPUTS zone over it
-        opens the outputs list, as on the other two pages), and the
-        bass/treble bar rows (see BODY_EQ_BARS/_body_eq_bars). rotate/bgr
-        are applied last, in the same order every other compose*() call
-        uses. Never raises: a font or glyph failure degrades to a plainer
-        frame, matching every other screen's discipline. metrics: see
-        compose(). On the round tiers the page sits on the list's ground
-        (*base*, the current artwork, blurred and dimmed) as the speakers
-        list does; the band tiers ignore *base*.
+        """Build one display-ready frame for the EQ page (the round tiers
+        only; the compact tier has no EQ): the shared top band with three
+        pager dots (the third one filled) and the master-volume readout
+        (the OUTPUTS zone over it opens the outputs list, as on the other
+        two pages), and the bass and treble tracks with their round
+        steppers, on the list's ground (*base*, the current artwork blurred
+        and dimmed). rotate/bgr are applied last, in the same order every
+        other compose*() call uses. Never raises: a font or glyph failure
+        degrades to a plainer frame, matching every other screen's
+        discipline. metrics: see compose().
         """
-        if metrics.round_buttons:
-            ground = round_frames.list_ground(base, width, height, metrics, look.ground_dim)
-            frame = round_frames.eq_frame(
-                state, width, height, metrics, _eq_pressed_rects(state.pressed, width, height, metrics), ground)
-            return _compose_frame(ground, width, height, frame, rotate=rotate, bgr=bgr, metrics=metrics)
-        return _compose_screen(
-            None, width, height, lambda w, h, m: _eq_frame(state, w, h, m),
-            rotate=rotate, bgr=bgr, metrics=metrics,
-        )
+        ground = round_frames.list_ground(base, width, height, metrics, look.ground_dim)
+        frame = round_frames.eq_frame(
+            state, width, height, metrics, _eq_pressed_rects(state.pressed, width, height, metrics), ground)
+        return _compose_frame(ground, width, height, frame, rotate=rotate, bgr=bgr, metrics=metrics)
 
     def compose_info_value(
         self, width: int, height: int, view: InfoValueView, *, rotate: bool, bgr: bool,
@@ -488,31 +445,23 @@ class DialDisplayCompositor:
         logo the manager chose (the plain disc, or the replay-available
         arrows-on-disc logo when a held recording can be replayed) — with no
         volume/mute controls overlay, since nothing is playing and there is
-        nothing on this screen to control, plus the Wi-Fi status glyph in
-        the top-left corner and, when *bell* is given, the warning bell in
-        the top-right one (see BODY_IDLE_BADGE) on every idle frame
-        regardless of which logo is showing. wifi_style picks the glyph's look: WIFI_SIGNAL
-        lights wifi_bars (0..3) arcs, 0 drawing the whole glyph dimmed;
-        WIFI_GREY dims every part; WIFI_RED paints every part in alarm red;
-        WIFI_OFF draws no glyph at all. The manager passes the current half of
-        its offline flash here (red or off against grey), so this module
-        stays stateless. *base* is assumed already panel-sized (the manager's
-        own logo load). rotate/bgr are applied last, in the same order
-        compose() uses. Never raises beyond a None passthrough. metrics: see
-        compose().
-
-        On the tiers with round buttons (rich, large and compact) the corner
-        control is one round button top left instead (see
-        round_frames.idle_frame): the settings cog, or the bell in its place
-        while *bell* is given, lit while *pressed* names it; the Wi-Fi glyph
-        sits bare top right. *bell_level* (0..1) is the bell's slow pulse,
-        which fades only its glyph: below 1 only the button's own region
-        changes between steps (see _pulse_frame)."""
+        nothing on this screen to control. The corner control is one round
+        button top left (see round_frames.idle_frame): the settings cog, or
+        the bell in its place while *bell* is given, lit while *pressed*
+        names it; the Wi-Fi status glyph sits bare top right, on every idle
+        frame regardless of which logo is showing. wifi_style picks the
+        glyph's look: WIFI_SIGNAL lights wifi_bars (0..3) arcs, 0 drawing
+        the whole glyph dimmed; WIFI_GREY dims every part; WIFI_RED paints
+        every part in alarm red; WIFI_OFF draws no glyph at all. The manager
+        passes the current half of its offline flash here (red or off
+        against grey), so this module stays stateless. *bell_level* (0..1)
+        is the bell's slow pulse, which fades only its glyph: below 1 only
+        the button's own region changes between steps (see _pulse_frame).
+        *base* is assumed already panel-sized (the manager's own logo load).
+        rotate/bgr are applied last, in the same order compose() uses. Never
+        raises beyond a None passthrough. metrics: see compose()."""
         if base is None:
             return base
-        if idle_layout_for(width, height, metrics=metrics).corner is None:
-            frame = Frame(BG_BASE, body=Body(BODY_IDLE_BADGE, wifi_bars=wifi_bars, wifi_style=wifi_style, bell=bell))
-            return _compose_frame(base, width, height, frame, rotate=rotate, bgr=bgr, metrics=metrics)
         frame = round_frames.idle_frame(width, height, metrics, wifi_bars=wifi_bars, wifi_style=wifi_style,
                                         bell=bell, pressed=pressed)
         if bell is not None and bell_level < 1.0:
@@ -583,13 +532,13 @@ class DialDisplayCompositor:
 
 
 def _tier_repeat_frame(state: RepeatViewState, width: int, height: int, metrics: LayoutMetrics) -> Frame:
-    """The repeat page's frame for this tier: round buttons on the rich and
-    large tiers, the bands and cells elsewhere."""
+    """The repeat page's frame for this tier: round buttons on the round
+    tiers, the 2x2 cells on the compact one."""
     if metrics.round_buttons:
         # The top band's own presses; Stop draws its fade-out press itself.
         top = _repeat_pressed_rects(dataclasses.replace(state, stop_pressed=False), width, height, metrics)
         return round_frames.repeat_frame(state, width, height, metrics, top)
-    return _repeat_frame(state, width, height, metrics)
+    return _compact_repeat_frame(state, width, height, metrics)
 
 
 def _compose_screen(base, width: int, height: int, build, *, rotate: bool, bgr: bool, metrics):
@@ -620,7 +569,6 @@ def _reset_render_caches() -> None:
     _halo_layer.cache_clear()
     round_frames.reset_ground()
     list_strip.reset()
-    _timer_fit.cache_clear()
     _reveal_layers.cache_clear()
     dial_display_reveal._reset_shrunk_base()
     global _alert_memo
@@ -635,16 +583,14 @@ _alert_memo: "tuple | None" = None
 
 
 def _alert_cell(metrics: LayoutMetrics, width: int, height: int) -> Rect:
-    """The mute cell the alert wash covers on the playing screen."""
-    if metrics.content_tier == CONTENT_COMPACT:
-        return compact_layout_for(width, height, metrics=metrics).tr
-    return layout_for(width, height, metrics=metrics).footer_mute
+    """The mute cell the alert wash covers on the compact playing screen."""
+    return compact_layout_for(width, height, metrics=metrics).tr
 
 
 def _alert_ends(frame: Frame, metrics: LayoutMetrics, width: int, height: int) -> "tuple[Rect, Frame]":
     """The region the alert pulse changes, and *frame* (which carries the
     solid alert) at the pulse's see-through end: the round tiers' red mute
-    button, or the other tiers' red wash over the mute cell."""
+    button, or the compact tier's red wash over the mute cell."""
     if metrics.round_buttons:
         return round_frames.alert_cell(width, height, metrics), round_frames.alert_low(frame)
     cell = _alert_cell(metrics, width, height)
@@ -733,7 +679,7 @@ def _compose_frame(
     metrics: LayoutMetrics,
 ) -> Image.Image:
     """The one pipeline every screen frame is built from: background, dims,
-    then any row highlights, pressed wash, header, body, footer, then
+    then any row highlights, pressed wash, header, body, buttons, then
     rotate/BGR. *frame* carries everything screen-specific; the geometry
     itself always comes from layout_for() (plus list_layout_for()/
     repeat_layout_for() inside the renderers that need them) — never
@@ -744,19 +690,16 @@ def _compose_frame(
     it sits on; the wash happens before any content so text/glyphs always
     land on top of it. The row highlight sits under a persistent state
     wash, which itself sits under the pressed wash — a genuine touch always
-    reads as an additional flash over any state already shown. Body and
-    footer never overlap, so their relative order does not matter. No
-    blanket exception handling here: every draw helper already degrades on
-    its own (a missing font or a Pillow failure simply skips that one
-    element), and an unrecognised body/footer kind is a programming error
-    that should raise rather than be swallowed.
+    reads as an additional flash over any state already shown. No blanket
+    exception handling here: every draw helper already degrades on its own
+    (a missing font or a Pillow failure simply skips that one element), and
+    an unrecognised body kind is a programming error that should raise
+    rather than be swallowed.
     """
     img = _new_frame(base, width, height, frame.background)
     layout = layout_for(width, height, metrics=metrics)
     if frame.dim_top:
         _dim_rect(img, layout.top_band)
-    if frame.dim_bottom:
-        _dim_rect(img, layout.bottom_band)
     if frame.dim_all:
         _dim_rect(img, (0, 0, width, height))
     for rect in frame.highlights:
@@ -770,7 +713,6 @@ def _compose_frame(
     _BODY_RENDERERS[frame.body.kind](img, metrics, frame.body)
     for button in frame.buttons:
         draw_button(img, button, metrics)
-    _FOOTER_RENDERERS[frame.footer.kind](img, layout, metrics, frame.footer)
     return _finish(img, rotate, bgr)
 
 

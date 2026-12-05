@@ -1,11 +1,10 @@
-"""dial_display_round_frames.py -- the rich and large tiers' frame builders:
-each screen's state turned into a Frame whose controls are round and
-stretched buttons in a familiar mobile style.
+"""dial_display_round_frames.py -- the round tiers' frame builders (small,
+medium and large layouts): each screen's state turned into a Frame whose
+controls are round and stretched buttons in a familiar mobile style.
 
-The compositor picks these over its own builders, once per screen, whenever
-the metrics say the tier draws round buttons (LayoutMetrics.round_buttons);
-the base and compact tiers never reach this module, so their frames stay
-exactly as they were. Every button comes from dial_button_layout (where it
+The compositor picks these over the compact tier's builders, once per
+screen, whenever the metrics say the tier draws round buttons
+(LayoutMetrics.round_buttons). Every button comes from dial_button_layout (where it
 sits, the same rects the touch tables hit-test) and buttons_for() (whether
 the touch side reports it pressed); a button draws its own press, so these
 frames list no pressed rect for one.
@@ -74,7 +73,7 @@ from dial_warning_page import ROLE_ACTION, ROLE_CLOSE, ROLE_NEXT, role_of
 from dial_touch_zones import PIN_DELETE_KEY, PIN_KEY_ZONES, PIN_OK_KEY, Rect, TouchZone
 
 # The alert's see-through end, as a fraction of the solid red glass: the
-# same share of solid the band tiers' alert wash has at its low end.
+# same share of solid the compact tier's alert wash has at its low end.
 _ALERT_LOW = ALERT_ALPHA_LOW / 255
 
 # The playing screen's buttons, left to right, and the zone each acts for.

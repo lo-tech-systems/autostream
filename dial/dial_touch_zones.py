@@ -31,8 +31,8 @@ class TouchZone(str, Enum):
     OUTPUTS, MUTE, DOWN, UP, NAME, DOTS: the main (now-playing) surface.
     DOTS opens the repeat screen; it is carved from the left of the NAME
     zone. OUTPUTS is the top-right volume-cluster readout, opening the
-    outputs list; MUTE is the footer's own cell (see FOOTER_VOLUME_MUTE in
-    the compositor).
+    outputs list; MUTE is the mute button (a round button on the round
+    tiers, the top-right cell of the compact 2x2).
     LIST_BACK, LIST_DOWN, LIST_UP, LIST_ROW: the selector/picker surface,
     also reused by the outputs list.
     REPEAT_PLAY, REPEAT_START, REPEAT_STOP: the repeat screen's own
@@ -44,15 +44,14 @@ class TouchZone(str, Enum):
     IDLE_BELL: the idle screen's own small top-right warning bell, live
     only while there is a warning to show (see IdleLayout.info); a tap
     opens the warnings card.
-    BAND_BELL: the bell at the right end of the top band's name zone, on
-    every screen that shares the top band (main, repeat, EQ).
+    BAND_BELL: the bell beside the volume readout in the top band, on every
+    screen that shares the top band (main, repeat, EQ).
     DOTS_BELL: the bell at the right of the compact playing screen's dots
     quadrant. ARTWORK_BELL: the bell in the corner of resting artwork (the
     same corner as IDLE_BELL), live on the hidden surface. All four bells
     are live only while the dial has a warning to show.
     IDLE_SETTINGS: the idle screen's settings control, a tap on which opens
-    the info list (see GEOMETRY_INFO): the round cog top left on the tiers
-    with round buttons, the Wi-Fi status square top left on the base tier.
+    the info list (see GEOMETRY_INFO): the round cog top left.
     CARD_BUTTON_0..2: a warning or status card's button cells, left to
     right; which action each runs is the card's own business.
     CARD_CLOSE, CARD_NEXT, CARD_ACTION: a card's buttons by role on the

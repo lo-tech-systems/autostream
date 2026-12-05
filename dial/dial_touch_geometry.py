@@ -1,6 +1,6 @@
-"""dial_touch_geometry.py -- each screen's layout: where the band tiers'
-bands, rows and controls sit, and the rows of the lists and cards on every
-tier.
+"""dial_touch_geometry.py -- each screen's layout: where the top and bottom
+bands, the artwork strip, the text lines and the rows of the lists and
+cards sit.
 
 Pure arithmetic, one layer under the touch tables (dial_touch_layout), which
 build their zone entries from these layouts and re-export them, so callers
@@ -27,12 +27,11 @@ CLUSTER_WIDTH_DENOMINATOR = 5
 class OverlayLayout:
     """Full overlay geometry for one panel size — the single source of truth
     for both where the compositor dims/draws and where the touch zones sit.
-    `dots`, `name`, `volume_cluster`, `down` and `up` are exactly the
-    DOTS/NAME/MUTE/DOWN/UP zone rectangles the MAIN geometry holds; `artist`,
-    `title`, `album` and the two band rectangles have no corresponding
-    TouchZone because they never actuate. `album` is only populated on the
-    content tier with room for it; elsewhere it is None and the renderer
-    draws nothing there."""
+    `dots`, `name` and `volume_cluster` are exactly the DOTS/NAME/OUTPUTS
+    zone rectangles the MAIN geometry holds; `artist`, `title`, `album` and
+    the two band rectangles have no corresponding TouchZone because they
+    never actuate. `album` is only populated on the content tier with room
+    for it; elsewhere it is None and the renderer draws nothing there."""
 
     top_band: Rect        # full-width dim region, rows [0, band_h)
     bottom_band: Rect     # full-width dim region, rows [height-band_h, height)
@@ -40,19 +39,8 @@ class OverlayLayout:
     name: Rect            # appliance name, left part of top band (== NAME zone)
     artist: Rect          # centre-low text line, just above the bottom band (non-actuating)
     title: Rect           # track title line, directly above the artist line (non-actuating)
-    volume_cluster: Rect  # glyph + number, right part of top band (== MUTE zone)
-    down: Rect            # bottom band, left half (two-way; kept for the repeat/detail screens)
-    up: Rect              # bottom band, right half (two-way; kept for the repeat/detail screens)
-    divider_x: int        # x of the vertical divider centre in the bottom band (two-way split)
+    volume_cluster: Rect  # glyph + number, right part of top band (== OUTPUTS zone)
     album: Rect | None = None  # album line directly above the title (large tier only); None elsewhere, non-actuating
-    # Three-way main footer: minus (== DOWN zone), plus (== UP zone), mute
-    # (== MUTE zone) — left, middle and right thirds respectively. down/up/
-    # divider_x above keep their two-way values for the repeat and output
-    # detail screens, which still show only a minus/plus pair.
-    footer_down: Rect | None = None      # bottom band, left third (minus, == DOWN zone)
-    footer_up: Rect | None = None        # bottom band, middle third (plus, == UP zone)
-    footer_mute: Rect | None = None      # bottom band, right third (== MUTE zone)
-    footer_dividers: tuple[int, ...] = ()
     artwork: Rect = (0, 0, 0, 0)          # the inter-band strip (== ARTWORK zone)
 
 
@@ -63,72 +51,15 @@ class RepeatLayout:
     geometry as the main screen's top band): the dots and the name label
     stay tappable here (== the DOTS/NAME zones); the volume cluster opens
     the outputs list, same as main (== the OUTPUTS zone in
-    the REPEAT geometry). `row` is the full-width middle row (the
-    per-output page's toggle row reuses it); `line` shares that same
-    rectangle for the replaying layout's centred "m:ss / m:ss" position
-    text. `start`/`stop` are exactly the DOWN/UP zone rectangles, relabelled
-    Restart/Stop text glyphs for the replaying layout; `toggle` is the same
-    right half of the bottom band, where the enable layout draws its
-    "Repeat Play" switch (== the REPEAT_PLAY zone)."""
+    the REPEAT geometry)."""
 
     dots: Rect
     name: Rect
     volume_cluster: Rect
-    row: Rect
-    line: Rect
-    start: Rect
-    stop: Rect
-    toggle: Rect
-    divider_x: int
     top_band: Rect
     bottom_band: Rect
-    # The inter-band strip behind the replaying layout's line and gaps
-    # (== the ARTWORK zone on this geometry off compact).
+    # The inter-band strip (== the ARTWORK zone on this geometry).
     artwork: Rect
-
-
-@dataclass(frozen=True)
-class OutputLayout:
-    """Full per-output detail-page geometry for one panel size — the tiered
-    repeat layout's own geometry, relabelled: `back` is the header's left
-    chevron (== the OUTPUT_BACK zone, reusing the DOTS rect); `name` is the
-    appliance name (== the NAME zone, reused from the main surface);
-    `volume_cluster` is the header's speaker+digits readout, drawn but
-    never hit-tested here (display-only, like the repeat screen's own);
-    `row` is the full-width toggle row (== the OUTPUT_TOGGLE zone, the same
-    rectangle the repeat screen's enable row uses); `down`/`up` are the
-    two-way minus/plus rectangles (== the OUTPUT_DOWN/OUTPUT_UP zones,
-    identical to the main surface's own two-way `down`/`up` — no per-output
-    footer thirds, this page never mutes)."""
-
-    back: Rect
-    name: Rect
-    volume_cluster: Rect
-    row: Rect
-    down: Rect
-    up: Rect
-    divider_x: int
-    top_band: Rect
-    bottom_band: Rect
-
-
-def output_layout_for(width: int, height: int, metrics: "LayoutMetrics") -> OutputLayout:
-    """Compute the per-output detail-page geometry for a *width* x *height*
-    panel — the tiered repeat layout's own toggle row and two-way minus/
-    plus, under the detail page's own field names."""
-    layout = layout_for(width, height, metrics=metrics)
-    repeat = repeat_layout_for(width, height, metrics=metrics)
-    return OutputLayout(
-        back=layout.dots,
-        name=layout.name,
-        volume_cluster=layout.volume_cluster,
-        row=repeat.row,
-        down=layout.down,
-        up=layout.up,
-        divider_x=layout.divider_x,
-        top_band=layout.top_band,
-        bottom_band=layout.bottom_band,
-    )
 
 
 @dataclass(frozen=True)
@@ -138,46 +69,29 @@ class IdleLayout:
     geometry) and the small top-right square (`info`), which holds the bell
     on resting artwork on every tier (ARTWORK_BELL).
 
-    On the base tier `info` is also the idle screen's own bell (IDLE_BELL,
-    opening the warnings card while the dial has one to show) and its
-    mirror image top-left (`wifi`) is the Wi-Fi status glyph, a tap on
-    which opens the info list (IDLE_SETTINGS). On the tiers with round
-    buttons (rich, large and compact) the idle screen instead has one round
-    button top left (`corner`, reaching `corner_reach`): the settings cog
-    (IDLE_SETTINGS), or the bell in its place while there is a warning
-    (IDLE_BELL); the Wi-Fi glyph sits bare top right in `wifi_glyph` and
-    takes no touch."""
+    The idle screen has one round button top left (`corner`, reaching
+    `corner_reach`): the settings cog (IDLE_SETTINGS), or the bell in its
+    place while there is a warning (IDLE_BELL); the Wi-Fi glyph sits bare
+    top right in `wifi_glyph` and takes no touch."""
 
     replay: Rect
     info: Rect
-    wifi: Rect = (0, 0, 0, 0)
-    corner: "Rect | None" = None
-    corner_reach: "Rect | None" = None
-    wifi_glyph: "Rect | None" = None
+    corner: Rect
+    corner_reach: Rect
+    wifi_glyph: Rect
 
 
 @dataclass(frozen=True)
 class ListLayout:
-    """Full selector-screen geometry for one panel size — the single source
-    of truth for both where the compositor draws the appliance list and
-    where the selector's touch zones sit. `rows` are the LIST_ROW rectangles
-    for the CURRENT page, top to bottom.
-
-    On the base tier the list's navigation lives in a bottom bar, split
-    three ways: `back`, `down` and `up` are exactly the LIST_BACK/LIST_DOWN/
-    LIST_UP zone rectangles of the LIST geometry, and `bar` is the
-    undivided band they live in. On the tiers with round buttons all four
-    are None: the list's controls sit in a header above the rows (see
-    dial_button_layout.list_header)."""
+    """Full list-screen geometry for one panel size on the round tiers —
+    the single source of truth for both where the compositor draws the list
+    and where its touch zones sit. `rows` are the LIST_ROW rectangles for
+    the CURRENT page, top to bottom, in a card under the header holding the
+    list's controls (see dial_button_layout.list_header)."""
 
     rows: tuple[Rect, ...]   # rows_per_page rectangles, top to bottom
     row_h: int
     rows_per_page: int
-    # bottom-bar chrome (base tier); None on the tiers with round buttons.
-    bar: Rect | None                 # undivided band — back|down|up live here
-    back: Rect | None                # bar, left third (== LIST_BACK zone)
-    down: Rect | None                # bar, middle third (== LIST_DOWN zone)
-    up: Rect | None                  # bar, right third (== LIST_UP zone)
 
 
 @dataclass(frozen=True)
@@ -248,10 +162,10 @@ def warning_layout_for(
 def layout_for(width: int, height: int, metrics: "LayoutMetrics") -> OverlayLayout:
     """Compute the full overlay geometry for a *width* x *height* panel.
 
-    m and band_h come from *metrics* (the tier's own numbers). Bands are a plain floor-divide of the
-    panel height (no dead-zone gap of their own — the artwork above and
-    below them is the "gap"); the name/cluster split and the down/up split
-    each carry the usual dead-zone margins. The artist line sits centre-low,
+    m and band_h come from *metrics* (the tier's own numbers). Bands are a
+    plain floor-divide of the panel height (no dead-zone gap of their own —
+    the artwork above and below them is the "gap"); the name/cluster split
+    carries the usual dead-zone margin. The artist line sits centre-low,
     directly above the bottom band, with no dead-zone gap of its own (it
     never actuates, so there is nothing to protect it from). See the module
     docstring for the exact arithmetic and the pinned 160x128 reference
@@ -290,21 +204,6 @@ def layout_for(width: int, height: int, metrics: "LayoutMetrics") -> OverlayLayo
         if metrics.has_album_line else None
     )
 
-    (dx0, dx1), (ux0, ux1) = _split(width, m, [1, 1])
-    by0 = height - band_h + m
-    down: Rect = (dx0, by0, dx1, height)
-    up: Rect = (ux0, by0, ux1, height)
-    divider_x = (dx1 + ux0) // 2
-
-    # Three-way main footer: minus | plus | mute, left to right. Same band
-    # row (by0..height) and the same dead-zone margin rule as the two-way
-    # split above, just three equal thirds instead of two halves.
-    (fdx0, fdx1), (fux0, fux1), (fmx0, fmx1) = _split(width, m, [1, 1, 1])
-    footer_down: Rect = (fdx0, by0, fdx1, height)
-    footer_up: Rect = (fux0, by0, fux1, height)
-    footer_mute: Rect = (fmx0, by0, fmx1, height)
-    footer_dividers = ((fdx1 + fux0) // 2, (fux1 + fmx0) // 2)
-
     # The inter-band strip: the whole width, rows strictly between the two
     # dimmed bands. A tap here hides them (see the ARTWORK zone) — it never
     # overlaps a real control (the bands own everything else), so it is
@@ -319,81 +218,31 @@ def layout_for(width: int, height: int, metrics: "LayoutMetrics") -> OverlayLayo
         artist=artist,
         title=title,
         volume_cluster=volume_cluster,
-        down=down,
-        up=up,
-        divider_x=divider_x,
         album=album,
-        footer_down=footer_down,
-        footer_up=footer_up,
-        footer_mute=footer_mute,
-        footer_dividers=footer_dividers,
         artwork=artwork,
     )
 
 
 def list_layout_for(width: int, height: int, metrics: "LayoutMetrics") -> ListLayout:
-    """Compute the full selector-screen geometry for a *width* x *height*
-    panel.
-
-    On the base tier: rows_per_page rows tiling [0, height - bar_h), full
-    width, plus a bottom bar split three ways (back|down|up) with the usual
-    dead-zone margins. Row height equals the bar height (never below 32px on
-    any shipped profile), which is what makes rows_per_page exactly 3 on
-    every base-tier profile listed in dial_display_profiles.py.
-
-    On the tiers with round buttons (rich and large): the rows sit in a card
-    under a header holding the list's controls (a round close and a
-    stretched up/down button, see dial_button_layout.list_header), so there
-    is no bar.
+    """Compute the full list-screen geometry for a *width* x *height*
+    panel on the round tiers (rich and large): the rows sit in a card under
+    a header holding the list's controls (a round close and a stretched
+    up/down button, see dial_button_layout.list_header). The compact tier's
+    picker has its own grid (compact_picker_layout_for).
     """
-    m = metrics.margin
-    row_h = metrics.row_h
-    rows_per_page = metrics.rows_per_page
-
-    if metrics.round_buttons:
-        # The rows sit in a card under a header (round close, title, the
-        # stretched up/down button): see dial_button_layout. No bar.
-        _card, _row_h, card_rows = list_rows(width, metrics)
-        return ListLayout(rows=card_rows, row_h=row_h, rows_per_page=rows_per_page,
-                          bar=None, back=None, down=None, up=None)
-
-    bar_h = metrics.band_h
-    rows = tuple((0, i * row_h, width, (i + 1) * row_h) for i in range(rows_per_page))
-    (bx0, bx1), (dx0, dx1), (ux0, ux1) = _split(width, m, [1, 1, 1])
-    by0 = height - bar_h + m
-    return ListLayout(
-        rows=rows, row_h=row_h, rows_per_page=rows_per_page,
-        bar=(0, height - bar_h, width, height),
-        back=(bx0, by0, bx1, height),
-        down=(dx0, by0, dx1, height),
-        up=(ux0, by0, ux1, height),
-    )
+    _card, _row_h, card_rows = list_rows(width, metrics)
+    return ListLayout(rows=card_rows, row_h=metrics.row_h, rows_per_page=metrics.rows_per_page)
 
 
 def repeat_layout_for(width: int, height: int, metrics: "LayoutMetrics") -> RepeatLayout:
-    """Compute the repeat-screen geometry for a *width* x *height* panel.
-    `row` is a full-width strip of height 2*band_h (64px at the reference
-    160x128 profile), centred vertically between the top and bottom bands
-    — it exactly fills the gap between them, so the enable layout's row
-    and the replaying layout's position line always tile the panel with
-    no gap against either band.
+    """Compute the repeat-screen geometry for a *width* x *height* panel:
+    the main screen's top band and artwork strip, unchanged.
     """
     layout = layout_for(width, height, metrics=metrics)
-    m = metrics.margin
-    band_h = metrics.band_h
-    side = band_h * 2
-    cy = height // 2
-    row: Rect = (m, cy - side // 2, width - m, cy + side // 2)
     return RepeatLayout(
         dots=layout.dots,
         name=layout.name,
         volume_cluster=layout.volume_cluster,
-        row=row,
-        line=row,
-        start=layout.down,
-        stop=layout.up,
-        toggle=layout.up,
-        divider_x=layout.divider_x,
         top_band=layout.top_band,
         bottom_band=layout.bottom_band,
         artwork=layout.artwork,
@@ -420,7 +269,7 @@ class EqBarLayout:
 
 @dataclass(frozen=True)
 class EqLayout:
-    """Full EQ-page geometry for one panel size — rich/large only. `dots`,
+    """Full EQ-page geometry for one panel size — round tiers only. `dots`,
     `name`, `volume_cluster` and `top_band` are exactly layout_for()'s own
     rectangles (the shared top band this page reuses, unchanged); `bass`
     and `treble` are the two bar rows filling the rest of the panel."""
@@ -442,11 +291,10 @@ def eq_layout_for(width: int, height: int, metrics: "LayoutMetrics") -> EqLayout
     layout = layout_for(width, height, metrics=metrics)
     m, band_h, pad = metrics.margin, metrics.band_h, metrics.pad
     (a0, a1), (b0, b1) = _split(height - band_h, m, [1, 1])
-    # On the round tiers each bar's track runs level with the centres of its
-    # round minus and plus, and the bass row sits a little lower than an
-    # even split, to balance the space under the top band.
-    level = metrics.round_buttons
-    bass_drop = eq_bass_drop(metrics) if level else 0
+    # Each bar's track runs level with the centres of its round minus and
+    # plus, and the bass row sits a little lower than an even split, to
+    # balance the space under the top band.
+    bass_drop = eq_bass_drop(metrics)
 
     def bar(y0: int, y1: int) -> EqBarLayout:
         ctrl = band_h
@@ -457,7 +305,7 @@ def eq_layout_for(width: int, height: int, metrics: "LayoutMetrics") -> EqLayout
         return EqBarLayout(
             row=(m, y0, width - m, y1), down=down, up=up,
             caption=(inner_x0, y0, inner_x1, mid), track=(inner_x0, mid, inner_x1, y1),
-            track_x0=inner_x0 + pad, track_x1=inner_x1 - pad, track_y=mid if level else (mid + y1) // 2,
+            track_x0=inner_x0 + pad, track_x1=inner_x1 - pad, track_y=mid,
             centre_x=(inner_x0 + inner_x1) // 2,
         )
 
@@ -471,19 +319,16 @@ def eq_layout_for(width: int, height: int, metrics: "LayoutMetrics") -> EqLayout
 def idle_layout_for(width: int, height: int, metrics: "LayoutMetrics") -> IdleLayout:
     """Compute the idle-screen geometry: replay is the whole panel below the top band — or, on the
     compact tier (which has no top band of its own to exclude), the whole
-    panel; info is an 8mm-floor square in the top-right corner (the
-    fingertip floor wherever density is known, else a band-high square),
+    panel; info is a fingertip-floor (8 mm) square in the top-right corner,
     reachable on every idle dial regardless of tier or replay availability;
-    wifi is the identical square mirrored into the top-left corner."""
+    the corner button and the Wi-Fi glyph's box come from
+    dial_button_layout.idle_buttons."""
     layout = layout_for(width, height, metrics=metrics)
     m = metrics.margin
-    side = metrics.touch_min_px if metrics.touch_min_px is not None else metrics.band_h
+    side = metrics.touch_min_px
     info: Rect = (width - m - side, m, width - m, m + side)
-    wifi: Rect = (m, m, m + side, m + side)
     replay: Rect = (0, 0, width, height) if metrics.content_tier == CONTENT_COMPACT else (
         0, layout.top_band[3], width, height)
-    if metrics.round_buttons or metrics.content_tier == CONTENT_COMPACT:
-        buttons = idle_buttons(width, height, metrics)
-        return IdleLayout(replay=replay, info=info, wifi=wifi, corner=buttons.corner.rect,
-                          corner_reach=buttons.corner.reach, wifi_glyph=buttons.wifi)
-    return IdleLayout(replay=replay, info=info, wifi=wifi)
+    buttons = idle_buttons(width, height, metrics)
+    return IdleLayout(replay=replay, info=info, corner=buttons.corner.rect,
+                      corner_reach=buttons.corner.reach, wifi_glyph=buttons.wifi)

@@ -75,9 +75,9 @@ Every module in `dial/` is listed, in groups.
 | `dial_display_compositor.py` | The compositor: the frame pipeline, the choice of frame builder per screen and tier, and `compose()`. |
 | `dial_display_list_strip.py` | A round-tier list mid-scroll: the screen without its rows composed once, the rows drawn once into a tall strip, and each frame a window of the strip blended over the card. |
 | `dial_display_list_scroll.py` | The timing of a list's scroll slide: where it started, where it is drawn now, and when its next frame is due. Pure. |
-| `dial_display_band_frames.py` | The base and compact tiers' frame builders, and the pressed-rect lookups that match a touch to the shape it lights. Pure. |
+| `dial_display_compact_frames.py` | The compact tier's frame builders, and the pressed-rect lookups that match a touch to the shape it lights. Pure. |
 | `dial_display_views.py` | What the display hands the compositor: one view state per screen and the frame descriptor. PIL-free. |
-| `dial_display_render.py` | The screen renderers: bands, header, footers, bodies, pages. |
+| `dial_display_render.py` | The screen renderers: the header, the compact tier's bodies and the corner bell. |
 | `dial_display_render_cards.py` | The card renderers: the warning and status card, and the centred one-line screens. |
 | `dial_display_draw.py` | Drawing primitives: glyph tiles and their painters, washes and the frame finish. Re-exports the text primitives. |
 | `dial_display_text.py` | Text primitives: fonts, text fitting, halos and labels. |

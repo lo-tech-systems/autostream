@@ -51,8 +51,6 @@ from dial_touch_surfaces import (
 )
 from dial_layout_metrics import (
     CONTENT_COMPACT,
-    CONTENT_LARGE,
-    CONTENT_RICH,
     LayoutMetrics,
     metrics_for,
 )
@@ -826,11 +824,11 @@ class _TouchEntriesMixin:
         return self._layout_metrics().content_tier == CONTENT_COMPACT
 
     def _slide_tier(self) -> bool:
-        """Whether this panel animates the reveal: the tiers that draw
-        bands the chrome can slide off. The base tier keeps its instant
-        hide and show; the compact tier has no bands. Plain-arithmetic read, safe
-        from any thread."""
-        return self._layout_metrics().content_tier in (CONTENT_RICH, CONTENT_LARGE)
+        """Whether this panel animates the reveal: the round tiers, whose
+        bands the chrome can slide off; the compact tier has no bands and
+        hides and shows instantly. Plain-arithmetic read, safe from any
+        thread."""
+        return self._layout_metrics().round_buttons
 
     def _layout_metrics(self) -> LayoutMetrics:
         """LayoutMetrics for the logical size and the density per logical pixel. Pure arithmetic on

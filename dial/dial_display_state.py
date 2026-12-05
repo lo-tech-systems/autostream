@@ -27,7 +27,7 @@ from dial_display_views import (
 )
 from dial_eq_model import DERIVED_EQ_IDS
 from dial_info import INFO_LABELS
-from dial_touch_layout import PIN_DELETE_KEY, list_layout_for
+from dial_touch_layout import PIN_DELETE_KEY
 from dial_values import clamp
 
 if TYPE_CHECKING:
@@ -229,7 +229,7 @@ class SettingsCardState:
 # ---------------------------------------------------------------------------
 
 def rows_per_page_for(width: int, height: int, metrics: "LayoutMetrics") -> int:
-    return list_layout_for(width, height, metrics=metrics).rows_per_page
+    return metrics.rows_per_page
 
 
 def last_first(row_count: int, rows_per_page: int, scrolls: bool) -> int:

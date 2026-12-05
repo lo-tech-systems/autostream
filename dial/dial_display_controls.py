@@ -53,8 +53,8 @@ CONTROLS_HIDE_SECONDS = 6.0
 # enough to read as a smooth movement at the frame rate a windowed transmit
 # allows on the shipped panel (a dozen or more frames), short enough that
 # the artwork is unobstructed well inside a second of the tap. Rich and
-# large tiers only: the base tier keeps its instant hide and show and the
-# compact tier has no bands. Between slide frames the repaint loop always
+# round tiers only: the compact tier has no bands, so it hides and shows
+# instantly. Between slide frames the repaint loop always
 # waits at least REVEAL_FRAME_GAP_S. The gap exists so the loop actually
 # sleeps, releasing the display's lock and the GIL, between frames and lets
 # the touch and HTTP threads take the lock: CPython locks are not FIFO and

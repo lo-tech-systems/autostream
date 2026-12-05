@@ -4,7 +4,7 @@ One immutable view state per screen (OverlayState, ListState,
 RepeatViewState, OutputViewState, PinViewState, EqViewState, InfoValueView,
 WarningView),
 the frame descriptor the compositor's frame builders produce (Frame: a
-background choice plus Header, Body and Footer, with the washes), and the UI
+background choice plus Header and Body, with the washes), and the UI
 strings the screens and the manager share. Everything here is plain
 immutable data, with no Pillow import, so the manager, dial_main and the
 tools can use it without the drawing stack.
@@ -161,10 +161,10 @@ class ListState:
     this module has no idea what an "appliance" is, only rows to draw.
 
     rows: (label, checked) pairs for the CURRENT page only — at most
-        ListLayout.rows_per_page entries (2 on compact, 3 on base, 3 to 5 on the round tiers).
+        ListLayout.rows_per_page entries (2 on compact, 3 to 5 on the round tiers).
         checked marks the row that is CURRENT — the pipeline washes that
-        row before any content is drawn (see _list_frame/_list_highlight_
-        rects), rather than the body renderer drawing a marker for it. A
+        row before any content is drawn (see _compact_list_highlight_rects),
+        rather than the body renderer drawing a marker for it. A
         row may instead be a (label, checked, secondary) triple: secondary
         is drawn right-aligned when it is a plain non-empty string (the
         replay picker's buffer length, e.g. "42:10"), or, when it is the
@@ -313,8 +313,7 @@ class OutputViewState:
     "output" is beyond a name, an on/off state and a level.
 
     name: the appliance's display name, drawn in the NAME zone (reused from
-        the main surface) with the header's own back control (an X) in
-        place of the pager dots (see Header.back).
+        the main surface).
     output_name: this output's own name — the toggle row's label.
     selected: whether this output is currently enabled — the toggle row's
         switch, on or off (the same switch the repeat screen's "Repeat
@@ -446,17 +445,12 @@ BG_CHASSIS = "chassis"    # flat LIST_BG_RGB fill, no caller image involved
 # bands, dispatched through _BODY_RENDERERS.
 BODY_NONE = "none"
 BODY_NOW_PLAYING = "now_playing"   # title + artist lines with halo
-BODY_TOGGLE_ROW = "toggle_row"     # a label + on/off switch on the middle row (per-output)
-BODY_REPEAT_LINE = "repeat_line"   # centred "m:ss / m:ss" with halo
-BODY_LIST_ROWS = "list_rows"       # selector/picker rows
-BODY_IDLE_BADGE = "idle_badge"     # the idle screen's own corner glyphs: the warning bell and the Wi-Fi status
 # Compact-tier (2x2) bodies — see the module's compact frame builders below.
 BODY_COMPACT_CONTROLS = "compact_controls"  # the playing screen: dots/mute/minus/plus
 BODY_COMPACT_LIST = "compact_list"          # the replay picker's two rows + more/cancel
 BODY_COMPACT_TOGGLE = "compact_toggle"      # the repeat screen's "Repeat Play" row (lit while armed) + back
 BODY_COMPACT_REPLAY = "compact_replay"      # the repeat screen's time line + Restart/Stop
 BODY_INFO_VALUE = "info_value"              # the compact info page's own drill-in: label + wrapped value
-BODY_EQ_BARS = "eq_bars"                    # the EQ page's own bass/treble bar rows
 BODY_LIST_CARD = "list_card"                # the round tiers' list: a title and a rounded card of rows
 BODY_MESSAGE_CARD = "message_card"          # the round tiers' hint: a title and its message in a card
 BODY_SPEAKER_CARD = "speaker_card"          # the round tiers' speaker page: title, switch row card, level bar
@@ -484,15 +478,6 @@ BODY_EQ_TRACKS = "eq_tracks"                # the round tiers' EQ page: captions
 BODY_WARNING = "warning"                    # a warning page: title (+ message) row over one or more button cells, crosshair dividers
 BODY_CENTRED_LABEL = "centred_label"        # one string centred on the whole panel (the "Restarting..." screen)
 
-# Footer kinds — the bottom band's content, dispatched through
-# _FOOTER_RENDERERS.
-FOOTER_NONE = "none"
-FOOTER_VOLUME = "volume"           # minus | plus glyphs + divider (two-way: repeat, per-output detail)
-FOOTER_VOLUME_MUTE = "volume_mute"  # minus | plus | mute glyphs + two dividers (main screen, three-way)
-FOOTER_TOGGLE = "toggle"           # a label left, its on/off switch right (the repeat screen's enable layout)
-FOOTER_LABELS = "labels"           # left | right centred labels + divider
-FOOTER_LIST_BAR = "list_bar"       # back | down | up chevrons
-
 
 @dataclass(frozen=True)
 class Header:
@@ -500,9 +485,7 @@ class Header:
     optional pager dots that switch between the main and repeat screens.
     dots_filled=None omits the dots entirely; 0 fills the left dot, 1 the
     right one. The readout speaker is never slashed: mute has one home, the
-    main screen's own footer glyph and wash. back=True draws a left chevron into the dots
-    rect instead (the per-output detail page's own back control), taking
-    priority over dots_filled. dots_count (2, the default, or 3) selects
+    main screen's own mute button and wash. dots_count (2, the default, or 3) selects
     which pager-dots glyph is drawn -- two dots for an appliance with no EQ
     page, three (the third one filled by the EQ page itself) for one that
     has it; a value other than 3 draws the existing two-dot glyph, so every
@@ -512,7 +495,6 @@ class Header:
     volume: int | None = None
     dots_filled: int | None = None
     dots_count: int = 2
-    back: bool = False
     bell: "BellBadge | None" = None
 
 
@@ -525,10 +507,10 @@ class Body:
     kind: str = BODY_NONE
     title: str = ""        # BODY_NOW_PLAYING; also BODY_COMPACT_LIST's own title-band text (empty -> "Replay")
     artist: str = ""       # BODY_NOW_PLAYING
-    armed: bool = False    # BODY_TOGGLE_ROW / BODY_COMPACT_TOGGLE
-    label: str = ""        # BODY_TOGGLE_ROW / BODY_COMPACT_TOGGLE — the row's own text
-    line: str = ""         # BODY_REPEAT_LINE / BODY_COMPACT_REPLAY
-    rows: tuple = ()       # BODY_LIST_ROWS / BODY_COMPACT_LIST — same row tuples ListState.rows carries
+    armed: bool = False    # BODY_COMPACT_TOGGLE
+    label: str = ""        # BODY_COMPACT_TOGGLE / BODY_INFO_VALUE — the row's own text
+    line: str = ""         # BODY_COMPACT_REPLAY
+    rows: tuple = ()       # BODY_COMPACT_LIST — same row tuples ListState.rows carries
     album: str = ""        # BODY_NOW_PLAYING — drawn only where the layout has an album rect
     # Compact-tier fields — see the BODY_COMPACT_* constants above.
     paused: bool = False          # BODY_COMPACT_CONTROLS: the mute cell shows the pause sign
@@ -536,11 +518,11 @@ class Body:
     has_more: bool = False        # BODY_COMPACT_LIST: whether the "more" chevron is lit
     start_enabled: bool = True    # BODY_COMPACT_REPLAY: Restart drawn full-brightness vs dimmed
     stop_enabled: bool = True     # BODY_COMPACT_REPLAY: Stop drawn full-brightness vs dimmed
-    bass_db: "int | None" = None    # BODY_EQ_BARS
-    treble_db: "int | None" = None  # BODY_EQ_BARS
-    wifi_bars: int = 0            # BODY_IDLE_BADGE: lit arcs on the wifi glyph (0..3) under WIFI_SIGNAL; 0 draws it all grey
-    wifi_style: str = WIFI_SIGNAL # BODY_IDLE_BADGE: WIFI_SIGNAL / WIFI_GREY / WIFI_RED / WIFI_OFF — see the constants
-    bell: "BellBadge | None" = None  # BODY_IDLE_BADGE / BODY_COMPACT_CONTROLS: the warning bell, None draws none
+    bass_db: "int | None" = None    # BODY_EQ_TRACKS
+    treble_db: "int | None" = None  # BODY_EQ_TRACKS
+    wifi_bars: int = 0            # BODY_IDLE_WIFI: lit arcs on the wifi glyph (0..3) under WIFI_SIGNAL; 0 draws it all grey
+    wifi_style: str = WIFI_SIGNAL # BODY_IDLE_WIFI: WIFI_SIGNAL / WIFI_GREY / WIFI_RED / WIFI_OFF — see the constants
+    bell: "BellBadge | None" = None  # BODY_COMPACT_CONTROLS: the warning bell, None draws none
     buttons: tuple[str, ...] = ()  # BODY_WARNING: button labels, left to right, one per layout cell
     percent: "int | None" = None   # BODY_WARNING: progress bar under the message (0..100), None for none
     source: str = ""               # BODY_WARNING: the band above the title; non-empty fits the text to the rest of the row
@@ -554,22 +536,6 @@ class Body:
     digits: str = ""               # BODY_PIN_CARD: the digits typed, one per box
     length: int = 0                # BODY_PIN_CARD: how many boxes
     failed: bool = False           # BODY_PIN_CARD: the line is a refusal (red, and red boxes while none typed)
-
-
-@dataclass(frozen=True)
-class Footer:
-    """The bottom band's content. Which fields are meaningful is decided
-    entirely by `kind` — see the FOOTER_* constants and _FOOTER_RENDERERS."""
-
-    kind: str = FOOTER_NONE
-    left_text: str = ""            # FOOTER_LABELS / FOOTER_TOGGLE (the switch's label)
-    right_text: str = ""           # FOOTER_LABELS
-    left_enabled: bool = True      # FOOTER_LABELS: full brightness vs dimmed
-    right_enabled: bool = True
-    has_prev: bool = False         # FOOTER_LIST_BAR: lights the up chevron
-    has_next: bool = False         # FOOTER_LIST_BAR: lights the down chevron
-    paused: bool = False           # FOOTER_VOLUME_MUTE: the mute cell shows the pause sign
-    armed: bool = False            # FOOTER_TOGGLE: the switch is on
 
 
 # Button shapes (see Button): a circle, or a stretched button with two half
@@ -627,21 +593,19 @@ class Frame:
 
     background: str
     dim_top: bool = False
-    dim_bottom: bool = False
-    # The compact tier's own dim: the whole panel (not just the top/bottom
-    # bands) scaled to OVERLAY_DIM_FACTOR — "dimmed artwork behind white
-    # controls" for a screen with no undimmed band left at all. Applied
-    # after dim_top/dim_bottom, before any highlight/wash/pressed rect, so
-    # a compact frame need never also set those two.
+    # The compact tier's own dim: the whole panel (not just the top band)
+    # scaled to OVERLAY_DIM_FACTOR — "dimmed artwork behind white controls"
+    # for a screen with no undimmed band left at all. Applied after dim_top,
+    # before any highlight/wash/pressed rect, so a compact frame need never
+    # also set it.
     dim_all: bool = False
     pressed: tuple[Rect, ...] = ()     # rects to wash, in the order they should be drawn
     highlights: tuple[Rect, ...] = ()  # rects to wash at the row-highlight strength, under any press
     washes: tuple[tuple[Rect, tuple, int], ...] = ()  # (rect, rgb, alpha) for a persistent state wash, drawn after highlights and before pressed
     header: Header | None = None
     body: Body = Body()
-    footer: Footer = Footer()
     # The rich and large tiers' round and stretched buttons, drawn over the
-    # body and under the footer (see dial_display_buttons). A button draws
+    # body (see dial_display_buttons). A button draws
     # its own press, so a frame lists no pressed rect for one.
     buttons: tuple[Button, ...] = ()
 

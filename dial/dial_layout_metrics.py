@@ -39,10 +39,7 @@ def scale_px(reference_px: int, width: int, height: int, floor: int) -> int:
 # The small, medium and large layouts are the round tier, drawn with round
 # buttons, and need a short side of at least RICH_MIN_SHORT_SIDE_PX; a panel
 # of LARGE_MIN_SHORT_SIDE_PX or more takes the large tier's richer content.
-# CONTENT_BASE is the classic band layout, reachable only through
-# metrics_for_tier(), which no layout reaches.
 CONTENT_COMPACT = "compact"
-CONTENT_BASE = "base"
 CONTENT_RICH = "rich"
 CONTENT_LARGE = "large"
 
@@ -53,7 +50,6 @@ RICH_MIN_SHORT_SIDE_PX = 200   # short side at/above which a round layout can be
 LARGE_MIN_SHORT_SIDE_PX = 400  # short side at/above which the large tier applies
 
 TOUCH_MIN_MM = 8.0                # fingertip floor, resistive and capacitive alike
-TOUCH_SHORT_BELOW_BAND_MM = 6.0   # a quarter-height band shorter than this is shorter than a comfortable control
 BAND_MAX_MM = 12.0                # on rich/large panels, chrome stops growing past this physical band height
 
 # Glyph supersample factor fed to _draw_glyph() in dial_display_draw —
@@ -92,8 +88,8 @@ HALO_MAX_PX = 3
 # with this reference at short side 480.
 FONT_BODY_PX_AT_LARGE_REFERENCE = (36, 480)
 FONT_READOUT_PX_AT_LARGE_REFERENCE = (44, 480)
-# Header and footer bands on the rich and large tiers take a fifth of the
-# height (a quarter on base), still capped physically by BAND_MAX_MM.
+# The round tier's bands take a fifth of the height at medium proportions
+# (RoundProportions sets the others), still capped physically by BAND_MAX_MM.
 BAND_DIVISOR_RICH = 5
 ROUND_LIST_ROW_PX_AT_REFERENCE_BAND = 44 / 48
 
@@ -131,11 +127,10 @@ class LayoutMetrics:
 
     width: int
     height: int
-    mm_per_px: float | None      # None only from metrics_for_tier(), for the classic layout
-    content_tier: str            # CONTENT_COMPACT | CONTENT_BASE | CONTENT_RICH | CONTENT_LARGE
-    band_mm: float | None        # (height // 4) * mm_per_px
-    touch_min_px: int | None     # ceil(TOUCH_MIN_MM / mm_per_px)
-    touch_short: bool            # band_mm known and below TOUCH_SHORT_BELOW_BAND_MM (informational)
+    mm_per_px: float
+    content_tier: str            # CONTENT_COMPACT | CONTENT_RICH | CONTENT_LARGE
+    band_mm: float               # (height // 4) * mm_per_px
+    touch_min_px: int            # ceil(TOUCH_MIN_MM / mm_per_px)
     has_album_line: bool         # the now-playing body carries an album line above the title (large tier)
     supersample: int             # glyph tile supersample factor (see _draw_glyph in the compositor)
     margin: int                  # dead-zone margin
@@ -173,71 +168,47 @@ def metrics_for(width: int, height: int, layout: str, mm_per_px: float) -> Layou
     """
     short = min(width, height)
     if layout == LAYOUT_TINY:
-        tier = CONTENT_COMPACT
-        proportions = None
+        content_tier = CONTENT_COMPACT
+        shares = ROUND_PROPORTIONS[ROUND_PROPORTIONS_DEFAULT]
     elif layout in ROUND_PROPORTIONS:
         if short < RICH_MIN_SHORT_SIDE_PX:
             raise ValueError(f"layout {layout!r} needs a short side of {RICH_MIN_SHORT_SIDE_PX} px or more, not {short}")
-        tier = CONTENT_LARGE if short >= LARGE_MIN_SHORT_SIDE_PX else CONTENT_RICH
-        proportions = layout
+        content_tier = CONTENT_LARGE if short >= LARGE_MIN_SHORT_SIDE_PX else CONTENT_RICH
+        shares = ROUND_PROPORTIONS[layout]
     else:
         raise ValueError(f"unknown layout {layout!r}")
-    return metrics_for_tier(width, height, tier, mm_per_px, proportions)
 
-
-def metrics_for_tier(
-    width: int, height: int, tier: str, mm_per_px: float | None, proportions: str | None = None,
-) -> LayoutMetrics:
-    """The metrics of a named content tier on a *width* x *height* panel.
-    metrics_for() is the way to ask for a layout; this is the arithmetic
-    beneath it, and the only way to build the classic CONTENT_BASE tier
-    (which tolerates an unknown density, *mm_per_px* None).
-
-    *proportions* (a ROUND_PROPORTIONS key; None means medium) sets the
-    round tiers' band share, list rows and text scale, and is ignored on
-    the other tiers.
-    """
-    content_tier = tier
-    short = min(width, height)
     quarter = height // BAND_DIVISOR
-    band_mm = quarter * mm_per_px if mm_per_px is not None else None
-    touch_short = band_mm is not None and band_mm < TOUCH_SHORT_BELOW_BAND_MM
-
-    touch_min_px = ceil(TOUCH_MIN_MM / mm_per_px) if mm_per_px else None
+    band_mm = quarter * mm_per_px
+    touch_min_px = ceil(TOUCH_MIN_MM / mm_per_px)
     has_album_line = content_tier == CONTENT_LARGE
+    round_tier = content_tier != CONTENT_COMPACT
 
-    shares = ROUND_PROPORTIONS[proportions or ROUND_PROPORTIONS_DEFAULT]
-    if content_tier in (CONTENT_BASE, CONTENT_COMPACT):
-        band_h = quarter
-        row_h = band_h
-        # The compact tier's picker shows two rows (its own 2x2 geometry),
-        # never the base tier's own row-count formula.
-        rows_per_page = 2 if content_tier == CONTENT_COMPACT else (height - band_h) // row_h
-        supersample = SUPERSAMPLE_DEFAULT
-    else:
+    if round_tier:
         # On a wider panel the chrome bands stop growing physically past
-        # BAND_MAX_MM — past that point extra height buys nothing but empty
-        # chrome. The header/footer bands take a fifth of the height here
-        # (a quarter on base), still capped by BAND_MAX_MM.
+        # BAND_MAX_MM: past that point extra height buys nothing but empty
+        # chrome.
         band_h = min(height // shares.band_divisor, ceil(BAND_MAX_MM / mm_per_px))
         # The list is a card of rows under a header with round buttons (see
         # dial_button_layout.list_header) rather than above a bottom bar.
         rows_per_page = shares.rows_per_page
         row_h = round(band_h * ROUND_LIST_ROW_PX_AT_REFERENCE_BAND)
         supersample = SUPERSAMPLE_LARGE if content_tier == CONTENT_LARGE else SUPERSAMPLE_DEFAULT
-
-    if content_tier in (CONTENT_BASE, CONTENT_COMPACT):
-        font_body = scale_px(FONT_BODY_PX_AT_REFERENCE[0], width, height, FONT_BODY_PX_AT_REFERENCE[1])
-        font_readout = scale_px(FONT_READOUT_PX_AT_REFERENCE[0], width, height, FONT_READOUT_PX_AT_REFERENCE[1])
-    else:
-        # The rich and large tiers scale text from the large tier's own
-        # reference (36/44px on a 480px short side) instead of the 160x128
-        # base scaled up, so a rich panel reads with the large tier's own
-        # proportions rather than a blown-up base one — the large tier's
-        # own caps below then coincide with this reference at short side
-        # 480.
+        # The round tier scales text from the large tier's own reference
+        # (36/44px on a 480px short side) rather than the 160x128 one scaled
+        # up, so its text reads with the large tier's own proportions; the
+        # large-tier caps below then coincide with this reference at short
+        # side 480.
         font_body = shares.scaled(round(short * FONT_BODY_PX_AT_LARGE_REFERENCE[0] / FONT_BODY_PX_AT_LARGE_REFERENCE[1]))
         font_readout = shares.scaled(round(short * FONT_READOUT_PX_AT_LARGE_REFERENCE[0] / FONT_READOUT_PX_AT_LARGE_REFERENCE[1]))
+    else:
+        band_h = quarter
+        row_h = band_h
+        # The compact tier's picker shows two rows (its own 2x2 geometry).
+        rows_per_page = 2
+        supersample = SUPERSAMPLE_DEFAULT
+        font_body = scale_px(FONT_BODY_PX_AT_REFERENCE[0], width, height, FONT_BODY_PX_AT_REFERENCE[1])
+        font_readout = scale_px(FONT_READOUT_PX_AT_REFERENCE[0], width, height, FONT_READOUT_PX_AT_REFERENCE[1])
     icon = font_readout
     pad = scale_px(PAD_PX_AT_REFERENCE[0], width, height, PAD_PX_AT_REFERENCE[1])
     halo_stroke = scale_px(HALO_STROKE_PX_AT_REFERENCE[0], width, height, HALO_STROKE_PX_AT_REFERENCE[1])
@@ -247,7 +218,7 @@ def metrics_for_tier(
         font_body = min(font_body, FONT_BODY_MAX_PX)
         font_readout = min(font_readout, FONT_READOUT_MAX_PX)
         icon = min(icon, FONT_READOUT_MAX_PX)
-    if content_tier not in (CONTENT_BASE, CONTENT_COMPACT):
+    if round_tier:
         # The halo is a fine stroke around the text, so it follows the
         # body font rather than the panel: HALO_MAX_PX at the large tier's
         # FONT_BODY_MAX_PX, proportionally less below it. The stroke rounds
@@ -258,10 +229,9 @@ def metrics_for_tier(
         halo_stroke = max(1, floor(HALO_MAX_PX * halo_ratio))
         halo_blur = max(1, round(HALO_MAX_PX * halo_ratio))
 
-
     return LayoutMetrics(
         width=width, height=height, mm_per_px=mm_per_px, content_tier=content_tier,
-        band_mm=band_mm, touch_min_px=touch_min_px, touch_short=touch_short,
+        band_mm=band_mm, touch_min_px=touch_min_px,
         has_album_line=has_album_line, supersample=supersample,
         margin=scale_px(MARGIN_PX_AT_REFERENCE[0], width, height, MARGIN_PX_AT_REFERENCE[1]),
         band_h=band_h, row_h=row_h, rows_per_page=rows_per_page,
@@ -271,6 +241,6 @@ def metrics_for_tier(
         pad=pad,
         icon_gap=scale_px(ICON_GAP_PX_AT_REFERENCE[0], width, height, ICON_GAP_PX_AT_REFERENCE[1]),
         halo_stroke=halo_stroke, halo_blur=halo_blur,
-        round_buttons=content_tier in (CONTENT_RICH, CONTENT_LARGE),
-        proportions=shares.key if content_tier in (CONTENT_RICH, CONTENT_LARGE) else ROUND_PROPORTIONS_DEFAULT,
+        round_buttons=round_tier,
+        proportions=shares.key if round_tier else ROUND_PROPORTIONS_DEFAULT,
     )

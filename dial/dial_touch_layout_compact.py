@@ -64,9 +64,8 @@ class CompactLayout:
 def compact_layout_for(width: int, height: int, metrics: "LayoutMetrics") -> CompactLayout:
     """Compute the compact-tier 2x2 grid for a *width* x *height* panel: both
     axes are split independently with the same _split(total, margin, [1, 1])
-    two-way rule the base tier's own DOWN/UP footer uses, so the grid is
-    built from the one existing split primitive rather than a new rule of
-    its own."""
+    two-way rule, so the grid is built from the one existing split primitive
+    rather than a new rule of its own."""
     m = metrics.margin
     (x0, x1), (x2, x3) = _split(width, m, [1, 1])
     (y0, y1), (y2, y3) = _split(height, m, [1, 1])

@@ -424,8 +424,8 @@ class _PaintersMixin:
         _display_repeat_locked(). Like the other secondary screens it bypasses _display_locked() and
         has its own dark-chassis compose path. Caller holds self._lock."""
         view = self._build_output_view_locked(time.monotonic())
-        # The round tiers draw the page over the current artwork, blurred and
-        # dimmed like the speakers list; the band tiers ignore it.
+        # The page is drawn over the current artwork, blurred and dimmed like
+        # the speakers list.
         self._paint_locked(self._compositor.compose_output, after=(view,), base=self._current_base_image,
                            look=self._list_look())
 
@@ -598,8 +598,8 @@ class _PaintersMixin:
         _display_repeat_locked(). Bypasses _display_locked() and never picks up the main overlay.
         Caller holds self._lock."""
         view = dataclasses.replace(self._build_eq_view_locked(self._eq, time.monotonic()), bell=self._bell_badge())
-        # The round tiers draw the page over the current artwork, blurred and
-        # dimmed like the speakers list; the band tiers ignore it.
+        # The page is drawn over the current artwork, blurred and dimmed like
+        # the speakers list.
         self._paint_locked(self._compositor.compose_eq, after=(view,), base=self._current_base_image,
                            look=self._list_look())
 
