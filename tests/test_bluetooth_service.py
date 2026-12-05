@@ -76,27 +76,63 @@ class FakeOps:
         self.aliases: dict[str, str] = {}
         self.purge_error: Exception | None = None
         self.sweep_result = 0
+        self.work_stopped = False
+        self.remove_error: Exception | None = None
+        self.existing_state: dict = {"devices": {}, "transports": []}
+        self.existing_state_error: Exception | None = None
 
-    def set_adapter_property(self, name, value) -> None:
-        if not self.adapter_present:
-            raise RuntimeError("org.freedesktop.DBus.Error.UnknownObject")
-        self.adapter_writes.append((name, value))
+    def apply_adapter_writes(self, label, writes) -> None:
+        if self.work_stopped or not self.adapter_present:
+            return
+        self.adapter_writes.extend(writes)
 
-    def purge_cached_devices(self, keep_macs) -> int:
-        self.calls.append(("purge_cached_devices", frozenset(keep_macs)))
+    def apply_adapter_writes_now(self, label, writes) -> None:
+        self.calls.append(("apply_adapter_writes_now", label))
+        if self.adapter_present:
+            self.adapter_writes.extend(writes)
+
+    def purge_cached_devices(self, keep_macs, on_done, on_error) -> None:
+        if self.work_stopped:
+            return
+        self.calls.append(("purge_cached_devices", frozenset(keep_macs())))
         if self.purge_error is not None:
-            raise self.purge_error
-        return 0
+            on_error(self.purge_error)
+            return
+        on_done(0)
 
-    def sweep_bonds(self, keep_macs) -> int:
-        self.calls.append(("sweep_bonds", frozenset(keep_macs)))
-        return self.sweep_result
+    def sweep_bonds(self, keep_macs, on_done, on_error) -> None:
+        if self.work_stopped:
+            return
+        self.calls.append(("sweep_bonds", frozenset(keep_macs())))
+        on_done(self.sweep_result)
 
-    def start_discovery(self) -> None:
+    def start_discovery(self, on_error) -> None:
+        if self.work_stopped:
+            return
         self.calls.append(("start_discovery",))
 
-    def stop_discovery(self) -> None:
+    def stop_discovery(self, on_error) -> None:
+        if self.work_stopped:
+            return
         self.calls.append(("stop_discovery",))
+
+    def stop_discovery_now(self) -> None:
+        self.calls.append(("stop_discovery_now",))
+
+    def find_existing_state(self, on_result, on_error) -> None:
+        if self.work_stopped:
+            return
+        self.calls.append(("find_existing_state",))
+        if self.existing_state_error is not None:
+            on_error(self.existing_state_error)
+            return
+        on_result(dict(self.existing_state))
+
+    def bluez_work_pending(self) -> bool:
+        return self.pending_remove is not None
+
+    def stop_bluez_work(self) -> None:
+        self.work_stopped = True
 
     def start_adopt(self, mac, entry, old_mac, on_result, is_stale) -> None:
         self.calls.append(("start_adopt", mac, entry, old_mac))
@@ -108,6 +144,8 @@ class FakeOps:
         on_result(mac, self.fail_adopt is None, self.fail_adopt)
 
     def start_remove_devices(self, macs, on_done) -> None:
+        if self.work_stopped:
+            return
         self.calls.append(("start_remove_devices", tuple(macs)))
         if not self.resolve_remove:
             self.pending_remove = on_done
@@ -124,8 +162,12 @@ class FakeOps:
     def disconnect(self, mac: str) -> None:
         self.calls.append(("disconnect", mac))
 
-    def remove_device(self, mac: str) -> None:
+    def remove_device(self, mac: str, on_error) -> None:
+        if self.work_stopped:
+            return
         self.calls.append(("remove_device", mac))
+        if self.remove_error is not None:
+            on_error(self.remove_error)
 
     def is_connected_async(self, mac, on_result, on_error) -> None:
         self.calls.append(("is_connected_async", mac))
@@ -255,12 +297,15 @@ class TestWindowStartAndClose:
         machine, _, _ = _make_machine(tmp_path)
         assert machine.window_stop() == win.REPLY_NO_WINDOW
 
-    def test_discovery_purge_failure_does_not_block_discovery(self, tmp_path):
+    def test_discovery_purge_failure_does_not_block_discovery(self, tmp_path, caplog):
         ops = FakeOps()
         ops.purge_error = RuntimeError("dbus timeout")
         machine, ops, _ = _make_machine(tmp_path, ops=ops)
-        assert machine.window_start() is None
+        with caplog.at_level("WARNING"):
+            assert machine.window_start() is None
         assert ("start_discovery",) in ops.calls
+        assert len([r for r in caplog.records
+                    if "failed to purge cached device entries" in r.getMessage()]) == 1
 
 
 class TestHeartbeat:
@@ -487,11 +532,9 @@ class TestForget:
         assert machine.get_status()["link"] == svc.LINK_DISCONNECTED
 
     def test_forget_logs_and_does_not_raise_when_remove_device_fails(self, tmp_path, caplog):
-        class RaisingOps(FakeOps):
-            def remove_device(self, mac):
-                raise RuntimeError("dbus timeout")
-
-        machine, ops, _ = _make_machine(tmp_path, ops=RaisingOps(), paired=MAC_A)
+        ops = FakeOps()
+        ops.remove_error = RuntimeError("dbus timeout")
+        machine, ops, _ = _make_machine(tmp_path, ops=ops, paired=MAC_A)
         with caplog.at_level("WARNING"):
             machine.forget()
         assert machine.trusted_mac() is None
@@ -792,9 +835,6 @@ class FakeBluezClient:
         self.calls: list[tuple] = []
         self.is_connected_result = False
 
-    def start_discovery(self):
-        self.calls.append(("start_discovery",))
-
     def stop_discovery(self):
         self.calls.append(("stop_discovery",))
 
@@ -804,16 +844,29 @@ class FakeBluezClient:
     def disconnect_device(self, mac):
         self.calls.append(("disconnect_device", mac))
 
-    def remove_device(self, mac):
-        self.calls.append(("remove_device", mac))
+    def set_adapter_property_async(self, name, value, on_success, on_error):
+        self.calls.append(("set_adapter_property_async", name, value))
+        on_success()
 
-    def remove_cached_devices(self, keep_macs):
-        self.calls.append(("remove_cached_devices", frozenset(keep_macs)))
-        return 3
+    def start_discovery_async(self, on_success, on_error):
+        self.calls.append(("start_discovery_async",))
+        on_success()
 
-    def remove_bonded_devices(self, keep_macs):
-        self.calls.append(("remove_bonded_devices", frozenset(keep_macs)))
-        return 1
+    def stop_discovery_async(self, on_success, on_error):
+        self.calls.append(("stop_discovery_async",))
+        on_success()
+
+    def stale_device_paths_async(self, keep_macs, bonded, on_result, on_error):
+        self.calls.append(("stale_device_paths_async", frozenset(keep_macs()), bonded))
+        on_result(["/org/bluez/hci0/dev_AA_BB_CC_DD_EE_09"])
+
+    def remove_object_async(self, path, on_success, on_error):
+        self.calls.append(("remove_object_async", path))
+        on_success()
+
+    def find_existing_state_async(self, on_result, on_error):
+        self.calls.append(("find_existing_state_async",))
+        on_result({"devices": {}, "transports": []})
 
     def pair_async(self, mac, on_success, on_error, timeout=None):
         self.calls.append(("pair_async", mac))
@@ -842,6 +895,75 @@ class FakeBluezClient:
         on_result("Alias")
 
 
+class HeldBluezClient:
+    """A BlueZ client whose asynchronous calls wait for the test: each call
+    is recorded as (name, args, on_success, on_error) in ``calls`` and
+    answered by ``reply`` or ``fail``, as a slow bluetoothd would."""
+
+    def __init__(self) -> None:
+        self.adapter_present = True
+        self.adapter_kind: str | None = "usb"
+        self.calls: list[tuple] = []
+        self.kept: list[frozenset] = []
+
+    def _hold(self, name, args, on_success, on_error):
+        self.calls.append((name, args, on_success, on_error))
+
+    def set_adapter_property_async(self, name, value, on_success, on_error):
+        self._hold("set_adapter_property_async", (name, value), on_success, on_error)
+
+    def start_discovery_async(self, on_success, on_error):
+        self._hold("start_discovery_async", (), on_success, on_error)
+
+    def stop_discovery_async(self, on_success, on_error):
+        self._hold("stop_discovery_async", (), on_success, on_error)
+
+    def stale_device_paths_async(self, keep_macs, bonded, on_result, on_error):
+        self._hold("stale_device_paths_async", (keep_macs, bonded), on_result, on_error)
+
+    def remove_object_async(self, path, on_success, on_error):
+        self._hold("remove_object_async", (path,), on_success, on_error)
+
+    def remove_device_async(self, mac, on_success, on_error, timeout=None):
+        self._hold("remove_device_async", (mac,), on_success, on_error)
+
+    def disconnect_async(self, mac, on_success, on_error, timeout=None):
+        self._hold("disconnect_async", (mac,), on_success, on_error)
+
+    def find_existing_state_async(self, on_result, on_error):
+        self._hold("find_existing_state_async", (), on_result, on_error)
+
+    def device_alias_async(self, mac, on_result, on_error, timeout=None):
+        self._hold("device_alias_async", (mac,), on_result, on_error)
+
+    def names(self) -> list:
+        return [call[0] for call in self.calls]
+
+    def reply(self, index, *result):
+        name, args, on_success, _on_error = self.calls[index]
+        if name == "stale_device_paths_async":
+            self.kept.append(frozenset(args[0]()))
+        on_success(*result)
+
+    def fail(self, index, error):
+        self.calls[index][3](error)
+
+    def answer_all(self):
+        """Answer every call in turn, including the calls the answers start."""
+        index = 0
+        while index < len(self.calls):
+            name = self.calls[index][0]
+            if name == "stale_device_paths_async":
+                self.reply(index, [])
+            elif name == "find_existing_state_async":
+                self.reply(index, {"devices": {}, "transports": []})
+            elif name == "device_alias_async":
+                self.reply(index, "Alias")
+            else:
+                self.reply(index)
+            index += 1
+
+
 class TestBluetoothOps:
     def test_start_adopt_pair_entry_runs_the_whole_chain(self):
         client = FakeBluezClient()
@@ -867,28 +989,43 @@ class TestBluetoothOps:
         assert client.calls == [("disconnect_async", MAC_B), ("remove_device_async", MAC_B)]
         assert done == [True]
 
-    def test_adapter_property_and_sweep_pass_through(self):
+    def test_queued_calls_go_out_one_at_a_time_in_order(self):
+        client = HeldBluezClient()
+        ops = svc.BluetoothOps(client)
+        ops.apply_adapter_writes("close", tuple(CLOSED_WRITES))
+        ops.stop_discovery(lambda e: None)
+        assert client.names() == ["set_adapter_property_async"]
+        client.answer_all()
+        assert client.names() == ["set_adapter_property_async"] * 3 + ["stop_discovery_async"]
+
+    def test_sweep_and_purge_report_their_counts(self):
         client = FakeBluezClient()
         ops = svc.BluetoothOps(client)
-        ops.set_adapter_property("Pairable", False)
-        assert ops.sweep_bonds({MAC_A}) == 1
-        assert ops.purge_cached_devices({MAC_A}) == 3
+        swept, purged, errors = [], [], []
+        ops.sweep_bonds(lambda: {MAC_A}, swept.append, errors.append)
+        ops.purge_cached_devices(lambda: {MAC_A}, purged.append, errors.append)
+        assert (swept, purged, errors) == ([1], [1], [])
         assert client.calls == [
-            ("set_adapter_property", "Pairable", False),
-            ("remove_bonded_devices", frozenset({MAC_A})),
-            ("remove_cached_devices", frozenset({MAC_A})),
+            ("stale_device_paths_async", frozenset({MAC_A}), True),
+            ("remove_object_async", "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_09"),
+            ("stale_device_paths_async", frozenset({MAC_A}), False),
+            ("remove_object_async", "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_09"),
         ]
 
-    def test_unbound_ops_report_no_adapter_and_raise(self):
+    def test_unbound_ops_fail_through_their_handlers_and_carry_on(self, caplog):
         ops = svc.BluetoothOps()
         assert ops.adapter_present is False
         assert ops.adapter_kind is None
-        for call in (lambda: ops.start_discovery(),
-                     lambda: ops.set_adapter_property("Pairable", False),
-                     lambda: ops.sweep_bonds(set()),
-                     lambda: ops.start_adopt(MAC_A, win.ENTRY_PAIR, None, None, None)):
-            with pytest.raises(RuntimeError):
-                call()
+        errors = []
+        ops.start_discovery(errors.append)
+        ops.sweep_bonds(set, lambda n: None, errors.append)
+        assert [type(e) for e in errors] == [RuntimeError, RuntimeError]
+        with caplog.at_level("DEBUG", logger="bluetooth_commands"):
+            ops.apply_adapter_writes("close", tuple(CLOSED_WRITES))
+        assert any(r.getMessage().startswith("bluetooth adapter mode close: not set: Discoverable (")
+                   for r in caplog.records)
+        with pytest.raises(RuntimeError):
+            ops.start_adopt(MAC_A, win.ENTRY_PAIR, None, None, None)
         seen = []
         ops.is_connected_async(MAC_A, seen.append, lambda e: None)
         assert seen == [False]
@@ -898,8 +1035,106 @@ class TestBluetoothOps:
         client = FakeBluezClient()
         ops.set_bluez(client)
         assert ops.adapter_present is True
-        ops.start_discovery()
-        assert ("start_discovery",) in client.calls
+        ops.start_discovery(lambda e: None)
+        assert ("start_discovery_async",) in client.calls
+
+    def test_the_shutdown_calls_are_synchronous(self):
+        client = FakeBluezClient()
+        ops = svc.BluetoothOps(client)
+        ops.stop_discovery_now()
+        ops.apply_adapter_writes_now("close", (("Pairable", False),))
+        assert client.calls == [("stop_discovery",), ("set_adapter_property", "Pairable", False)]
+
+    def test_stopping_the_work_drops_queued_calls_and_silences_late_replies(self):
+        client = HeldBluezClient()
+        ops = svc.BluetoothOps(client)
+        heard = []
+        ops.start_discovery(heard.append)
+        ops.stop_discovery(heard.append)
+        assert client.names() == ["start_discovery_async"]
+        assert ops.bluez_work_pending() is True
+        ops.stop_bluez_work()
+        assert ops.bluez_work_pending() is False
+        client.fail(0, RuntimeError("late"))
+        client.reply(0)
+        assert client.names() == ["start_discovery_async"]
+        assert heard == []
+
+
+class TestSlowBluez:
+    """The real ops over a BlueZ that answers only when the test says: the
+    state machine answers at once and BlueZ catches up, in order."""
+
+    @staticmethod
+    def _machine(tmp_path, paired=None):
+        client = HeldBluezClient()
+        machine, _, _ = _make_machine(tmp_path, ops=svc.BluetoothOps(client), paired=paired)
+        return machine, client
+
+    def test_forget_answers_at_once_while_bluez_removes_the_device(self, tmp_path, caplog):
+        machine, client = self._machine(tmp_path, paired=MAC_A)
+        assert machine.forget() is None
+        assert machine.get_status()["paired"] is None
+        assert client.names() == ["remove_device_async"]
+        with caplog.at_level("WARNING"):
+            client.fail(0, RuntimeError("dbus timeout"))
+        assert any("forget: failed to remove device" in r.getMessage() and MAC_A in r.getMessage()
+                   for r in caplog.records)
+
+    def test_window_start_answers_at_once_and_the_work_follows_in_order(self, tmp_path):
+        machine, client = self._machine(tmp_path)
+        assert machine.window_start() is None
+        assert machine.get_status()["window_state"] == "open"
+        assert client.names() == ["set_adapter_property_async"]
+        client.answer_all()
+        assert client.names() == (["set_adapter_property_async"] * 5
+                                  + ["stale_device_paths_async", "start_discovery_async"])
+        backstop = win.WINDOW_LIMIT_S + 10
+        assert client.calls[0][1] == ("PairableTimeout", backstop)
+
+    def test_a_stop_and_a_new_start_while_the_open_is_in_flight_keep_their_order(self, tmp_path):
+        machine, client = self._machine(tmp_path)
+        assert machine.window_start() is None
+        assert machine.window_stop() is None
+        assert machine.window.state == win.IDLE
+        assert machine.window_start() is None
+        client.answer_all()
+        opened = ["set_adapter_property_async"] * 5
+        assert client.names() == (
+            opened + ["stale_device_paths_async", "start_discovery_async"]
+            + ["stop_discovery_async"] + ["set_adapter_property_async"] * 3
+            + opened + ["stale_device_paths_async", "start_discovery_async"])
+
+    def test_a_window_closing_its_clean_up_still_answers_window_closing(self, tmp_path):
+        machine, client = self._machine(tmp_path)
+        assert machine.window_start() is None
+        client.answer_all()
+        machine.mark_provisional(MAC_B, None)
+        machine.window_stop()
+        assert machine.window.state == win.CLOSING
+        assert machine.window_start() == win.REPLY_CLOSING
+        client.answer_all()
+        assert machine.window.state == win.IDLE
+        assert machine.window_start() is None
+
+    def test_the_startup_snapshot_is_applied_when_it_arrives(self, tmp_path):
+        client = HeldBluezClient()
+        service, _ = _make_service(tmp_path, paired=MAC_A, ops=svc.BluetoothOps(client))
+        service._sync_startup_state()
+        assert client.names() == ["find_existing_state_async"]
+        assert service.state_machine.get_status()["link"] == svc.LINK_DISCONNECTED
+        client.reply(0, {"devices": {MAC_A: True}, "transports": []})
+        assert service.state_machine.get_status()["link"] == svc.LINK_CONNECTED
+
+    def test_a_device_accepted_before_the_purge_lists_is_kept(self, tmp_path):
+        machine, client = self._machine(tmp_path, paired=MAC_A)
+        assert machine.window_start() is None
+        for index in range(5):
+            client.reply(index)
+        assert client.names()[5] == "stale_device_paths_async"
+        machine.mark_provisional(MAC_B, None)
+        client.reply(5, [])
+        assert client.kept == [frozenset({MAC_A, MAC_B})]
 
 
 # ---------------------------------------------------------------------------
@@ -1095,39 +1330,35 @@ class TestTransportsAndTheHold:
         assert service.pump.active_source is None
 
 
-class FakeBluezForSync:
-    def __init__(self, devices=None, transports=None) -> None:
-        self._snapshot = {"devices": devices or {}, "transports": transports or []}
-
-    def find_existing_state(self) -> dict:
-        return dict(self._snapshot)
-
-
 class TestStartupSync:
     def test_startup_sync_arms_the_pump_and_marks_the_link(self, tmp_path):
-        service, _ = _make_service(tmp_path, paired=MAC_A)
-        service._sync_startup_state(FakeBluezForSync(
-            devices={MAC_A: True},
-            transports=[{"path": TRANSPORT_A, "mac": MAC_A, "rate": 44100, "codec": "SBC"}]))
+        service, ops = _make_service(tmp_path, paired=MAC_A)
+        ops.existing_state = {
+            "devices": {MAC_A: True},
+            "transports": [{"path": TRANSPORT_A, "mac": MAC_A, "rate": 44100, "codec": "SBC"}]}
+        service._sync_startup_state()
         assert service.state_machine.get_status()["link"] == svc.LINK_CONNECTED
         assert service.pump.active_source == pump_mod.bluealsa_capture_device(MAC_A)
         assert service._get_status()["codec"] == "SBC"
 
     def test_startup_sync_holds_a_transport_that_is_not_the_paired_device(self, tmp_path):
-        service, _ = _make_service(tmp_path, paired=MAC_A)
-        service._sync_startup_state(FakeBluezForSync(
-            transports=[{"path": TRANSPORT_B, "mac": MAC_B, "rate": 44100, "codec": "SBC"}]))
+        service, ops = _make_service(tmp_path, paired=MAC_A)
+        ops.existing_state = {
+            "devices": {},
+            "transports": [{"path": TRANSPORT_B, "mac": MAC_B, "rate": 44100, "codec": "SBC"}]}
+        service._sync_startup_state()
         assert service.pump.active_source is None
         assert service.state_machine.get_status()["held"] == {"mac": MAC_B}
 
-    def test_startup_sync_tolerates_snapshot_failure(self, tmp_path):
-        class BrokenBluez:
-            def find_existing_state(self):
-                raise RuntimeError("dbus timeout")
-
-        service, _ = _make_service(tmp_path)
-        service._sync_startup_state(BrokenBluez())
+    def test_startup_sync_tolerates_snapshot_failure(self, tmp_path, caplog):
+        service, ops = _make_service(tmp_path)
+        ops.existing_state_error = RuntimeError("dbus timeout")
+        with caplog.at_level("ERROR"):
+            service._sync_startup_state()
         assert service.pump.active_source is None
+        errors = [r for r in caplog.records
+                  if "error syncing startup BlueZ state" in r.getMessage()]
+        assert len(errors) == 1 and errors[0].exc_info is not None
 
 
 class TestPairSuccessHook:
@@ -1229,6 +1460,26 @@ class TestSigtermAndStop:
         service.stop()
         assert ops.adapter_writes == CLOSED_WRITES
 
+    def test_stop_with_nothing_open_or_queued_writes_nothing(self, tmp_path):
+        service, ops = _make_service(tmp_path)
+        service.stop()
+        assert ops.adapter_writes == []
+        assert not any(c[0] in ("apply_adapter_writes_now", "stop_discovery_now")
+                       for c in ops.calls)
+
+    def test_stop_rests_the_adapter_when_clean_up_was_still_queued(self, tmp_path):
+        service, ops = _make_service(tmp_path)
+        sm = service.state_machine
+        ops.resolve_remove = False
+        _open(sm, ops)
+        sm.mark_provisional(MAC_B, None)
+        sm.window_stop()
+        assert sm.window.state == win.CLOSING
+        ops.adapter_writes.clear()
+        service.stop()
+        assert ("stop_discovery_now",) in ops.calls
+        assert ops.adapter_writes == CLOSED_WRITES
+
     def test_stop_does_not_disconnect_when_link_not_connected(self, tmp_path):
         service, ops = _make_service(tmp_path, paired=MAC_A)
         service.stop()
@@ -1315,19 +1566,20 @@ def _client_class(attempts, *, fail_connect_first=False, fail_power_first=False)
             if fail_power_first and attempts["power"] == 1:
                 raise RuntimeError("rfkill: Operation not permitted")
 
-        def set_adapter_property(self, name, value) -> None:
+        def set_adapter_property_async(self, name, value, on_success, on_error) -> None:
             self.writes.append((name, value))
+            on_success()
 
-        def remove_bonded_devices(self, keep_macs) -> int:
-            return 0
+        def stale_device_paths_async(self, keep_macs, bonded, on_result, on_error) -> None:
+            on_result([])
 
         def subscribe(self, **kwargs) -> None:
             assert set(kwargs) == {"on_device_found", "on_props_changed", "on_transport",
                                    "on_device_removed", "on_adapter_lost"}
             self.subscriptions += 1
 
-        def find_existing_state(self) -> dict:
-            return {"devices": {}, "transports": []}
+        def find_existing_state_async(self, on_result, on_error) -> None:
+            on_result({"devices": {}, "transports": []})
 
     return Client
 
@@ -1368,10 +1620,11 @@ class TestAdapterAbsentDegradation:
         assert service._try_connect_bluez() is True
         policy = service._agent.policy
         assert policy.decide(svc.agent_mod.KIND_AUTHORIZE, MAC_B) is False
-        service._ops.set_bluez(type("C", (), {"adapter_present": True,
-                                              "set_adapter_property": lambda *a: None,
-                                              "remove_cached_devices": lambda *a: 0,
-                                              "start_discovery": lambda *a: None})())
+        service._ops.set_bluez(type("C", (), {
+            "adapter_present": True,
+            "set_adapter_property_async": lambda self, name, value, ok, err: ok(),
+            "stale_device_paths_async": lambda self, keep, bonded, ok, err: ok([]),
+            "start_discovery_async": lambda self, ok, err: ok()})())
         service.state_machine.window_start()
         assert policy.decide(svc.agent_mod.KIND_AUTHORIZE, MAC_B) is True
         assert service.state_machine.devices.state(MAC_B) == dev_mod.PROVISIONAL

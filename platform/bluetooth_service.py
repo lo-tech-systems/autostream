@@ -18,9 +18,10 @@ machine events and runs the actions the machines return. Each sibling has
 one job: ``bluetooth_window.py`` the pairing window machine,
 ``bluetooth_devices.py`` its device list, ``bluetooth_agent.py`` the pairing
 accept/refuse policy, ``bluetooth_adapter_mode.py`` the adapter's
-discoverable/pairable writes, ``bluetooth_commands.py`` the multi-step BlueZ
-ops, ``bluetooth_bluez.py`` the one place that talks to BlueZ,
-``bluetooth_pump.py`` the loopback feeder and its audio source machine,
+discoverable/pairable writes, ``bluetooth_commands.py`` the BlueZ work queue
+and the multi-step BlueZ ops, ``bluetooth_bluez.py`` the one place that
+talks to BlueZ, ``bluetooth_pump.py`` the loopback feeder and its audio
+source machine,
 ``bluetooth_socket.py`` the control socket, and ``bluetooth_protocol.py`` its
 wire contract. Every sibling module is
 deployed flat beside this one (matching wifi_*.py); none of them import
@@ -91,6 +92,10 @@ LOG_LEVELS = {proto_mod.LOG_LEVEL_DEBUG: logging.DEBUG, proto_mod.LOG_LEVEL_INFO
 
 # configure's keys.
 CONFIGURE_KEYS = frozenset(proto_mod.REQUEST_FIELDS[proto_mod.CMD_CONFIGURE])
+
+
+def _ignore(*_args) -> None:
+    """A reply handler for a call whose success needs nothing."""
 
 
 def is_valid_buffer_ms(value: object) -> bool:
@@ -170,25 +175,34 @@ def clear_persisted_state(path: str) -> None:
 # ---------------------------------------------------------------------------
 
 class BluetoothOps:
-    """Adapts a BluezClient to the handful of calls the state machine issues.
+    """Adapts a BluezClient to the calls the state machine issues.
 
-    Adoption and window clean-up are multi-step chains
-    driven entirely on the GLib loop thread via the small operation classes
-    in ``bluetooth_commands.py`` rather than a worker thread, so the loop
-    never stalls on a D-Bus round-trip to the far end of an A2DP handshake.
-    Disconnect (the shutdown path), adapter property writes and the bond
-    sweep stay plain synchronous, bounded BlueZ calls.
+    Every BlueZ call made while the daemon serves is asynchronous, on the
+    GLib loop thread, so the loop never waits for BlueZ. Adoption runs on
+    its own (``bluetooth_commands.AdoptDeviceOp``). Everything else goes
+    through one ``bluetooth_commands.BluezWork`` queue, one job at a time in
+    the order asked, which keeps the order these calls have always had
+    (discovery stopped before the adapter rests, the cache purged before
+    discovery starts, the clean-up after the close) now that none waits for
+    the last. A queued call reports its failure to the caller's handler,
+    whether raised at once or answered later, and never raises.
+
+    Shutdown is the exception: ``stop_discovery_now``,
+    ``apply_adapter_writes_now`` and ``disconnect`` are synchronous and
+    bounded by the D-Bus call timeout, because the loop is quitting and
+    would never deliver their replies.
 
     ``bluez`` may be ``None`` at construction (adapter-absent degradation):
     the state machine, pump, and control socket are
     all constructed and started before BlueZ is known to be reachable, so
-    ``adapter_present`` reports False and every bluez-driving call raises
+    ``adapter_present`` reports False and every bluez-driving call fails
     until ``set_bluez()`` binds a live client once ``BluetoothService``'s
     retry loop attaches one.
     """
 
     def __init__(self, bluez: Optional["bluez_mod.BluezClient"] = None) -> None:
         self._bluez = bluez
+        self._work = cmd_mod.BluezWork()
 
     def set_bluez(self, bluez: "bluez_mod.BluezClient") -> None:
         """Bind the real BluezClient once BlueZ becomes reachable."""
@@ -203,14 +217,23 @@ class BluetoothOps:
             raise RuntimeError("bluetooth adapter not available")
         return self._bluez
 
-    def start_discovery(self) -> None:
-        self._require_bluez().start_discovery()
+    # ---- queued: one at a time, in order ----
 
-    def stop_discovery(self) -> None:
-        self._require_bluez().stop_discovery()
+    def start_discovery(self, on_error: Callable[[Exception], None]) -> None:
+        self._queue_call(lambda bluez, ok, err: bluez.start_discovery_async(ok, err),
+                         _ignore, on_error)
 
-    def set_adapter_property(self, name: str, value) -> None:
-        self._require_bluez().set_adapter_property(name, value)
+    def stop_discovery(self, on_error: Callable[[Exception], None]) -> None:
+        self._queue_call(lambda bluez, ok, err: bluez.stop_discovery_async(ok, err),
+                         _ignore, on_error)
+
+    def apply_adapter_writes(self, label: str, writes: tuple) -> None:
+        """One adapter mode sequence (``bluetooth_adapter_mode``)."""
+        def start(ticket: cmd_mod.Ticket) -> None:
+            cmd_mod.AdapterWritesOp(
+                self._write_adapter_async, label, writes, ticket.done, ticket.stale,
+            ).start()
+        self._work.submit(start)
 
     def start_adopt(
         self,
@@ -225,27 +248,99 @@ class BluetoothOps:
         cmd_mod.AdoptDeviceOp(self._require_bluez(), mac, entry, old_mac, on_result, is_stale).start()
 
     def start_remove_devices(self, macs, on_done: Callable[[], None]) -> None:
-        """Launch a ``RemoveDevicesOp`` (disconnect then remove each)."""
-        cmd_mod.RemoveDevicesOp(self._require_bluez(), macs, on_done).start()
+        """Queue a ``RemoveDevicesOp`` (disconnect then remove each);
+        *on_done* always fires, unless shutdown stopped the queue."""
+        def start(ticket: cmd_mod.Ticket) -> None:
+            done = ticket.settle(on_done)
+            try:
+                cmd_mod.RemoveDevicesOp(self._require_bluez(), macs, done).start()
+            except Exception as e:
+                logger.warning("pairing window: clean-up not started: %s", e)
+                done()
+        self._work.submit(start)
 
     def device_alias_async(
         self, mac: str, on_result: Callable[[str], None], on_error: Callable[[Exception], None],
     ) -> None:
         self._require_bluez().device_alias_async(mac, on_result, on_error)
 
+    def remove_device(self, mac: str, on_error: Callable[[Exception], None]) -> None:
+        """RemoveDevice; a device already gone counts as removed."""
+        self._queue_call(lambda bluez, ok, err: bluez.remove_device_async(mac, ok, err),
+                         _ignore, on_error)
+
+    def purge_cached_devices(
+        self, keep_macs: Callable[[], set], on_done: Callable[[int], None],
+        on_error: Callable[[Exception], None],
+    ) -> None:
+        """Remove BlueZ's cached, unbonded devices but those *keep_macs()*
+        names when the list arrives; ``on_done(count)``."""
+        self._queue_purge(keep_macs, False, on_done, on_error)
+
+    def sweep_bonds(
+        self, keep_macs: Callable[[], set], on_done: Callable[[int], None],
+        on_error: Callable[[Exception], None],
+    ) -> None:
+        """Remove every bond but those *keep_macs()* names when the list
+        arrives; ``on_done(count)``."""
+        self._queue_purge(keep_macs, True, on_done, on_error)
+
+    def find_existing_state(
+        self, on_result: Callable[[dict], None], on_error: Callable[[Exception], None],
+    ) -> None:
+        """See ``bluetooth_bluez.BluezClient.find_existing_state_async``."""
+        self._queue_call(lambda bluez, ok, err: bluez.find_existing_state_async(ok, err),
+                         on_result, on_error)
+
+    def bluez_work_pending(self) -> bool:
+        return self._work.pending()
+
+    def stop_bluez_work(self) -> None:
+        """Shutdown: drop queued BlueZ work and silence late replies."""
+        self._work.stop()
+
+    # ---- shutdown only: synchronous ----
+
+    def stop_discovery_now(self) -> None:
+        self._require_bluez().stop_discovery()
+
+    def apply_adapter_writes_now(self, label: str, writes: tuple) -> None:
+        cmd_mod.write_adapter_now(self._write_adapter_now, label, writes)
+
     def disconnect(self, mac: str) -> None:
         self._require_bluez().disconnect_device(mac)
 
-    def remove_device(self, mac: str) -> None:
-        self._require_bluez().remove_device(mac)
+    # ---- helpers ----
 
-    def purge_cached_devices(self, keep_macs: set) -> int:
-        """See ``bluetooth_bluez.BluezClient.remove_cached_devices``."""
-        return self._require_bluez().remove_cached_devices(keep_macs)
+    def _write_adapter_async(self, name: str, value, on_success, on_error) -> None:
+        self._require_bluez().set_adapter_property_async(name, value, on_success, on_error)
 
-    def sweep_bonds(self, keep_macs: set) -> int:
-        """See ``bluetooth_bluez.BluezClient.remove_bonded_devices``."""
-        return self._require_bluez().remove_bonded_devices(keep_macs)
+    def _write_adapter_now(self, name: str, value) -> None:
+        self._require_bluez().set_adapter_property(name, value)
+
+    def _queue_call(self, call: Callable, on_result: Callable, on_error: Callable) -> None:
+        """Queue one asynchronous BlueZ call, ``call(bluez, reply, error)``:
+        its answer goes to *on_result*, its failure (raised at once or
+        answered later) to *on_error*, and the queue moves on either way."""
+        def start(ticket: cmd_mod.Ticket) -> None:
+            error = ticket.settle(on_error)
+            try:
+                call(self._require_bluez(), ticket.settle(on_result), error)
+            except Exception as e:
+                error(e)
+        self._work.submit(start)
+
+    def _queue_purge(self, keep_macs, bonded: bool, on_done, on_error) -> None:
+        def start(ticket: cmd_mod.Ticket) -> None:
+            failed = ticket.settle(on_error)
+            try:
+                cmd_mod.PurgeDevicesOp(
+                    self._require_bluez(), keep_macs, bonded,
+                    ticket.settle(on_done), failed, ticket.stale,
+                ).start()
+            except Exception as e:
+                failed(e)
+        self._work.submit(start)
 
     @property
     def adapter_kind(self) -> Optional[str]:
@@ -321,7 +416,7 @@ class BluetoothStateMachine:
         self.devices = devices_mod.DeviceList(paired_mac=paired)
         self.window = window_mod.WindowMachine(devices=self.devices, paired_mac=paired)
         self.adapter_mode = mode_mod.AdapterMode(
-            write=ops.set_adapter_property, hostname=hostname,
+            run=ops.apply_adapter_writes, hostname=hostname,
             always_discoverable=lambda: self._always_discoverable,
         )
         self.source = pump_mod.AudioSourceMachine(audio_mac=self.devices.audio_mac)
@@ -505,31 +600,47 @@ class BluetoothStateMachine:
         # InterfacesAdded again, so without this it would never be listed.
         # Best-effort: a device that connects in still reaches the list
         # through the agent even if discovery cannot start.
-        keep = {self._paired_mac} if self._paired_mac else set()
-        try:
-            removed = self._ops.purge_cached_devices(keep)
-            logger.info("pairing window: purged %d cached device entries", removed)
-        except Exception as e:
-            logger.warning("pairing window: failed to purge cached device entries: %s", e)
-        try:
-            self._ops.start_discovery()
-        except Exception as e:
-            logger.warning("pairing window: discovery did not start: %s", e)
+        self._ops.purge_cached_devices(self._kept_macs, self._purged, self._purge_failed)
+        self._ops.start_discovery(self._discovery_failed)
+
+    def _kept_macs(self) -> set:
+        """What a purge or sweep must leave, read when BlueZ's list
+        arrives: the paired device, the one being adopted and those this
+        window has accepted."""
+        keep = set(self.provisional_macs())
+        keep.update(m for m in (self._paired_mac, self.window.adopting) if m)
+        return keep
+
+    @staticmethod
+    def _purged(removed: int) -> None:
+        logger.info("pairing window: purged %d cached device entries", removed)
+
+    @staticmethod
+    def _purge_failed(error: Exception) -> None:
+        logger.warning("pairing window: failed to purge cached device entries: %s", error)
+
+    @staticmethod
+    def _discovery_failed(error: Exception) -> None:
+        logger.warning("pairing window: discovery did not start: %s", error)
 
     def _act_stop_discovery(self) -> None:
-        try:
-            self._ops.stop_discovery()
-        except Exception as e:
-            logger.debug("pairing window: stop discovery: %s", e)
+        self._ops.stop_discovery(self._stop_discovery_failed)
+
+    @staticmethod
+    def _stop_discovery_failed(error: Exception) -> None:
+        logger.debug("pairing window: stop discovery: %s", error)
 
     def _act_sweep_bonds(self) -> None:
-        keep = {self._paired_mac} if self._paired_mac else set()
-        try:
-            removed = self._ops.sweep_bonds(keep)
-            if removed:
-                logger.info("bluetooth: removed %d bond(s) that were not the paired device", removed)
-        except Exception as e:
-            logger.warning("bluetooth: bond sweep failed: %s", e)
+        self._ops.sweep_bonds(self._kept_macs, self._bonds_swept, self._sweep_failed)
+
+    @staticmethod
+    def _bonds_swept(removed: int) -> None:
+        if removed:
+            logger.info("bluetooth: removed %d bond(s) that were not the paired device", removed)
+
+    @staticmethod
+    def _sweep_failed(error: Exception) -> None:
+        logger.warning("bluetooth: bond sweep failed: %s", error)
 
     def _act_adopt(self, mac: str, entry: str) -> None:
         try:
@@ -545,11 +656,7 @@ class BluetoothStateMachine:
         if not macs or not self._ops.adapter_present:
             done()
             return
-        try:
-            self._ops.start_remove_devices(macs, done)
-        except Exception as e:
-            logger.warning("pairing window: clean-up not started: %s", e)
-            done()
+        self._ops.start_remove_devices(macs, done)
 
     def _act_source_adopt(self, mac: str) -> None:
         self.source.handle(pump_mod.EV_ADOPT, mac)
@@ -576,12 +683,24 @@ class BluetoothStateMachine:
 
     def close_window_for_shutdown(self) -> None:
         """Bounded, best effort: leave the adapter at rest before exiting.
-        Bonds of devices nobody tapped are swept at the next attach."""
+        BlueZ work not yet started is dropped and the rest is written
+        synchronously, since the loop will not run again to deliver
+        replies. Bonds of devices nobody tapped are swept at the next
+        attach."""
         self._assert_on_loop()
+        unsettled = (self.window.state in (window_mod.OPEN, window_mod.ADOPTING)
+                     or self._ops.bluez_work_pending())
+        self._ops.stop_bluez_work()
         self._window_event(window_mod.STOP)
-        if self.window.state == window_mod.ADOPTING:
-            self._act_stop_discovery()
-            self.adapter_mode.close_window()
+        if unsettled:
+            self._rest_now()
+
+    def _rest_now(self) -> None:
+        try:
+            self._ops.stop_discovery_now()
+        except Exception as e:
+            logger.debug("pairing window: stop discovery: %s", e)
+        self._ops.apply_adapter_writes_now("close", self.adapter_mode.rest_writes())
 
     # ---- configuration (socket ``configure`` and ``set_log_level``) ----
 
@@ -597,7 +716,7 @@ class BluetoothStateMachine:
         came.
 
         A new buffer reaches the pump, which applies it on its next wake. A
-        change of the always-discoverable option is written to the adapter
+        change of the always-discoverable option is sent to the adapter
         at once when no pairing window is open; otherwise the window's close
         applies it.
         """
@@ -640,7 +759,8 @@ class BluetoothStateMachine:
     def forget(self) -> None:
         """Un-pair the trusted device. An open window closes first, which
         also makes any tap's op in flight stale, so its result cannot land
-        late and re-persist state the user just asked to clear."""
+        late and re-persist state the user just asked to clear. The device
+        leaves BlueZ once BlueZ answers; the reply does not wait for it."""
         self._assert_on_loop()
         self._window_event(window_mod.FORGET)
         mac = self._paired_mac
@@ -652,10 +772,9 @@ class BluetoothStateMachine:
         self._set_link(LINK_DISCONNECTED)
         self._persist()
         self.source.handle(pump_mod.EV_FORGET)
-        try:
-            self._ops.remove_device(mac)
-        except Exception as e:
-            logger.warning("forget: failed to remove device %s from BlueZ: %s", mac, e)
+        self._ops.remove_device(
+            mac, lambda e: logger.warning(
+                "forget: failed to remove device %s from BlueZ: %s", mac, e))
 
     # ---- link state / transport ----
 
@@ -835,19 +954,21 @@ class BluetoothService:
         )
         self._finish_pair_success(mac, False)
 
-    def _sync_startup_state(self, bluez: "bluez_mod.BluezClient") -> None:
+    def _sync_startup_state(self) -> None:
         """Startup / adapter-(re)attach self-heal: BlueZ only
         signals InterfacesAdded/PropertiesChanged on *change*, so a daemon
         restart while a device is already connected and streaming never gets
-        a fresh signal for either fact — without this the service is stuck
+        a fresh signal for either fact; without this the service is stuck
         reporting "disconnected"/zero-fill until something happens to change
-        state again. Enumerates what is already there via GetManagedObjects
-        and feeds it through the same paths a live signal would use."""
-        try:
-            snapshot = bluez.find_existing_state()
-        except Exception:
-            logger.exception("bluetooth service: error syncing startup BlueZ state")
-            return
+        state again. Asks for what is already there and feeds the answer,
+        when it comes, through the same paths a live signal would use."""
+        self._ops.find_existing_state(self._apply_startup_state, self._startup_state_failed)
+
+    @staticmethod
+    def _startup_state_failed(error: Exception) -> None:
+        logger.error("bluetooth service: error syncing startup BlueZ state", exc_info=error)
+
+    def _apply_startup_state(self, snapshot: dict) -> None:
         mac = self.state_machine.trusted_mac()
         if mac and snapshot.get("devices", {}).get(mac):
             logger.info("bluetooth service: startup sync found %s already connected", mac)
@@ -1038,7 +1159,7 @@ class BluetoothService:
             self._subscribed = True
 
         self.state_machine.on_attach()
-        self._sync_startup_state(bluez)
+        self._sync_startup_state()
 
         self._bluez_ready = True
         self._adapter_recovery_log.ok(time.monotonic())
@@ -1148,8 +1269,7 @@ class BluetoothService:
         """Orderly shutdown; idempotent. Runs on the loop thread when
         triggered by SIGTERM. Bounded: the window close and the shutdown
         Disconnect are capped by their D-Bus timeouts, and a socket command
-        caught mid-flight resolves within the bridge's call_sync timeout
-        (the loop is quitting, so the marshalled call can only time out)."""
+        caught mid-flight is answered busy within the bridge's timeout."""
         if self._stop_started:
             return
         self._stop_started = True

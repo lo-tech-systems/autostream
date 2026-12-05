@@ -18,11 +18,14 @@ on, it stays discoverable with no timeout. Pairable is off at rest either
 way, so pairing a new device still needs the pairing screen; a bonded
 source reconnects with its stored key, which pairable does not gate.
 
-Each sequence is a table of (property, value) writes made in order through
-one injected writer (``BluezClient.set_adapter_property`` in the daemon), so
-this module has no D-Bus dependency. Every write is attempted on its own
-and a failure never raises: the adapter may have gone (a dongle pulled
-mid-window) and the remaining writes are still worth trying.
+Each sequence is a table of (property, value) writes handed, with a label,
+to one injected runner (``BluetoothOps.apply_adapter_writes`` in the
+daemon, which makes them in order through
+``bluetooth_commands.AdapterWritesOp``), so this module has no D-Bus
+dependency. The runner makes every write on its own and never raises: the
+adapter may have gone (a dongle pulled mid-window) and the remaining
+writes are still worth trying. ``rest_writes()`` is the resting set, which
+shutdown writes synchronously.
 
 Connectable is asserted after every Discoverable=false: under the kernel's
 connection control, clearing discoverable can clear connectable too, and a
@@ -34,10 +37,7 @@ sees the right kind of device and there is nothing to restore per window.
 """
 from __future__ import annotations
 
-import logging
 from typing import Callable
-
-logger = logging.getLogger(__name__)
 
 # The kernel and bluetoothd timeouts set when a window opens run this much
 # longer than the window, so they close discoverable and pairable by
@@ -63,21 +63,21 @@ _REST_DISCOVERABLE = (
 
 class AdapterMode:
     def __init__(
-        self, *, write: Callable[[str, object], None], hostname: Callable[[], str],
+        self, *, run: Callable[[str, tuple], None], hostname: Callable[[], str],
         always_discoverable: Callable[[], bool] = lambda: False,
     ) -> None:
-        self._write = write
+        self._run = run
         self._hostname = hostname
         self._always_discoverable = always_discoverable
 
-    def at_attach(self) -> bool:
-        return self._apply("attach", (("Alias", self._hostname()),) + self._rest_writes())
+    def at_attach(self) -> None:
+        self._run("attach", (("Alias", self._hostname()),) + self.rest_writes())
 
-    def open_window(self, limit_s: int) -> bool:
+    def open_window(self, limit_s: int) -> None:
         backstop = int(limit_s) + BACKSTOP_SLACK_S
         # The timeouts go first: a flag set before its timeout would run
         # with whatever timeout was left from before.
-        return self._apply("open", (
+        self._run("open", (
             ("PairableTimeout", backstop),
             ("Pairable", True),
             ("DiscoverableTimeout", backstop),
@@ -85,22 +85,11 @@ class AdapterMode:
             ("Connectable", True),
         ))
 
-    def close_window(self) -> bool:
-        return self._apply("close", self._rest_writes())
+    def close_window(self) -> None:
+        self._run("close", self.rest_writes())
 
-    def rest(self) -> bool:
-        return self._apply("rest", self._rest_writes())
+    def rest(self) -> None:
+        self._run("rest", self.rest_writes())
 
-    def _rest_writes(self) -> tuple:
+    def rest_writes(self) -> tuple:
         return _REST_DISCOVERABLE if self._always_discoverable() else _REST_HIDDEN
-
-    def _apply(self, label: str, writes: tuple) -> bool:
-        failed = []
-        for name, value in writes:
-            try:
-                self._write(name, value)
-            except Exception as e:
-                failed.append(f"{name} ({e})")
-        if failed:
-            logger.debug("bluetooth adapter mode %s: not set: %s", label, "; ".join(failed))
-        return not failed

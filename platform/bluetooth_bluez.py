@@ -486,13 +486,6 @@ class BluezClient:
             self._bus.get_object(BLUEZ_SERVICE, self._adapter_path), ADAPTER_IFACE
         )
 
-    def start_discovery(self) -> None:
-        try:
-            self._adapter_iface().StartDiscovery(timeout=self._call_timeout)
-        except self._dbus.exceptions.DBusException as e:
-            if "InProgress" not in str(e):
-                raise
-
     def stop_discovery(self) -> None:
         try:
             self._adapter_iface().StopDiscovery(timeout=self._call_timeout)
@@ -714,89 +707,6 @@ class BluezClient:
             error_handler=on_error,
             timeout=self._call_timeout,
         )
-
-    def remove_device(self, mac: str) -> None:
-        """Idempotent: a device that is already absent is the goal state."""
-        try:
-            self._adapter_iface().RemoveDevice(
-                self._device_path(mac), timeout=self._call_timeout
-            )
-        except self._dbus.exceptions.DBusException as e:
-            if not _is_does_not_exist(e):
-                raise
-
-    def remove_cached_devices(self, keep_macs) -> int:
-        """Remove every cached, non-paired Device1 object BlueZ already
-        knows about, except those in *keep_macs*. Returns the count removed.
-
-        BlueZ only emits InterfacesAdded for a device object it has never
-        seen before; anything already cached from an earlier discovery
-        session sits there silently on later scans, with no signal ever
-        firing for it again. Calling this immediately before StartDiscovery
-        clears that cache so every nearby device re-arrives through the
-        normal InterfacesAdded path.
-
-        One bounded GetManagedObjects enumeration finds the candidates;
-        each RemoveDevice call is independently bounded, and a per-device
-        failure is logged and skipped rather than aborting the purge.
-        """
-        return self._remove_devices(keep_macs, bonded=False)
-
-    def remove_bonded_devices(self, keep_macs) -> int:
-        """Remove every bonded (Paired) Device1 except those in
-        *keep_macs*. Returns the count removed. Run at attach so a bond
-        left by a pairing window the daemon did not live to close (a
-        device nobody tapped) never outlives it."""
-        return self._remove_devices(keep_macs, bonded=True)
-
-    def _remove_devices(self, keep_macs, *, bonded: bool) -> int:
-        keep = {str(m).upper() for m in (keep_macs or ())}
-        objects = self._object_manager().GetManagedObjects(
-            dbus_interface=OBJECT_MANAGER_IFACE, timeout=self._call_timeout
-        )
-        removed = 0
-        for path, ifaces in objects.items():
-            if DEVICE_IFACE not in ifaces:
-                continue
-            props = ifaces[DEVICE_IFACE]
-            mac = str(props.get("Address") or mac_from_path(str(path)) or "").upper()
-            if mac and mac in keep:
-                continue
-            if bool(props.get("Paired", False)) != bonded:
-                continue
-            try:
-                self._adapter_iface().RemoveDevice(str(path), timeout=self._call_timeout)
-                removed += 1
-            except self._dbus.exceptions.DBusException as e:
-                logger.debug("remove devices: failed to remove %s: %s", path, e)
-        return removed
-
-    def find_existing_state(self) -> dict:
-        """Snapshot already-existing BlueZ device/transport objects.
-
-        Used at startup and on adapter (re)attach: a daemon
-        restart while a stream is active never gets a fresh
-        InterfacesAdded/PropertiesChanged for the device or MediaTransport1
-        object that are already there — BlueZ only signals on *change* — so
-        without this the service would be stuck reporting "disconnected"
-        and zero-filling forever after a restart. Returns
-        ``{"devices": {MAC: connected_bool}, "transports": [{"path", "mac",
-        "rate", "codec"}]}``.
-        """
-        objects = self._object_manager().GetManagedObjects(
-            dbus_interface=OBJECT_MANAGER_IFACE, timeout=self._call_timeout
-        )
-        devices: dict = {}
-        transports: list = []
-        for path, ifaces in objects.items():
-            if DEVICE_IFACE in ifaces:
-                props = _plain(ifaces[DEVICE_IFACE])
-                mac = props.get("Address") or mac_from_path(str(path)) or ""
-                if mac:
-                    devices[str(mac).upper()] = bool(props.get("Connected", False))
-            if MEDIA_TRANSPORT_IFACE in ifaces:
-                transports.append(self._transport_entry(str(path), _plain(ifaces[MEDIA_TRANSPORT_IFACE])))
-        return {"devices": devices, "transports": transports}
 
     @staticmethod
     def existing_state(objects: dict) -> dict:

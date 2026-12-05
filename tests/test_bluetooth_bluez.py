@@ -209,107 +209,6 @@ class TestStaleDevicePaths:
             "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_02"]
 
 
-class TestRemoveCachedDevices:
-    """bluetooth_bluez.BluezClient.remove_cached_devices(): purges every
-    cached, non-paired Device1 object BlueZ already knows about (except
-    keep_macs) ahead of a fresh discovery session, so devices seen in an
-    earlier session re-arrive via InterfacesAdded instead of staying
-    silently cached."""
-
-    def _client_with_objects(self, objects: dict, removed: list):
-        client = bluez_mod.BluezClient()
-        client._dbus = _FakeDbusModuleForRemove
-        client._adapter_path = "/org/bluez/hci0"
-
-        class _FakeObjectManager:
-            def GetManagedObjects(self, dbus_interface=None, timeout=None):
-                return objects
-
-        class _FakeAdapterIface:
-            def RemoveDevice(self, path, timeout=None):
-                removed.append(path)
-
-        client._object_manager = lambda: _FakeObjectManager()
-        client._adapter_iface = lambda: _FakeAdapterIface()
-        return client
-
-    def _device_object(self, mac: str, paired: bool = False) -> dict:
-        return {bluez_mod.DEVICE_IFACE: {"Address": mac, "Paired": paired}}
-
-    def test_removes_unpaired_devices_not_in_keep_set(self):
-        objects = {
-            "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01": self._device_object(MAC_A),
-            "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_02": self._device_object(MAC_B),
-        }
-        removed_paths: list = []
-        client = self._client_with_objects(objects, removed_paths)
-
-        count = client.remove_cached_devices(keep_macs=set())
-        assert count == 2
-        assert len(removed_paths) == 2
-
-    def test_keeps_macs_in_keep_set(self):
-        objects = {
-            "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01": self._device_object(MAC_A),
-            "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_02": self._device_object(MAC_B),
-        }
-        removed_paths: list = []
-        client = self._client_with_objects(objects, removed_paths)
-
-        count = client.remove_cached_devices(keep_macs={MAC_A})
-        assert count == 1
-        assert removed_paths == ["/org/bluez/hci0/dev_AA_BB_CC_DD_EE_02"]
-
-    def test_keeps_paired_devices_regardless_of_keep_set(self):
-        objects = {
-            "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01": self._device_object(MAC_A, paired=True),
-            "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_03": self._device_object(MAC_C),
-        }
-        removed_paths: list = []
-        client = self._client_with_objects(objects, removed_paths)
-
-        count = client.remove_cached_devices(keep_macs=set())
-        assert count == 1
-        assert removed_paths == ["/org/bluez/hci0/dev_AA_BB_CC_DD_EE_03"]
-
-    def test_ignores_non_device_objects(self):
-        objects = {
-            "/org/bluez/hci0": {bluez_mod.ADAPTER_IFACE: {}},
-            "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01": self._device_object(MAC_A),
-        }
-        removed_paths: list = []
-        client = self._client_with_objects(objects, removed_paths)
-
-        count = client.remove_cached_devices(keep_macs=set())
-        assert count == 1
-
-    def test_per_device_failure_logged_and_skipped(self):
-        objects = {
-            "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01": self._device_object(MAC_A),
-            "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_02": self._device_object(MAC_B),
-        }
-        client = self._client_with_objects(objects, removed=[])
-        client._dbus = _FakeDbusModuleForRemove
-
-        calls: list = []
-
-        class _FailingThenOkAdapterIface:
-            def RemoveDevice(self, path, timeout=None):
-                calls.append(path)
-                if len(calls) == 1:
-                    raise _FakeDbusExceptionsModule.DBusException("org.bluez.Error.Failed")
-
-        client._adapter_iface = lambda: _FailingThenOkAdapterIface()
-
-        count = client.remove_cached_devices(keep_macs=set())
-        assert count == 1  # one failed, one succeeded
-        assert len(calls) == 2
-
-    def test_empty_result_when_no_cached_devices(self):
-        client = self._client_with_objects({}, removed=[])
-        assert client.remove_cached_devices(keep_macs=set()) == 0
-
-
 # ---------------------------------------------------------------------------
 # decode_transport_codec() / transport_codec_and_rate(): pure A2DP
 # Codec/Configuration decoding, no dbus involved.
@@ -604,7 +503,7 @@ class TestTransportCodecAndRate:
 
 
 # ---------------------------------------------------------------------------
-# Adapter property writes, the bond sweep, names, and signal routing.
+# Adapter property writes, names, and signal routing.
 # ---------------------------------------------------------------------------
 
 class _Boxed:
@@ -822,17 +721,15 @@ class TestAsyncAdapterCalls:
         assert seen == [{"devices": {MAC_A: True}, "transports": []}]
 
 
-class TestRemoveBondedDevices:
-    def test_removes_bonds_except_the_kept_mac_and_leaves_unbonded_alone(self):
-        objects = {
-            "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01": {bluez_mod.DEVICE_IFACE: {"Address": MAC_A, "Paired": True}},
-            "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_02": {bluez_mod.DEVICE_IFACE: {"Address": MAC_B, "Paired": True}},
-            "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_03": {bluez_mod.DEVICE_IFACE: {"Address": MAC_C, "Paired": False}},
-        }
-        removed: list = []
-        client = TestRemoveCachedDevices()._client_with_objects(objects, removed)
-        assert client.remove_bonded_devices({MAC_A}) == 1
-        assert removed == ["/org/bluez/hci0/dev_AA_BB_CC_DD_EE_02"]
+class TestSessionCallsAreAsynchronous:
+    def test_the_synchronous_session_calls_are_gone(self):
+        for name in ("start_discovery", "remove_device", "remove_cached_devices",
+                     "remove_bonded_devices", "find_existing_state"):
+            assert not hasattr(bluez_mod.BluezClient, name), name
+
+    def test_the_shutdown_and_attach_calls_are_kept(self):
+        for name in ("stop_discovery", "set_adapter_property", "disconnect_device"):
+            assert hasattr(bluez_mod.BluezClient, name), name
 
 
 class TestDeviceAlias:
