@@ -70,6 +70,7 @@ SUITES=(
     "test_fifo_writer|autostream_fifo_writer.cpp autostream_monitor_utils.cpp|-lpthread|yes|"
     "test_output_stage||-lpthread|yes|"
     "test_spsc_ring||-lpthread|yes|"
+    "test_recorder_queue||-lpthread|yes|"
     "test_repeat_buffer|||no|"
     "test_repeat_transitions||-lpthread|no|"
     "test_hiss_reducer|||no|"

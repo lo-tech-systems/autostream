@@ -365,8 +365,8 @@ static void test_producer_consumer_hammer()
 }
 
 // ---------------------------------------------------------------------------
-// A non-trivial payload type (POD struct), matching RepeatRecorder's
-// BlockMeta usage of SpscRing<T> with T != a scalar.
+// A non-trivial payload type (POD struct), matching the recorder queue's
+// RecorderItem usage of SpscRing<T> with T != a scalar.
 // ---------------------------------------------------------------------------
 
 struct Meta

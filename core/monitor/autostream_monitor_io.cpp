@@ -2134,7 +2134,7 @@ void InputChannel::tap_for_id_and_repeat(int out_frames, float peak_sample, floa
     // input's audio is correctly excluded here without any extra check.
     if (_repeat_controller.recording_wanted(_index))
         _repeat_controller.submit_float_block(
-            _float_out.data(), out_frames,
+            _index, _float_out.data(), out_frames,
             peak_sample >= silence_threshold_sample);
 }
 

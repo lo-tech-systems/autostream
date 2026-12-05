@@ -43,6 +43,7 @@
 #include "autostream_repeat_buffer.h"
 #include "autostream_id_tap.h"
 #include "autostream_spsc_ring.h"
+#include "autostream_recorder_queue.h"
 #include "autostream_output_stage.h"
 #include "autostream_input_lifecycle.h"
 #include "autostream_replay_session.h"
@@ -1147,11 +1148,14 @@ public:
     // shutdown (AudioMonitor::stop()).
     void stop();
 
-    // Non-blocking; called from the audio process thread (already gated by
-    // RepeatController::recording_wanted()). Copies frames*2 interleaved
-    // float samples plus above_threshold into the SPSC rings. Drops and
-    // counts the block if either ring is full.
-    void submit_block(const float* interleaved, int frames, bool above_threshold);
+    // Non-blocking; called from input `input_index`'s process thread
+    // (already gated by RepeatController::recording_wanted()). Queues
+    // frames*2 interleaved float samples plus above_threshold. Drops and
+    // counts the block when the queue has no room, or when another input is
+    // writing the shared sample ring at that instant (see
+    // autostream_recorder_queue.h).
+    void submit_block(int input_index, const float* interleaved, int frames,
+                      bool above_threshold);
 
     uint64_t dropped_frames() const { return _dropped_frames.load(std::memory_order_relaxed); }
 
@@ -1187,7 +1191,7 @@ public:
     {
         auto ring_empty = [this]()
         {
-            return _meta_ring.read_available() == 0;
+            return _queue.empty();
         };
         if (ring_empty())
             return true;
@@ -1205,7 +1209,7 @@ public:
     // only shrink this value between the read here and the caller acting on it.
     uint64_t queued_frames() const
     {
-        return static_cast<uint64_t>(_ring.read_available()) / 2u;   // interleaved stereo floats -> frames
+        return _queue.queued_frames();
     }
 
     // Folds a drain-timeout's worth of still-queued frames into the
@@ -1221,15 +1225,9 @@ public:
 private:
     void worker_thread_func();
 
-    struct BlockMeta
-    {
-        uint32_t frames          = 0;
-        bool     above_threshold = false;
-    };
-
     RepeatController& _owner;
 
-    // Sample ring: interleaved stereo float samples. 1<<19 floats (double
+    // Sample ring size: interleaved stereo float samples. 1<<19 floats (double
     // the dump ring's seconds to give the nice'd encoder headroom).
     //
     // AUTOSTREAM_REPEAT_TEST_RING_FLOATS (test-only, must be a power of two)
@@ -1245,13 +1243,9 @@ private:
 #else
     static constexpr size_t RING_FLOATS = 1u << 19;   // 524288
 #endif
-    // See autostream_spsc_ring.h for the SPSC proof this relies on.
-    SpscRing<float> _ring{RING_FLOATS};
-
-    // Metadata ring: one entry per submit_block() call. Sized generously
-    // relative to the sample ring's capacity in typical (small) audio blocks.
-    static constexpr size_t META_RING_SIZE = 4096;
-    SpscRing<BlockMeta> _meta_ring{META_RING_SIZE};
+    // Per-input item rings and the shared sample ring
+    // (autostream_recorder_queue.h).
+    RecorderQueue _queue{RING_FLOATS};
 
     std::thread             _worker_thread;
     std::mutex               _cv_mutex;
@@ -2678,9 +2672,10 @@ public:
     // Forwards to the recorder's non-blocking ring submit. Only meaningful
     // immediately after recording_wanted(input_index) returned true (exactly
     // one input is ever the recording's origin at a time).
-    void submit_float_block(const float* interleaved, int frames, bool above_threshold)
+    void submit_float_block(int input_index, const float* interleaved, int frames,
+                            bool above_threshold)
     {
-        _recorder.submit_block(interleaved, frames, above_threshold);
+        _recorder.submit_block(input_index, interleaved, frames, above_threshold);
     }
 
     // Called by InputChannel::process_thread_func at the should_capture

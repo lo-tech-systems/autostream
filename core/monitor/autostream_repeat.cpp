@@ -468,27 +468,17 @@ void RepeatRecorder::stop()
         _worker_thread.join();
 }
 
-void RepeatRecorder::submit_block(const float* interleaved, int frames, bool above_threshold)
+void RepeatRecorder::submit_block(int input_index, const float* interleaved, int frames,
+                                  bool above_threshold)
 {
     if (frames <= 0)
         return;
 
-    size_t n_floats = static_cast<size_t>(frames) * 2u;
-
-    // Both rings must have room -- a dropped block must never be recorded as
-    // a "used" meta-ring slot with no matching sample data (or vice versa).
-    if (n_floats > _ring.write_available() || _meta_ring.write_available() == 0)
+    if (!_queue.push_block(input_index, interleaved, frames, above_threshold))
     {
         _dropped_frames.fetch_add(static_cast<uint64_t>(frames), std::memory_order_relaxed);
         return;
     }
-
-    _ring.write(interleaved, n_floats);
-
-    BlockMeta meta;
-    meta.frames          = static_cast<uint32_t>(frames);
-    meta.above_threshold = above_threshold;
-    _meta_ring.write(&meta, 1);
 
     _cv.notify_one();
 }
@@ -509,7 +499,7 @@ void RepeatRecorder::worker_thread_func()
             _cv.wait_for(lk, std::chrono::milliseconds(50),
                 [this]()
                 {
-                    return _meta_ring.read_available() > 0
+                    return !_queue.empty()
                         || _stop_requested.load(std::memory_order_relaxed)
                         || _pending_start_requested.load(std::memory_order_acquire);
                 });
@@ -538,23 +528,17 @@ void RepeatRecorder::worker_thread_func()
         if (_pending_start_requested.exchange(false, std::memory_order_acq_rel))
             _owner.perform_pending_start();
 
-        for (;;)
+        RecorderItem item;
+        while (_queue.pop(item, scratch))
         {
-            if (_meta_ring.read_available() == 0)
-                break;
-
-            BlockMeta meta;
-            _meta_ring.read(&meta, 1);
-            size_t n_floats = meta.frames * 2u;
-
-            if (scratch.size() < n_floats)
-                scratch.resize(n_floats);
-
-            _ring.read(scratch.data(), n_floats);
-
-            _owner.process_recorder_samples(scratch.data(),
-                                             static_cast<int>(meta.frames),
-                                             meta.above_threshold);
+            switch (item.kind)
+            {
+                case RecorderItem::Kind::Block:
+                    _owner.process_recorder_samples(scratch.data(),
+                                                     static_cast<int>(item.frames),
+                                                     item.above_threshold);
+                    break;
+            }
         }
 
         // The ring is now empty (or was already) -- wake anyone in
@@ -565,7 +549,7 @@ void RepeatRecorder::worker_thread_func()
 
         if (_stop_requested.load(std::memory_order_relaxed))
         {
-            if (_meta_ring.read_available() == 0)
+            if (_queue.empty())
                 break;
         }
     }

@@ -160,6 +160,27 @@ public:
         _read_pos.store(r + n, std::memory_order_release);
     }
 
+    // Copies n elements out of the ring into dst, as read() does, without
+    // consuming them. Consumer thread only. Precondition: n <= read_available().
+    void peek(T* dst, size_t n) const
+    {
+        size_t r        = _read_pos.load(std::memory_order_relaxed);
+        size_t read_idx = r & _mask;
+        size_t to_end    = _capacity - read_idx;
+        size_t first     = n < to_end ? n : to_end;
+        size_t second    = n - first;
+
+        std::memcpy(dst, _buf.data() + read_idx, first * sizeof(T));
+        if (second > 0)
+            std::memcpy(dst + first, _buf.data(), second * sizeof(T));
+    }
+
+    // The consumer's running read position (unwrapped). Consumer thread only.
+    size_t read_position() const
+    {
+        return _read_pos.load(std::memory_order_relaxed);
+    }
+
     // Discards n elements from the read side without copying them out, and
     // publishes the new read position with a release store, as read() does.
     // Consumer thread only. Precondition: n <= read_available().
