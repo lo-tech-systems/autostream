@@ -644,6 +644,11 @@ public:
     // Acquires _read_mutex; safe to call from any thread.
     bool is_open()       const;
 
+    // True for a device the kernel's timer drives (snd-aloop): no clock of
+    // its own, and delivering nothing is its idle. Set at open; capture
+    // thread only.
+    bool timer_driven() const { return _timer_driven; }
+
 private:
     // _read_mutex serialises close() against read(), is_open(), period_frames(),
     // and actual_rate().  All readers of _pcm, _period_frames, and _actual_rate
@@ -659,6 +664,7 @@ private:
     int        _actual_rate   = 0;
     int        _channels      = 2;
     bool       _captured_s32  = false;
+    bool       _timer_driven  = false;
 
     // Scratch buffer used only when the device negotiated S16_LE, to hold the
     // raw 16-bit read before widening into the caller's int32 buffer. Grown
@@ -3360,6 +3366,11 @@ public:
     // xruns and periods dropped because the process thread fell behind.
     // Lock-free, safe from any thread.
     uint64_t capture_overruns() const { return _capture_overruns.load(std::memory_order_relaxed); }
+
+    // A hardware device that has delivered nothing for kCaptureOfflineSeconds
+    // (its source is off, say): reported, not a fault. See capture_thread_func().
+    bool offline() const { return _offline.load(std::memory_order_relaxed); }
+    static constexpr double kCaptureOfflineSeconds = 10.0;
     uint64_t capture_ring_drops() const { return _capture_ring_drops.load(std::memory_order_relaxed); }
 
     // Timing of the capture reads and of the blocks delivered to the output
@@ -3791,6 +3802,7 @@ private:
     // Cumulative capture-side loss counters, one period per event. Read by
     // get_status() (relaxed load, same as the other polled counters in this
     // class); written only from the capture thread.
+    std::atomic<bool>     _offline{false};
     std::atomic<uint64_t> _capture_overruns{0};    // recovered ALSA xruns (frames_read == 0)
     std::atomic<uint64_t> _capture_ring_drops{0};  // periods dropped, ring full
 

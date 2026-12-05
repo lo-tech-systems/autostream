@@ -261,7 +261,8 @@ bool AlsaCapture::open(const std::string& hw_device, int channels)
         // late. Its period is 20 ms at the selected rate, a whole number of
         // ticks at HZ 100, 250 or 1000.
         snd_pcm_uframes_t period = 1024;
-        if (is_timer_driven_loopback(_pcm))
+        _timer_driven = is_timer_driven_loopback(_pcm);
+        if (_timer_driven)
         {
             period = static_cast<snd_pcm_uframes_t>(_actual_rate / 50);
             LOG_INFO("[alsa] '%s' is a timer-driven loopback: asking for a %lu-frame (20 ms) period",
@@ -328,6 +329,7 @@ void AlsaCapture::close()
     _period_frames = 0;
     _actual_rate   = 0;
     _captured_s32  = false;
+    _timer_driven  = false;
 }
 
 AlsaCapture::ReadResult AlsaCapture::read(int32_t* buf, int n_frames, int* frames_out)
@@ -915,6 +917,7 @@ bool InputChannel::start(std::string* error_out)
     _capture_start_time               = 0.0;
     _last_notify_capture_started_time = 0.0;
     _output_active                    = false;
+    _offline.store(false, std::memory_order_relaxed);
     logger_rate_rearm(log_key(LogKey::CaptureRingFull, _index));
 
     // Reset per-channel EQ state.  Setting _current_eq_bands to nullptr forces
@@ -1289,6 +1292,12 @@ void InputChannel::capture_thread_func()
     // We re-read the period size after open; it will not change during a session.
     std::vector<int32_t> period_buf;
 
+    // When the device last delivered, for the offline report below. A
+    // timer-driven loopback (the Bluetooth input) never reports offline:
+    // delivering nothing is its normal idle.
+    double last_delivery = get_monotonic_time();
+    const bool can_go_offline = !_alsa.timer_driven();
+
     while (_running.load(std::memory_order_relaxed))
     {
         if (!_alsa.is_open())
@@ -1321,7 +1330,26 @@ void InputChannel::capture_thread_func()
         }
 
         if (result == AlsaCapture::ReadResult::NoData)
+        {
+            // Some S/PDIF adapters follow the source's clock and deliver
+            // nothing while the source is off: reported, not treated as a
+            // fault. The device stays open and the first frames clear it.
+            if (can_go_offline && !_offline.load(std::memory_order_relaxed)
+                && get_monotonic_time() - last_delivery >= kCaptureOfflineSeconds)
+            {
+                _offline.store(true, std::memory_order_relaxed);
+                LOG_INFO("[input%d] No audio data from the device for %.0f s; reporting it offline",
+                         _index, kCaptureOfflineSeconds);
+            }
             continue;   // back to the _running check
+        }
+
+        if (result == AlsaCapture::ReadResult::Frames)
+        {
+            last_delivery = get_monotonic_time();
+            if (_offline.exchange(false, std::memory_order_relaxed))
+                LOG_INFO("[input%d] The device is delivering audio data again", _index);
+        }
 
         if (result == AlsaCapture::ReadResult::Fatal)
         {

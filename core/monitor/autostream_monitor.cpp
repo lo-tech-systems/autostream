@@ -1410,6 +1410,7 @@ std::string AudioMonitor::api_get_status()
             << "\"running\":"             << (s.is_running   ? "true" : "false") << ","
             << "\"lifecycle\":\""          << input_life_name(_lifecycle[i].state()) << "\","
             << "\"wanted\":"              << (_lifecycle[i].wanted() ? "true" : "false") << ","
+            << "\"delivery\":\""           << (_inputs[i]->offline() ? "offline" : "flowing") << "\","
             << "\"track_change_seq\":"    << effective_track_change_seq << ","
             << "\"capture_overruns\":"    << _inputs[i]->capture_overruns()   << ","
             << "\"capture_ring_drops\":"  << _inputs[i]->capture_ring_drops() << ","

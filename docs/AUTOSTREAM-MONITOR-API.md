@@ -1312,6 +1312,7 @@ Success response:
       "running":true,
       "lifecycle":"running",
       "wanted":true,
+      "delivery":"flowing",
       "capture_overruns":0,
       "capture_ring_drops":0,
       "read_gap_max_us":23400,
@@ -1621,6 +1622,12 @@ Per-input fields:
   - whether the control plane last asked for the input to run (`start_input`
     without a later `stop_input`); a `stop_input` always wins over the
     monitor's own restart
+- `delivery`
+  - `offline` when a running hardware input's device has delivered no audio
+    data for 10 s (some S/PDIF adapters follow the source's clock and send
+    nothing while the source is off); `flowing` otherwise
+  - not a fault: the device stays open and the first data clears it; the
+    Bluetooth input's loopback never reports offline
 - `track_change_seq`
   - monotonic per-input counter incremented each time a possible track boundary
     is detected; a qualifying short gap followed by resumed audio constitutes one
