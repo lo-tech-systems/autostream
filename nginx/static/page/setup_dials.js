@@ -297,12 +297,12 @@ var pageData = (function () {
           return _parseDialResponse(r);
         }
 
-        async function _dialPost(path, body) {
-          return _dialFetch(path, {
+        async function _dialPost(path, body, extra) {
+          return _dialFetch(path, Object.assign({
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
             body: JSON.stringify(body),
-          });
+          }, extra || {}));
         }
 
         async function _dialGet(path) {
@@ -1088,13 +1088,53 @@ var pageData = (function () {
           } catch(e) { dialMsg(card, 'Network error', false); }
         }
 
+        // The dial starts an update synchronously, which can take over 10 s
+        // on a slow board, so a modal says it is starting and then reports
+        // the outcome, with a Close button either way. The modal gives up
+        // waiting after DIAL_UPDATE_START_TIMEOUT_MS.
+        var DIAL_UPDATE_START_TIMEOUT_MS = 15000;
+
+        function _dialShowUpdateStartModal(text, done) {
+          var modal = document.getElementById('dialUpdateStartModal');
+          var msg = document.getElementById('dialUpdateStartModalMsg');
+          var ft = document.getElementById('dialUpdateStartModalFt');
+          if (msg) msg.textContent = text;
+          if (ft) ft.style.display = done ? '' : 'none';
+          if (modal) modal.classList.add('show');
+        }
+
+        function closeDialUpdateStartModal() {
+          var modal = document.getElementById('dialUpdateStartModal');
+          if (modal) modal.classList.remove('show');
+        }
+
         // Posts the start (with the PIN when given) and, once it is accepted,
-        // watches the update. Returns the parsed reply.
+        // watches the update. Returns the parsed reply. A wrong PIN closes the
+        // modal quietly: the PIN prompt deals with it.
         async function dialStartUpdate(card, uuid, pin) {
-          var updResult = await _dialPost('/api/dial/update/' + encodeURIComponent(uuid), pin ? {current_pin: pin} : {});
+          _dialShowUpdateStartModal('Starting update\u2026', false);
+          var ctl = new AbortController();
+          var timer = setTimeout(function() { ctl.abort(); }, DIAL_UPDATE_START_TIMEOUT_MS);
+          var updResult;
+          try {
+            updResult = await _dialPost('/api/dial/update/' + encodeURIComponent(uuid),
+                                        pin ? {current_pin: pin} : {}, {signal: ctl.signal});
+          } catch(e) {
+            _dialShowUpdateStartModal('Could not start update: ' +
+              (ctl.signal.aborted ? 'the dial did not answer in time' : 'network error'), true);
+            throw e;
+          } finally {
+            clearTimeout(timer);
+          }
           if (updResult.ok) {
+            _dialShowUpdateStartModal('Update started', true);
             dialMsg(card, 'Update started', true);
             dialWatchUpdate(card, uuid);
+          } else if (updResult.error === 'wrong_pin') {
+            closeDialUpdateStartModal();
+          } else {
+            _dialShowUpdateStartModal('Could not start update' +
+              (updResult.error ? ': ' + _dialErrorMessage(updResult.error) : ''), true);
           }
           return updResult;
         }

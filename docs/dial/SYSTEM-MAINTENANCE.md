@@ -16,7 +16,11 @@ you to confirm ("Start firmware update? The dial will restart."), then
 starts the update. When the dial has a PIN set, the card asks for that PIN
 instead ("Enter your Dial PIN to start the update. The dial will restart."),
 unless you have already unlocked the card's settings with it. A dial with no
-PIN set needs none. Every update ends with the dial restarting once, so
+PIN set needs none. A box then says "Starting update..." while the dial
+gets the update going, which can take over ten seconds on a Pi Zero. It
+changes to "Update started", or to "Could not start update" with the dial's
+reason, and either way has a **Close** button; the card goes on to show the
+update's progress. Every update ends with the dial restarting once, so
 expect it to be unavailable for a minute or two at the end.
 
 You can also start an update from the dial itself:
@@ -277,7 +281,10 @@ While an update is in progress, the browser is automatically redirected to
 an **updating** page that shows progress until the update completes. The
 dial restarts as part of the update, and the updating page is kept in place
 until the new version's check has finished, so allow a minute or two after
-the restart before the dial's normal page returns.
+the restart before the dial's normal page returns. The new version is only
+accepted once the dial and its Wi-Fi watcher have both answered correctly for
+a full minute without a break, and a slow board is given up to five minutes
+to get there; if it does not, the dial goes back to the previous version.
 
 ## When the dial won't come back
 

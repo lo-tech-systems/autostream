@@ -1532,3 +1532,33 @@ class TestHandleDialUpdatePost:
         with patch.object(management, "handle_dial_update_post") as post:
             management._route_post_dial_update(handler, None, "")
         post.assert_called_once_with(handler, "abc", {"current_pin": "4321"})
+
+
+class TestProxyTimeouts:
+    """Only the update start gets the long timeout; every other call keeps the
+    short one."""
+
+    def _timeout_used(self, call):
+        sighting = MagicMock(ip="1.2.3.4", port=7842)
+        conn = _conn_success(body=b'{"ok":true}', status=200)
+        with patch("webui.dial.management.get_dial_sighting", return_value=sighting), \
+             patch("webui.dial.management.http.client.HTTPConnection",
+                   return_value=conn) as ctor:
+            _capture_sent(call)
+        return ctor.call_args.kwargs["timeout"]
+
+    def test_the_update_start_waits_twenty_seconds(self):
+        from webui.dial.management import handle_dial_update_post
+        assert self._timeout_used(
+            lambda: handle_dial_update_post(MagicMock(), "uuid", {})) == 20
+
+    def test_other_posts_keep_the_short_timeout(self):
+        from webui.dial import management
+        assert self._timeout_used(
+            lambda: management._proxy_post(MagicMock(), "uuid", "/configure", {})
+        ) == management._PROXY_TIMEOUT == 4
+
+    def test_gets_keep_the_short_timeout(self):
+        from webui.dial import management
+        assert self._timeout_used(
+            lambda: management.handle_dial_update_status(MagicMock(), "uuid")) == 4

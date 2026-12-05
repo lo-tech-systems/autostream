@@ -230,6 +230,17 @@ def send_setup_page(
     </div>
   </div>
 </div>""")
+    _dial_update_start_modal_div = """<div id="dialUpdateStartModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="dialUpdateStartModalTitle">
+  <div class="panel modal-panel">
+    <div class="hdr modal-hdr" id="dialUpdateStartModalTitle">Dial update</div>
+    <div class="bd modal-bd">
+      <p id="dialUpdateStartModalMsg">Starting update&hellip;</p>
+    </div>
+    <div class="ft modal-ft" id="dialUpdateStartModalFt" style="display:none;">
+      <button type="button" class="btn modal-btn modal-btn-primary" onclick="closeDialUpdateStartModal()">Close</button>
+    </div>
+  </div>
+</div>"""
     _dial_result_modal_div = """\
 <div id="dialResultModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="dialResultModalTitle">
   <div class="panel modal-panel">
@@ -384,7 +395,7 @@ def send_setup_page(
 </div>"""
     _body_prefix = (
         f"{factory_reset_modal}\n{reboot_modal}\n{_pin_modal_div}\n{_sd_health_modal_div}\n{_hostname_modal_div}\n"
-        f"{_dial_pin_modal_div}\n{_dial_pin_recovery_modal_div}\n{_dial_name_modal_div}\n{_dial_result_modal_div}\n"
+        f"{_dial_pin_modal_div}\n{_dial_pin_recovery_modal_div}\n{_dial_name_modal_div}\n{_dial_update_start_modal_div}\n{_dial_result_modal_div}\n"
         f"{_dial_panel_off_modal_div}\n{_dial_screen_modal_div}\n{_wifi_hotspot_modal_div}\n"
         f"{_bt_pairing_modal_div}\n"
         f"{INFO_MODAL_HTML}"

@@ -32,6 +32,10 @@ from webui import common
 
 _PROXY_TIMEOUT = 4  # seconds — short; dial is on the same LAN
 
+# Starting an update is synchronous on the dial (it schedules the update unit
+# before answering), which can take over 10 s on a Pi Zero.
+_UPDATE_START_TIMEOUT = 20
+
 # Maximum target-response body size. A body of exactly 65,536 bytes is accepted;
 # 65,537 bytes is rejected as dial_bad_response before JSON parsing.
 _MAX_PROXY_RESPONSE_BYTES = 64 * 1024  # 65,536
@@ -58,7 +62,8 @@ class _BadTargetResponse(Exception):
 # ---------------------------------------------------------------------------
 
 def _proxy_call(method: str, ip: str, port: int, path: str,
-                body: bytes | None = None) -> tuple[int, dict]:
+                body: bytes | None = None,
+                timeout: float = _PROXY_TIMEOUT) -> tuple[int, dict]:
     """Send HTTP request to a dial and return (target_status, parsed_json_object).
 
     Raises:
@@ -66,7 +71,7 @@ def _proxy_call(method: str, ip: str, port: int, path: str,
       _BadTargetResponse if the body is oversized, is a redirect (3xx), is not
         valid JSON, or the JSON root is not an object.
     """
-    conn = http.client.HTTPConnection(ip, port, timeout=_PROXY_TIMEOUT)
+    conn = http.client.HTTPConnection(ip, port, timeout=timeout)
     headers = {"Content-Type": "application/json"} if body else {}
     try:
         conn.request(method, path, body=body, headers=headers)
@@ -168,14 +173,15 @@ def _proxy_get(handler, uuid: str, dial_path: str) -> None:
     _normalize_target_response(handler, target_status, data)
 
 
-def _proxy_post(handler, uuid: str, dial_path: str, body_dict) -> None:
+def _proxy_post(handler, uuid: str, dial_path: str, body_dict,
+                timeout: float = _PROXY_TIMEOUT) -> None:
     sighting = _get_sighting_or_error(handler, uuid)
     if sighting is None:
         return
     body_bytes = _json.dumps(body_dict).encode() if body_dict is not None else None
     try:
         target_status, data = _proxy_call("POST", sighting.ip, sighting.port,
-                                          dial_path, body=body_bytes)
+                                          dial_path, body=body_bytes, timeout=timeout)
     except OSError as e:
         logging.debug("dial proxy POST %s: %s", dial_path, e)
         common.send_browser_api_error(handler, 502, "dial_unreachable", retryable=True)
@@ -340,7 +346,8 @@ def handle_dial_update_post(handler, uuid: str, json_obj=None) -> None:
     """Start the dial's update. The dial's PIN, when the browser sent one, is
     the only field forwarded; a dial with no PIN set takes the request bare."""
     pin = json_obj.get("current_pin") if isinstance(json_obj, dict) else None
-    _proxy_post(handler, uuid, "/update", {"current_pin": pin} if isinstance(pin, str) and pin else None)
+    _proxy_post(handler, uuid, "/update", {"current_pin": pin} if isinstance(pin, str) and pin else None,
+                timeout=_UPDATE_START_TIMEOUT)
 
 
 def handle_dial_update_status(handler, uuid: str) -> None:

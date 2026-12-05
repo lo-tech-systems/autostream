@@ -36,7 +36,7 @@ _requires_browser = pytest.mark.skipif(
 def _render() -> tuple[bytes, bytes]:
     sighting = SimpleNamespace(
         uuid=UUID, name="Hall Dial", version="2.0.0", pin_recovery=False,
-        ip="10.0.0.42", proto=4, sdmon=False,
+        ip="10.0.0.42", proto=1, sdmon=False,
     )
     entry = SimpleNamespace(uuid=UUID, name="Hall Dial", current_name="Hall Dial", last_seen="")
     fakes = {"dial_sightings": [sighting], "dial_entries": [entry]}
@@ -47,6 +47,7 @@ _PAGE: bytes = b""
 _CARD: bytes = b""
 _SETTINGS: dict = {}
 _POSTS: list = []
+_UPDATE_REPLY: dict = {"ok": True}
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -73,6 +74,9 @@ class _Handler(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length", "0"))
         posted = json.loads(self.rfile.read(n) or b"{}")
         _POSTS.append(posted)
+        if self.path.startswith("/api/dial/update/"):
+            self._send(json.dumps(_UPDATE_REPLY).encode(), "application/json")
+            return
         # Answer as the dial does: the settings it holds now, a null left as
         # it was (the dial would pick the default).
         _SETTINGS["screen"].update({k: v for k, v in posted.get("screen", {}).items() if v is not None})
@@ -380,3 +384,31 @@ class TestDialPinModal:
         page.locator("#dialPinModalOk").click()
         page.wait_for_timeout(300)
         assert [p["new_pin"] for p in _POSTS if "new_pin" in p] == ["4821"]
+
+
+@_requires_browser
+class TestDialUpdateStartModal:
+    """Pressing Update firmware shows a starting box, then the outcome."""
+
+    def _press(self, page: "Page", dial_url: str, reply: dict):
+        _UPDATE_REPLY.clear()
+        _UPDATE_REPLY.update(reply)
+        _open_dials(page, dial_url, _body("spi"))
+        page.on("dialog", lambda d: d.accept())
+        page.locator('.dial-card [data-dial-action="update"]').click()
+        return page.locator("#dialUpdateStartModal")
+
+    def test_an_accepted_start_says_update_started_with_a_close_button(
+            self, page: "Page", dial_url: str):
+        modal = self._press(page, dial_url, {"ok": True})
+        expect(page.locator("#dialUpdateStartModalMsg")).to_have_text("Update started")
+        expect(modal.get_by_role("button", name="Close")).to_be_visible()
+        modal.get_by_role("button", name="Close").click()
+        expect(modal).to_be_hidden()
+
+    def test_a_refused_start_says_why(self, page: "Page", dial_url: str):
+        modal = self._press(page, dial_url, {"ok": False, "error": "in_progress"})
+        expect(page.locator("#dialUpdateStartModalMsg")).to_have_text(
+            "Could not start update: An update is already running on the dial")
+        modal.get_by_role("button", name="Close").click()
+        expect(modal).to_be_hidden()

@@ -105,6 +105,14 @@ Zero 2 W.
   Wi-Fi setup row in the settings menu on the 2.8 inch dial and in the HD
   dial's pull-down, and a screen that shows the setup network's name while
   the dial is in setup mode, with Cancel to leave it.
+- fixed: the check that follows a dial update no longer rolls back a good
+  update on a slow board. It judges the dial and its Wi-Fi watcher by their
+  own answers instead of asking the service manager, which can be slow to
+  answer on a Pi Zero, waits up to 5 minutes for them, and passes them only
+  once they have answered correctly for a full minute without a break.
+- changed: Update firmware on the appliance's Dials page shows a box saying
+  "Starting update..." while the dial starts the update, then "Update started"
+  or "Could not start update" with the dial's reason, and a Close button.
 - changed: the round buttons keep to the panel at the Small and Large layouts,
   and a card's text uses the room beside the corner buttons. At Small the
   replay time moves up a row when it will not fit between Restart and Stop.
