@@ -1262,7 +1262,7 @@ var pageData = (function () {
           }
           if (s.check === 'passed' && typeof s.health_percent === 'number') {
             return 'Monitored, ' + s.health_percent + ' % endurance remaining' +
-              (s.last_sampled_at ? ', last checked ' + s.last_sampled_at : '');
+              (s.last_sampled_at ? ', last checked ' + String(s.last_sampled_at).slice(0, 10) : '');
           }
           return 'Monitored, no reading yet';
         }

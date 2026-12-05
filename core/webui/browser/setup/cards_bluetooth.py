@@ -192,6 +192,15 @@ def _setup_compute_bluetooth_state(state: WebUIState) -> dict:
     }
 
 
+def _date_only(stamp) -> str:
+    """The YYYY-MM-DD part of an ISO timestamp, or the text as given when it
+    does not start with a date."""
+    text = str(stamp or "").strip()
+    if len(text) >= 10 and text[4] == "-" and text[7] == "-" and text[:4].isdigit():
+        return text[:10]
+    return text or "unknown"
+
+
 def _sdcard_health_status_line(sd_health: dict) -> str:
     if not sd_health.get("tool_present"):
         return "Tool not installed"
@@ -199,7 +208,7 @@ def _sdcard_health_status_line(sd_health: dict) -> str:
         return "Not monitored"
     percent = sd_health.get("health_percent")
     if sd_health.get("check") == "passed" and percent is not None:
-        when = sd_health.get("last_sampled_at") or sd_health.get("at") or "unknown"
+        when = _date_only(sd_health.get("last_sampled_at") or sd_health.get("at"))
         return f"Monitored, {percent} % endurance remaining, last checked {when}"
     return "Not monitored"
 

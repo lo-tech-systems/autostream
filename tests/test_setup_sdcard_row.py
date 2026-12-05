@@ -46,7 +46,20 @@ class TestSdcardHealthStatusLine:
             "check": "passed", "health_percent": 80, "last_sampled_at": "2026-01-01T00:00:00Z",
         }
         line = cards_bluetooth._sdcard_health_status_line(sd_health)
-        assert line.startswith("Monitored, 80 % ")
+        assert line == "Monitored, 80 % endurance remaining, last checked 2026-01-01"
+
+    def test_last_checked_shows_the_date_only(self):
+        sd_health = {
+            "tool_present": True, "timer_enabled": True,
+            "check": "passed", "health_percent": 60, "last_sampled_at": "2026-11-30T00:00:02.000",
+        }
+        line = cards_bluetooth._sdcard_health_status_line(sd_health)
+        assert line.endswith("last checked 2026-11-30")
+
+    def test_last_checked_without_a_time_is_unknown(self):
+        sd_health = {"tool_present": True, "timer_enabled": True, "check": "passed", "health_percent": 60}
+        line = cards_bluetooth._sdcard_health_status_line(sd_health)
+        assert line.endswith("last checked unknown")
 
     def test_timer_enabled_without_a_passed_reading(self):
         sd_health = {"tool_present": True, "timer_enabled": True, "check": "none", "health_percent": None}

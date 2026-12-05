@@ -40,7 +40,7 @@ Underneath, a status line reports one of:
 - **Tool not installed** - the health-check tool isn't present on this appliance.
 - **Not monitored** - the tool is installed but monitoring hasn't been turned on (or a
   scheduled check hasn't completed yet).
-- **Monitored, NN % endurance remaining, last checked <when>** - monitoring is on and a
+- **Monitored, NN % endurance remaining, last checked <date>** - monitoring is on and a
   reading has been recorded.
 
 A second line shows what's known about the card itself (name and manufacturer, and whether
