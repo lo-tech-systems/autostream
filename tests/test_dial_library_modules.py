@@ -24,6 +24,8 @@ ALLOWED = {
     "dial_admin": set(),
     "dial_eq_model": {"autostream_eq_bands", "dial_values"},
     "dial_touch_surfaces": set(),
+    "dial_touch_zones": set(),
+    "dial_touch_layout_compact": {"dial_layout_metrics", "dial_touch_zones"},
     "dial_display_backend": {"dial_display_profiles"},
     "dial_display_palette": set(),
     "dial_layout_metrics": set(),

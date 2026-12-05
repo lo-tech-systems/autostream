@@ -86,7 +86,9 @@ Every module in `dial/` is listed, in groups.
 | `dial_touch.py` | `TouchStateMachine`: the touch session policy. Pure, no thread. |
 | `dial_touch_source.py` | `TouchEventSource`: the thread that reads the controller and drives the filter and the state machine. |
 | `dial_touch_filter.py` | Sample filtering and the press lifecycle. Pure. |
-| `dial_touch_layout.py` | Touch-zone geometry and the layout builders. Pure. |
+| `dial_touch_layout.py` | Touch-zone geometry and the layout builders. Pure. Re-exports the next two. |
+| `dial_touch_zones.py` | The touch zones, geometry names, the zone table entry and the split rule. Pure. |
+| `dial_touch_layout_compact.py` | The compact tier's own layouts: the 2x2 grid, the replay picker and the info drill-in. Pure. |
 | `dial_layout_metrics.py` | Physical scaling: the scale rule and `LayoutMetrics`. |
 | `dial_touch_surfaces.py` | The surface names and the five-field surface state the display reports. |
 | `dial_touch_wiring.py` | `TouchWiring`: what a touch does at the dial (reveal, wake, zone taps, volume and mute). The touch source calls core actions through the view's taps. |

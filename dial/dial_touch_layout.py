@@ -116,178 +116,110 @@ strings onto these geometries many-to-one) — but `hit_test()` and
 every per-geometry wrapper are pure functions of (x, y, width, height) and
 are the ONLY hit-test functions any state machine calls.
 
-REMAINDER POLICY: an active width does not always divide evenly between the
-two zones sharing a split (DOWN and UP, after the dead-zone gap between
-them is subtracted). _split computes each active zone's size with floor
-division so all zones in a split are equal (or as equal as integer division
-allows), then adds whatever pixels are left over into the LAST gap between
-zones. Leftover pixels therefore always land in a dead zone, never in a
-tappable rectangle. The union of the returned active zone rectangles plus
-the implied dead-zone bands exactly tiles the panel with no gap and no
-overlap.
+MODULES: the zone values, geometry names, ZoneRect and the _split rule
+(with its remainder policy) live one layer down in dial_touch_zones; the
+compact tier's own layouts live in dial_touch_layout_compact. This module
+builds the tables and re-exports both, so callers import from here.
 
 Copyright (c) 2025-2026 Lo-tech Systems Limited. All rights reserved.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import Enum
 
 from dial_layout_metrics import CONTENT_COMPACT, LayoutMetrics, metrics_for
+from dial_touch_zones import (
+    TouchZone,
+    Rect,
+    BELL_ZONES,
+    CARD_BUTTON_ZONES,
+    GEOMETRY_MAIN,
+    GEOMETRY_LIST,
+    GEOMETRY_REPEAT,
+    GEOMETRY_REPEAT_REPLAY,
+    GEOMETRY_IDLE,
+    GEOMETRY_OUTPUT,
+    GEOMETRY_INFO,
+    GEOMETRY_INFO_VALUE,
+    GEOMETRY_EQ,
+    GEOMETRY_CARD1,
+    GEOMETRY_CARD2,
+    GEOMETRY_CARD3,
+    GEOMETRY_ARTWORK_BELL,
+    GEOMETRY_NONE,
+    ZoneRect,
+    _split,
+)
+from dial_touch_layout_compact import (
+    InfoValueLayout,
+    info_value_layout_for,
+    CompactLayout,
+    compact_layout_for,
+    COMPACT_PICKER_LEFT_FRACTION,
+    CompactPickerLayout,
+    compact_picker_layout_for,
+)
+
+# Everything public, including what the lower touch-geometry modules define
+# and this module re-exports so that callers keep importing from here.
+__all__ = [
+    "TouchZone",
+    "Rect",
+    "BELL_ZONES",
+    "CARD_BUTTON_ZONES",
+    "GEOMETRY_MAIN",
+    "GEOMETRY_LIST",
+    "GEOMETRY_REPEAT",
+    "GEOMETRY_REPEAT_REPLAY",
+    "GEOMETRY_IDLE",
+    "GEOMETRY_OUTPUT",
+    "GEOMETRY_INFO",
+    "GEOMETRY_INFO_VALUE",
+    "GEOMETRY_EQ",
+    "GEOMETRY_CARD1",
+    "GEOMETRY_CARD2",
+    "GEOMETRY_CARD3",
+    "GEOMETRY_ARTWORK_BELL",
+    "GEOMETRY_NONE",
+    "ZoneRect",
+    "InfoValueLayout",
+    "info_value_layout_for",
+    "CompactLayout",
+    "compact_layout_for",
+    "COMPACT_PICKER_LEFT_FRACTION",
+    "CompactPickerLayout",
+    "compact_picker_layout_for",
+    "CLUSTER_WIDTH_NUMERATOR",
+    "CLUSTER_WIDTH_DENOMINATOR",
+    "TOUCH_REACH_BAND_DIVISOR",
+    "BAND_BELL_NUMERATOR",
+    "BAND_BELL_DENOMINATOR",
+    "DOTS_BELL_WIDTH_PERCENT",
+    "band_bell_rect",
+    "dots_bell_rect",
+    "zone_rects_for",
+    "hit_test",
+    "OverlayLayout",
+    "RepeatLayout",
+    "OutputLayout",
+    "output_layout_for",
+    "IdleLayout",
+    "ListLayout",
+    "WarningLayout",
+    "warning_layout_for",
+    "layout_for",
+    "list_layout_for",
+    "repeat_layout_for",
+    "EqBarLayout",
+    "EqLayout",
+    "eq_layout_for",
+    "idle_layout_for",
+]
 
 # The volume cluster (speaker glyph + number, the MUTE zone) takes this
 # fraction of the panel width at the right of the top band.
 CLUSTER_WIDTH_NUMERATOR = 2
 CLUSTER_WIDTH_DENOMINATOR = 5
-
-class TouchZone(str, Enum):
-    """The touch zones across both surfaces (see the module docstring's
-    SURFACES paragraph). Compares equal to its own string value, so callers
-    may use TouchZone.MUTE or the literal "mute" interchangeably.
-
-    OUTPUTS, MUTE, DOWN, UP, NAME, DOTS: the main (now-playing) surface.
-    DOTS opens the repeat screen; it is carved from the left of the NAME
-    zone. OUTPUTS is the top-right volume-cluster readout, opening the
-    outputs list; MUTE is the footer's own cell (see FOOTER_VOLUME_MUTE in
-    the compositor).
-    LIST_BACK, LIST_DOWN, LIST_UP, LIST_ROW: the selector/picker surface,
-    also reused by the outputs list.
-    REPEAT_PLAY, REPEAT_START, REPEAT_STOP: the repeat screen's own
-    surface (plus DOTS and NAME, reused there from the main surface).
-    OUTPUT_BACK, OUTPUT_TOGGLE, OUTPUT_UP, OUTPUT_DOWN: the per-output
-    detail surface (plus NAME, reused from the main surface).
-    IDLE_REPLAY: the idle-screen surface (the whole panel below the top
-    band, when the idle affordance is showing).
-    IDLE_BELL: the idle screen's own small top-right warning bell, live
-    only while there is a warning to show (see IdleLayout.info); a tap
-    opens the warnings card.
-    BAND_BELL: the bell at the right end of the top band's name zone, on
-    every screen that shares the top band (main, repeat, EQ).
-    DOTS_BELL: the bell at the right of the compact playing screen's dots
-    quadrant. ARTWORK_BELL: the bell in the corner of resting artwork (the
-    same corner as IDLE_BELL), live on the hidden surface. All four bells
-    are live only while the dial has a warning to show.
-    IDLE_WIFI: the idle screen's own small top-left Wi-Fi status square,
-    the mirror image of IDLE_BELL — a tap opens the info list (see
-    GEOMETRY_INFO).
-    CARD_BUTTON_0..2: a warning or status card's button cells, left to
-    right; which action each runs is the card's own business.
-    ARTWORK: the main surface's inter-band strip (between the top and
-    bottom bands); a tap hides the bands for a few seconds.
-    EQ_BASS_DOWN, EQ_BASS_UP, EQ_TREBLE_DOWN, EQ_TREBLE_UP: the EQ page's
-    own surface (plus DOTS/NAME/OUTPUTS, reused from the main surface) --
-    the bass and treble bars' own minus/plus steppers.
-    """
-
-    MUTE = "mute"
-    DOWN = "down"
-    UP = "up"
-    NAME = "name"
-    DOTS = "dots"
-    LIST_BACK = "list_back"
-    LIST_DOWN = "list_down"
-    LIST_UP = "list_up"
-    LIST_ROW = "list_row"
-    REPEAT_PLAY = "repeat_play"
-    REPEAT_START = "repeat_start"
-    REPEAT_STOP = "repeat_stop"
-    IDLE_REPLAY = "idle_replay"
-    IDLE_BELL = "idle_bell"
-    BAND_BELL = "band_bell"
-    DOTS_BELL = "dots_bell"
-    ARTWORK_BELL = "artwork_bell"
-    OUTPUTS = "outputs"
-    OUTPUT_BACK = "output_back"
-    OUTPUT_TOGGLE = "output_toggle"
-    OUTPUT_UP = "output_up"
-    OUTPUT_DOWN = "output_down"
-    ARTWORK = "artwork"
-    EQ_BASS_DOWN = "eq_bass_down"
-    EQ_BASS_UP = "eq_bass_up"
-    EQ_TREBLE_DOWN = "eq_treble_down"
-    EQ_TREBLE_UP = "eq_treble_up"
-    IDLE_WIFI = "idle_wifi"
-    CARD_BUTTON_0 = "card_button_0"
-    CARD_BUTTON_1 = "card_button_1"
-    CARD_BUTTON_2 = "card_button_2"
-
-
-Rect = tuple[int, int, int, int]  # (x0, y0, x1, y1), x1/y1 exclusive
-
-# The bell zones: live only while the dial has a warning to show (the one
-# bell gate in the touch state machine).
-BELL_ZONES = frozenset((
-    TouchZone.IDLE_BELL, TouchZone.BAND_BELL, TouchZone.DOTS_BELL, TouchZone.ARTWORK_BELL,
-))
-
-# A card's button zones, left to right; dial_touch_wiring routes any of these to the
-# display's card dispatch, which reads the index as the cell tapped.
-CARD_BUTTON_ZONES = (TouchZone.CARD_BUTTON_0, TouchZone.CARD_BUTTON_1, TouchZone.CARD_BUTTON_2)
-
-
-# Hit-test geometries. These name a geometry, not a screen: the touch layer
-# maps its own surfaces onto them many-to-one (two surfaces share MAIN, two
-# share LIST — see dial_touch.py's surface-to-geometry map).
-GEOMETRY_MAIN = "main"
-GEOMETRY_LIST = "list"
-GEOMETRY_REPEAT = "repeat"
-# The repeat screen's OWN replaying-layout geometry: Restart/Stop where the
-# enable layout has its "Repeat Play" control (see _repeat_replay_zone_rects).
-GEOMETRY_REPEAT_REPLAY = "repeat_replay"
-GEOMETRY_IDLE = "idle"
-GEOMETRY_OUTPUT = "output"
-# The info page's own table: off the compact tier, the list table with
-# every LIST_ROW entry removed, so a row press never arms, flashes or
-# dispatches (rows are dead at the geometry level, not just in the
-# manager); on compact the rows ARE tappable — this is the list table
-# unchanged there, since the compact info page's own rows open a value view
-# (see _info_zone_rects/info_row_tap).
-GEOMETRY_INFO = "info"
-# The compact info page's own drill-in, reached from a GEOMETRY_INFO row on
-# that tier only: one entry, the whole panel, LIST_BACK — a tap anywhere
-# returns to the list (close_list()'s existing back_to resolution already
-# does the rest). Tier-agnostic and pure like every table here.
-GEOMETRY_INFO_VALUE = "info_value"
-# The EQ page's own table: rich/large only (see eq_layout_for and the
-# snapshot's eq_available) -- DOTS/NAME/OUTPUTS reused from the main geometry, plus
-# the bass/treble bar steppers.
-GEOMETRY_EQ = "eq"
-# A warning or status card's tables, one per button count (1, 2 or 3 cells
-# under the message row), laid out by warning_layout_for() (the whole panel). The message
-# row is display-only and has no entry.
-GEOMETRY_CARD1 = "card1"
-GEOMETRY_CARD2 = "card2"
-GEOMETRY_CARD3 = "card3"
-# The resting artwork's corner bell: one entry, the idle screen's own corner
-# square. Hit-tested alone, ahead of the reveal-on-touch rule, while the
-# artwork rests with no controls drawn (see the touch state machine).
-GEOMETRY_ARTWORK_BELL = "artwork_bell"
-# An empty table: the "Restarting..." screen has nothing tappable at all, and
-# a surface mapped here can never arm a zone. Kept as a named geometry (not
-# an absent one) so the surface map never has to fall back to MAIN.
-GEOMETRY_NONE = "none"
-
-
-@dataclass(frozen=True)
-class ZoneRect:
-    """One tappable rectangle on a geometry: the zone it resolves to, its
-    rect in compose-space, and, for LIST_ROW only, the row index. Index is
-    carried on the entry rather than encoded in the zone because only
-    LIST_ROW ever has one, and the touch layer already reports (zone,
-    index) as a pair. reach, when set, is the larger rect a touch lands in
-    (always containing rect): the control takes a slightly-off finger
-    without being drawn any bigger. Tables list reaching entries ahead of
-    whatever they reach over, so first-match order settles the overlap."""
-
-    zone: TouchZone
-    rect: Rect
-    index: int | None = None
-    reach: Rect | None = None
-
-    @property
-    def touch_rect(self) -> Rect:
-        """The rect hit_test() tests: reach when set, else rect."""
-        return self.reach if self.reach is not None else self.rect
 
 
 # How far a reaching control's touch rect extends past its drawn edge: this
@@ -711,34 +643,6 @@ def output_layout_for(width: int, height: int, metrics: "LayoutMetrics | None" =
 
 
 @dataclass(frozen=True)
-class InfoValueLayout:
-    """The compact info page's drill-in: a small label band across the top
-    (the same tight height the picker's own title band uses — font_body +
-    pad) and the value rect below it, inset by the usual pad on the left,
-    right and bottom."""
-
-    label: Rect    # top band, full width, font_body + pad tall
-    value: Rect    # everything below the label band, inset by pad each side
-
-
-def info_value_layout_for(
-    width: int, height: int, metrics: "LayoutMetrics | None" = None,
-) -> InfoValueLayout:
-    """Compute the compact info page's drill-in geometry for a *width* x
-    *height* panel: the label band is exactly as tall as the picker's own
-    title band; the value rect is everything below it, inset by pad on
-    three sides (the label band already sits flush at the top). Pure and
-    tier-agnostic, like every layout function here — only the compact tier
-    ever opens the screen that reads it. metrics=None means
-    metrics_for(width, height)."""
-    if metrics is None:
-        metrics = metrics_for(width, height)
-    band_h = metrics.font_body + metrics.pad
-    pad = metrics.pad
-    return InfoValueLayout(label=(0, 0, width, band_h), value=(pad, band_h, width - pad, height))
-
-
-@dataclass(frozen=True)
 class IdleLayout:
     """Idle-screen geometry: the actuating rect for the whole panel
     below the top band (`replay`, == the IDLE_REPLAY zone in
@@ -784,93 +688,6 @@ class ListLayout:
     rail_up: Rect | None = None      # previous page  (== LIST_UP zone)
     rail_cancel: Rect | None = None  # back / cancel  (== LIST_BACK zone)
     rail_down: Rect | None = None    # next page      (== LIST_DOWN zone)
-
-
-@dataclass(frozen=True)
-class CompactLayout:
-    """The 2x2 grid every compact-tier screen is laid out on: four cells
-    (tl/tr/bl/br), the two full-width rows those cells tile (top_row/
-    bottom_row, used by screens that treat a row as one control rather than
-    two), and the two divider-line positions between them. Which cells a
-    given screen uses, and as which zones, is each geometry table's own
-    business (see the compact branches of _main_zone_rects and friends,
-    below) — this dataclass only describes the grid itself."""
-
-    tl: Rect
-    tr: Rect
-    bl: Rect
-    br: Rect
-    top_row: Rect
-    bottom_row: Rect
-    divider_x: int
-    divider_y: int
-
-
-def compact_layout_for(width: int, height: int, metrics: "LayoutMetrics | None" = None) -> CompactLayout:
-    """Compute the compact-tier 2x2 grid for a *width* x *height* panel: both
-    axes are split independently with the same _split(total, margin, [1, 1])
-    two-way rule the base tier's own DOWN/UP footer uses, so the grid is
-    built from the one existing split primitive rather than a new rule of
-    its own. metrics=None means metrics_for(width, height)."""
-    if metrics is None:
-        metrics = metrics_for(width, height)
-    m = metrics.margin
-    (x0, x1), (x2, x3) = _split(width, m, [1, 1])
-    (y0, y1), (y2, y3) = _split(height, m, [1, 1])
-    return CompactLayout(
-        tl=(x0, y0, x1, y1), tr=(x2, y0, x3, y1),
-        bl=(x0, y2, x1, y3), br=(x2, y2, x3, y3),
-        top_row=(0, y0, width, y1), bottom_row=(0, y2, width, height),
-        divider_x=(x1 + x2) // 2, divider_y=(y1 + y2) // 2,
-    )
-
-
-COMPACT_PICKER_LEFT_FRACTION = 0.35  # the controls column's share of the width
-
-
-@dataclass(frozen=True)
-class CompactPickerLayout:
-    """The compact replay picker: a title band across the top, then a 2x2
-    grid whose left column (COMPACT_PICKER_LEFT_FRACTION of the width) holds
-    the cancel and "more" controls and whose right column holds the two
-    visible replay targets."""
-
-    title: Rect            # full width, rows [0, title_h)
-    title_divider_y: int   # the white line under the title, centred here
-    cancel: Rect            # left column, upper cell  (== LIST_BACK)
-    more: Rect              # left column, lower cell  (== LIST_DOWN)
-    row0: Rect              # right column, upper cell (== LIST_ROW 0)
-    row1: Rect              # right column, lower cell (== LIST_ROW 1)
-    divider_x: int          # the column line separating the two columns
-    divider_y: int          # the line between the two grid rows
-
-
-def compact_picker_layout_for(
-    width: int, height: int, metrics: "LayoutMetrics | None" = None,
-) -> CompactPickerLayout:
-    """Compute the compact-tier replay picker's geometry: a tight title
-    band (the label's own line height plus half a pad above and below) over
-    a two-column grid, split left/right at COMPACT_PICKER_LEFT_FRACTION of
-    the width with the usual 2*margin dead gap, and top/bottom with the same
-    _split(total, margin, [1, 1]) rule the rest of the compact tier uses.
-    The grid starts one dead margin below the title's own divider line, so a
-    tap on that line hits nothing. metrics=None means metrics_for(width,
-    height)."""
-    if metrics is None:
-        metrics = metrics_for(width, height)
-    m = metrics.margin
-    title_h = metrics.font_body + metrics.pad
-    grid_y0 = title_h + m
-    (r0a, r0b), (r1a, r1b) = _split(height - grid_y0, m, [1, 1])
-    y0, y1, y2, y3 = grid_y0 + r0a, grid_y0 + r0b, grid_y0 + r1a, grid_y0 + r1b
-    divider_x = round(width * COMPACT_PICKER_LEFT_FRACTION)
-    lx1, rx0 = divider_x - m, divider_x + m
-    return CompactPickerLayout(
-        title=(0, 0, width, title_h), title_divider_y=title_h,
-        cancel=(0, y0, lx1, y1), more=(0, y2, lx1, y3),
-        row0=(rx0, y0, width, y1), row1=(rx0, y2, width, y3),
-        divider_x=divider_x, divider_y=(y1 + y2) // 2,
-    )
 
 
 @dataclass(frozen=True)
@@ -938,37 +755,6 @@ def warning_layout_for(
         divider_xs=divider_xs,
         source_band_h=band_h,
     )
-
-
-def _split(total: int, margin: int, weights: list[int]) -> list[tuple[int, int]]:
-    """Partition [0, total) into len(weights) active bands separated by
-    len(weights)-1 dead-zone gaps of width 2*margin, sized proportionally to
-    *weights*, with any leftover pixels (from integer-division remainders)
-    folded into the final gap rather than into a band.
-
-    Returns the active band (start, end) pairs in order — the gaps
-    themselves are implied by the space between consecutive returned bands
-    (and are not returned, since callers only need the tappable rectangles).
-    """
-    n = len(weights)
-    gap_width = 2 * margin
-    total_zone_width = total - (n - 1) * gap_width
-    weight_sum = sum(weights)
-
-    bases = [total_zone_width * w // weight_sum for w in weights]
-    remainder = total_zone_width - sum(bases)
-
-    bands: list[tuple[int, int]] = []
-    cursor = 0
-    for i, base in enumerate(bases):
-        start = cursor
-        end = cursor + base
-        bands.append((start, end))
-        cursor = end
-        if i < n - 1:
-            gap = gap_width + (remainder if i == n - 2 else 0)
-            cursor += gap
-    return bands
 
 
 def layout_for(width: int, height: int, metrics: "LayoutMetrics | None" = None) -> OverlayLayout:
