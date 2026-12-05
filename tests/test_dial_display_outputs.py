@@ -70,13 +70,13 @@ from dial_display_test_support import _HINT_TIERS, _view
 # ---------------------------------------------------------------------------
 
 class TestOnOutputsResult:
-    def _outputs_display(self, appliance_id="a" * 20, rows=(), page=0, loaded=False, held=True):
+    def _outputs_display(self, appliance_id="a" * 20, rows=(), first=0, loaded=False, held=True):
         """A display with the outputs screen up for *appliance_id* and the
         core holding *rows* for it (nothing when *held* is False)."""
         display, fb, gt = make_display(targets=[])
         display._outputs = dds.ApplianceScreenState(
             appliance_id=appliance_id, service_name="Kitchen",
-            page=page, opened_at=time.monotonic(),
+            first=first, opened_at=time.monotonic(),
         )
         if held:
             seed_outputs(display, rows, loaded)
@@ -92,12 +92,12 @@ class TestOnOutputsResult:
         assert display._overlay_signal.is_set()
 
     def test_page_clamped_when_row_count_shrinks(self):
-        display = self._outputs_display(page=5, loaded=True)
+        display = self._outputs_display(first=5, loaded=True)
         body = {"ok": True, "outputs": [
             {"id": "1", "name": "A", "selected": False, "volume": 0, "remote_in_use": False},
         ]}
         on_outputs_result(display, "fetch", "a" * 20, 200, body, {})
-        assert display._outputs.page == 0
+        assert display._outputs.first == 0
 
     def test_detail_row_vanishing_requests_the_outputs_list(self):
         display = self._outputs_display(

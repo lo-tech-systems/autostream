@@ -29,8 +29,7 @@ from dial_display_state import (
     OutputDetailState,
     RestartingState,
     WarningScreenState,
-    clamp_page,
-    wrap_page,
+    wrap_first,
 )
 from dial_warning_page import WarningsPageState
 from dial_display_support import _PAGE_ORDER, _HINT_OVER_DEFAULT, _ROW_SOURCES
@@ -118,11 +117,14 @@ class _ScreenOpenersMixin:
         if delta and policy.paged:
             active = getattr(self, policy.state_attr)
             if active is not None:
-                rows_per_page = self._rows_per_page()
-                page_fn = wrap_page if self._compact_tier() else clamp_page
-                new_page = page_fn(active.page + delta, len(self._rows_of(active)), rows_per_page)
-                if new_page != active.page:
-                    setattr(self, policy.state_attr, dataclasses.replace(active, page=new_page))
+                row_count = len(self._rows_of(active))
+                wanted = active.first + delta * self._list_step()
+                if self._compact_tier():
+                    new_first = wrap_first(wanted, row_count, self._rows_per_page())
+                else:
+                    new_first = self._clamp_first(wanted, row_count)
+                if new_first != active.first:
+                    setattr(self, policy.state_attr, dataclasses.replace(active, first=new_first))
 
     def _check_secondary_timeout(self) -> None:
         """Close the screen showing after its own inactivity timeout
@@ -173,34 +175,33 @@ class _ScreenOpenersMixin:
 
     def _open_list_locked(self, screen: str, keep_page_on_return: bool = False) -> bool:
         """The opener of the row-list screen *screen* ("selector" or "picker"): open, or re-open, at
-        page 0 with a restarted inactivity clock, with the rows of the core's current snapshot.
+        the top with a restarted inactivity clock, with the rows of the core's current snapshot.
         Returning to the main screen clears every screen's state, and a tick rebuilds the rows only
         every few seconds when nothing changes, so the rows are not carried over: a list opened
         straight after a return would show its placeholder until the next tick. It does not clear
         another screen's state on a direct switch; _close_secondary_locked is the one place that
-        does. With *keep_page_on_return*, a return from the unauthorised-row hint keeps the page the
-        row was tapped on."""
+        does. With *keep_page_on_return*, a return from the unauthorised-row hint keeps the rows the
+        tapped one was among."""
         attr = self._policy_of(screen).state_attr
         prev = getattr(self, attr)
         rows = _ROW_SOURCES[screen](self._core.snapshot())
-        page = prev.page if (keep_page_on_return and self._screen == "info_value" and prev is not None) else 0
-        setattr(self, attr, ListScreenState(rows=rows, page=page, opened_at=time.monotonic()))
+        first = prev.first if (keep_page_on_return and self._screen == "info_value" and prev is not None) else 0
+        setattr(self, attr, ListScreenState(rows=rows, first=first, opened_at=time.monotonic()))
         self._screen = screen
         return True
 
     def _open_info_locked(self) -> bool:
         """The info row's opener: open at once with whatever rows the last
         gather left (or the placeholders, on a fresh open), a restarted
-        inactivity clock, and page 0 — except when this is a return from
+        inactivity clock, and at the top — except when this is a return from
         the compact info page's own value view (self._screen ==
-        "info_value"), which preserves the list's page instead of
-        resetting it, so tapping back from a later page does not jump the
-        list back to its first one. The actual data lands separately, from
+        "info_value"), which keeps the list where it was, so tapping back
+        from a later page does not jump the list back to its first one. The actual data lands separately, from
         the daemon thread open_info() already started — see _gather_info()."""
         rows = self._info.rows if self._info is not None else INFO_PLACEHOLDER_ROWS
-        page = self._info.page if (self._screen == "info_value" and self._info is not None) else 0
+        first = self._info.first if (self._screen == "info_value" and self._info is not None) else 0
         self._info = InfoState(
-            rows=rows, page=page, opened_at=time.monotonic(),
+            rows=rows, first=first, opened_at=time.monotonic(),
         )
         self._screen = "info"
         return True
@@ -269,7 +270,7 @@ class _ScreenOpenersMixin:
     def _open_outputs_locked(self) -> bool:
         """The outputs row's opener: refuse when there is no focused/
         reporting appliance advertising the capability (see
-        _capable_target_lockfree()); otherwise open at page 0. The rows are
+        _capable_target_lockfree()); otherwise open at the top. The rows are
         the core's, which holds the last fetched list while the screen is
         watched, so a quick close/reopen does not flash back to
         "Loading"."""

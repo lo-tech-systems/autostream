@@ -368,7 +368,7 @@ def _snapshot(ctx: _Ctx) -> dict:
     def _list_state(state):
         if state is None:
             return None
-        return {"page": state.page, "opened_at": state.opened_at, "rows": len(state.rows)}
+        return {"first": state.first, "opened_at": state.opened_at, "rows": len(state.rows)}
 
     core_snap = d.core.snapshot()
     now_playing = core_snap.now_playing
@@ -390,7 +390,7 @@ def _snapshot(ctx: _Ctx) -> dict:
     if outputs is None or held_outputs is None or held_outputs.appliance_id != outputs.appliance_id:
         held_outputs = None
     outputs_repr = None if outputs is None else {
-        "appliance_id": outputs.appliance_id, "page": outputs.page,
+        "appliance_id": outputs.appliance_id, "first": outputs.first,
         "opened_at": outputs.opened_at,
         "loaded": held_outputs is not None and held_outputs.loaded,
         "rows": [

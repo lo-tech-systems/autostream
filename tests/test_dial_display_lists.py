@@ -85,14 +85,14 @@ class TestSelectorRows:
         display.list_page(+1)  # page 1 (rows_per_page == 3 -> pages 0,1)
         with display._lock:
             display._repaint_current_locked()
-        assert display._selector.page == 1
+        assert display._selector.first == 1 * display._rows_per_page()
 
         # Roster shrinks to one row: the next poll's rebuild must clamp the
         # preserved page back down rather than raise or go negative.
         gt.return_value = [targets[0]]
         with patch("dial_test_support.fetch_target_status", return_value=_status_result(track_id=None)):
             display.fold_for_tests()
-        assert display._selector.page == 0
+        assert display._selector.first == 0 * display._rows_per_page()
 
 
 class TestListsOpenWithTheCurrentRows:
@@ -318,7 +318,7 @@ class TestSelectorUnauthorizedRows:
         display.list_page(+1)
         with display._lock:
             display._repaint_current_locked()
-        assert display._selector.page == 1
+        assert display._selector.first == 1 * display._rows_per_page()
         display.selector_pick(1)  # Lounge, the second row of page 1
         with display._lock:
             display._repaint_current_locked()
@@ -327,7 +327,7 @@ class TestSelectorUnauthorizedRows:
         with display._lock:
             display._repaint_current_locked()
         assert display._screen == "selector"
-        assert display._selector.page == 1
+        assert display._selector.first == 1 * display._rows_per_page()
         assert display.core.snapshot().focus.manual_id is None
 
     def test_pick_on_authorized_row_still_sets_focus_and_closes(self):
@@ -398,20 +398,20 @@ class TestSelectorPickAndPage:
 
     def test_page_clamps_to_valid_range(self):
         display, fb, gt, targets = self._opened_display(count=5)  # rows_per_page == 3 -> pages 0, 1
-        assert display._selector.page == 0
+        assert display._selector.first == 0 * display._rows_per_page()
 
         display.list_page(-1)
         with display._lock:
             display._repaint_current_locked()
-        assert display._selector.page == 0
+        assert display._selector.first == 0 * display._rows_per_page()
 
         display.list_page(+5)
         with display._lock:
             display._repaint_current_locked()
         width, height = display._active_panel_dims()
         rows_per_page = list_layout_for(width, height).rows_per_page
-        max_page = (len(targets) - 1) // rows_per_page
-        assert display._selector.page == max_page
+        last_page_start = (len(targets) - 1) // rows_per_page * rows_per_page
+        assert display._selector.first == last_page_start
 
     def test_pick_addresses_the_current_page_not_page_zero(self):
         display, fb, gt, targets = self._opened_display(count=5)
@@ -420,7 +420,7 @@ class TestSelectorPickAndPage:
         display.list_page(+1)
         with display._lock:
             display._repaint_current_locked()
-        assert display._selector.page == 1
+        assert display._selector.first == 1 * display._rows_per_page()
 
         display.selector_pick(0)  # row 0 of PAGE 1, not row 0 overall
         expected_id = targets[rows_per_page].appliance_id
@@ -472,7 +472,7 @@ class TestListPagingMatchesPaintedRows:
         display.list_page(+1)
         with display._lock:
             display._repaint_current_locked()
-        assert display._selector.page == 1
+        assert display._selector.first == 1 * display._rows_per_page()
         display.selector_pick(0)  # row 0 of PAGE 1 == the fifth target overall
         assert display.core.snapshot().focus.manual_id == "4" * 20
 
@@ -481,7 +481,7 @@ class TestCurrentPageRows:
     def test_selector_state_page_one(self):
         display, fb, gt = make_display(targets=[])
         rows = tuple(dial_core_state.SelectorRow(appliance_id=str(i), label=str(i), current=False) for i in range(5))
-        selector = dds.ListScreenState(rows=rows, page=1, opened_at=0.0)
+        selector = dds.ListScreenState(rows=rows, first=3, opened_at=0.0)
         page_rows = display._current_page_rows(selector)
         assert [r.appliance_id for r in page_rows] == ["3", "4"]
 
@@ -492,7 +492,7 @@ class TestCurrentPageRows:
                          label=str(i), seconds=float(i))
             for i in range(5)
         )
-        picker = dds.ListScreenState(rows=rows, page=1, opened_at=0.0)
+        picker = dds.ListScreenState(rows=rows, first=3, opened_at=0.0)
         page_rows = display._current_page_rows(picker)
         assert [r.appliance_id for r in page_rows] == ["3", "4"]
 
@@ -1150,15 +1150,15 @@ class TestCompactWrapPaging:
 
     def test_advancing_past_the_last_page_wraps_to_zero(self):
         display, targets = self._opened_selector(count=3)  # pages: [T0,T1], [T2]
-        assert display._selector.page == 0
+        assert display._selector.first == 0 * display._rows_per_page()
         display.list_page(+1)
         with display._lock:
             display._repaint_current_locked()
-        assert display._selector.page == 1
+        assert display._selector.first == 1 * display._rows_per_page()
         display.list_page(+1)
         with display._lock:
             display._repaint_current_locked()
-        assert display._selector.page == 0
+        assert display._selector.first == 0 * display._rows_per_page()
 
     def test_carried_paging_still_clamps_after_a_rebuild(self):
         # _carried_paging_locked() (a rebuild landing a stale page back into
@@ -1168,9 +1168,9 @@ class TestCompactWrapPaging:
         display.list_page(+1)
         with display._lock:
             display._repaint_current_locked()
-        assert display._selector.page == 1
+        assert display._selector.first == 1 * display._rows_per_page()
         _refresh_selector(display, [])
-        assert display._selector.page == 0
+        assert display._selector.first == 0 * display._rows_per_page()
 
     def test_off_compact_the_same_advance_clamps_instead(self):
         targets = [
@@ -1188,7 +1188,7 @@ class TestCompactWrapPaging:
         display.list_page(+5)
         with display._lock:
             display._repaint_current_locked()
-        assert display._selector.page == 1  # clamped at the last page, not wrapped
+        assert display._selector.first == 1 * display._rows_per_page()  # clamped at the last page, not wrapped
 
 
 class TestCompactDisplayListLockedPassesBase:
@@ -1411,27 +1411,27 @@ class TestInfoPagePaging:
             display.open_info()
         with display._lock:
             display._repaint_current_locked()
-        assert display._info.page == 0
+        assert display._info.first == 0 * display._rows_per_page()
 
         display.list_page(+1)
         with display._lock:
             display._repaint_current_locked()
-        assert display._info.page == 1
+        assert display._info.first == 1 * display._rows_per_page()
 
         display.list_page(+1)
         with display._lock:
             display._repaint_current_locked()
-        assert display._info.page == 2
+        assert display._info.first == 2 * display._rows_per_page()
 
         display.list_page(+1)
         with display._lock:
             display._repaint_current_locked()
-        assert display._info.page == 3
+        assert display._info.first == 3 * display._rows_per_page()
 
         display.list_page(+1)  # wraps back to page 0 on compact
         with display._lock:
             display._repaint_current_locked()
-        assert display._info.page == 0
+        assert display._info.first == 0 * display._rows_per_page()
 
 
 class TestInfoPageLifetime:
@@ -1520,7 +1520,7 @@ class TestInfoRowTap:
         display.list_page(+1)
         with display._lock:
             display._repaint_current_locked()
-        assert display._info.page == 2
+        assert display._info.first == 2 * display._rows_per_page()
         display.info_row_tap(1)
         # Page 2's second row is field 2*2+1 == 5 — "Disk free".
         assert display._info_value_index == 5
@@ -1534,7 +1534,7 @@ class TestInfoRowTap:
             display.list_page(+1)
             with display._lock:
                 display._repaint_current_locked()
-        assert display._info.page == 0
+        assert display._info.first == 0 * display._rows_per_page()
         display.info_row_tap(0)
         assert display._info_value_index == 0
 
@@ -1651,7 +1651,7 @@ class TestInfoValueScreen:
         display.list_page(+1)
         with display._lock:
             display._repaint_current_locked()
-        assert display._info.page == 1
+        assert display._info.first == 1 * display._rows_per_page()
         display.info_row_tap(0)
         with display._lock:
             display._repaint_current_locked()
@@ -1660,7 +1660,7 @@ class TestInfoValueScreen:
         with display._lock:
             display._repaint_current_locked()
         assert display._screen == "info"
-        assert display._info.page == 1
+        assert display._info.first == 1 * display._rows_per_page()
 
     def test_closes_after_timeout_and_clears_both_states(self):
         display, fb, gt = _make_compact_display(targets=[])

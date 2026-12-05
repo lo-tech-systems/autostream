@@ -31,29 +31,35 @@ from dial_test_support import outputs_rows
 # without a display instance where possible.
 # ---------------------------------------------------------------------------
 
-class TestClampPageAndPageSlice:
-    def test_clamp_page_empty_rows_is_zero(self):
-        assert dds.clamp_page(3, 0, 3) == 0
+class TestListPosition:
+    def test_an_empty_list_sits_at_the_top(self):
+        assert dds.clamp_first(3, 0, 3) == 0
 
-    def test_clamp_page_beyond_last_clamps(self):
-        assert dds.clamp_page(10, 5, 3) == 1  # 5 rows at 3/page -> pages 0, 1
+    def test_a_paged_list_stops_at_the_start_of_its_last_page(self):
+        assert dds.clamp_first(10, 5, 3) == 3  # 5 rows at 3/page -> rows 0-2, 3-4
 
-    def test_clamp_page_exact_multiple_has_no_extra_trailing_page(self):
-        assert dds.clamp_page(2, 6, 3) == 1  # 6 rows at 3/page -> pages 0, 1 only
+    def test_an_exact_multiple_has_no_extra_trailing_page(self):
+        assert dds.clamp_first(6, 6, 3) == 3  # 6 rows at 3/page -> rows 0-2, 3-5 only
 
-    def test_clamp_page_negative_clamps_to_zero(self):
-        assert dds.clamp_page(-1, 5, 3) == 0
+    def test_a_negative_first_clamps_to_the_top(self):
+        assert dds.clamp_first(-1, 5, 3) == 0
 
-    def test_page_slice_returns_start_and_rows(self):
-        rows = tuple(range(5))
-        start, page_rows = dds.page_slice(rows, 1, 3)
-        assert start == 3
-        assert page_rows == (3, 4)
+    def test_a_scrolling_list_stops_with_its_last_row_at_the_bottom(self):
+        assert dds.clamp_first(10, 5, 3, scrolls=True) == 2  # rows 2-4 fill the card
 
-    def test_page_slice_stale_page_yields_empty_tuple(self):
-        rows = tuple(range(5))
-        _, page_rows = dds.page_slice(rows, 5, 3)  # well past the last page
-        assert page_rows == ()
+    def test_a_scrolling_list_that_fits_never_moves(self):
+        assert dds.clamp_first(1, 3, 3, scrolls=True) == 0
+
+    def test_wrapping_loops_back_to_the_first_page_after_the_last(self):
+        assert dds.wrap_first(3, 5, 3) == 3
+        assert dds.wrap_first(6, 5, 3) == 0
+
+    def test_the_window_is_the_rows_from_first(self):
+        assert dds.window_slice(tuple(range(5)), 3, 3) == (3, 4)
+        assert dds.window_slice(tuple(range(5)), 2, 3) == (2, 3, 4)
+
+    def test_a_stale_first_yields_no_rows(self):
+        assert dds.window_slice(tuple(range(5)), 15, 3) == ()
 
 
 class TestListStateForHelper:
@@ -64,7 +70,7 @@ class TestListStateForHelper:
         assert state.has_next is False
 
     def test_empty_state_gives_placeholder(self):
-        selector = dds.ListScreenState(rows=(), page=0, opened_at=0.0)
+        selector = dds.ListScreenState(rows=(), first=0, opened_at=0.0)
         state = dds.list_state_for(selector, 3, "No devices", dds.selector_list_row)
         assert state.rows == (("No devices", False),)
         assert state.has_prev is False
@@ -72,20 +78,20 @@ class TestListStateForHelper:
 
     def test_playing_selector_row_maps_to_play_glyph_triple(self):
         rows = (dial_core_state.SelectorRow(appliance_id="a", label="A", current=False, playing=True),)
-        selector = dds.ListScreenState(rows=rows, page=0, opened_at=0.0)
+        selector = dds.ListScreenState(rows=rows, first=0, opened_at=0.0)
         state = dds.list_state_for(selector, 3, "No devices", dds.selector_list_row)
         assert state.rows == (("A", False, dd_views.PLAY_GLYPH),)
 
     def test_non_playing_selector_row_maps_to_pair(self):
         rows = (dial_core_state.SelectorRow(appliance_id="a", label="A", current=True, playing=False),)
-        selector = dds.ListScreenState(rows=rows, page=0, opened_at=0.0)
+        selector = dds.ListScreenState(rows=rows, first=0, opened_at=0.0)
         state = dds.list_state_for(selector, 3, "No devices", dds.selector_list_row)
         assert state.rows == (("A", True),)
 
     def test_picker_row_maps_to_label_and_formatted_duration(self):
         rows = (dial_core_state.PickerRow(appliance_id="a", service_name="A", ip="1.2.3.4", port=80,
                               label="A", seconds=90.0),)
-        picker = dds.ListScreenState(rows=rows, page=0, opened_at=0.0)
+        picker = dds.ListScreenState(rows=rows, first=0, opened_at=0.0)
         state = dds.list_state_for(picker, 3, "Nothing to replay", dds.picker_list_row)
         assert state.rows == (("A", False, "1:30"),)
 
@@ -95,24 +101,24 @@ class TestListStateForHelper:
             for i in range(4)
         )
         first_page = dds.list_state_for(
-            dds.ListScreenState(rows=rows, page=0, opened_at=0.0), 3, "No devices", dds.selector_list_row,
+            dds.ListScreenState(rows=rows, first=0, opened_at=0.0), 3, "No devices", dds.selector_list_row,
         )
         assert first_page.has_next is True
         second_page = dds.list_state_for(
-            dds.ListScreenState(rows=rows, page=1, opened_at=0.0), 3, "No devices", dds.selector_list_row,
+            dds.ListScreenState(rows=rows, first=3, opened_at=0.0), 3, "No devices", dds.selector_list_row,
         )
         assert second_page.has_next is False
 
     def test_pressed_defaults_to_none(self):
         selector = dds.ListScreenState(
-            rows=(dial_core_state.SelectorRow(appliance_id="a", label="A", current=False),), page=0, opened_at=0.0,
+            rows=(dial_core_state.SelectorRow(appliance_id="a", label="A", current=False),), first=0, opened_at=0.0,
         )
         state = dds.list_state_for(selector, 3, "No devices", dds.selector_list_row)
         assert state.pressed is None
 
     def test_pressed_passes_through_unchanged(self):
         selector = dds.ListScreenState(
-            rows=(dial_core_state.SelectorRow(appliance_id="a", label="A", current=False),), page=0, opened_at=0.0,
+            rows=(dial_core_state.SelectorRow(appliance_id="a", label="A", current=False),), first=0, opened_at=0.0,
         )
         state = dds.list_state_for(
             selector, 3, "No devices", dds.selector_list_row, pressed=(TouchZone.LIST_ROW, 1),

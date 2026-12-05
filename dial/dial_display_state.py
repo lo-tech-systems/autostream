@@ -1,7 +1,7 @@
 """dial_display_state.py: the display's own screen state and the pure maps behind it.
 
-One frozen record per secondary screen (what is open, its page and its
-inactivity clock), and the pure maps from core rows to list rows and hint
+One frozen record per secondary screen (what is open, the first row it
+shows and its inactivity clock), and the pure maps from core rows to list rows and hint
 text. The records are immutable, so the touch thread reads them lock-free.
 No Pillow, no threading, no clock.
 
@@ -41,22 +41,23 @@ class ListScreenState:
     ended (_refresh_list_rows).
 
     rows: every row on the screen's list (SelectorRow or PickerRow), ALL
-        rows across every page, not just the current one; the compositor's
-        ListState (built separately, at repaint time) slices out the
-        current page. The selector's are every AUTHORIZED or
+        rows, not just the ones on screen; the compositor's ListState (built
+        separately, at repaint time) slices out the rows showing. The
+        selector's are every AUTHORIZED or
         confirmed-UNAUTHORIZED identified appliance on the merged roster,
         idle or playing; the picker's are every held, authorized,
         repeat-capable appliance.
-    page: the current page index. Preserved across each rebuild (clamped to
-        the new row count) so an open list's page does not jump back to 0
-        every ~6s poll tick; reset to 0 only when the screen is freshly
-        opened (see open_selector()/_apply_screen_requests_locked()).
+    first: the index of the first row on screen (see clamp_first() for
+        where it may sit). Preserved across each rebuild (clamped to the new
+        row count) so an open list does not jump back to the top every ~6s
+        poll tick; reset to 0 only when the screen is freshly opened (see
+        open_selector()/_apply_screen_requests_locked()).
     opened_at: monotonic time of the open, or of the last touch activity
         while open (see _apply_touch_activity_locked) — what
         SELECTOR_TIMEOUT_SECONDS counts down from.
     """
     rows: tuple
-    page: int
+    first: int
     opened_at: float
 
 
@@ -64,7 +65,7 @@ class ListScreenState:
 class ApplianceScreenState:
     """Immutable record of the appliance-bound page that is open (the repeat
     page, the EQ page or the outputs list): which appliance it shows, the
-    inactivity clock and, for the outputs list, its paging. Built once, when
+    inactivity clock and, for the outputs list, its first row on screen. Built once, when
     the page opens, from the last-published roster snapshot, and never
     rebuilt while it stays open: what the page shows (the repeat store's
     record, the EQ readings, the outputs rows) comes fresh from the core's
@@ -72,7 +73,7 @@ class ApplianceScreenState:
     appliance_id: str
     service_name: str
     opened_at: float
-    page: int = 0
+    first: int = 0
 
 
 @dataclass(frozen=True)
@@ -84,12 +85,12 @@ class InfoRow:
 
 @dataclass(frozen=True)
 class InfoState:
-    """Immutable snapshot of the info page's rows and paging. rows: all seven
-    fields, ALL pages (the same "every row, sliced at paint time" shape
-    ListScreenState uses); page: the current page; opened_at: what
+    """Immutable snapshot of the info page's rows and position. rows: all
+    seven fields (the same "every row, sliced at paint time" shape
+    ListScreenState uses); first: the first row on screen; opened_at: what
     SELECTOR_TIMEOUT_SECONDS counts down from."""
     rows: tuple[InfoRow, ...]
-    page: int
+    first: int
     opened_at: float
 
 
@@ -144,38 +145,51 @@ class RestartingState:
 
 
 # ---------------------------------------------------------------------------
-# List-chassis paging (shared by the appliance selector and the replay
-# picker, which page the same way over different row types)
+# List position (shared by every list screen, which move the same way over
+# different row types). A list shows rows_per_page rows from its first one.
+# On the tiers that page, a tap moves a whole page, so the first row is
+# always the start of a page; on the tiers that scroll, it moves the
+# configured number of rows, and the first row can be any row that keeps the
+# card full.
 # ---------------------------------------------------------------------------
 
 def rows_per_page_for(width: int, height: int, metrics: "LayoutMetrics | None" = None) -> int:
     return list_layout_for(width, height, metrics=metrics).rows_per_page
 
 
-def clamp_page(page: int, row_count: int, rows_per_page: int) -> int:
-    """Clamp *page* into [0, last page] for *row_count* rows; 0 when empty."""
-    max_page = max(0, (row_count - 1) // rows_per_page) if row_count else 0
-    return clamp(page, 0, max_page)
+def last_first(row_count: int, rows_per_page: int, scrolls: bool) -> int:
+    """The furthest a list of *row_count* rows can move down: the start of
+    its last page, or on a list that *scrolls*, the row that brings the last
+    row to the bottom of the card. 0 when everything fits."""
+    if row_count <= rows_per_page:
+        return 0
+    if scrolls:
+        return row_count - rows_per_page
+    return (row_count - 1) // rows_per_page * rows_per_page
 
 
-def wrap_page(page: int, row_count: int, rows_per_page: int) -> int:
-    """Wrap *page* into [0, page_count) for *row_count* rows; 0 when empty
-    — the compact tier's own paging rule (see _apply_screen_requests_locked):
-    the picker's "more" advance loops back to page 0 after the last page
-    instead of clamping there, since compact has no previous-page control of
-    its own to get back with otherwise."""
+def clamp_first(first: int, row_count: int, rows_per_page: int, scrolls: bool = False) -> int:
+    """Clamp *first* into [0, last_first()]."""
+    return clamp(first, 0, last_first(row_count, rows_per_page, scrolls))
+
+
+def wrap_first(first: int, row_count: int, rows_per_page: int) -> int:
+    """*first* on a list that wraps by whole pages: the page holding it,
+    looped back to the first page after the last. The compact tier's own
+    rule (see _apply_screen_requests_locked): its picker's "more" advance
+    loops round instead of clamping, since compact has no previous-page
+    control to get back with otherwise."""
     pages = max(1, -(-row_count // rows_per_page)) if row_count else 1
-    return page % pages
+    return first // rows_per_page % pages * rows_per_page
 
 
-def page_slice(rows: tuple, page: int, rows_per_page: int) -> tuple[int, tuple]:
-    """(start index, the rows on *page*)."""
-    start = page * rows_per_page
-    return start, rows[start:start + rows_per_page]
+def window_slice(rows: tuple, first: int, rows_per_page: int) -> tuple:
+    """The rows on screen: *rows_per_page* of them from *first*."""
+    return rows[first:first + rows_per_page]
 
 
 def list_state_for(state, rows_per_page: int, placeholder: str, to_row, pressed=None, rows=None) -> ListState:
-    """Build the compositor's ListState for *state*'s current page, or a
+    """Build the compositor's ListState for the rows *state* shows, or a
     single non-selected *placeholder* row when there are no rows. *to_row*
     maps one row of *state* to the row tuple ListState carries. *rows*
     replaces state.rows for a screen whose rows are not its own (the
@@ -187,11 +201,10 @@ def list_state_for(state, rows_per_page: int, placeholder: str, to_row, pressed=
         rows = state.rows
     if state is None or not rows:
         return ListState(rows=((placeholder, False),), has_prev=False, has_next=False, pressed=pressed)
-    start, page_rows = page_slice(rows, state.page, rows_per_page)
     return ListState(
-        rows=tuple(to_row(row) for row in page_rows),
-        has_prev=state.page > 0,
-        has_next=start + rows_per_page < len(rows),
+        rows=tuple(to_row(row) for row in window_slice(rows, state.first, rows_per_page)),
+        has_prev=state.first > 0,
+        has_next=state.first + rows_per_page < len(rows),
         pressed=pressed,
     )
 

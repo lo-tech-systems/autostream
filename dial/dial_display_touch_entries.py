@@ -33,7 +33,8 @@ from dial_display_state import (
     held_outputs,
     needs_update_hint,
     offerable,
-    page_slice,
+    clamp_first,
+    window_slice,
     pairing_hint,
     unauthorised_hint,
 )
@@ -322,7 +323,7 @@ class _TouchEntriesMixin:
             return
         page_rows = self._current_page_rows(state)
         if 0 <= index < len(page_rows):
-            self._info_value_index = state.page * self._rows_per_page() + index
+            self._info_value_index = state.first + index
             self._screen_request = "info_value"
             self._overlay_signal.set()
 
@@ -634,6 +635,20 @@ class _TouchEntriesMixin:
         Safe with or without self._lock."""
         return self._layout_metrics().rows_per_page
 
+    def _list_step(self) -> int:
+        """How many rows one up or down tap moves a list: a whole page on every tier for now.
+        Safe with or without self._lock."""
+        return self._rows_per_page()
+
+    def _list_scrolls(self) -> bool:
+        """Whether lists move by rows rather than whole pages (see clamp_first()). Plain
+        reads."""
+        return False
+
+    def _clamp_first(self, first: int, row_count: int) -> int:
+        """*first* clamped for a list of *row_count* rows on the current tier."""
+        return clamp_first(first, row_count, self._rows_per_page(), self._list_scrolls())
+
     def _rows_of(self, state) -> tuple:
         """Every row of a list screen's *state*: its own for the selector, picker and info pages,
         the core's last fetched outputs (less those another appliance has taken) for the outputs
@@ -647,8 +662,7 @@ class _TouchEntriesMixin:
         """The current page's slice of *state*'s rows (_rows_of()), for a ListScreenState, InfoState
         or ApplianceScreenState. Shared by the lock-free touch pick entries and the repaint-thread
         list builders so both agree on which rows are on screen. Takes no lock and writes nothing."""
-        _, page_rows = page_slice(self._rows_of(state), state.page, self._rows_per_page())
-        return page_rows
+        return window_slice(self._rows_of(state), state.first, self._rows_per_page())
 
     def _repeat_page_available(self) -> bool:
         """Whether the repeat page has anything to show: a controllable appliance (the snapshot

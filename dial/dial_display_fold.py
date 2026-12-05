@@ -24,7 +24,6 @@ import time
 from dial_display_image import decode_artwork
 from dial_display_state import (
     ListScreenState,
-    clamp_page,
     held_outputs,
     offerable,
     start_failure_hint,
@@ -195,7 +194,7 @@ class _SnapshotFoldMixin:
 
     def _follow_screen_data(self, prev, new) -> None:
         """What a change in the core's outputs, EQ or repeat state means for the pages showing
-        them: a repaint when one is up, the outputs list clamped to the page its rows still reach,
+        them: a repaint when one is up, the outputs list clamped to the rows it still has,
         and the per-output page sent back to the list when its output has gone. The repeat page
         repaints when its appliance's record changes what it draws, such as Armed after a tap,
         which the appliance confirms in a later push. Runs on the repaint thread (or whoever drives
@@ -206,9 +205,9 @@ class _SnapshotFoldMixin:
                 held = held_outputs(new, state)
                 if held is not None and held.loaded:
                     rows = offerable(held.rows)
-                    page = clamp_page(state.page, len(rows), self._rows_per_page())
-                    if page != state.page:
-                        self._outputs = dataclasses.replace(state, page=page)
+                    first = self._clamp_first(state.first, len(rows))
+                    if first != state.first:
+                        self._outputs = dataclasses.replace(state, first=first)
                     detail = self._output_detail
                     if (
                         detail is not None and self._screen == "output"
@@ -362,15 +361,15 @@ class _SnapshotFoldMixin:
         (_apply_snapshot), in both the playing and the idle branch, whether or not either screen is
         open, so opening one never waits for a fold. The touch thread never builds rows.
 
-        The page is preserved (clamped to the new row count) across each rebuild; only a fresh open
-        resets it to 0 (_apply_screen_requests_locked)."""
+        The first row on screen is kept (clamped to the new row count) across each rebuild; only a
+        fresh open resets it to 0 (_apply_screen_requests_locked)."""
         for screen, source in _ROW_SOURCES.items():
             rows = source(snapshot)
             attr = self._policy_of(screen).state_attr
             with self._lock:
                 prev = getattr(self, attr)
-                page, opened_at = self._carried_paging_locked(prev, len(rows))
-                setattr(self, attr, ListScreenState(rows=rows, page=page, opened_at=opened_at))
+                first, opened_at = self._carried_paging_locked(prev, len(rows))
+                setattr(self, attr, ListScreenState(rows=rows, first=first, opened_at=opened_at))
                 changed = prev is None or prev.rows != rows
             if changed and (self._screen == screen or self._screen_request == screen):
                 # A rebuild that actually changed the rows must repaint even
@@ -381,12 +380,12 @@ class _SnapshotFoldMixin:
                 self._overlay_signal.set()
 
     def _carried_paging_locked(self, prev, row_count: int) -> tuple[int, float]:
-        """(page, opened_at) to keep across a row rebuild: the previous page
-        clamped to the new row count, and the previous opened_at, or (0, 0.0)
+        """(first, opened_at) to keep across a row rebuild: the previous first
+        row clamped to the new row count, and the previous opened_at, or (0, 0.0)
         when there was no previous state. Caller holds self._lock."""
         if prev is None:
             return 0, 0.0
-        return clamp_page(prev.page, row_count, self._rows_per_page()), prev.opened_at
+        return self._clamp_first(prev.first, row_count), prev.opened_at
 
     def _maybe_show_transition(self, previous_reporting_id: "str | None") -> None:
         """Push a brief dark transition frame (_show_transition_locked()) when the core's reporting
