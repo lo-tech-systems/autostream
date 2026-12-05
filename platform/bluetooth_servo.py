@@ -24,6 +24,25 @@ sees), clamped to plus or minus SERVO_MAX_PPM (the integrator freezes while
 clamped), and quantised to the control's unit of 10 ppm. After a
 transport the output slews back to 0 rather than stepping.
 
+Drain: a step in the level (late audio that arrived after the feed's
+catch-up, say) is not a clock offset, and a PI loop draining one moves its
+integrator, which is also the clock estimate and the device's seed, a long
+way. So when the filtered error passes DRAIN_START_MS the step becomes a
+plan: the setpoint moves by the error (``offset``, frames) and walks back to
+the target at DRAIN_PPM, with that rate fed forward into the output. The
+loop then sees only what the plan does not explain; a step still arriving
+in the plan's first DRAIN_TOPUP_S tops it up. The feed-forward follows the
+same slew as the output and eases off as the plan runs out, so the level
+lands on the target. One plan per stretch of tracking (a stall starts a new
+one), so a clock beyond the band, or a control with no effect, is still the
+integrator's and the runaway guard's.
+
+Seeds: ``learned()`` gives the integrator as it was after SEED_MIN_TRACK_S of
+tracking with no stall, no drain, and the estimate holding within
+SEED_SETTLE_PPM, so a disturbance late in a transport does not change what
+is saved. A source that stalls more often
+than that never offers one, and its earlier seed stands.
+
 States:
 
     OFF           not steering; u slews to 0 (no source, or waiting for one)
@@ -62,6 +81,17 @@ SERVO_RUNAWAY_S = 120
 # a plausible clock; otherwise the device's earlier seed stands.
 SEED_MIN_TRACK_S = 300
 SEED_MAX_PPM = 200.0
+SEED_SETTLE_PPM = 10.0
+# A clock offset leaves no standing error once the integrator has it, and
+# under 260 ppm one stays inside this band even from a seed of 0, so a
+# filtered error beyond it is a step in the level. 200 ppm is 0.35 cents and
+# moves the level about 0.2 ms a second at 44.1 kHz.
+DRAIN_START_MS = 40
+DRAIN_PPM = 200.0
+# The filter shows a step over some 30 s (three of its time constants), and
+# late audio arrives within seconds, so for that long after it starts a plan
+# takes in the whole filtered error; anything later is the clock's.
+DRAIN_TOPUP_S = 30
 SERVO_REPORT_AFTER_S = 300
 SERVO_LOG_EVERY_S = 60
 
@@ -117,6 +147,9 @@ class RateServo:
         self._a = a
         self._kp = 2.0 * SERVO_DAMPING / (a * SERVO_TIME_CONSTANT_S)
         self._ki = 1.0 / (a * SERVO_TIME_CONSTANT_S ** 2)
+        self._drain_start = DRAIN_START_MS * rate_hz / 1000.0
+        # The plan is in frames at the old rate and target
+        self._clear_drain()
 
     # ---- properties ----
 
@@ -147,6 +180,16 @@ class RateServo:
         return self._saturated
 
     @property
+    def drain_ms(self) -> float:
+        """What is left of a drain plan in ms, signed; 0 when none is running."""
+        return self._offset * 1000.0 / self._rate
+
+    @property
+    def drains(self) -> int:
+        """Drains started this transport."""
+        return self._drains
+
+    @property
     def disabled_reason(self) -> Optional[dict]:
         return self._disabled_reason
 
@@ -158,20 +201,18 @@ class RateServo:
 
     def set_unavailable(self) -> None:
         self._state = SERVO_UNAVAILABLE
+        self._clear_drain()
         self._u = 0.0
         self._value = NEUTRAL_VALUE
 
     def learned(self) -> Optional[float]:
-        """The integrator as a seed for this device, or None when it is not
-        one: not tracking or held, tracked for less than SEED_MIN_TRACK_S
-        since the last reset, or beyond SEED_MAX_PPM."""
+        """A seed for this device, or None: not tracking or held, or no
+        settled value yet (see ``_note_settled``), or the settled value is
+        beyond SEED_MAX_PPM. The latest settled value stands through any
+        later disturbance."""
         if self._state not in (SERVO_TRACKING, SERVO_HOLD):
             return None
-        if self._tracked_ticks * SERVO_TICK_S < SEED_MIN_TRACK_S:
-            return None
-        if abs(self._integrator) > SEED_MAX_PPM:
-            return None
-        return self._integrator
+        return self._good_seed
 
     def reset(self) -> Optional[float]:
         """Transport stopped: back to OFF. Returns ``learned()`` from before
@@ -199,6 +240,10 @@ class RateServo:
         self._filtered = 0.0
         self._acc = 0.0
         self._n = 0
+        # After a stall the feed has refilled to the target and made its
+        # own cut, so a plan no longer describes the level
+        self._clear_drain()
+        self._settled_ticks = 0
 
     def hold(self) -> None:
         if self._state == SERVO_TRACKING:
@@ -239,16 +284,29 @@ class RateServo:
         self._acc = 0.0
         self._n = 0
         self._last_mean = mean
-        previous_error = self._filtered
-        self._filtered += self._alpha_f * (mean - self._target - self._filtered)
+        previous_error = self._level_error()
+        self._filtered += self._alpha_f * (mean - self._target - self._offset - self._filtered)
+        was_draining = self._draining()
+        self._plan_drain()
+        slew = SERVO_SLEW_PPM_PER_S * SERVO_TICK_S
+        self._ff += _clamp(self._ff_goal() - self._ff, slew)
         if not self._saturated:
             self._integrator += self._ki * self._filtered * SERVO_TICK_S
-        u_raw = self._kp * self._filtered + self._integrator
-        slew = SERVO_SLEW_PPM_PER_S * SERVO_TICK_S
+        u_raw = self._kp * self._filtered + self._integrator + self._ff
         u = self._u + _clamp(u_raw - self._u, slew)
         self._saturated = abs(u) >= SERVO_MAX_PPM
         self._u = _clamp(u, SERVO_MAX_PPM)
+        if self._saturated and self._draining():
+            # A clock this far out needs the clamp's headroom, and the
+            # integrator to learn it: the loop takes the step back
+            logger.info("rate servo: at the limit while draining; the loop takes the "
+                        "remaining %+d ms", round(self.drain_ms))
+            self._filtered += self._offset
+            self._offset = 0.0
+            self._ff = 0.0
+        self._run_drain(was_draining)
         self._tracked_ticks += 1
+        self._note_settled()
         if self._saturated and not self._clamp_warned:
             self._clamp_warned = True
             logger.warning(
@@ -261,6 +319,73 @@ class RateServo:
         self._report()
         return value
 
+    # ---- drain and settling ----
+
+    def _draining(self) -> bool:
+        return self._offset != 0.0 or self._ff != 0.0
+
+    def _clear_drain(self) -> None:
+        """No plan, and a new one may start."""
+        self._offset = 0.0
+        self._ff = 0.0
+        self._drain_ticks = 0
+        self._drain_used = False
+
+    def _plan_drain(self) -> None:
+        """Start a plan for a step beyond DRAIN_START_MS, or let a young one
+        take in the rest of the step as the filter shows it."""
+        f = self._filtered
+        if self._offset != 0.0:
+            self._drain_ticks += 1
+            if self._drain_ticks * SERVO_TICK_S > DRAIN_TOPUP_S:
+                return
+        elif self._drain_used or abs(f) <= self._drain_start:
+            return
+        else:
+            self._drain_used = True
+            self._drains += 1
+            self._settled_ticks = 0
+            logger.info("rate servo: level %+d ms off the target; draining at %d ppm",
+                        round(f * 1000.0 / self._rate), DRAIN_PPM)
+        self._offset += f
+        self._filtered = 0.0
+
+    def _ff_goal(self) -> float:
+        """DRAIN_PPM towards the plan, easing to 0 in time for the slew to
+        bring the feed-forward down as the plan runs out."""
+        if self._offset == 0.0:
+            return 0.0
+        braking = self._a * self._ff * self._ff / (2.0 * SERVO_SLEW_PPM_PER_S)
+        if abs(self._offset) <= braking:
+            return 0.0
+        return math.copysign(DRAIN_PPM, self._offset)
+
+    def _run_drain(self, was_draining: bool) -> None:
+        """Walk the setpoint back by what the feed-forward drained."""
+        if self._offset != 0.0:
+            remaining = self._offset - self._a * self._ff * SERVO_TICK_S
+            self._offset = 0.0 if remaining * self._offset <= 0.0 else remaining
+        if was_draining and not self._draining():
+            logger.debug("rate servo: drain ended; clock estimate %+.1f ppm",
+                         self._integrator)
+
+    def _note_settled(self) -> None:
+        """Count settled ticks: no plan running, and the estimate within
+        SEED_SETTLE_PPM of where the count began (the loop draining a step
+        it was left moves the estimate, and that is not a clock)."""
+        if self._draining():
+            return
+        if self._settled_ticks == 0 or abs(self._integrator - self._settle_ref) > SEED_SETTLE_PPM:
+            self._settled_ticks = 0
+            self._settle_ref = self._integrator
+        self._settled_ticks += 1
+        if self._settled_ticks * SERVO_TICK_S >= SEED_MIN_TRACK_S:
+            # A settled estimate beyond the range is not a plausible clock,
+            # so this transport has no seed to offer (the device's earlier
+            # one stands)
+            within = abs(self._integrator) <= SEED_MAX_PPM
+            self._good_seed = self._integrator if within else None
+
     def _output(self) -> Optional[int]:
         value = rate_shift_value(self._u)
         if value == self._value:
@@ -271,12 +396,17 @@ class RateServo:
 
     # ---- runaway guard ----
 
+    def _level_error(self) -> float:
+        """The filtered error with any drain plan put back: the level's
+        whole distance from the target, which a plan only re-labels."""
+        return self._filtered + self._offset
+
     def _runaway(self, previous_error: float) -> bool:
         """True once the output has sat at the clamp for SERVO_RUNAWAY_S
-        consecutive ticks while the filtered error kept above the size it
+        consecutive ticks while the level error kept above the size it
         had when the run began and grew over it: a source beyond the range,
         or a control that does nothing or pushes the wrong way."""
-        size = abs(self._filtered)
+        size = abs(self._level_error())
         if not self._saturated:
             self._run_ticks = 0
             return False
@@ -292,7 +422,7 @@ class RateServo:
 
     def _trip(self) -> int:
         elapsed = self._run_ticks * SERVO_TICK_S
-        slope = (self._filtered - self._run_start_error) / elapsed
+        slope = (self._level_error() - self._run_start_error) / elapsed
         self._disabled_reason = {
             "u": round(self._u, 1),
             "error_slope_frames_per_s": round(slope, 2),
@@ -303,6 +433,7 @@ class RateServo:
             "%+.1f frames/s)", self._u, slope,
         )
         self._state = SERVO_DISABLED
+        self._clear_drain()
         self._u = 0.0
         self._saturated = False
         self._value = NEUTRAL_VALUE
@@ -318,6 +449,11 @@ class RateServo:
         self._run_start_error = 0.0
         self._writes = 0
         self._log_ticks = 0
+        self._settled_ticks = 0
+        self._settle_ref = 0.0
+        self._good_seed: Optional[float] = None
+        self._drains = 0
+        self._clear_drain()
 
     def _report(self) -> None:
         if not self._reported and self._tracked_ticks * SERVO_TICK_S >= SERVO_REPORT_AFTER_S:

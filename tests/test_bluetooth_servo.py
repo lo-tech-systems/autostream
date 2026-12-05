@@ -155,11 +155,17 @@ class TestStatesAndSeed:
         assert s.state == servo_mod.SERVO_TRACKING and s.integrator == i
 
     def test_reset_returns_the_learned_integrator_and_clears(self):
-        s = _tracking()
+        s = _tracking(seed=80.0)
         _plant(s, 80, 900)
         learned = s.integrator
         assert s.reset() == learned
         assert s.state == servo_mod.SERVO_OFF and s.integrator == 0.0
+
+    def test_a_converging_estimate_is_not_settled(self):
+        s = _tracking()
+        _plant(s, 80, 900)
+        assert s.integrator < 70
+        assert s.learned() is None
 
     def test_reset_from_off_learns_nothing(self):
         s = servo_mod.RateServo(44100, T)
@@ -171,12 +177,32 @@ class TestStatesAndSeed:
         assert s.learned() is None and s.reset() is None
 
     def test_an_offset_beyond_the_seed_range_is_not_learned(self):
-        s = _tracking()
-        _plant(s, 80, servo_mod.SEED_MIN_TRACK_S + 10)
-        s._integrator = servo_mod.SEED_MAX_PPM + 1
+        s = _tracking(seed=80.0)
+        _, t = _plant(s, 80, servo_mod.SEED_MIN_TRACK_S + 10)
+        s._integrator = s._settle_ref = servo_mod.SEED_MAX_PPM + 5
+        _, t = _plant(s, servo_mod.SEED_MAX_PPM + 5, 1, level=T, t0=t)
         assert s.learned() is None
-        s._integrator = servo_mod.SEED_MAX_PPM
-        assert s.learned() == servo_mod.SEED_MAX_PPM
+        s._integrator = s._settle_ref = servo_mod.SEED_MAX_PPM - 5
+        _plant(s, servo_mod.SEED_MAX_PPM - 5, 1, level=T, t0=t)
+        assert s.learned() == pytest.approx(servo_mod.SEED_MAX_PPM - 5, abs=1.0)
+
+    def test_a_wrong_seed_is_corrected_once_settled(self):
+        s = _tracking(seed=150.0)
+        _plant(s, -8, 1800)
+        assert s.drains == 0
+        assert s.learned() == pytest.approx(-8, abs=10.0)
+
+    def test_a_stall_late_in_a_transport_keeps_the_settled_seed(self):
+        s = _tracking(seed=80.0)
+        level, t = _plant(s, 80, 900)
+        settled = s.learned()
+        assert settled == pytest.approx(80, abs=10.0)
+        s.hold()
+        s.start()
+        # The feed's cut leaves a surplus, which a drain then removes
+        _plant(s, 80, 200, level=T + 3000, t0=t)
+        assert s.drains == 1
+        assert s.learned() == settled and s.reset() == settled
 
     def test_start_with_a_seed_steers_to_it_at_the_slew(self):
         s = servo_mod.RateServo(44100, T)
@@ -208,6 +234,160 @@ class TestStatesAndSeed:
         assert s.ppm == 0.0
         s.tick(1.0)
         assert s.ppm == servo_mod.SERVO_SLEW_PPM_PER_S
+
+
+def _step_run(d_ppm, step_ms, seconds, *, ramp_s=0, seed=None, rate=44100):
+    """A level step on a tracking servo whose integrator already has the
+    source (or *seed*): *step_ms* arrives at once, or spread over *ramp_s*
+    seconds as late audio does. Returns the servo and a per-second trace of
+    (level - target, u, integrator, drain_ms)."""
+    a = rate * 1e-6
+    target = rate // 5
+    s = servo_mod.RateServo(rate, target)
+    s.start(d_ppm if seed is None else seed)
+    step = step_ms * rate / 1000.0
+    level = float(target) + (0.0 if ramp_s else step)
+    t = 0.0
+    s.tick(t)
+    s._u = s.integrator
+    s._value = servo_mod.rate_shift_value(s._u)
+    trace = []
+    for second in range(seconds):
+        if second < ramp_s:
+            level += step / ramp_s
+        s.sample(round(level))
+        t += 1.0
+        s.tick(t)
+        level += a * (d_ppm - servo_mod.ppm_of_value(s.value))
+        trace.append((level - target, s.ppm, s.integrator, s.drain_ms))
+    return s, trace
+
+
+class TestDrain:
+    @pytest.mark.parametrize("step_ms,ramp_s", [(85, 0), (85, 5), (-85, 0), (-85, 5)])
+    def test_a_level_step_drains_without_moving_the_clock_estimate(self, step_ms, ramp_s):
+        s, trace = _step_run(-8, step_ms, 1500, ramp_s=ramp_s)
+        assert s.drains == 1
+        assert all(abs(i - -8) <= 10.0 for _, _, i, _ in trace)
+        assert max(abs(u) for _, u, _, _ in trace) < 250
+        began = next(n for n, row in enumerate(trace) if row[3] != 0.0)
+        end = next(n for n, row in enumerate(trace) if n > began and row[3] == 0.0)
+        assert abs(trace[end][0]) <= 2 * 44.1
+        # Past the plan the level does not swing beyond 5 ms the other way
+        sign = 1 if step_ms > 0 else -1
+        assert min(sign * e for e, _, _, _ in trace[end:]) > -5 * 44.1
+        assert abs(trace[-1][0]) <= 2 * 44.1
+
+    def test_the_drain_runs_near_the_drain_rate(self):
+        _, trace = _step_run(-8, 85, 900)
+        busy = [u - -8 for _, u, _, d in trace if d != 0.0]
+        assert max(busy) == pytest.approx(servo_mod.DRAIN_PPM, abs=15)
+        # 85 ms at 200 ppm is about 425 s, plus the slew at each end
+        assert 380 <= len(busy) <= 520
+
+    @pytest.mark.parametrize("d_ppm", [100, -100, 260])
+    def test_a_clock_offset_starts_no_drain(self, d_ppm):
+        s = _tracking()
+        _plant(s, d_ppm, 3000)
+        assert s.drains == 0
+        assert s.integrator == pytest.approx(d_ppm, abs=5.0)
+
+    def test_an_offset_beyond_the_band_still_converges(self):
+        s = _tracking()
+        _plant(s, 450, 3000)
+        assert s.integrator == pytest.approx(450, abs=15.0)
+
+    def test_a_step_inside_the_band_is_left_to_the_loop(self):
+        s, trace = _step_run(-8, 30, 1500)
+        assert s.drains == 0
+        # The PI alone moves the estimate by about step / (2 a tau)
+        assert max(i for _, _, i, _ in trace) - -8 < 60
+        assert abs(trace[-1][0]) < 5 * 44.1
+
+    def test_a_stall_clears_the_plan_and_allows_another(self):
+        s, _ = _step_run(-8, 85, 60)
+        assert s.drain_ms > 0
+        s.hold()
+        s.start()
+        assert s.drain_ms == 0.0
+        _plant(s, -8, 120, level=T + 85 * 44.1, t0=1000.0)
+        assert s.drains == 2
+
+    def test_a_second_step_without_a_stall_is_the_loops(self):
+        s, _ = _step_run(-8, 85, 120)
+        _plant(s, -8, 120, level=T + 85 * 44.1, t0=1000.0)
+        assert s.drains == 1
+        assert s.integrator > 10
+
+    def test_a_second_step_restarts_the_settling_time(self):
+        # The plan ends near 450 s, so settled from about 750 s
+        s, trace = _step_run(-8, 85, 1000)
+        assert s.drain_ms == 0.0
+        level, t = T + trace[-1][0], 1000.0
+        settled = s.learned()
+        assert settled == pytest.approx(-8, abs=5.0)
+        # A step the loop drains swings the estimate by tens of ppm; what is
+        # saved stays within the band either side of the window it began in
+        _plant(s, -8, 600, level=level + 85 * 44.1, t0=t)
+        assert s.integrator - settled > 30
+        assert s.learned() == pytest.approx(settled, abs=2 * servo_mod.SEED_SETTLE_PPM)
+
+    def test_a_step_after_the_top_up_time_is_left_to_the_loop(self):
+        s, trace = _step_run(-8, 85, 60)
+        plan = s.drain_ms
+        level = T + trace[-1][0]
+        _plant(s, -8, 20, level=level + 30 * 44.1, t0=1000.0)
+        # The plan only walked back; the new 30 ms went to the loop
+        assert s.drain_ms < plan
+        assert s._filtered > 10 * 44.1
+
+    def test_at_the_limit_the_loop_takes_the_step_back(self, caplog):
+        s = _tracking()
+        with caplog.at_level(logging.INFO, logger=servo_mod.__name__):
+            _plant(s, 450, 1800, level=T + 4000)
+        assert any("the loop takes the remaining" in r.getMessage() for r in caplog.records)
+        assert s.drains == 1 and s.drain_ms == 0.0
+        assert s.state == servo_mod.SERVO_TRACKING
+        assert s.integrator > 200
+
+    def test_a_control_with_no_effect_still_trips_with_a_drain(self):
+        s = _tracking()
+        _plant(s, 0, 900, level=T + 85 * 44.1, sign=0.0)
+        assert s.drains == 1
+        assert s.state == servo_mod.SERVO_DISABLED and s.drain_ms == 0.0
+
+    def test_retarget_clears_the_plan(self):
+        s, _ = _step_run(-8, 85, 60)
+        assert s.drain_ms > 0
+        s.retarget(44100, T)
+        assert s.drain_ms == 0.0
+
+    def test_a_trip_clears_the_plan(self):
+        s, _ = _step_run(-8, 85, 60)
+        s._run_ticks = 1
+        s._trip()
+        assert s.state == servo_mod.SERVO_DISABLED and s.drain_ms == 0.0
+
+    def test_a_drain_restarts_the_settling_time(self):
+        s = _tracking(seed=-8.0)
+        level, t = _plant(s, -8, 600)
+        before = s.learned()
+        assert before == pytest.approx(-8, abs=3.0)
+        level, t = _plant(s, -8, 400, level=level + 85 * 44.1, t0=t)
+        # Only the few ticks before the filter shows the step count
+        assert s.drains == 1 and s.learned() == pytest.approx(before, abs=2.0)
+        assert s.drain_ms != 0.0
+        # Settled again 300 s after the plan ends: refreshed
+        _plant(s, -8, 800, level=level, t0=t)
+        assert s.drain_ms == 0.0
+        assert s.learned() != pytest.approx(before, abs=1e-6)
+        assert s.learned() == pytest.approx(-8, abs=5.0)
+
+    def test_drain_logs_once_at_start(self, caplog):
+        with caplog.at_level(logging.INFO, logger=servo_mod.__name__):
+            _step_run(-8, 85, 900)
+        starts = [r for r in caplog.records if "draining at" in r.getMessage()]
+        assert len(starts) == 1
 
 
 class TestRunawayGuard:
@@ -330,7 +510,10 @@ def test_simulated_servo_session(d_ppm, minutes, bound):
     tail = [m for k, m in means.items() if k >= minutes * 60 - 300]
     assert abs(sum(tail) / len(tail) - T) < 300
     assert abs(sum(u_tail) / len(u_tail) - d_ppm) <= 10.0
-    steps = [abs(a - b) for a, b in zip([100000] + rate_shift.writes, rate_shift.writes)]
+    # A2DP's clumps are not a level step
+    if abs(d_ppm) <= 100:
+        assert rig.servo.drains == 0
+    steps =[abs(a - b) for a, b in zip([100000] + rate_shift.writes, rate_shift.writes)]
     assert steps and max(steps) == 1
     # No audio lost: every delivered frame was written or is still queued.
     assert capture.lost == 0

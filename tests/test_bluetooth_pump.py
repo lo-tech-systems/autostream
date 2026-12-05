@@ -304,7 +304,8 @@ class TestStartGuards:
 STATUS_KEYS = {
     "feed", "level_ms", "target_ms", "backlog_ms", "stalls", "underruns", "open_xruns",
     "capture_overruns", "backlog_skips", "late_drops", "late_dropped_ms", "stalled_for_ms",
-    "servo", "servo_ppm", "source_ppm", "rate_shift", "servo_disabled_reason", "pump_error",
+    "servo", "servo_ppm", "source_ppm", "servo_drain_ms", "rate_shift", "servo_disabled_reason",
+    "pump_error",
 }
 
 
@@ -437,14 +438,20 @@ class TestRateServoWiring:
 
 class TestServoSeed:
     # The servo is held through the start-up catch-up window, and a seed is
-    # kept only after SEED_MIN_TRACK_S of tracking, which the tests stand in
-    # for by setting the tick count.
+    # kept only after SEED_MIN_TRACK_S of settled tracking, which the tests
+    # stand in for by setting the count and noting one more settled tick.
+    @staticmethod
+    def _settle(servo, integrator, tracked_s=servo_mod.SEED_MIN_TRACK_S):
+        servo._integrator = integrator
+        servo._settle_ref = integrator
+        servo._settled_ticks = int(tracked_s / servo_mod.SERVO_TICK_S) - 1
+        servo._note_settled()
+
     def _learn(self, pump, clock, device, integrator, tracked_s=servo_mod.SEED_MIN_TRACK_S):
         pump.set_active_source(device)
         _run(pump, clock, 2.0)
         assert pump._servo.state == "tracking"
-        pump._servo._integrator = integrator
-        pump._servo._tracked_ticks = int(tracked_s / servo_mod.SERVO_TICK_S)
+        self._settle(pump._servo, integrator, tracked_s)
         pump.set_active_source(None)
         _run(pump, clock, 0.1)
 
@@ -485,8 +492,7 @@ class TestServoSeed:
         pump, clock = self._pump()
         pump.set_active_source(DEV_A)
         _run(pump, clock, 2.0)
-        pump._servo._integrator = 37.0
-        pump._servo._tracked_ticks = servo_mod.SEED_MIN_TRACK_S
+        self._settle(pump._servo, 37.0)
         pump._capture_pcm.enodev = OSError(19, "No such device")
         pump._step()
         assert pump._servo.state == "hold"

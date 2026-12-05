@@ -105,6 +105,7 @@ _PUMP_STATUS_DEFAULTS = {
     "servo": "off",
     "servo_ppm": 0.0,
     "source_ppm": None,
+    "servo_drain_ms": 0,
     "rate_shift": None,
     "servo_disabled_reason": None,
     "pump_error": None,

@@ -873,6 +873,7 @@ class LoopbackPump:
             "servo": servo.state,
             "servo_ppm": round(servo.ppm, 1),
             "source_ppm": None if source_ppm is None else round(source_ppm, 1),
+            "servo_drain_ms": round(servo.drain_ms),
             "rate_shift": self._rate_shift_written,
             "servo_disabled_reason": servo.disabled_reason,
         }

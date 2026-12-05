@@ -163,6 +163,7 @@ class TestDispatchStatus:
             "servo": "off",
             "servo_ppm": 0.0,
             "source_ppm": None,
+            "servo_drain_ms": 0,
             "rate_shift": None,
             "servo_disabled_reason": None,
             "pump_error": None,
@@ -173,7 +174,7 @@ class TestDispatchStatus:
         srv._status.update({
             "always_discoverable": True, "log_level": "debug", "feed": "audio",
             "level_ms": 201, "target_ms": 200, "stalls": 3, "underruns": 1,
-            "servo": "tracking", "servo_ppm": 41.5, "source_ppm": 40.2, "rate_shift": 99996,
+            "servo": "tracking", "servo_ppm": 41.5, "source_ppm": 40.2, "servo_drain_ms": 37, "rate_shift": 99996,
             "servo_disabled_reason": {"u": 500.0, "error_slope_frames_per_s": 4.4},
             "pump_error": "python3-alsaaudio lacks PCM.state()",
         })
