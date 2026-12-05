@@ -631,6 +631,9 @@ class TestDisplaySettings:
             "sleep_after_s": 300,
             "brightness": 80,
             "panel_power_off": False,
+            "list_scroll_rows": 1,
+            "list_background_dim": 50,
+            "list_card_transparency": 69,
         }
 
     def test_missing_display_defaults_rotate_false(self, tmp_path):
@@ -679,6 +682,9 @@ class TestDisplaySettings:
             "sleep_after_s": 300,
             "brightness": 80,
             "panel_power_off": False,
+            "list_scroll_rows": 1,
+            "list_background_dim": 50,
+            "list_card_transparency": 69,
         }
 
 
@@ -1700,3 +1706,44 @@ class TestPanelPowerOff:
             dc.HW_CONFIG_PATH = orig_hw
         assert data["display"]["panel_power_off"] is True
         assert reloaded.display.panel_power_off is True
+
+
+class TestListSettings:
+    """The round-button lists' rows per scroll, background dim and card
+    transparency: whole numbers in their ranges, carried by a POST that
+    leaves them out."""
+
+    def test_defaults(self):
+        d = validate_screen_settings({"fitted": True})
+        assert (d.list_scroll_rows, d.list_background_dim, d.list_card_transparency) == (1, 50, 69)
+
+    @pytest.mark.parametrize("name,value", [
+        ("list_scroll_rows", 1), ("list_scroll_rows", 4),
+        ("list_background_dim", 0), ("list_background_dim", 90),
+        ("list_card_transparency", 0), ("list_card_transparency", 100),
+    ])
+    def test_values_in_range_are_accepted(self, name, value):
+        assert getattr(validate_screen_settings({"fitted": True, name: value}), name) == value
+
+    @pytest.mark.parametrize("name,value", [
+        ("list_scroll_rows", 0), ("list_scroll_rows", 5), ("list_scroll_rows", "1"),
+        ("list_background_dim", -1), ("list_background_dim", 91), ("list_background_dim", 50.0),
+        ("list_card_transparency", 101), ("list_card_transparency", True), ("list_card_transparency", None),
+    ])
+    def test_values_out_of_range_or_not_whole_are_rejected(self, name, value):
+        with pytest.raises(InvalidScreenSettings, match=name):
+            validate_screen_settings({"fitted": True, name: value})
+
+    def test_they_are_carried(self):
+        assert {"list_scroll_rows", "list_background_dim", "list_card_transparency"} <= set(dc.CARRIED_SCREEN_FIELDS)
+
+    def test_the_settings_file_sets_them(self, tmp_path):
+        hw = tmp_path / "hw.json"
+        _write_hw(hw)
+        s = tmp_path / "settings.json"
+        _write_settings(s, display={"fitted": True, "list_scroll_rows": 2, "list_background_dim": 30,
+                                    "list_card_transparency": 40})
+        with _redirect(tmp_path, hw_path=hw, settings_path=s):
+            cfg = load_config()
+        d = cfg.display
+        assert (d.list_scroll_rows, d.list_background_dim, d.list_card_transparency) == (2, 30, 40)

@@ -370,8 +370,8 @@ class TestTheRoundList:
         from dial_display_views import ListState
         _, _, rows = bl.list_rows(320, RICH)
         state = ListState(rows=(("A", False),))
-        assert list_frame(state, 320, 240, RICH, Image.new("RGB", (320, 240))).body.see_through
-        assert not list_frame(state, 320, 240, RICH, None).body.see_through
+        assert list_frame(state, 320, 240, RICH, Image.new("RGB", (320, 240)), 80).body.card_alpha == 80
+        assert list_frame(state, 320, 240, RICH, None, 80).body.card_alpha is None
         # Two artworks differing only in colour: the see-through card
         # carries more of that difference than the plain card would.
         warm = self._list(rows=state.rows, base=Image.new("RGB", (320, 240), (220, 140, 40)))
@@ -480,7 +480,7 @@ class TestTheRepeatPage:
         held = self._compose(self._view(stop_pressed=True, **kw))
         x0, y0, x1, y1 = rb.stop.rect
         assert held.getpixel((x0 + 1, y0 + 1)) == plain.getpixel((x0 + 1, y0 + 1))
-        cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
+        cy = (y0 + y1) // 2
         assert sum(held.getpixel((x0 + 5, cy))) > sum(plain.getpixel((x0 + 5, cy)))
 
     def test_the_time_sits_in_the_readout_between_the_buttons(self):

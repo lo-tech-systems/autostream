@@ -662,6 +662,14 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
                             self._redisplay_current_locked()
             else:
                 self._disable_locked()
+            # The lists' look is drawn into the frame, so a change to it needs
+            # a fresh compose rather than a re-push of the cached frame.
+            look_changed = (
+                old_config.list_background_dim != config.list_background_dim
+                or old_config.list_card_transparency != config.list_card_transparency
+            )
+        if look_changed and config.fitted:
+            self._overlay_signal.set()
         return self.get_status()
 
     def enable(self) -> None:

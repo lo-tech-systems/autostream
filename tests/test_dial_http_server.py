@@ -773,6 +773,9 @@ class TestScreenSettingsGet:
             "sleep_after_s": 300,
             "brightness": 80,
             "panel_power_off": False,
+            "list_scroll_rows": 1,
+            "list_background_dim": 50,
+            "list_card_transparency": 69,
             "surface": "spi",
         }
         assert set(result["data"]["runtime"].keys()) == _RUNTIME_KEYS
@@ -814,6 +817,9 @@ class TestScreenSettingsGet:
             "sleep_after_s": 300,
             "brightness": 80,
             "panel_power_off": False,
+            "list_scroll_rows": 1,
+            "list_background_dim": 50,
+            "list_card_transparency": 69,
             "surface": "spi",
         }
         assert result["data"]["runtime"]["fitted"] is True
@@ -840,6 +846,9 @@ class TestScreenSettingsGet:
             "sleep_after_s": 300,
             "brightness": 80,
             "panel_power_off": False,
+            "list_scroll_rows": 1,
+            "list_background_dim": 50,
+            "list_card_transparency": 69,
             "surface": "spi",
         }
 
@@ -867,6 +876,9 @@ class TestScreenSettingsGet:
             "sleep_after_s": 300,
             "brightness": 80,
             "panel_power_off": False,
+            "list_scroll_rows": 1,
+            "list_background_dim": 50,
+            "list_card_transparency": 69,
             "surface": "spi",
         }
 
@@ -894,6 +906,9 @@ class TestScreenSettingsGet:
             "sleep_after_s": 300,
             "brightness": 80,
             "panel_power_off": False,
+            "list_scroll_rows": 1,
+            "list_background_dim": 50,
+            "list_card_transparency": 69,
             "surface": "spi",
         }
 
@@ -977,6 +992,9 @@ class TestScreenSettingsGet:
             "sleep_after_s": 300,
             "brightness": 80,
             "panel_power_off": False,
+            "list_scroll_rows": 1,
+            "list_background_dim": 50,
+            "list_card_transparency": 69,
             "surface": "spi",
         }
 
@@ -1076,6 +1094,9 @@ class TestScreenSettingsPost:
             "sleep_after_s": 300,
             "brightness": 80,
             "panel_power_off": False,
+            "list_scroll_rows": 1,
+            "list_background_dim": 50,
+            "list_card_transparency": 69,
             "surface": "spi",
         }
         assert set(r["data"]["runtime"].keys()) == _RUNTIME_KEYS
@@ -1098,6 +1119,9 @@ class TestScreenSettingsPost:
             "sleep_after_s": 300,
             "brightness": 80,
             "panel_power_off": False,
+            "list_scroll_rows": 1,
+            "list_background_dim": 50,
+            "list_card_transparency": 69,
             "surface": "spi",
         }
         assert r["save_calls"][0].display.rotate is True
@@ -1121,6 +1145,9 @@ class TestScreenSettingsPost:
             "sleep_after_s": 300,
             "brightness": 80,
             "panel_power_off": False,
+            "list_scroll_rows": 1,
+            "list_background_dim": 50,
+            "list_card_transparency": 69,
             "surface": "spi",
         }
         assert r["save_calls"][0].display.screen_type == "st7789_240x240"
@@ -1145,6 +1172,9 @@ class TestScreenSettingsPost:
             "sleep_after_s": 300,
             "brightness": 80,
             "panel_power_off": False,
+            "list_scroll_rows": 1,
+            "list_background_dim": 50,
+            "list_card_transparency": 69,
             "surface": "spi",
         }
         assert r["save_calls"][0].display.touch_type == "ft6206"
@@ -1168,6 +1198,9 @@ class TestScreenSettingsPost:
             "sleep_after_s": 300,
             "brightness": 80,
             "panel_power_off": False,
+            "list_scroll_rows": 1,
+            "list_background_dim": 50,
+            "list_card_transparency": 69,
             "surface": "spi",
         }
         assert r["save_calls"][0].display.always_show_controls is True
@@ -2777,6 +2810,7 @@ class TestScreenReport:
             "fitted", "rotate", "screen_type", "bgr", "touch_type", "always_show_controls",
             "screen_size_inches", "layout_size", "volume_scope", "mute_scope",
             "poll_interval_s", "sleep_after_s", "brightness", "panel_power_off", "surface",
+            "list_scroll_rows", "list_background_dim", "list_card_transparency",
         }
 
     def test_explicit_display_is_reported_instead_of_the_current_one(self):

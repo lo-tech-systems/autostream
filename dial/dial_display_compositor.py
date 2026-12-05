@@ -106,6 +106,8 @@ from dial_display_render import (
 from dial_display_palette import ALERT_ALPHA_LOW
 from dial_display_views import (
     BG_BASE,
+    DEFAULT_LIST_LOOK,
+    ListLook,
     BG_CHASSIS,
     BODY_CENTRED_LABEL,
     BODY_IDLE_BADGE,
@@ -270,7 +272,7 @@ class DialDisplayCompositor:
 
     def compose_list(
         self, width: int, height: int, state: ListState, *, rotate: bool, bgr: bool,
-        metrics: LayoutMetrics | None = None, base=None,
+        metrics: LayoutMetrics | None = None, base=None, look: ListLook = DEFAULT_LIST_LOOK,
     ):
         """Build one display-ready frame for the appliance-selector screen.
 
@@ -303,9 +305,10 @@ class DialDisplayCompositor:
                 rotate=rotate, bgr=bgr, metrics=metrics,
             )
         if metrics.round_buttons:
-            ground = None if state.plain_background else round_frames.list_ground(base, width, height, metrics)
+            ground = (None if state.plain_background
+                      else round_frames.list_ground(base, width, height, metrics, look.ground_dim))
             return _compose_frame(
-                ground, width, height, round_frames.list_frame(state, width, height, metrics, ground),
+                ground, width, height, round_frames.list_frame(state, width, height, metrics, ground, look.card_alpha),
                 rotate=rotate, bgr=bgr, metrics=metrics,
             )
         return _compose_frame(
@@ -375,7 +378,7 @@ class DialDisplayCompositor:
 
     def compose_output(
         self, width: int, height: int, state: OutputViewState, *, rotate: bool, bgr: bool,
-        metrics: LayoutMetrics | None = None, base=None,
+        metrics: LayoutMetrics | None = None, base=None, look: ListLook = DEFAULT_LIST_LOOK,
     ):
         """Build one display-ready frame for the per-output detail page.
 
@@ -398,7 +401,7 @@ class DialDisplayCompositor:
         if metrics.round_buttons:
             # On the round tiers the page sits on the list's ground (the
             # artwork blurred and dimmed), as the speakers list does.
-            ground = round_frames.list_ground(base, width, height, metrics)
+            ground = round_frames.list_ground(base, width, height, metrics, look.ground_dim)
             return _compose_frame(
                 ground, width, height, round_frames.output_frame(state, width, height, metrics, ground),
                 rotate=rotate, bgr=bgr, metrics=metrics,
@@ -410,7 +413,7 @@ class DialDisplayCompositor:
 
     def compose_eq(
         self, width: int, height: int, state: "EqViewState", *, rotate: bool, bgr: bool,
-        metrics: LayoutMetrics | None = None, base=None,
+        metrics: LayoutMetrics | None = None, base=None, look: ListLook = DEFAULT_LIST_LOOK,
     ):
         """Build one display-ready frame for the EQ page: a dark chassis
         background (no artwork: the bars fill the panel below the top
@@ -428,7 +431,7 @@ class DialDisplayCompositor:
         if metrics is None:
             metrics = metrics_for(width, height)
         if metrics.round_buttons:
-            ground = round_frames.list_ground(base, width, height, metrics)
+            ground = round_frames.list_ground(base, width, height, metrics, look.ground_dim)
             frame = round_frames.eq_frame(
                 state, width, height, metrics, _eq_pressed_rects(state.pressed, width, height, metrics), ground)
             return _compose_frame(ground, width, height, frame, rotate=rotate, bgr=bgr, metrics=metrics)

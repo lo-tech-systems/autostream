@@ -409,6 +409,20 @@ BODY_LIST_CARD = "list_card"                # the round tiers' list: a title and
 BODY_MESSAGE_CARD = "message_card"          # the round tiers' hint: a title and its message in a card
 BODY_SPEAKER_CARD = "speaker_card"          # the round tiers' speaker page: title, switch row card, level bar
 BODY_CARD = "card"                          # the round tiers' warning and status card: bell, text, progress, source
+@dataclass(frozen=True)
+class ListLook:
+    """How the round tiers' lists, and the pages on the same ground (a
+    speaker's page, the bass and treble page), look over the artwork:
+    *ground_dim* is how far the artwork is darkened (0 none, 1 black) and
+    *card_alpha* how opaque a list's card is over it (0..255). The manager
+    builds it from the screen settings and passes it to each compose call."""
+    ground_dim: float = 0.5
+    card_alpha: int = 80
+
+
+DEFAULT_LIST_LOOK = ListLook()
+
+
 BODY_STATUS_CARD = "status_card"            # the round tiers' starting and restarting screens: a word over three dots
 BODY_IDLE_WIFI = "idle_wifi"                # the idle screen's bare Wi-Fi glyph, where its corner control is a button
 BODY_EQ_TRACKS = "eq_tracks"                # the round tiers' EQ page: captions and tracks, the steppers being buttons
@@ -480,7 +494,7 @@ class Body:
     plays: bool = False            # BODY_LIST_CARD: every row starts something playing (a play mark at its right)
     pressed_index: "int | None" = None  # BODY_LIST_CARD: the row under the finger, washed inside the card
     card_roles: str = ""           # BODY_CARD: the roles its buttons fill (close, next, action; see dial_warning_page)
-    see_through: bool = False      # BODY_LIST_CARD: over the artwork, so its card lets the artwork show through
+    card_alpha: "int | None" = None  # BODY_LIST_CARD: over the artwork, the card's opacity (0..255); None: solid
 
 
 @dataclass(frozen=True)

@@ -467,14 +467,24 @@ class TestListPagingMatchesPaintedRows:
         display.selector_pick(3)  # the fourth row of page 0
         assert display.core.snapshot().focus.manual_id == "3" * 20
 
-    def test_second_page_starts_after_a_full_first_page(self):
+    def test_a_down_tap_scrolls_one_row_and_picks_follow(self):
+        # The round-button lists scroll by list_scroll_rows (one by default)
+        # rather than by pages.
         display, fb, gt, targets = self._rich_opened(count=6)
         display.list_page(+1)
         with display._lock:
             display._repaint_current_locked()
-        assert display._selector.first == 1 * display._rows_per_page()
-        display.selector_pick(0)  # row 0 of PAGE 1 == the fifth target overall
-        assert display.core.snapshot().focus.manual_id == "4" * 20
+        assert display._selector.first == 1
+        display.selector_pick(0)  # row 0 on screen == the second target overall
+        assert display.core.snapshot().focus.manual_id == "1" * 20
+
+    def test_the_configured_rows_per_scroll_are_used(self):
+        display, fb, gt, targets = self._rich_opened(count=6)
+        display._config = dataclasses.replace(display._config, list_scroll_rows=2)
+        display.list_page(+1)
+        with display._lock:
+            display._repaint_current_locked()
+        assert display._selector.first == 2
 
 
 class TestCurrentPageRows:
@@ -1376,7 +1386,7 @@ class TestInfoPage:
 
 
 class TestInfoPagePaging:
-    def test_rich_four_plus_three_across_two_pages(self):
+    def test_rich_scrolls_a_row_at_a_time_to_the_last_four(self):
         fb = FakeBackend()
         fb.width, fb.height = 320, 240
         display, fb, gt = make_display(screen_type="ili9341_320x240", backend=fb, targets=[])
@@ -1398,9 +1408,20 @@ class TestInfoPagePaging:
             display._repaint_current_locked()
         with display._lock:
             page1 = display._build_info_list_state_locked(metrics.width, metrics.height, metrics=metrics)
-        assert len(page1.rows) == 3  # the fifth to seventh fields spill onto page 1
+        # One row down: the second to fifth fields, with more below.
+        assert [r[0] for r in page1.rows] == ["Signal", "IPv4", "Dial name", "Firmware"]
         assert page1.has_prev is True
-        assert page1.has_next is False
+        assert page1.has_next is True
+
+        display.list_page(+5)
+        with display._lock:
+            display._repaint_current_locked()
+        with display._lock:
+            last = display._build_info_list_state_locked(metrics.width, metrics.height, metrics=metrics)
+        # Scrolling stops with the seventh field at the bottom of a full card.
+        assert display._info.first == 3
+        assert len(last.rows) == 4
+        assert last.has_next is False
 
     def test_compact_two_per_page_across_four_pages_wraps(self):
         # Seven info fields at two per compact page: ceil(7/2) == 4 pages

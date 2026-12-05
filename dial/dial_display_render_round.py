@@ -61,9 +61,6 @@ from dial_layout_metrics import LayoutMetrics
 _SS = 4
 # The card's opacity over its ground and its corner radius (reference px).
 _CARD_ALPHA = 235
-# A list's card over the artwork (appliances, speakers, replay picker) is
-# lighter, so the blurred artwork shows through it.
-_SEE_THROUGH_CARD_ALPHA = 80
 _CARD_RADIUS = 10
 # Rows: the text inset from the card's left, the separators' inset, the
 # play mark's half-size and the default speaker's dot.
@@ -217,7 +214,7 @@ def _body_list_card(img: Image.Image, metrics: LayoutMetrics, body: Body) -> Non
     card, row_h, rows = bl.list_rows(metrics.width, metrics)
     count = max(1, min(len(body.rows), len(rows)))
     card = (card[0], card[1], card[2], rows[count - 1][3])
-    mask = draw_card(img, card, metrics, _SEE_THROUGH_CARD_ALPHA if body.see_through else _CARD_ALPHA)
+    mask = draw_card(img, card, metrics, _CARD_ALPHA if body.card_alpha is None else body.card_alpha)
     for i, row in enumerate(body.rows[:count]):
         if len(row) > 1 and row[1]:
             _wash_row(img, rows[i], card, mask, ROW_HIGHLIGHT_RGB, ROW_HIGHLIGHT_ALPHA)

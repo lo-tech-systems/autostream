@@ -25,7 +25,7 @@ import threading
 import time
 
 
-from dial_display_views import OverlayState
+from dial_display_views import ListLook, OverlayState
 from dial_display_state import (
     ApplianceScreenState,
     INFO_PLACEHOLDER_ROWS,
@@ -636,14 +636,24 @@ class _TouchEntriesMixin:
         return self._layout_metrics().rows_per_page
 
     def _list_step(self) -> int:
-        """How many rows one up or down tap moves a list: a whole page on every tier for now.
-        Safe with or without self._lock."""
+        """How many rows one up or down tap moves a list: the configured list_scroll_rows on the
+        tiers whose lists scroll, else a whole page. Safe with or without self._lock."""
+        if self._list_scrolls():
+            return min(self._config.list_scroll_rows, self._rows_per_page())
         return self._rows_per_page()
 
     def _list_scrolls(self) -> bool:
-        """Whether lists move by rows rather than whole pages (see clamp_first()). Plain
-        reads."""
-        return False
+        """Whether lists move by rows rather than whole pages (see clamp_first()): the tiers with
+        round buttons. Plain reads."""
+        return self._layout_metrics().round_buttons
+
+    def _list_look(self) -> ListLook:
+        """The round tiers' list look from the screen settings (see ListLook). Plain reads."""
+        config = self._config
+        return ListLook(
+            ground_dim=config.list_background_dim / 100,
+            card_alpha=round(255 * (100 - config.list_card_transparency) / 100),
+        )
 
     def _clamp_first(self, first: int, row_count: int) -> int:
         """*first* clamped for a list of *row_count* rows on the current tier."""

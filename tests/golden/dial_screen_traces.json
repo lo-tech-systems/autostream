@@ -89341,7 +89341,7 @@
       ],
       "idle_started": true,
       "info": {
-        "first": 4,
+        "first": 1,
         "opened_at": 1000.0,
         "rows": 7
       },
@@ -89396,7 +89396,7 @@
       "frame_sizes": [],
       "idle_started": true,
       "info": {
-        "first": 4,
+        "first": 1,
         "opened_at": 1000.0,
         "rows": 7
       },

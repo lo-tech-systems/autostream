@@ -91,6 +91,19 @@ BRIGHTNESS_MIN = 5
 BRIGHTNESS_MAX = 100
 BRIGHTNESS_DEFAULT = 80
 
+# The lists on the tiers with round buttons (the 2.8 inch panel), set in the
+# settings file only for now. list_scroll_rows is how many rows one up or
+# down tap scrolls a list. list_background_dim is how far the artwork behind
+# a list, a speaker's page and the bass and treble page is darkened, as a
+# percentage. list_card_transparency is how much of that artwork shows
+# through a list's card, as a percentage (0 is a solid card).
+LIST_SCROLL_ROWS_MIN = 1
+LIST_SCROLL_ROWS_MAX = 4
+LIST_SCROLL_ROWS_DEFAULT = 1
+LIST_BACKGROUND_DIM_MAX = 90
+LIST_BACKGROUND_DIM_DEFAULT = 50
+LIST_CARD_TRANSPARENCY_DEFAULT = 69
+
 # The loopback port the HD page is served on; the hardware config file may
 # override it with hd_port.
 HD_PORT_DEFAULT = 7843
@@ -151,6 +164,10 @@ class DialDisplayConfig:
     brightness: int = BRIGHTNESS_DEFAULT
     # HD surface only: power an HDMI panel down while asleep (see above).
     panel_power_off: bool = False
+    # The round-button lists' movement and look (see above).
+    list_scroll_rows: int = LIST_SCROLL_ROWS_DEFAULT
+    list_background_dim: int = LIST_BACKGROUND_DIM_DEFAULT
+    list_card_transparency: int = LIST_CARD_TRANSPARENCY_DEFAULT
 
 
 def effective_scope(display: "DialDisplayConfig", stored: str) -> str:
@@ -278,6 +295,14 @@ def _check_brightness(value, screen_type):
     return None
 
 
+def _check_whole(name: str, low: int, high: int):
+    def check(value, screen_type):
+        if not is_int(value) or not (low <= value <= high):
+            return f"screen.{name} must be a whole number from {low} to {high}"
+        return None
+    return check
+
+
 _DEFAULTS = DialDisplayConfig()
 
 
@@ -301,6 +326,9 @@ def _field(name: str, check, **flags) -> _ScreenField:
 # - poll_interval_s, sleep_after_s and brightness are JSON integers in their
 #   ranges; panel_power_off is a JSON boolean. These four are carried: a POST
 #   that omits them keeps the configured values.
+# - list_scroll_rows, list_background_dim and list_card_transparency are JSON
+#   integers in their ranges, and carried too, so a web UI that does not
+#   know them leaves them as set.
 _SCREEN_FIELDS = (
     _field("fitted", _check_bool("fitted"), required=True, coerce_on_load=True),
     _field("rotate", _check_bool("rotate"), coerce_on_load=True),
@@ -316,6 +344,10 @@ _SCREEN_FIELDS = (
     _field("sleep_after_s", _check_sleep_after, carried=True),
     _field("brightness", _check_brightness, carried=True),
     _field("panel_power_off", _check_bool("panel_power_off"), carried=True),
+    _field("list_scroll_rows", _check_whole("list_scroll_rows", LIST_SCROLL_ROWS_MIN, LIST_SCROLL_ROWS_MAX),
+           carried=True),
+    _field("list_background_dim", _check_whole("list_background_dim", 0, LIST_BACKGROUND_DIM_MAX), carried=True),
+    _field("list_card_transparency", _check_whole("list_card_transparency", 0, 100), carried=True),
 )
 _FIELD_BY_NAME = {f.name: f for f in _SCREEN_FIELDS}
 

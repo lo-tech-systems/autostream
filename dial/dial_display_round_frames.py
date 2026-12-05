@@ -40,6 +40,7 @@ from dial_display_palette import ALERT_ALPHA_LOW, GLYPH_RGB, SPEAKER_OFF_OPACITY
 from dial_display_render import eq_steps_open
 from dial_display_views import (
     BG_BASE,
+    DEFAULT_LIST_LOOK,
     BG_CHASSIS,
     BODY_EQ_TRACKS,
     BODY_CARD,
@@ -186,7 +187,8 @@ _CROSS_FRACTION = 0.6
 _CHEVRON_FRACTION = 0.5
 
 
-def list_frame(state: ListState, width: int, height: int, metrics: LayoutMetrics, ground) -> Frame:
+def list_frame(state: ListState, width: int, height: int, metrics: LayoutMetrics, ground,
+               card_alpha: int = DEFAULT_LIST_LOOK.card_alpha) -> Frame:
     """A list (appliances, speakers, replay picker, info): the header's
     round close, title and stretched up/down button over the page's rows in
     a card. *ground* is the panel-sized image behind it (the blurred,
@@ -212,7 +214,8 @@ def list_frame(state: ListState, width: int, height: int, metrics: LayoutMetrics
     return Frame(
         background=BG_BASE if ground is not None else BG_CHASSIS,
         body=Body(BODY_LIST_CARD, rows=state.rows, title=state.title or "", plays=state.row_plays,
-                  pressed_index=index if zone == TouchZone.LIST_ROW else None, see_through=ground is not None),
+                  pressed_index=index if zone == TouchZone.LIST_ROW else None,
+                  card_alpha=card_alpha if ground is not None else None),
         buttons=buttons_for(specs, zone, index),
     )
 
@@ -236,28 +239,29 @@ def hint_frame(view: InfoValueView, width: int, height: int, metrics: LayoutMetr
 # this much toward black. Memoised per base image, as the reveal's shrunk
 # base is, so a press flash or a page turn never blurs again.
 _GROUND_BLUR = 16
-_GROUND_DIM = 0.5
 _ground_memo: "tuple | None" = None
 
 
-def list_ground(base, width: int, height: int, metrics: LayoutMetrics):
-    """*base* (the panel-sized artwork or logo) blurred and dimmed well back,
-    as the list's quiet ground; None when there is no base."""
+def list_ground(base, width: int, height: int, metrics: LayoutMetrics,
+                dim: float = DEFAULT_LIST_LOOK.ground_dim):
+    """*base* (the panel-sized artwork or logo) blurred and darkened by *dim*
+    (0 none, 1 black), as the list's quiet ground; None when there is no
+    base."""
     global _ground_memo
     if base is None:
         return None
     memo = _ground_memo
-    if memo is not None and memo[0] is base and memo[1] == (width, height):
+    if memo is not None and memo[0] is base and memo[1] == (width, height, dim):
         return memo[2]
     try:
         img = base.convert("RGB")
         if img.size != (width, height):
             img = img.resize((width, height))
         img = img.filter(ImageFilter.GaussianBlur(bl.px(metrics, _GROUND_BLUR)))
-        ground = Image.blend(img, Image.new("RGB", (width, height)), _GROUND_DIM)
+        ground = Image.blend(img, Image.new("RGB", (width, height)), dim)
     except Exception:
         return None
-    _ground_memo = (base, (width, height), ground)
+    _ground_memo = (base, (width, height, dim), ground)
     return ground
 
 

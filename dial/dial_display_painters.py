@@ -345,6 +345,7 @@ class _PaintersMixin:
             list_state = self._build_row_list_state_locked(screen, metrics.width, metrics.height, metrics=metrics)
         self._paint_locked(
             self._compositor.compose_list, metrics=metrics, after=(list_state,), base=self._current_base_image,
+            look=self._list_look(),
         )
 
     def _build_row_list_state_locked(self, screen: str, width: int, height: int, metrics: "LayoutMetrics | None" = None) -> ListState:
@@ -412,7 +413,8 @@ class _PaintersMixin:
         view = self._build_output_view_locked(time.monotonic())
         # The round tiers draw the page over the current artwork, blurred and
         # dimmed like the speakers list; the band tiers ignore it.
-        self._paint_locked(self._compositor.compose_output, after=(view,), base=self._current_base_image)
+        self._paint_locked(self._compositor.compose_output, after=(view,), base=self._current_base_image,
+                           look=self._list_look())
 
     def _build_output_view_locked(self, now: float) -> "OutputViewState":
         """Build the compositor's OutputViewState for the open per-output detail page, reading the
@@ -584,7 +586,8 @@ class _PaintersMixin:
         view = dataclasses.replace(self._build_eq_view_locked(self._eq, time.monotonic()), bell=self._bell_badge())
         # The round tiers draw the page over the current artwork, blurred and
         # dimmed like the speakers list; the band tiers ignore it.
-        self._paint_locked(self._compositor.compose_eq, after=(view,), base=self._current_base_image)
+        self._paint_locked(self._compositor.compose_eq, after=(view,), base=self._current_base_image,
+                           look=self._list_look())
 
     def _build_eq_view_locked(self, screen: "ApplianceScreenState | None", now: float) -> EqViewState:
         """Build the compositor's EqViewState from *screen*, reading bass and treble through the
