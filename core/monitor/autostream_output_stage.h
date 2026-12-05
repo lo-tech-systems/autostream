@@ -25,6 +25,7 @@
 #include "autostream_spsc_ring.h"
 #include "autostream_pi_mutex.h"
 #include "autostream_command_slot.h"
+#include "autostream_wake.h"
 
 #include <string>
 #include "autostream_test_hooks.h"
@@ -117,6 +118,11 @@ inline const char* source_name(OutputSource s)
 // =============================================================================
 
 constexpr size_t kLiveCushionBlocks = 2;
+
+// The live-clocked wait sleeps on the producer's wake (OutputMixer::
+// arm_live_wake()), never longer than this at a time, so a wake lost in a
+// race delays a block by at most this much (well inside the cushion).
+constexpr std::chrono::milliseconds kLiveWakePoll{10};
 
 enum class LiveWait
 {
@@ -247,6 +253,20 @@ public:
     // thread has a command to apply (OutputStage::post()). Any thread.
     void wake_waiter();
 
+    // The live-clocked wait (the output thread): arm a wake for when source
+    // `s` holds `threshold_frames`, read the sequence, check the ring, and
+    // only then wait for the sequence to move (or the deadline). push() on
+    // that source notifies once the ring reaches the threshold, so the wait
+    // ends as the audio arrives instead of polling for it. A wake missed in
+    // a race costs at most the deadline the caller chose.
+    void     arm_live_wake(OutputSource s, size_t threshold_frames);
+    void     disarm_live_wake() { _wake_threshold.store(0, std::memory_order_relaxed); }
+    uint32_t live_wake_seq() const { return _live_wake.seq(); }
+    void     wait_live(uint32_t seen, std::chrono::steady_clock::time_point deadline)
+    {
+        _live_wake.wait_until(seen, deadline);
+    }
+
     // Fills exactly block_frames() frames (interleaved stereo) at
     // out_interleaved: reads one block from every active source's ring
     // (padding and counting an underrun when a source is short, except in
@@ -327,6 +347,12 @@ private:
     std::condition_variable_any _cv;
     bool                        _wake_waiter = false;   // under _mutex: see wake_waiter()
 
+    // The live-clocked wait's wake (arm_live_wake()). Threshold 0: nobody
+    // is waiting, and push() does nothing more than load it.
+    WakeWord            _live_wake;
+    std::atomic<size_t> _wake_threshold{0};
+    std::atomic<int>    _wake_source{-1};
+
     SourceControl _control[kNumSources];
 
     // Mirrors _control[i].active under _mutex, but is also read by push()
@@ -381,6 +407,13 @@ inline size_t OutputMixer::push(OutputSource s, const float* interleaved, size_t
 
     if (accepted > 0)
         ring.write(interleaved, accepted * 2);
+
+    // The output thread is waiting for this source to reach a threshold:
+    // wake it once it has.
+    const size_t threshold = _wake_threshold.load(std::memory_order_seq_cst);
+    if (threshold != 0 && _wake_source.load(std::memory_order_relaxed) == static_cast<int>(i)
+        && ring.read_available() / 2 >= threshold)
+        _live_wake.notify();
 
     size_t dropped = frames - accepted;
     if (dropped > 0)
@@ -529,6 +562,12 @@ inline void OutputMixer::wait_for_activity(std::chrono::milliseconds timeout)
         return false;
     });
     _wake_waiter = false;
+}
+
+inline void OutputMixer::arm_live_wake(OutputSource s, size_t threshold_frames)
+{
+    _wake_source.store(static_cast<int>(index_of(s)), std::memory_order_relaxed);
+    _wake_threshold.store(threshold_frames, std::memory_order_seq_cst);
 }
 
 inline void OutputMixer::wake_waiter()

@@ -323,24 +323,29 @@ void OutputStage::thread_func()
             // Live-clocked: the active live input's own (drift-compensated)
             // resampler sets the pace, so wait for its next block plus the
             // cushion (see LiveWait) rather than sleeping to a fixed
-            // deadline. Poll instead of blocking on the ring directly, since
-            // the ring has no wake of its own. The outcome is judged once
-            // more after the deadline, so a late wake with the audio already
-            // there is not taken for a short ring.
+            // deadline. The producer's push() wakes this wait once the ring
+            // holds the threshold (arm_live_wake()); each wait is also capped
+            // at kLiveWakePoll, so a wake lost in a race costs no more than
+            // that. The outcome is judged once more after the deadline, so a
+            // late wake with the audio already there is not taken for a
+            // short ring.
             OutputSource src = static_cast<OutputSource>(live_source);
             auto poll_deadline = std::chrono::steady_clock::now()
                 + std::chrono::duration_cast<std::chrono::steady_clock::duration>(block_period * 2.0);
             LiveWait outcome = LiveWait::Wait;
             std::chrono::steady_clock::time_point now;
+            _mixer.arm_live_wake(src, live_threshold);
             while (true)
             {
+                const uint32_t seen = _mixer.live_wake_seq();   // before the check
                 now     = std::chrono::steady_clock::now();
                 outcome = live_wait_outcome(_mixer.available(src), block_frames,
                                             live_threshold, now >= poll_deadline);
                 if (outcome != LiveWait::Wait)
                     break;
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                _mixer.wait_live(seen, std::min(poll_deadline, now + kLiveWakePoll));
             }
+            _mixer.disarm_live_wake();
             if (outcome != LiveWait::Ready)
                 _stats.record_live_late(outcome, now - poll_deadline);
             if (outcome == LiveWait::Timeout)
