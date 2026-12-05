@@ -209,9 +209,6 @@ var pageData = (function () {
                               : Math.ceil(current / size) * size - size;
           _btBufferSet(Math.max(lim.min, Math.min(lim.max, next)));
         }
-        function btBufferReset() {
-          _btBufferSet(_btBufferLimits().def);
-        }
 
         // -- SD card health monitoring row (shares this card) --------------
         var sdHealthState = pageData.sd_health;

@@ -614,20 +614,43 @@ class TestBluetoothBufferStepper:
         page.wait_for_timeout(200)
         assert self._buffer_posts() == [{"buffer_ms": start + 50}]
 
-    def test_the_ends_disable_their_button_and_reset_returns_to_the_default(
-        self, page: "Page", base_url: str
-    ):
+    def test_the_ends_disable_their_button(self, page: "Page", base_url: str):
         self._open(page, base_url)
         minus = page.locator("#btBufferStepper button[data-step='-50']")
+        plus = page.locator("#btBufferStepper button[data-step='50']")
         for _ in range(10):
             if minus.is_disabled():
                 break
             minus.click()
         expect(page.locator("#btBufferVal")).to_have_text("100")
         expect(minus).to_be_disabled()
-        page.locator("#btBufferWrap button", has_text="Reset").click()
-        expect(page.locator("#btBufferVal")).to_have_text("300")
+        for _ in range(10):
+            if plus.is_disabled():
+                break
+            plus.click()
+        expect(page.locator("#btBufferVal")).to_have_text("500")
+        expect(plus).to_be_disabled()
         expect(minus).to_be_enabled()
+
+    def test_the_buttons_sit_at_the_ends_with_the_value_centred(
+        self, page: "Page", base_url: str
+    ):
+        self._open(page, base_url)
+        expect(page.locator("#btBufferWrap button", has_text="Reset")).to_have_count(0)
+        # Measured together in one frame: the panel may still be animating open
+        box = page.evaluate("""() => {
+            const s = document.getElementById('btBufferStepper');
+            const r = (el) => { const b = el.getBoundingClientRect(); return [b.left, b.right]; };
+            return {
+                row: r(s),
+                minus: r(s.querySelector("button[data-step='-50']")),
+                plus: r(s.querySelector("button[data-step='50']")),
+                value: r(s.querySelector('.value-stepper-value')),
+            };
+        }""")
+        assert abs(box["minus"][0] - box["row"][0]) <= 1
+        assert abs(box["plus"][1] - box["row"][1]) <= 1
+        assert abs(sum(box["value"]) / 2 - sum(box["row"]) / 2) <= 1
 
     def test_a_value_off_the_grid_steps_to_the_grid(self, page: "Page", base_url: str):
         self._open(page, base_url)

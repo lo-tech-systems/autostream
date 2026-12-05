@@ -539,6 +539,20 @@ button[type=submit]:active {
   gap: 0.4rem;
 }
 
+/* One step button each side: the buttons keep their size and sit at the
+   row's ends, with the value centred between them */
+.value-stepper-ends > :first-child {
+  grid-column: 1;
+}
+
+.value-stepper-ends > .value-stepper-value {
+  grid-column: 3;
+}
+
+.value-stepper-ends > :last-child {
+  grid-column: 5;
+}
+
 .value-stepper .pill-btn {
   padding: 0.65rem 0;
   min-width: 0;

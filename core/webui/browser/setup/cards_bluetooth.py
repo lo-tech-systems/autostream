@@ -337,9 +337,8 @@ def _bluetooth_buffer_card_html(ctx: context.SetupCtx) -> str:
           <div id="btBufferWrap">
             <div class="slider-header">
               <span>Bluetooth Audio Buffer:</span>
-              <button type="button" class="pill-btn small" onclick="btBufferReset()">Reset</button>
             </div>
-            <div class="value-stepper" id="btBufferStepper" role="group" aria-label="Bluetooth Audio Buffer"
+            <div class="value-stepper value-stepper-ends" id="btBufferStepper" role="group" aria-label="Bluetooth Audio Buffer"
                  data-min="{BLUETOOTH_BUFFER_MS_MIN}" data-max="{BLUETOOTH_BUFFER_MS_MAX}"
                  data-default="{BLUETOOTH_BUFFER_MS_DEFAULT}">
               <button type="button" class="pill-btn" data-step="-{step}" aria-label="{step} ms less"
