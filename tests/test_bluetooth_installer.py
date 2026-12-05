@@ -651,6 +651,55 @@ class TestBluetoothUnit:
         unit = self._unit()
         assert "docs/working" not in unit
 
+    _LOG_FILTER_LINE = (
+        r"LogFilterPatterns=~^\[[0-9]+\] D: [A-Za-z0-9_./-]+\.[ch]:[0-9]+:"
+        r"(?!.*[0-9]{2}-[A-Z][a-z]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} \[)"
+    )
+    _PLUGIN_DEBUG_LINES = (
+        "[79841] D: bluealsa-pcm.c:636: /org/bluealsa/hci0/dev_00_11_22_33_44_55"
+        "/a2dpsnk/source: Selected HW buffer: 32 periods x 2048 bytes == 65536 bytes",
+        "[79841] D: ../shared/dbus-client.c:412: Opening PCM",
+        "[79841] D: bluealsa-pcm.c:300:",
+        "[79841] D: ../shared/rt.h:52: Inline helper",
+    )
+    _KEPT_LINES = (
+        "01-Jan-26 00:00:00 [INFO] bluetooth pump: capture opened device=bluealsa rate=44100",
+        "01-Jan-26 00:00:00 [WARNING] bluetooth pump: capture overrun",
+        "01-Jan-26 00:00:00 [ERROR] bluetooth pump: capture failed",
+        "01-Jan-26 00:00:00 [DEBUG] saw [79841] D: bluealsa-pcm.c:636: x",
+        "Traceback (most recent call last):",
+        '  File "/opt/autostream/platform/bluetooth_pump.py", line 654, in _open_capture',
+        "alsaaudio.ALSAAudioError: No such device [bluealsa]",
+        "[79841] E: bluealsa-pcm.c:700: Couldn't get BlueALSA PCM: PCM not found",
+        "[79841] W: bluealsa-pcm.c:701: Couldn't get BlueALSA PCM delay",
+        "ALSA lib pcm.c:2666:(snd_pcm_open_noupdate) Unknown PCM bluealsa",
+        " [79841] D: bluealsa-pcm.c:636: x",
+        "[79841] D: bluealsa-pcm.c:636: Starting IO loop"
+        "01-Jan-26 00:00:00 [ERROR] bluetooth pump: capture failed",
+    )
+
+    def _log_filter(self) -> str:
+        unit = self._unit()
+        lines = [line for line in unit.splitlines()
+                 if line.startswith("LogFilterPatterns=")]
+        assert lines == [self._LOG_FILTER_LINE]
+        assert unit.index("[Service]") < unit.index(lines[0]) < unit.index("[Install]")
+        value = lines[0].split("=", 1)[1]
+        assert value.startswith("~")
+        return value[1:]
+
+    def test_log_filter_drops_the_plugin_debug_lines(self):
+        """journald matches the pattern (PCRE2, unanchored) against each
+        line; for this pattern Python re behaves the same."""
+        pattern = re.compile(self._log_filter())
+        for line in self._PLUGIN_DEBUG_LINES:
+            assert pattern.search(line), line
+
+    def test_log_filter_keeps_every_other_line(self):
+        pattern = re.compile(self._log_filter())
+        for line in self._KEPT_LINES:
+            assert not pattern.search(line), line
+
 
 # ---------------------------------------------------------------------------
 # Module config payloads
