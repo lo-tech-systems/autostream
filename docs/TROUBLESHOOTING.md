@@ -968,13 +968,13 @@ What to check: the speaker's Wi-Fi (move it or the access point; a HomePod pair 
 
 #### Is it the appliance's Wi-Fi?
 
-These point at the appliance's own Wi-Fi link rather than the speakers:
+Wi-Fi works well for most setups, but these can point at the appliance's own Wi-Fi link rather than the speakers:
 
 * Speakers drop out of the group, or several drop together.
 * A speaker will not rejoin until you stop and start playback.
 * All the speakers stutter at the same moment.
 
-The more speakers you play to, the likelier this is, because the appliance sends each one its own stream over the same radio. A built-in radio on a Pi 3 B or Pi Zero 2 W is 2.4 GHz and single-stream, so it has the least room. The simplest test is to connect the appliance by Ethernet for a day. If the problems stop, the Wi-Fi link was the cause, and you can either keep the cable or try moving the appliance closer to the router, using 5 GHz, or raising the transmit power. This is a likely cause, not a certain one, so if a cable changes nothing, look at the speakers' own Wi-Fi next.
+On a busy or weak Wi-Fi network, the more speakers you play to, the likelier this is, because the appliance sends each one its own stream over the same radio. A built-in radio on a Pi 3 B or Pi Zero 2 W is 2.4 GHz and single-stream, so it has the least room. The simplest test is to connect the appliance by Ethernet for a day. If the problems stop, the Wi-Fi link was the cause, and you can either keep the cable or try moving the appliance closer to the router, using 5 GHz, or raising the transmit power. This is a likely cause, not a certain one, so if a cable changes nothing, look at the speakers' own Wi-Fi next.
 
 In the player's log (`journalctl -u owntone` or `/var/log/owntone.log`) the loss reads `AirPlay buffered send backlog to '<speaker>' is ... bytes, over its cap of ...; receiver not draining, failing session`, each retry `Retrying the ... device '<speaker>' in ... ms (1/2)` (with `cohort level` when several speakers failed together), and the give-up `Retries spent for '<speaker>', waiting for the supervisor`. autostream's own line is `Output '<speaker>' lost its link and the player gave up on it; trying again in 10 s`.
 

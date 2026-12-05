@@ -23,7 +23,7 @@ The **Network** card shows how the appliance is connected. Two settings affect t
 - **Roaming management**: lets autostream manage a USB Wi-Fi adapter's choice of access point.
 - **Wi-Fi transmit power**: **Low** (6 dBm), **Medium** (12 dBm, the default) or **High** (20 dBm) for the built-in radio. If the appliance is a long way from your router, High may help. It does not affect USB Wi-Fi adapters. A change shows "Applying..." until the appliance confirms the new level.
 
-Wi-Fi power saving is already switched off by the installer. If you play to several speakers, a cable is better than any Wi-Fi setting: see [Wired or wireless?](GETTING-STARTED.md#wired-or-wireless).
+Wi-Fi power saving is already switched off by the installer. If you play to several speakers and see dropouts, Ethernet may improve streaming stability: see [Wired or wireless?](GETTING-STARTED.md#wired-or-wireless).
 
 ## Grace Period
 

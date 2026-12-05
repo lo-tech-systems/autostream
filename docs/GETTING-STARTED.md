@@ -26,9 +26,9 @@ If you later change networks (a new router, for example), or you did not set Wi-
 
 ### Wired or wireless?
 
-autostream sends a separate AirPlay 2 stream to every speaker it plays to, so the more speakers you use, the more of the appliance's Wi-Fi airtime they share. For more than two or three speakers, or if you use HomePod stereo pairs, connect the appliance by Ethernet if you can. The built-in radio on a Pi 3 B or a Pi Zero 2 W is 2.4 GHz and single-stream, which is the first thing to run short. (A Pi 3 B+, Pi 4 or Pi 5 also has 5 GHz.)
+Wi-Fi works well for most homes, including with four or more speakers. autostream sends a separate AirPlay 2 stream to every speaker it plays to, though, so the more speakers you use, the more of the appliance's Wi-Fi airtime they share. If your Wi-Fi is busy or the signal is weak, streaming stability may be improved by connecting the appliance with Ethernet. The built-in radio on a Pi 3 B or a Pi Zero 2 W is 2.4 GHz and single-stream, so it has the least room to spare. (A Pi 3 B+, Pi 4 or Pi 5 also has 5 GHz.)
 
-If a cable is not possible, put the appliance close to your router or access point, and prefer a board or a USB Wi-Fi adapter that can use 5 GHz. If the router is a long way off, you can also try the Wi-Fi transmit power setting (see [Network](SETUP-SYSTEM.md#network)). If speakers drop out and you suspect the link, see [A speaker keeps dropping out](TROUBLESHOOTING.md#a-speaker-keeps-dropping-out).
+If you see dropouts and a cable is not convenient, try putting the appliance closer to your router or access point, or use a board or a USB Wi-Fi adapter that can use 5 GHz. If the router is a long way off, you can also try the Wi-Fi transmit power setting (see [Network](SETUP-SYSTEM.md#network)). If speakers drop out and you suspect the link, see [A speaker keeps dropping out](TROUBLESHOOTING.md#a-speaker-keeps-dropping-out).
 
 ---
 
