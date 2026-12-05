@@ -8,7 +8,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -77,57 +77,80 @@ class TestLogLevelSync:
         assert sent == ["warning"]
 
 
+@pytest.fixture
+def installed(tmp_path, monkeypatch):
+    unit = tmp_path / "autostream_bluetooth.service"
+    unit.write_text("[Unit]\n", encoding="utf-8")
+    monkeypatch.setenv("AUTOSTREAM_BT_UNIT_PATH", str(unit))
+
+
+class _Daemon:
+    def __init__(self, reply):
+        self.reply = reply
+        self.levels = []
+
+    def __call__(self):
+        return self
+
+    def set_log_level(self, level):
+        self.levels.append(level)
+        return self.reply
+
+
 class TestForwarder:
-    def test_not_installed_is_none(self):
-        with patch.object(client_mod, "bluetooth_installed", return_value=False):
-            assert client_mod.forward_log_level_to_bluetooth("debug") is None
+    def test_not_installed_is_none(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("AUTOSTREAM_BT_UNIT_PATH", str(tmp_path / "absent.service"))
+        assert client_mod.forward_log_level_to_bluetooth("debug") is None
 
-    def test_forwards_the_mapped_level(self):
-        with patch.object(client_mod, "bluetooth_installed", return_value=True), \
-             patch.object(client_mod, "BluetoothClient") as m_cls:
-            m_cls.return_value.set_log_level.return_value = {"ok": True}
-            assert client_mod.forward_log_level_to_bluetooth("spam") is True
-        m_cls.return_value.set_log_level.assert_called_once_with("debug")
+    def test_forwards_the_mapped_level(self, installed, monkeypatch):
+        daemon = _Daemon({"ok": True})
+        monkeypatch.setattr(client_mod, "BluetoothClient", daemon)
+        assert client_mod.forward_log_level_to_bluetooth("spam") is True
+        assert daemon.levels == ["debug"]
 
-    def test_daemon_down_is_false(self):
-        with patch.object(client_mod, "bluetooth_installed", return_value=True), \
-             patch.object(client_mod, "BluetoothClient") as m_cls:
-            m_cls.return_value.set_log_level.return_value = None
-            assert client_mod.forward_log_level_to_bluetooth("info") is False
+    def test_daemon_down_is_false(self, installed, monkeypatch):
+        monkeypatch.setattr(client_mod, "BluetoothClient", _Daemon(None))
+        assert client_mod.forward_log_level_to_bluetooth("info") is False
 
-    def test_unknown_level_is_false_and_sends_nothing(self):
-        with patch.object(client_mod, "bluetooth_installed", return_value=True), \
-             patch.object(client_mod, "BluetoothClient") as m_cls:
-            assert client_mod.forward_log_level_to_bluetooth("verbose") is False
-        m_cls.return_value.set_log_level.assert_not_called()
+    def test_unknown_level_is_false_and_sends_nothing(self, installed, monkeypatch):
+        daemon = _Daemon({"ok": True})
+        monkeypatch.setattr(client_mod, "BluetoothClient", daemon)
+        assert client_mod.forward_log_level_to_bluetooth("verbose") is False
+        assert daemon.levels == []
+
+
+def _quiet_fan_out(monkeypatch, forward):
+    for target, value in (
+        ("autostream_logging.update_live_log_level", lambda _: None),
+        ("autostream_monitor_client.set_live_monitor_log_level", lambda *_: True),
+        ("autostream_sysutils.set_nginx_verbose_logging", lambda *_: True),
+        ("autostream_sysutils.set_journald_persistent", lambda *_: True),
+        ("autostream_watcher_client.forward_log_level_to_watcher", lambda *_: True),
+        ("autostream_bluetooth_client.forward_log_level_to_bluetooth", forward),
+    ):
+        monkeypatch.setattr(target, value, raising=False)
 
 
 class TestFanOut:
-    def test_set_log_level_reports_the_bluetooth_entry(self, tmp_path):
+    def _set(self, tmp_path, level):
         import autostream_log_policy as policy
         cfg = tmp_path / "autostream.json"
         cfg.write_text('{"general": {"log_level": "warning"}}', encoding="utf-8")
-        with patch("autostream_bluetooth_client.forward_log_level_to_bluetooth",
-                   return_value=True) as m_forward, \
-             patch("autostream_monitor_client.set_live_monitor_log_level", return_value=True), \
-             patch("autostream_sysutils.set_nginx_verbose_logging", return_value=True), \
-             patch("autostream_sysutils.set_journald_persistent", return_value=True), \
-             patch("autostream_watcher_client.forward_log_level_to_watcher", return_value=True):
-            result = policy.set_log_level(str(cfg), "debug", changed_by="user")
+        with patch.dict("sys.modules", {"autostream_player_service": MagicMock()}):
+            return policy.set_log_level(str(cfg), level, changed_by="user")
+
+    def test_set_log_level_reports_the_bluetooth_entry(self, tmp_path, monkeypatch):
+        sent = []
+        _quiet_fan_out(monkeypatch, lambda level: sent.append(level) or True)
+        result = self._set(tmp_path, "debug")
         assert result["ok"] is True
         assert result["applied"]["bluetooth"] is True
-        m_forward.assert_called_once_with("debug")
+        assert sent == ["debug"]
 
-    def test_a_forward_failure_does_not_fail_the_change(self, tmp_path):
-        import autostream_log_policy as policy
-        cfg = tmp_path / "autostream.json"
-        cfg.write_text('{"general": {"log_level": "warning"}}', encoding="utf-8")
-        with patch("autostream_bluetooth_client.forward_log_level_to_bluetooth",
-                   side_effect=RuntimeError("boom")), \
-             patch("autostream_monitor_client.set_live_monitor_log_level", return_value=True), \
-             patch("autostream_sysutils.set_nginx_verbose_logging", return_value=True), \
-             patch("autostream_sysutils.set_journald_persistent", return_value=True), \
-             patch("autostream_watcher_client.forward_log_level_to_watcher", return_value=True):
-            result = policy.set_log_level(str(cfg), "info", changed_by="user")
+    def test_a_forward_failure_does_not_fail_the_change(self, tmp_path, monkeypatch):
+        def boom(level):
+            raise RuntimeError("boom")
+        _quiet_fan_out(monkeypatch, boom)
+        result = self._set(tmp_path, "info")
         assert result["ok"] is True
         assert result["applied"]["bluetooth"] is False
