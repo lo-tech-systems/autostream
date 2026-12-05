@@ -572,6 +572,10 @@ def main() -> None:
     # screen and so no provider to set.
     if hasattr(display, "set_info_provider"):
         display.set_info_provider(_info_rows(cfg, http_server))
+    # The panel's keypad sets and changes the dial's PIN by the same rules as
+    # the management API.
+    if hasattr(display, "set_pin_service"):
+        display.set_pin_service(http_server.pin_service)
     # Every sighted appliance is held by its own client in the pool, and the
     # core reads them all from there; its request lane, the one sender of the
     # screens' speaker, EQ and repeat requests, starts with the core.

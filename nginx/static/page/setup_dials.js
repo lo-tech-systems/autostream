@@ -11,6 +11,8 @@ var pageData = (function () {
         var _dialPinRecoveryStep = null; // 'confirm' | 'wait' | 'set'
         var _dialNameModalCard = null;
         var _dialUnlockedPins = new WeakMap(); // card -> '' (no PIN) | 'XXXX' (PIN stored) | absent (locked)
+        // A new dial PIN is exactly 4 digits, as the dial itself requires.
+        var DIAL_PIN_FORMAT_MSG = 'Enter 4 digits.';
         var _ICON_PADLOCK_LOCKED = pageData.icons.padlock_locked;
         var _ICON_PADLOCK_UNLOCKED = pageData.icons.padlock_unlocked;
 
@@ -274,6 +276,8 @@ var pageData = (function () {
             'dial_timeout': 'Dial did not respond in time',
             'invalid_response': 'Appliance returned an unexpected response',
             'wrong_pin': 'Incorrect PIN',
+            'invalid_new_pin': 'The new PIN must be 4 digits',
+            'new_pin_required_for_recovery': 'The new PIN must be 4 digits',
             'too_many_attempts': 'Too many attempts; try again later',
             'screen_apply_failed': 'Screen settings could not be applied',
             'no_frame': 'The dial is not showing anything right now',
@@ -1374,7 +1378,7 @@ var pageData = (function () {
           var hasPin = card.dataset.pinSet === 'true';
           _openDialPinModal(card, 'change',
             hasPin ? 'Change Dial PIN' : 'Set Dial PIN',
-            hasPin ? 'Enter a new PIN (leave blank to remove):' : 'Enter a new PIN:');
+            hasPin ? 'Enter a new 4-digit PIN (leave blank to remove):' : 'Enter a new 4-digit PIN:');
         }
 
         function openDialNameModal(card) {
@@ -1627,8 +1631,8 @@ var pageData = (function () {
           var cancelBtn = document.getElementById('dialPinRecoveryCancel');
           var newPin = (newInp ? newInp.value : '').trim();
           var confPin = (confInp ? confInp.value : '').trim();
-          if (!/^\d{4,8}$/.test(newPin)) {
-            if (errEl) { errEl.textContent = 'Enter 4\u20138 digits.'; errEl.style.display = ''; }
+          if (!/^\d{4}$/.test(newPin)) {
+            if (errEl) { errEl.textContent = DIAL_PIN_FORMAT_MSG; errEl.style.display = ''; }
             if (newInp) newInp.focus();
             return;
           }
@@ -1709,6 +1713,13 @@ var pageData = (function () {
             } else {
               var confirmInputEl = document.getElementById('dialPinModalConfirmInput');
               var confirmPin = (confirmInputEl ? confirmInputEl.value : '').trim();
+              // A new dial PIN is exactly 4 digits; blank removes it.
+              if (pin && !/^\d{4}$/.test(pin)) {
+                errEl.textContent = DIAL_PIN_FORMAT_MSG; errEl.style.display = '';
+                okBtn.disabled = false;
+                if (inputEl) inputEl.focus();
+                return;
+              }
               if (pin !== confirmPin) {
                 errEl.textContent = 'The two PIN entries did not match.'; errEl.style.display = '';
                 okBtn.disabled = false;

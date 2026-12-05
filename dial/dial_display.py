@@ -331,6 +331,7 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
         #   _pin_request, _pin_dismissed requests: plain writes from the touch thread and
         #                                the fold; the opener consumes _pin_request.
         #   _pin_shown                   repaint thread only.
+        #   _pin_service                 set once at startup by set_pin_service().
         #   _settings, _settings_card    the settings menu's and its cards' state: like the
         #                                state attributes above.
         #   _settings_card_request       a request: plain writes from the touch thread and the
@@ -499,11 +500,13 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
         self._warnings_next = False
         # The PIN keypad's state while it is up; the (purpose, screens it may
         # open over) it was last asked for; the speaker request this view's X
-        # turned away (its token); and what its last paint showed, for its timer.
+        # turned away (its token); what its last paint showed, for its timer;
+        # and the dial PIN service (set_pin_service()).
         self._pin: "PinScreenState | None" = None
         self._pin_request: "tuple[str, tuple[str, ...]] | None" = None
         self._pin_dismissed: "float | None" = None
         self._pin_shown = None
+        self._pin_service = None
         # The settings menu's state, the settings card's, and the card last
         # asked for (see dial_display_settings).
         self._settings: "ListScreenState | None" = None

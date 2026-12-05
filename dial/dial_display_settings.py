@@ -10,7 +10,8 @@ read and write these manager fields, all set up in DialDisplay.__init__:
     _screen_request, _settings, _settings_card, _settings_card_request
 
 The menu ("settings") is a list screen of SETTINGS_ROWS, each a label and
-what a tap on it opens, drawn with a chevron at every row's right. The
+what a tap on it opens, drawn with a chevron at every row's right; the PIN
+row opens the keypad (dial_display_pin), which closes back to the menu. The
 cards ("settings_card") are one screen whose state names a step; the table
 of steps (_CARD_STEPS) gives each step its card, as the round warning card
 draws it, and where Back goes. The software update card reads the core's
@@ -50,6 +51,7 @@ from dial_display_views import ROW_MARK_CHEVRON, ListState
 from dial_settings_text import (
     RESTART_CONFIRM_TITLE,
     SETTINGS_INFO_TEXT,
+    SETTINGS_PIN_TEXT,
     SETTINGS_RESTART_TEXT,
     SETTINGS_TITLE,
     SETTINGS_UPDATE_TEXT,
@@ -90,6 +92,11 @@ def _open_update(display) -> None:
     display._core.check_for_update()
 
 
+def _open_pin(display) -> None:
+    # The keypad, to change the dial's PIN or set one (see dial_display_pin).
+    display.open_dial_pin()
+
+
 def _open_restart(display) -> None:
     display._ask_for_settings_card(SETTINGS_RESTART)
 
@@ -98,6 +105,7 @@ def _open_restart(display) -> None:
 SETTINGS_ROWS = (
     SettingsRow(SETTINGS_INFO_TEXT, _open_info),
     SettingsRow(SETTINGS_UPDATE_TEXT, _open_update),
+    SettingsRow(SETTINGS_PIN_TEXT, _open_pin),
     SettingsRow(SETTINGS_RESTART_TEXT, _open_restart),
 )
 

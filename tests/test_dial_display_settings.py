@@ -14,7 +14,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -116,7 +116,7 @@ def _tap(display, zone):
 
 class TestMenu:
     def test_the_rows_in_order(self):
-        assert [row.label for row in settings.SETTINGS_ROWS] == ["Info", "Software update", "Restart"]
+        assert [row.label for row in settings.SETTINGS_ROWS] == ["Info", "Software update", "Change or set PIN", "Restart"]
 
     def test_the_settings_button_opens_the_menu(self):
         display = _menu(_display())
@@ -126,7 +126,7 @@ class TestMenu:
         display = _menu(_display())
         with display._lock:
             state = display._build_settings_list_state_locked(display._layout_metrics())
-        assert state.rows == (("Info", False), ("Software update", False), ("Restart", False))
+        assert state.rows == (("Info", False), ("Software update", False), ("Change or set PIN", False), ("Restart", False))
         assert state.title == SETTINGS_TITLE
         assert state.row_mark == ROW_MARK_CHEVRON and state.plain_background
         assert not state.has_prev and not state.has_next
@@ -176,6 +176,30 @@ class TestMenu:
         policy = _display()._policy_of("settings")
         assert policy.defers_sleep and policy.paged and policy.back_to == "main"
         assert policy.inactivity_timeout_s is not None
+
+
+class TestPinRow:
+    def _service(self, pin):
+        service = MagicMock()
+        service.pin_set.return_value = bool(pin)
+        service.wait.return_value = (0, None)
+        service.panel_can_type.return_value = True
+        return service
+
+    @pytest.mark.parametrize("pin,purpose", [("1357", dds.PIN_DIAL_CHANGE), ("", dds.PIN_DIAL_SET)])
+    def test_the_row_opens_the_keypad_for_the_dial_pin(self, pin, purpose):
+        display = _menu(_display())
+        display.set_pin_service(self._service(pin))
+        _tap_row(display, "Change or set PIN")
+        assert display._screen == "pin" and display._pin.purpose == purpose
+        display.pin_close()
+        _apply(display)
+        assert display._screen == "settings"
+
+    def test_without_a_pin_service_the_menu_stays(self):
+        display = _menu(_display())
+        _tap_row(display, "Change or set PIN")
+        assert display._screen == "settings" and display._pin is None
 
 
 class TestInfo:

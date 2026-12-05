@@ -127,8 +127,11 @@ class OutputDetailState:
     opened_at: float
 
 
-# The PIN keypad's purposes (see dial_display_pin): a speaker's PIN.
+# The PIN keypad's purposes (see dial_display_pin): a speaker's PIN, and the
+# dial's own PIN, set when there is none and changed when there is.
 PIN_SPEAKER = "speaker"
+PIN_DIAL_SET = "dial_set"
+PIN_DIAL_CHANGE = "dial_change"
 
 
 @dataclass(frozen=True)
@@ -141,12 +144,19 @@ class PinScreenState:
         the PIN prompt's "token:state:error"). Digits typed under one key are
         not carried to another: a new outcome starts the boxes empty.
     digits: only ever here, never logged; dropped with the state when the
-        keypad closes."""
+        keypad closes.
+    held: digits an earlier step carried forward (the new dial PIN, for its
+        confirmation), held and dropped like digits.
+    note: the line the last OK left for this step ("" for none).
+    stepped_at: when this step began (monotonic)."""
     purpose: str
     step: str
     digits: str
     key: str
     opened_at: float
+    held: str = ""
+    note: str = ""
+    stepped_at: float = 0.0
 
 
 def pin_digits(state: PinScreenState, key: str) -> str:

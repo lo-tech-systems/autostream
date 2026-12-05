@@ -1,7 +1,8 @@
-"""dial_pin_text.py: the words of a speaker's PIN keypad.
+"""dial_pin_text.py: the words of the PIN keypad.
 
 Pure data and one small function: what the keypad says while a PIN is on
-its way, during a rate-limit wait, and after a speaker request was refused.
+its way, during a rate-limit wait, after a speaker request was refused, and
+at each step of setting or changing the dial's own PIN.
 The core words its PIN prompt from here (dial_core_state.pin_prompt) and the
 HD page is sent the wait's wording, so every keypad says the same. It imports
 nothing.
@@ -42,6 +43,22 @@ PIN_FAILURE_OTHER = "That did not work."
 # The keypad's own reasons for being: a PIN wanted, and a wait (which has its
 # own line). They say nothing under the boxes.
 PIN_SILENT_ERRORS = frozenset({"pin_required", "rate_limited"})
+
+
+# The dial's own PIN, set or changed on the small screen's keypad: the titles,
+# the instruction for each step, the lines under the boxes, and what shows for
+# a moment before it closes.
+DIAL_PIN_SET_TITLE = "Set PIN"
+DIAL_PIN_CHANGE_TITLE = "Change PIN"
+DIAL_PIN_CURRENT_INSTRUCTION = "Enter the current PIN"
+DIAL_PIN_NEW_INSTRUCTION = "Enter a new PIN"
+DIAL_PIN_CONFIRM_INSTRUCTION = "Enter it again"
+DIAL_PIN_WRONG_TEXT = "Wrong PIN"
+DIAL_PIN_MISMATCH_TEXT = "PINs did not match"
+DIAL_PIN_WEB_UI_TEXT = "Change this PIN in the web UI"
+DIAL_PIN_SAVE_FAILED_TEXT = "Could not save the PIN"
+DIAL_PIN_SET_DONE_TEXT = "PIN set"
+DIAL_PIN_CHANGED_TEXT = "PIN changed"
 
 
 def pin_wait_line(seconds: int) -> str:

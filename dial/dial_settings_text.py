@@ -15,6 +15,7 @@ SETTINGS_TITLE = "Settings"
 # The menu's rows.
 SETTINGS_INFO_TEXT = "Info"
 SETTINGS_UPDATE_TEXT = "Software update"
+SETTINGS_PIN_TEXT = "Change or set PIN"
 SETTINGS_RESTART_TEXT = "Restart"
 
 # The software update card: its title, the status line for each state of the

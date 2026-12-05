@@ -30,7 +30,7 @@ from dial_screen_settings import NoOpDisplayStatusProvider, ScreenSettingsServic
 from dial_values import NotAnObject, NotJson, is_int, parse_json_object, read_env_file
 
 import dial_admin
-import dial_pin_guard
+from dial_pin_service import ROUTE_API, ROUTE_RECOVERY, VERIFY_OK, VERIFY_WAIT, DialPinService, valid_new_pin
 from dial_http_common import (
     MAX_BODY,
     TOO_MANY_ATTEMPTS,
@@ -137,6 +137,8 @@ class DialHTTPServer:
     # The dial core, which checks for and starts the dial's own update; None
     # on a server built without one, whose update routes then refuse.
     _update_service = None
+    # The dial PIN's rules (see pin_service), built on first use.
+    _pin_service = None
 
     def __init__(self, cfg, display_status_provider=None, update_service=None) -> None:
         self._update_service  = update_service
@@ -208,6 +210,14 @@ class DialHTTPServer:
         mutated, so the snapshot is stable for as long as the caller holds it."""
         with self._cfg_lock:
             return self._cfg
+
+    @property
+    def pin_service(self) -> DialPinService:
+        """The dial PIN's checks and changes, on this server's live config;
+        the panel's keypad shares it."""
+        if self._pin_service is None:
+            self._pin_service = DialPinService(self.config_snapshot, self.update_cfg)
+        return self._pin_service
 
     @property
     def update_service(self):
@@ -444,16 +454,17 @@ class DialHTTPServer:
                     self._send_json(400, {'ok': False, 'error': 'body_must_be_object'})
                 return None
 
-            def _pin_ok(self, obj: dict, cfg) -> bool:
-                """True when the body carries the current PIN. Otherwise the
-                refusal (429 while backed off, else 403) has been sent."""
-                verdict = dial_pin_guard.authorise(
-                    self.client_address[0], obj.get('current_pin', ''), cfg.pin,
+            def _pin_ok(self, obj: dict) -> bool:
+                """True when the body carries the current PIN (or the factory
+                PIN early after boot). Otherwise the refusal (429 while
+                backed off, else 403) has been sent."""
+                check = dial_server.pin_service.verify(
+                    self.client_address[0], obj.get('current_pin', ''), time.monotonic(),
                 )
-                if verdict.ok:
+                if check.outcome == VERIFY_OK:
                     return True
-                if verdict.wait_s:
-                    self._send_429(verdict.wait_s)
+                if check.outcome == VERIFY_WAIT:
+                    self._send_429(check.wait_s)
                 else:
                     self._send_json(403, {'ok': False, 'error': 'wrong_pin'})
                 return False
@@ -587,15 +598,14 @@ class DialHTTPServer:
                 if cfg.pin and changing_protected:
                     if obj.get('pin_recovery') is True:
                         # Recovery requires a new_pin to replace the forgotten one
-                        p = obj.get('new_pin', '')
-                        if not isinstance(p, str) or not re.fullmatch(r'\d{4,8}', p):
+                        if not valid_new_pin(obj.get('new_pin', '')):
                             self._send_json(400, {'ok': False, 'error': 'new_pin_required_for_recovery'})
                             return
                         snap = dial_server.recovery_snapshot()
                         if not snap['active'] or not snap['volume_confirmed']:
                             self._send_json(403, {'ok': False, 'error': 'recovery_not_confirmed'})
                             return
-                    elif not self._pin_ok(obj, cfg):
+                    elif not self._pin_ok(obj):
                         return
 
                 if 'name' in obj:
@@ -637,13 +647,9 @@ class DialHTTPServer:
 
                 if 'new_pin' in obj:
                     p = obj['new_pin']
-                    if isinstance(p, str) and p:
-                        if not re.fullmatch(r'\d{4,8}', p):
-                            self._send_json(400, {'ok': False, 'error': 'invalid_new_pin'})
-                            return
+                    # A new PIN is exactly four digits; an empty one clears it.
+                    if p == '' or valid_new_pin(p):
                         new_cfg.pin = p
-                    elif isinstance(p, str) and p == '':
-                        new_cfg.pin = ''
                     else:
                         self._send_json(400, {'ok': False, 'error': 'invalid_new_pin'})
                         return
@@ -663,19 +669,16 @@ class DialHTTPServer:
                     new_cfg.hd_dev_access = False
 
                 # ---- Persist ----
-                from dial_config import save_config
-                try:
-                    save_config(new_cfg)
-                except Exception as e:
-                    logging.warning("save_config failed: %s", e)
+                # The PIN service saves and swaps the config, which ends the
+                # HD page's LAN sessions when the PIN changed.
+                pin_recovery = obj.get('pin_recovery') is True
+                route = ROUTE_RECOVERY if pin_recovery and cfg.pin else ROUTE_API
+                if not dial_server.pin_service.commit(new_cfg, route):
                     self._send_json(500, {'ok': False, 'error': 'save_failed'})
                     return
 
-                dial_server.update_cfg(new_cfg)
-
                 # ---- Side effects ----
                 name_changed = 'name' in obj and obj['name'] != cfg.name
-                pin_recovery = obj.get('pin_recovery') is True
 
                 if name_changed:
                     dial_server.announce()
@@ -690,6 +693,7 @@ class DialHTTPServer:
                         # Rollback saved value
                         rollback = copy.copy(new_cfg)
                         rollback.auto_update = cfg.auto_update
+                        from dial_config import save_config
                         try:
                             save_config(rollback)
                             dial_server.update_cfg(rollback)
@@ -712,7 +716,7 @@ class DialHTTPServer:
                 cfg = dial_server.config_snapshot()
 
                 # PIN auth — screen settings follow POST /configure semantics.
-                if cfg.pin and not self._pin_ok(obj, cfg):
+                if cfg.pin and not self._pin_ok(obj):
                     return
 
                 status, response = dial_server.apply_screen_settings(obj.get('screen'))
@@ -727,7 +731,7 @@ class DialHTTPServer:
                 cfg = dial_server.config_snapshot()
 
                 # PIN auth: same rule as POST /screen/settings.
-                if cfg.pin and not self._pin_ok(obj, cfg):
+                if cfg.pin and not self._pin_ok(obj):
                     return
 
                 enabled = obj.get('enabled')
@@ -761,7 +765,7 @@ class DialHTTPServer:
                 if obj is None:
                     return None
                 cfg = dial_server.config_snapshot()
-                if cfg.pin and not self._pin_ok(obj, cfg):
+                if cfg.pin and not self._pin_ok(obj):
                     return None
                 service = dial_server.update_service
                 if service is None:

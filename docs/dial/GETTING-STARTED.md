@@ -93,10 +93,16 @@ To set a PIN, on the dial's card:
 
 1. Tap **Change Dial PIN** (shown as **Set Dial PIN** if none is set yet).
 2. Leave *Current PIN* blank.
-3. Enter a 4-8 digit PIN in *New PIN* and confirm it.
+3. Enter a 4-digit PIN in *New PIN* and confirm it.
 
 To change the PIN, enter the current PIN, then the new one. To remove the
-PIN, enter the current PIN and leave *New PIN* blank.
+PIN, enter the current PIN and leave *New PIN* blank. A PIN set before dial
+PINs became 4 digits keeps working until you change it.
+
+On a dial with round buttons on its screen (the 2.8 inch panel) you can also
+set or change the PIN on the dial itself: tap the settings button, then
+**Change or set PIN**.
+Enter the current PIN if one is set, then the new PIN twice.
 
 PIN attempts are rate-limited by the dial itself: after 5 failed attempts,
 each further attempt is delayed with an increasing backoff, starting at 5
@@ -104,9 +110,15 @@ seconds and doubling up to a maximum of 5 minutes.
 
 ## Recovering a lost PIN
 
-If you forget the PIN, it can be reset, but the process starts from the
-**appliance's** web UI, not from the dial. Physical access to the dial alone
-isn't enough; you also need access to the appliance's Setup page.
+If you gave the dial a factory PIN when you installed it, that's the quickest
+way back in. Restart the dial, and for the next 30 minutes its factory PIN
+works wherever the dial asks for its PIN, on the appliance's Setup page or on
+the dial's own screen. Use it to set a new PIN. After 30 minutes only the
+dial's own PIN works again.
+
+Without a factory PIN, the PIN can still be reset, but the process starts
+from the **appliance's** web UI, not from the dial. Physical access to the
+dial alone isn't enough; you also need access to the appliance's Setup page.
 
 1. On the dial's card, tap **Reset Lost PIN**.
 2. Confirm the prompt to request recovery. Closing the dialog at this or any

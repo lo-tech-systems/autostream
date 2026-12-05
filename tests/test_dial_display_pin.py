@@ -1,6 +1,7 @@
 """The PIN keypad on the tiers with round buttons: its layout and touch
 table, its frame, when it opens in place of the pairing hint, its keys, and
-how it closes.
+how it closes; and setting or changing the dial's own PIN on it, step by
+step.
 
 Copyright (c) 2025-2026 Lo-tech Systems Limited. All rights reserved.
 """
@@ -24,14 +25,23 @@ for _p in (str(REPO_ROOT / "dial"), str(REPO_ROOT / "core")):
 
 import dial_button_layout as bl
 import dial_core_effects
+import dial_display_pin as dpin
 import dial_display_state as dds
 import dial_display_round_frames as round_frames
+import dial_pin_guard as pg
+import dial_pin_service as ps
+from dial_config import DialConfig
 from dial_core_state import PIN_LENGTH, OutputRow
 from dial_display_compositor import DialDisplayCompositor
 from dial_display_palette import ACCENT_RGB, BELL_CRITICAL_RGB
 from dial_display_views import PinViewState
 from dial_layout_metrics import metrics_for
-from dial_pin_text import PIN_BUSY_TEXT, PIN_SPEAKER_INSTRUCTION, pin_wait_line
+from dial_pin_text import (
+    DIAL_PIN_CHANGE_TITLE, DIAL_PIN_CHANGED_TEXT, DIAL_PIN_CONFIRM_INSTRUCTION, DIAL_PIN_CURRENT_INSTRUCTION,
+    DIAL_PIN_MISMATCH_TEXT, DIAL_PIN_NEW_INSTRUCTION, DIAL_PIN_SAVE_FAILED_TEXT, DIAL_PIN_SET_DONE_TEXT,
+    DIAL_PIN_SET_TITLE, DIAL_PIN_WEB_UI_TEXT, DIAL_PIN_WRONG_TEXT, PIN_BUSY_TEXT, PIN_SPEAKER_INSTRUCTION,
+    pin_wait_line,
+)
 from dial_test_support import FakeBackend, _roster_entry, make_display, on_outputs_result, seed_outputs, set_roster
 from dial_touch_layout import (
     GEOMETRY_PIN, PIN_DELETE_KEY, PIN_KEY_ZONES, PIN_KEYS, PIN_OK_KEY, TouchZone, hit_test, zone_rects_for,
@@ -484,3 +494,225 @@ class TestKeypadCloses:
         display = _keypad(_display())
         policy = display._policy_of("pin")
         assert policy.defers_sleep and policy.inactivity_timeout_s is None and policy.transient
+
+
+# ---------------------------------------------------------------------------
+# The dial's own PIN, set or changed from the settings menu
+# ---------------------------------------------------------------------------
+
+def _dial(pin="1357"):
+    """The rich display on its settings menu, with a dial PIN service whose
+    stored PIN is *pin*; returns (display, holder of the live config)."""
+    pg.reset_for_tests()
+    fb = FakeBackend()
+    fb.width, fb.height = 320, 240
+    display, fb, gt = make_display(screen_type="ili9341_320x240", backend=fb, targets=[])
+    display.enable()
+    holder = {"cfg": DialConfig(uuid="x", pin=pin)}
+
+    def update(cfg):
+        holder["cfg"] = cfg
+    display.set_pin_service(ps.DialPinService(lambda: holder["cfg"], update))
+    display.open_settings()
+    _fold(display)
+    assert display._screen == "settings"
+    return display, holder
+
+
+def _dial_keypad(pin="1357"):
+    display, holder = _dial(pin)
+    display.open_dial_pin()
+    _fold(display)
+    assert display._screen == "pin"
+    return display, holder
+
+
+def _ok(display, digits, save=None):
+    """Type *digits* and OK, with the settings save recorded (or raising
+    *save*); returns the saved configs."""
+    saved = []
+    with patch("dial_config.save_config", side_effect=save or saved.append):
+        _type(display, [*digits, PIN_OK_KEY])
+    return saved
+
+
+class TestDialPinOpens:
+    def test_with_a_pin_set_it_asks_for_the_current_one(self):
+        display, _ = _dial_keypad()
+        assert display._pin.purpose == dds.PIN_DIAL_CHANGE and display._pin.step == "current"
+        view = _view(display)
+        assert (view.title, view.instruction, view.digits, view.line) == (
+            DIAL_PIN_CHANGE_TITLE, DIAL_PIN_CURRENT_INSTRUCTION, "", "")
+        assert view.keys_live and not view.ok_live
+        assert display._back_target("pin") == "settings"
+
+    def test_with_none_set_it_starts_at_a_new_one(self):
+        display, _ = _dial_keypad(pin="")
+        assert display._pin.purpose == dds.PIN_DIAL_SET and display._pin.step == "new"
+        view = _view(display)
+        assert (view.title, view.instruction) == (DIAL_PIN_SET_TITLE, DIAL_PIN_NEW_INSTRUCTION)
+
+    def test_without_a_service_nothing_opens(self):
+        display, _ = _dial()
+        display._pin_service = None
+        display.open_dial_pin()
+        _fold(display)
+        assert display._screen == "settings" and display._pin is None
+
+    def test_it_opens_only_over_the_menu(self):
+        display, _ = _dial()
+        display._screen = "main"
+        display.open_dial_pin()
+        _fold(display)
+        assert display._screen == "main"
+
+
+class TestDialPinSteps:
+    def test_a_wrong_current_pin_says_so_and_stays(self):
+        display, holder = _dial_keypad()
+        assert _ok(display, "0000") == []
+        assert display._pin.step == "current" and display._pin.digits == ""
+        view = _view(display)
+        assert (view.line, view.failed, view.keys_live) == (DIAL_PIN_WRONG_TEXT, True, True)
+        assert holder["cfg"].pin == "1357"
+
+    def test_the_right_current_pin_moves_to_a_new_one(self):
+        display, _ = _dial_keypad()
+        _ok(display, "1357")
+        assert display._pin.step == "new"
+        view = _view(display)
+        assert (view.instruction, view.line, view.digits) == (DIAL_PIN_NEW_INSTRUCTION, "", "")
+
+    def test_the_factory_pin_counts_early_after_boot(self, tmp_path, monkeypatch):
+        pin_file = tmp_path / "pin.txt"
+        pin_file.write_text("2468\n", encoding="utf-8")
+        monkeypatch.setattr(ps, "FACTORY_PIN_PATHS", (str(pin_file),))
+        monkeypatch.setattr(ps, "uptime_seconds", lambda: 60.0)
+        display, _ = _dial_keypad()
+        _ok(display, "2468")
+        assert display._pin.step == "new"
+
+    def test_a_new_pin_is_held_for_its_confirmation(self):
+        display, _ = _dial_keypad()
+        _ok(display, "1357")
+        _ok(display, "4821")
+        assert display._pin.step == "confirm" and display._pin.digits == ""
+        assert _view(display).instruction == DIAL_PIN_CONFIRM_INSTRUCTION
+
+    def test_a_mismatch_goes_back_to_a_new_pin_with_both_cleared(self):
+        display, holder = _dial_keypad()
+        _ok(display, "1357")
+        _ok(display, "4821")
+        assert _ok(display, "4822") == []
+        assert (display._pin.step, display._pin.held, display._pin.digits) == ("new", "", "")
+        view = _view(display)
+        assert (view.instruction, view.line, view.failed) == (DIAL_PIN_NEW_INSTRUCTION, DIAL_PIN_MISMATCH_TEXT, True)
+        assert holder["cfg"].pin == "1357"
+
+    def test_a_match_saves_and_says_changed_then_closes_to_the_menu(self):
+        display, holder = _dial_keypad()
+        _ok(display, "1357")
+        _ok(display, "4821")
+        saved = _ok(display, "4821")
+        assert [cfg.pin for cfg in saved] == ["4821"] and holder["cfg"].pin == "4821"
+        assert display._pin.step == "done" and display._pin.held == ""
+        view = _view(display)
+        assert (view.line, view.failed, view.keys_live, view.ok_live) == (DIAL_PIN_CHANGED_TEXT, False, False, False)
+        until = display._pin_reading(time.monotonic()).wake_at
+        assert display._pin_deadline() == pytest.approx(until + dpin.DEADLINE_PAD_S, abs=0.01)
+        with patch("time.monotonic", return_value=until + 0.01):
+            assert display._pin_fire() is True
+            assert _view(display) is None
+        assert display._screen_request == "settings"
+        _fold(display)
+        assert display._screen == "settings" and display._pin is None
+
+    def test_setting_a_first_pin_says_set(self):
+        display, holder = _dial_keypad(pin="")
+        _ok(display, "4821")
+        _ok(display, "4821")
+        assert holder["cfg"].pin == "4821"
+        assert _view(display).line == DIAL_PIN_SET_DONE_TEXT
+
+    def test_a_failed_save_goes_back_to_a_new_pin(self):
+        display, holder = _dial_keypad(pin="")
+        _ok(display, "4821")
+        _ok(display, "4821", save=OSError("read-only"))
+        assert display._pin.step == "new" and holder["cfg"].pin == ""
+        assert _view(display).line == DIAL_PIN_SAVE_FAILED_TEXT
+
+    def test_every_transition_lands_on_a_step_of_the_change_purpose(self):
+        steps = dpin._PIN_PURPOSES[dds.PIN_DIAL_CHANGE].steps
+        for (step, _outcome), (after, _note, _hold) in dpin._DIAL_PIN_STEPS.items():
+            assert step in dpin._DIAL_PIN_ACTS and after in steps
+        assert set(dpin._PIN_PURPOSES[dds.PIN_DIAL_SET].steps) == set(steps) - {"current"}
+
+    def test_the_digits_are_never_logged(self, caplog):
+        caplog.set_level(logging.DEBUG)
+        display, _ = _dial_keypad()
+        for digits in ("0000", "1357", "4821", "4822", "4821", "4821"):
+            _ok(display, digits)
+        _view(display)
+        for pin in ("0000", "1357", "4821", "4822"):
+            assert pin not in caplog.text
+
+
+class TestDialPinWaits:
+    def test_a_back_off_rests_the_keys_and_counts_down(self):
+        display, _ = _dial_keypad()
+        for _ in range(pg.MAX_ATTEMPTS):
+            _ok(display, "0000")
+        view = _view(display)
+        assert not view.keys_live and not view.ok_live
+        assert view.line == pin_wait_line(pg.BACKOFF_BASE_S) and view.failed
+        _type(display, "13")
+        assert display._pin.digits == ""
+        now = time.monotonic()
+        deadline = display._pin_deadline()
+        assert deadline is not None and now < deadline <= now + 1.1
+        assert display._pin_fire() is False
+        real_time = time.time()
+        with patch("time.time", return_value=real_time + 1.0):
+            assert display._pin_fire() is True
+        with patch("time.time", return_value=real_time + pg.BACKOFF_BASE_S + 1):
+            view = _view(display)
+        assert view.keys_live and view.line == DIAL_PIN_WRONG_TEXT
+
+    def test_a_network_back_off_does_not_hold_the_panel(self):
+        display, _ = _dial_keypad()
+        for _ in range(pg.MAX_ATTEMPTS):
+            pg.authorise("10.0.0.2", "0000", "1357")
+        assert _view(display).keys_live
+        _ok(display, "1357")
+        assert display._pin.step == "new"
+
+    def test_a_longer_stored_pin_sends_to_the_web_ui_and_ok_stays_faded(self):
+        display, holder = _dial_keypad(pin="12345678")
+        _type(display, "1234")
+        view = _view(display)
+        assert view.line == DIAL_PIN_WEB_UI_TEXT and view.keys_live and not view.ok_live
+        _ok(display, "")
+        assert display._pin.step == "current" and display._pin.digits == "1234"
+        assert holder["cfg"].pin == "12345678"
+
+    def test_a_step_left_alone_closes_to_the_menu(self):
+        display, _ = _dial_keypad()
+        later = display._pin.stepped_at + dpin._STEP_TIMEOUT_S
+        with patch("time.monotonic", return_value=later):
+            assert display._pin_reading(later) is None
+            assert _view(display) is None
+        assert display._screen_request == "settings"
+
+
+class TestDialPinCloses:
+    @pytest.mark.parametrize("taps", [[], ["1357"], ["1357", "4821"]])
+    def test_x_at_any_step_keeps_nothing_and_returns_to_the_menu(self, taps):
+        display, holder = _dial_keypad()
+        saved = []
+        for digits in taps:
+            saved += _ok(display, digits)
+        _type(display, "48")
+        display.pin_close()
+        _fold(display)
+        assert display._screen == "settings" and display._pin is None
+        assert saved == [] and holder["cfg"].pin == "1357"

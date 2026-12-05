@@ -218,9 +218,9 @@ def send_setup_page(
       <p id="dialPinModalMsg"></p>
       <input type="password" id="dialPinModalCurrentInput" placeholder="Current PIN"
              autocomplete="current-password" style="margin-top:0.5rem;">
-      <input type="password" id="dialPinModalInput" placeholder="New PIN"
+      <input type="password" id="dialPinModalInput" placeholder="New PIN" inputmode="numeric" maxlength="4"
              autocomplete="new-password" style="margin-top:0.5rem;">
-      <input type="password" id="dialPinModalConfirmInput" placeholder="Confirm PIN"
+      <input type="password" id="dialPinModalConfirmInput" placeholder="Confirm PIN" inputmode="numeric" maxlength="4"
              autocomplete="new-password" style="margin-top:0.5rem;">
       <p id="dialPinModalError" style="display:none;color:var(--color-status-danger);font-weight:600;margin-top:0.4rem;"></p>
     </div>
@@ -298,10 +298,10 @@ def send_setup_page(
         <p id="dialPinRecoveryWaitMsg">To reset the Dial PIN, start by power-cycling the Dial now. Once it restarts, you have 10 minutes to confirm you are at the device.</p>
       </div>
       <div id="dialPinRecoverySetPanel" style="display:none;">
-        <p>Enter a new Dial PIN.</p>
-        <input type="password" id="dialPinRecoveryNewInput" placeholder="New PIN"
+        <p>Enter a new 4-digit Dial PIN.</p>
+        <input type="password" id="dialPinRecoveryNewInput" placeholder="New PIN" inputmode="numeric" maxlength="4"
                autocomplete="new-password" style="margin-top:0.5rem;">
-        <input type="password" id="dialPinRecoveryConfirmInput" placeholder="Confirm PIN"
+        <input type="password" id="dialPinRecoveryConfirmInput" placeholder="Confirm PIN" inputmode="numeric" maxlength="4"
                autocomplete="new-password" style="margin-top:0.5rem;">
         <p id="dialPinRecoveryError" style="display:none;color:var(--color-status-danger);font-weight:600;margin-top:0.4rem;"></p>
       </div>

@@ -140,8 +140,36 @@ It switches on the development listener of the HD page, which authenticates with
 so it cannot be enabled while no PIN is set: that request is `400 pin_required`. Posting
 `new_pin` with an empty string, which clears the PIN, also switches it off.
 
+`new_pin` is exactly 4 digits (`"1234"`), or an empty string to clear the PIN. Anything
+else is `400 invalid_new_pin`. A longer PIN stored by an older release still works as
+`current_pin` until it is changed; the dial's own keypad cannot type one, so it asks for the
+PIN to be changed in the web UI.
+
+`current_pin` is the dial's PIN, or its factory PIN during the first 30 minutes after the
+dial boots (see **Factory PIN** below). Either way the same attempt counting and back-off
+apply.
+
 PIN recovery completion: include `"pin_recovery": true` with `"new_pin"` to complete recovery
-without knowing the current PIN (window must be active and volume confirmed).
+without knowing the current PIN (window must be active and volume confirmed). The `new_pin`
+follows the same 4-digit rule; a missing or malformed one is `400
+new_pin_required_for_recovery`.
+
+```json
+{"pin_recovery": true, "new_pin": "4821"}
+```
+
+### Factory PIN
+
+The dial installer can write a factory PIN to the boot partition (`/boot/firmware/pin.txt`,
+or `/boot/pin.txt`), as the appliance installer does: it asks for one at install time
+(exactly 4 digits, Enter skips), or takes `PIN=1234` on the command line. An update leaves
+the file as it is unless `PIN=` is given. No file means no factory PIN.
+
+The file is read at every check. Its PIN is accepted in place of the dial's PIN, as
+`current_pin` here and on the dial's own keypad, only while the dial has been up for less
+than 30 minutes, and never when the uptime cannot be read. A forgotten PIN can therefore be
+replaced by restarting the dial and using the factory PIN within that time. An accepted
+factory PIN is logged with the uptime, never the PIN.
 
 `mute_all_playing`, a field never documented in this file, is retired: it is silently ignored
 if a caller still posts it (unknown fields are ignored, same as any other), and it is never

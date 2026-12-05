@@ -1403,6 +1403,73 @@ EOF
     fi
 }
 
+# ---- Factory PIN --------------------------------------------------------------
+# The dial's factory PIN, written to the boot partition as the appliance
+# installer writes its own: the dial accepts it in place of its PIN for the
+# first 30 minutes after boot, so a forgotten PIN can be replaced after a
+# restart. Exactly 4 digits, as every dial PIN is. No file, no factory PIN.
+DIAL_PIN_REGEX='^[0-9]{4}$'
+
+# set_dial_pin_file PIN [BOOT_DIR]: write PIN to pin.txt on the boot
+# partition's mount (BOOT_DIR/firmware, else BOOT_DIR; BOOT_DIR defaults to
+# /boot), mode 0644. Never echoes the PIN.
+set_dial_pin_file() {
+    local pin="$1" boot="${2:-/boot}" path
+    if [[ -d "${boot}/firmware" ]]; then
+        path="${boot}/firmware/pin.txt"
+    elif [[ -d "${boot}" ]]; then
+        path="${boot}/pin.txt"
+    else
+        warn "Could not find ${boot} or ${boot}/firmware; factory PIN not saved."
+        return 0
+    fi
+    echo "${pin}" > "${path}"
+    chmod 0644 "${path}" || true
+    info "Wrote the factory PIN to ${path}"
+}
+
+# prompt_for_dial_pin [BOOT_DIR]: ask for a factory PIN on the terminal;
+# Enter skips.
+prompt_for_dial_pin() {
+    local pin=""
+    if ! has_tty; then
+        warn "Non-interactive session: no factory PIN set."
+        return 0
+    fi
+    while true; do
+        echo
+        tty_read "Enter a factory PIN for this dial (4 digits, Enter to skip): " pin || true
+        if [[ -z "${pin}" ]]; then
+            echo "No factory PIN set. You can add one later with PIN=1234 on a re-run."
+            return 0
+        fi
+        if [[ "${pin}" =~ ${DIAL_PIN_REGEX} ]]; then
+            break
+        fi
+        warn "Invalid PIN. It must be exactly 4 digits."
+    done
+    set_dial_pin_file "${pin}" "${1:-/boot}"
+}
+
+# handle_dial_pin [BOOT_DIR]: PIN=1234 on the command line (PIN_VALUE) is
+# written as given, on an install or an update; otherwise an install asks and
+# an update leaves the file as it is.
+handle_dial_pin() {
+    if [[ -n "${PIN_VALUE:-}" ]]; then
+        if [[ ! "${PIN_VALUE}" =~ ${DIAL_PIN_REGEX} ]]; then
+            echo "ERROR: PIN= must be exactly 4 digits." >&2
+            exit 1
+        fi
+        set_dial_pin_file "${PIN_VALUE}" "${1:-/boot}"
+        return 0
+    fi
+    if [[ "${UPDATE:-false}" == true ]]; then
+        info "Update: factory PIN left as it is (re-run with PIN=1234 to change it)."
+        return 0
+    fi
+    prompt_for_dial_pin "${1:-/boot}"
+}
+
 # _wifi_profile_mode: print the NetworkManager Wi-Fi mode for a profile.
 _wifi_profile_mode() {
     local uuid="$1" name="${2:-}" ident=()

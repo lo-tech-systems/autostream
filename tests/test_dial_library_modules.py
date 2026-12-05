@@ -21,6 +21,7 @@ ALLOWED = {
     "dial_values": set(),
     "dial_http_common": set(),
     "dial_pin_guard": set(),
+    "dial_pin_service": {"dial_pin_guard"},
     "dial_admin": set(),
     "dial_update": {"dial_admin"},
     "dial_settings_text": set(),

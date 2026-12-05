@@ -243,6 +243,16 @@ def _reset_dial_pin_attempts():
 
 
 @pytest.fixture(autouse=True)
+def _no_dial_factory_pin(monkeypatch):
+    """Keep the test machine's own boot-partition pin.txt out of the dial
+    PIN checks: no factory PIN unless a test points the paths at one."""
+    m = _mod("dial_pin_service")
+    if m is not None:
+        monkeypatch.setattr(m, "FACTORY_PIN_PATHS", ())
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _reset_runtime():
     """Return the process-wide runtime state (monitor list, playback tracker,
     identification service and gate, stop and reload events) to its start-up

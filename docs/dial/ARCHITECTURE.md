@@ -65,7 +65,7 @@ Every module in `dial/` is listed, in groups.
 | `dial_display_loop.py` | `DialDisplay`'s repaint loop and its timers (a mixin). |
 | `dial_display_screens.py` | `DialDisplay`'s request folding and screen openers (a mixin). |
 | `dial_display_idle.py` | `DialDisplay`'s warnings, idle and sleep (a mixin). |
-| `dial_display_pin.py` | `DialDisplay`'s PIN keypad: the one keypad screen, its taps, opener, painter and timer, and the table of purposes it serves (a speaker's PIN) (a mixin). |
+| `dial_display_pin.py` | `DialDisplay`'s PIN keypad: the one keypad screen, its taps, opener, painter and timer, and the table of purposes it serves (a speaker's PIN, and setting or changing the dial's own PIN through a table of steps) (a mixin). |
 | `dial_display_settings.py` | `DialDisplay`'s settings menu on the round-button screens: the table of menu rows (each a label and what it opens), the software update and restart cards as a table of steps, their openers and the update start's short-lived thread (a mixin). |
 | `dial_settings_text.py` | The words of the settings menu and its cards: the rows, the update card's lines for each state of the update check, the confirmations and the refused-start lines. Pure data. |
 | `dial_display_support.py` | The constants and small helpers the manager and its mixins share. |
@@ -133,7 +133,8 @@ Every module in `dial/` is listed, in groups.
 | `dial_http_server.py` | The management API the appliance uses (port 7842). |
 | `dial_screen_settings.py` | `ScreenSettingsService`: the screen settings path both servers share. |
 | `dial_http_common.py` | The request mechanics both servers share (body cap, read, JSON send). |
-| `dial_pin_guard.py` | The PIN rule for both servers: one rate limiter and one constant-time compare. |
+| `dial_pin_guard.py` | The PIN rule for both servers and the panel: one rate limiter and one constant-time compare. |
+| `dial_pin_service.py` | The dial's own PIN, shared by the management API and the panel's keypad: the 4-digit rule for a new PIN, the check (the user PIN, or the factory PIN in the first 30 minutes after boot, through the rate limiter, the panel under its own key), and the change (save, swap the live config, end the HD page's LAN sessions). |
 | `dial_recovery.py` | PIN recovery: the request file, the running marker, the arming rule and `RecoveryWindow`. |
 | `dial_admin.py` | The one way the dial runs the privileged admin helper. |
 | `dial_update.py` | The dial's own software update: the unprivileged check and the start through the admin helper, each with fixed arguments. The core runs the check on a short thread and gates the start (`DialCore.check_for_update`, `DialCore.start_update`). |

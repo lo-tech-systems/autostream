@@ -271,3 +271,42 @@ class TestDialCardPanelOff:
         page.wait_for_timeout(300)
         assert _POSTS[-1]["screen"]["panel_power_off"] is True
         expect(page.locator("#dialPanelOffModal")).to_be_hidden()
+
+
+@_requires_browser
+class TestDialPinModal:
+    """Change Dial PIN asks for exactly 4 digits, as the dial requires."""
+
+    def _open(self, page: "Page", dial_url: str):
+        _open_dials(page, dial_url, _body("spi"))
+        page.locator('.dial-card [data-dial-action="change-pin"]').click()
+        modal = page.locator("#dialPinModal")
+        expect(modal).to_be_visible()
+        return modal
+
+    def test_it_asks_for_a_four_digit_pin(self, page: "Page", dial_url: str):
+        self._open(page, dial_url)
+        assert page.locator("#dialPinModalMsg").inner_text() == "Enter a new 4-digit PIN:"
+        for field in ("#dialPinModalInput", "#dialPinModalConfirmInput"):
+            assert page.locator(field).get_attribute("maxlength") == "4"
+            assert page.locator(field).get_attribute("inputmode") == "numeric"
+
+    @pytest.mark.parametrize("pin", ["123", "12a4"])
+    def test_anything_but_four_digits_is_refused_before_sending(self, page: "Page", dial_url: str, pin: str):
+        self._open(page, dial_url)
+        _POSTS.clear()
+        page.fill("#dialPinModalInput", pin)
+        page.fill("#dialPinModalConfirmInput", pin)
+        page.locator("#dialPinModalOk").click()
+        expect(page.locator("#dialPinModalError")).to_have_text("Enter 4 digits.")
+        page.wait_for_timeout(200)
+        assert not [p for p in _POSTS if "new_pin" in p]
+
+    def test_four_digits_are_sent(self, page: "Page", dial_url: str):
+        self._open(page, dial_url)
+        _POSTS.clear()
+        page.fill("#dialPinModalInput", "4821")
+        page.fill("#dialPinModalConfirmInput", "4821")
+        page.locator("#dialPinModalOk").click()
+        page.wait_for_timeout(300)
+        assert [p["new_pin"] for p in _POSTS if "new_pin" in p] == ["4821"]

@@ -220,6 +220,9 @@ class TestFieldBoundaries:
         pytest.param({"auto_update": 1}, "invalid_auto_update", id="auto_update_non_bool"),
         pytest.param({"new_pin": "123"}, "invalid_new_pin", id="new_pin_too_short"),
         pytest.param({"new_pin": "abcd"}, "invalid_new_pin", id="new_pin_non_digits"),
+        pytest.param({"new_pin": "12345"}, "invalid_new_pin", id="new_pin_five_digits"),
+        pytest.param({"new_pin": "12345678"}, "invalid_new_pin", id="new_pin_eight_digits"),
+        pytest.param({"new_pin": 1234}, "invalid_new_pin", id="new_pin_integer"),
         pytest.param({"update_channel": "beta"}, "invalid_update_channel",
                      id="update_channel_unknown"),
         pytest.param({"update_channel": 1}, "invalid_update_channel",
@@ -324,6 +327,64 @@ class TestPINAuth:
         r = _call_handler("/configure", body={"name": "Freely"}, cfg=cfg)
         assert r["status"] == 200
 
+    def test_a_longer_stored_pin_still_authorises(self):
+        cfg = DialConfig(uuid="x", pin="12345678")
+        r = _call_handler("/configure", body={"name": "New", "current_pin": "12345678"}, cfg=cfg)
+        assert r["status"] == 200
+
+    def test_a_pin_change_is_saved_once_with_the_other_fields(self):
+        cfg = DialConfig(uuid="x", pin="9999")
+        r = _call_handler("/configure", body={"name": "Hall", "new_pin": "4321", "current_pin": "9999"}, cfg=cfg)
+        assert r["status"] == 200
+        assert len(r["save_calls"]) == 1
+        assert (r["save_calls"][0].name, r["save_calls"][0].pin) == ("Hall", "4321")
+        assert r["server"].config_snapshot().pin == "4321"
+
+    def test_a_failed_save_is_500_and_keeps_the_live_pin(self):
+        cfg = DialConfig(uuid="x", pin="")
+        server = FakeDialServer(cfg)
+        with patch("dial_pin_service.DialPinService.commit", return_value=False):
+            r = _call_handler("/configure", body={"new_pin": "4321"}, setup_server=server)
+        assert r["status"] == 500 and r["data"]["error"] == "save_failed"
+        assert server.config_snapshot().pin == ""
+
+
+class TestFactoryPIN:
+    """The factory PIN in place of current_pin, early after boot only."""
+
+    @pytest.fixture(autouse=True)
+    def _factory(self, tmp_path, monkeypatch):
+        import dial_pin_service
+        pin_file = tmp_path / "pin.txt"
+        pin_file.write_text("2468\n", encoding="utf-8")
+        monkeypatch.setattr(dial_pin_service, "FACTORY_PIN_PATHS", (str(pin_file),))
+        self.uptime = {"s": 120.0}
+        monkeypatch.setattr(dial_pin_service, "uptime_seconds", lambda: self.uptime["s"])
+        pg.reset_for_tests()
+
+    def test_accepted_on_configure_in_the_first_thirty_minutes(self):
+        cfg = DialConfig(uuid="x", pin="9999")
+        r = _call_handler("/configure", body={"new_pin": "1357", "current_pin": "2468"}, cfg=cfg)
+        assert r["status"] == 200
+        assert r["save_calls"][0].pin == "1357"
+
+    def test_refused_after_thirty_minutes(self):
+        self.uptime["s"] = 30 * 60 + 1
+        cfg = DialConfig(uuid="x", pin="9999")
+        r = _call_handler("/configure", body={"new_pin": "1357", "current_pin": "2468"}, cfg=cfg)
+        assert r["status"] == 403 and r["data"]["error"] == "wrong_pin"
+
+    def test_refused_when_the_uptime_cannot_be_read(self):
+        self.uptime["s"] = None
+        cfg = DialConfig(uuid="x", pin="9999")
+        r = _call_handler("/configure", body={"name": "X", "current_pin": "2468"}, cfg=cfg)
+        assert r["status"] == 403
+
+    def test_accepted_on_screen_settings(self):
+        cfg = DialConfig(uuid="x", pin="9999")
+        r = _call_handler("/screen/settings", body={"current_pin": "2468", "screen": {}}, cfg=cfg)
+        assert r["status"] != 403
+
 
 # ---------------------------------------------------------------------------
 # PIN recovery via recovery window
@@ -382,6 +443,33 @@ class TestPINRecovery:
             setup_server=server,
         )
         assert r["status"] == 400
+
+    @pytest.mark.parametrize("new_pin", ["12345", "12345678", "123"])
+    def test_recovery_new_pin_must_be_four_digits(self, new_pin):
+        cfg = DialConfig(uuid="x", pin="9999")
+        server = FakeDialServer(cfg)
+        server._recovery_window._active           = True
+        server._recovery_window._volume_confirmed = True
+        r = _call_handler(
+            "/configure",
+            body={"pin_recovery": True, "new_pin": new_pin},
+            setup_server=server,
+        )
+        assert r["status"] == 400
+        assert r["data"]["error"] == "new_pin_required_for_recovery"
+        server._recovery_window.complete.assert_not_called()
+
+    def test_recovery_is_logged_as_recovery_without_the_pin(self, caplog):
+        import logging
+        caplog.set_level(logging.INFO)
+        cfg = DialConfig(uuid="x", pin="9999")
+        server = FakeDialServer(cfg)
+        server._recovery_window._active           = True
+        server._recovery_window._volume_confirmed = True
+        r = _call_handler("/configure", body={"pin_recovery": True, "new_pin": "5678"}, setup_server=server)
+        assert r["status"] == 200
+        assert "dial PIN changed (PIN recovery)" in caplog.text
+        assert "5678" not in caplog.text and "9999" not in caplog.text
 
     def test_successful_recovery_calls_window_complete(self):
         cfg = DialConfig(uuid="x", pin="9999")

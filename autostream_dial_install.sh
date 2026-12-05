@@ -5,6 +5,7 @@
 #   ./autostream_dial_install.sh           # fresh install
 #   ./autostream_dial_install.sh --update  # in-place update (run by autostream_dial_updater)
 #   ./autostream_dial_install.sh --hd      # install of an HD (kiosk browser) dial
+#   ./autostream_dial_install.sh PIN=1234  # set the factory PIN without asking
 #
 # Run over a dial that is already installed, a plain or --hd run is a reinstall
 # that keeps the dial's name, PIN and settings and its display profile (no
@@ -32,11 +33,14 @@ REINSTALL=false
 # With --update: leave the installed system packages as they are, for test
 # builds where the upgrade costs time and card wear. Not saved.
 SKIP_OS_UPGRADE=false
+# PIN=1234: the factory PIN, written without asking (see handle_dial_pin).
+PIN_VALUE=""
 for _arg in "$@"; do
     case "${_arg}" in
         --update) UPDATE=true ;;
         --hd) HD=true ;;
         --skip-os-upgrade) SKIP_OS_UPGRADE=true ;;
+        PIN=*) PIN_VALUE="${_arg#PIN=}" ;;
     esac
 done
 # An HD dial is chosen at install time; an update reads the profile the dial
@@ -78,9 +82,16 @@ if [[ "$UPDATE" == false && "$PROMPTED" == false ]] && handover_available; then
     detect_existing_dial_install
     if $REINSTALL; then detect_hd_install; fi
     show_info_and_prompt
+    handle_dial_pin
     PROMPTED=true
+    # The factory PIN is already in its file, so it is not put on the
+    # service's command line where anyone could read it.
+    _unit_args=()
+    for _arg in "$@"; do
+        [[ "${_arg}" == PIN=* ]] || _unit_args+=("${_arg}")
+    done
     if hand_over_to_unit autostream-dial-install "$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")" \
-            "$DIAL_INSTALL_LOG" "$@"; then
+            "$DIAL_INSTALL_LOG" ${_unit_args[@]+"${_unit_args[@]}"}; then
         echo "Install log: $DIAL_INSTALL_LOG"
         if [[ "$HANDOVER_RC" -eq 0 ]]; then offer_reboot; fi
         exit "$HANDOVER_RC"
@@ -151,6 +162,8 @@ if $UPDATE; then
     create_dirs
     init_service_dirs
     detect_hd_install
+    # The factory PIN changes on an update only when PIN= is given.
+    handle_dial_pin
     # An update started by an older release runs from the place that release
     # chose; nothing is copied from it. The boot step acts on this update's
     # hand-off only while this record is there.
@@ -163,7 +176,7 @@ if ! $UPDATE; then
     # writers below leave them in place) and a plain run keeps an HD dial HD.
     detect_existing_dial_install
     if $REINSTALL; then detect_hd_install; fi
-    if ! $PROMPTED; then show_info_and_prompt; fi
+    if ! $PROMPTED; then show_info_and_prompt; handle_dial_pin; fi
     check_pi_model
     # An --update does both of these in system_upgrade; a fresh install does them
     # here, ahead of its first apt command.
