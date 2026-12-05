@@ -170,3 +170,112 @@ class TestByEvents:
         for at in (11, 31, 61):
             tick(w, at)
         assert selects(w) == []
+
+
+GAVE_UP = dict(selected=True, retry_state="exhausted")
+
+
+@pytest.fixture
+def recovering(w):
+    """A player that reports events and its retry plans, the speaker playing
+    in a session."""
+    async_hello(w.a, recovery=True)
+    read(w, "streaming", 0)
+    w.a.note_session(True)
+    tick(w, 0)
+    w.a._next_safety_read = None     # the fake player has no row to give back to a safety read
+    return w
+
+
+class TestExhausted:
+    """Once the player's row reads exhausted the wait grows, 10, 20, 40, 40 s."""
+
+    def test_a_default_speaker_waits_longer_each_time(self, recovering, caplog):
+        w = recovering
+        make_default(w)
+        with caplog.at_level("INFO", logger="autostream.outputs"):
+            event(w, 1, "failed", "unreachable", **GAVE_UP)
+        assert "Output 'Speaker 1' lost its link and the player gave up on it; trying again in 10 s" in caplog.text
+        tick(w, 10.5)
+        assert selects(w) == []
+        tick(w, 11)
+        assert len(selects(w)) == 1
+        for given_up_at, due_at, count in ((12, 32, 2), (34, 74, 3), (76, 116, 4)):
+            event(w, given_up_at, "failed", "unreachable", **GAVE_UP)
+            tick(w, due_at - 0.5)
+            assert len(selects(w)) == count - 1
+            tick(w, due_at)
+            assert len(selects(w)) == count
+        assert snap().start_failure is None
+
+    def test_eleven_seconds_of_streaming_starts_afresh_and_nine_does_not(self, recovering):
+        w = recovering
+        make_default(w)
+        event(w, 1, "failed", "unreachable", **GAVE_UP)
+        tick(w, 11)
+        event(w, 12, "streaming", selected=True)
+        event(w, 23, "failed", "unreachable", **GAVE_UP)
+        tick(w, 32.5)
+        assert len(selects(w)) == 1
+        tick(w, 33)
+        assert len(selects(w)) == 2
+        # Nine seconds of streaming is not enough
+        event(w, 34, "streaming", selected=True)
+        event(w, 43, "failed", "unreachable", **GAVE_UP)
+        tick(w, 62.5)
+        assert len(selects(w)) == 2
+        tick(w, 63)
+        assert len(selects(w)) == 3
+
+    def test_a_users_select_during_a_wait_selects_at_once_and_starts_afresh(self, recovering):
+        w = recovering
+        make_default(w)
+        event(w, 1, "failed", "unreachable", **GAVE_UP)
+        tick(w, 11)
+        event(w, 12, "failed", "unreachable", **GAVE_UP)      # the next wait would be 20 s
+        before = len(selects(w))
+        w.t[0] = T0 + 15
+        w.a.select("1", Origin.USER, volume=40)
+        assert len(selects(w)) == before + 1
+        event(w, 16, "streaming", selected=True)
+        event(w, 17, "failed", "unreachable", **GAVE_UP)
+        tick(w, 26.5)
+        assert len(selects(w)) == before + 1
+        tick(w, 27)
+        assert len(selects(w)) == before + 2
+
+    def test_a_speaker_that_is_not_a_default_is_switched_off_only_after_the_give_up(self, recovering):
+        w = recovering
+        event(w, 1, "failed", "unreachable", selected=True, retry_state="waiting")
+        tick(w, 30)
+        assert snap().unit("1").selected and snap().start_failure is None
+        assert selects(w) == [] and deselects(w) == []
+        event(w, 31, "failed", "unreachable", **GAVE_UP)
+        assert not snap().unit("1").selected
+        assert snap().start_failure is not None
+
+    def test_a_default_group_missing_a_speaker_the_player_gave_up_on(self, recovering, caplog):
+        w = recovering
+        make_default(w)
+        with caplog.at_level("INFO", logger="autostream.outputs"):
+            event(w, 1, "streaming", selected=True, members_missing=1, retry_state="exhausted")
+        assert "Output 'Speaker 1' is missing a speaker the player gave up on; trying again in 10 s" in caplog.text
+        tick(w, 11)
+        assert len(selects(w)) == 1
+        event(w, 12, "streaming", selected=True, members_missing=1, retry_state="exhausted")
+        tick(w, 31.5)
+        assert len(selects(w)) == 1
+        tick(w, 32)
+        assert len(selects(w)) == 2
+
+    def test_without_the_plans_in_the_hello_the_fixed_schedule_stands(self, ev_playing):
+        w = ev_playing
+        make_default(w)
+        event(w, 1, "failed", "unreachable", **GAVE_UP)
+        tick(w, 11.5)
+        assert len(selects(w)) == 1
+        event(w, 12, "failed", "unreachable", **GAVE_UP)
+        tick(w, 31.5)
+        assert len(selects(w)) == 1
+        tick(w, 32.5)
+        assert len(selects(w)) == 2

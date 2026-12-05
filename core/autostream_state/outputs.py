@@ -65,6 +65,7 @@ from autostream_players import (
 )
 
 from . import live, spread
+from .lost_backoff import LostBackoff
 from .player_model import PendingStart, PlayerModel
 from .origin import Origin
 from .parts import DefaultMemberView, OutputsPart, OutputUnitView, StartFailure
@@ -354,6 +355,7 @@ class UnitState:
     fail_notice: str = "failed"       # the notice a later give-up of this attempt reports
     pin_sinks: list = field(default_factory=list)   # a PIN-with-select write waiting for the authorise outcome
     pin_deadline: float = 0.0         # when parked PIN sinks are answered "pending"
+    lost_backoff: LostBackoff = field(default_factory=LostBackoff)  # the growing wait once the player has spent its retries on it
 
 
 class _OwnedLock:
@@ -1071,6 +1073,8 @@ class OutputAuthority:
             u.first_played_at = None
         d.selected = True
         u.retry_allowed = cause != Origin.USER
+        if cause == Origin.USER:
+            u.lost_backoff.selected()
         self._new_attempt_locked(u)
         u.claimant = claimant
         u.failure_reported = False
@@ -1544,6 +1548,7 @@ class OutputAuthority:
                     u.retry_n = 0
                     u.retry_at = None
                     u.retry_limit = None
+                    u.lost_backoff = LostBackoff()
                     if u.desired.held:
                         # The player is told too, or it would hold the
                         # speaker into the next session
@@ -1888,7 +1893,7 @@ class OutputAuthority:
         u.desired_seq += 1
         d.changed_at = now
 
-    def _failed_treatment_locked(self, u: UnitState, now: float) -> None:
+    def _failed_treatment_locked(self, u: UnitState, now: float, fx: _Effects) -> None:
         """A start failed on a speaker the user did not just ask for (or one
         that timed out): keep it wanted and retry it while a session plays, at
         gaps of 10 s, 20 s and 30 s and then every 30 s. Otherwise it is
@@ -1903,10 +1908,26 @@ class OutputAuthority:
         if u.retry_allowed and self._session_active:
             u.availability = "failed"
             if u.retry_at is None:
-                u.retry_at = now + _retry_gap(u.retry_n)
-                u.retry_n += 1
+                self._arm_retry_locked(u, now, fx)
         else:
             self._revert_locked(u, now)
+
+    def _arm_retry_locked(self, u: UnitState, now: float, fx: _Effects) -> None:
+        """Arm the next select of a wanted speaker that is not playing. Once
+        the player has spent its own retries on it (its row reads exhausted)
+        the wait grows, 10, 20, 40, 40 s, and starts afresh after 10 s of
+        playing or a user's switch-on; otherwise the fixed schedule. Either
+        way the retry is counted, so a retry limit still ends it."""
+        r = u.reported
+        if self._model.recovery_fields and r is not None and r.session_retry_state == "exhausted":
+            gap = u.lost_backoff.give_up(now)
+            fx.log(logging.INFO, "Output '%s' %s; trying again in %d s", self._unit_name_locked(u.id),
+                   "lost its link and the player gave up on it" if u.availability == "failed"
+                   else "is missing a speaker the player gave up on", int(gap))
+        else:
+            gap = _retry_gap(u.retry_n)
+        u.retry_n += 1
+        u.retry_at = now + gap
 
     def _is_default_unit_locked(self, u: UnitState) -> bool:
         """Whether the unit is one of the session's default speakers."""
@@ -2031,6 +2052,9 @@ class OutputAuthority:
         result_shown = model.result_shown(row, avail)
         if u.was_streaming and not was:
             u.ok_since = now
+            u.lost_backoff.streaming(now)
+        elif was and not u.was_streaming:
+            u.lost_backoff.lost(now)
         if u.was_streaming and u.switched_on and u.first_played_at is None:
             u.first_played_at = now
         if u.start_pending_until > 0.0:
@@ -2079,7 +2103,7 @@ class OutputAuthority:
                     self._start_failure_locked(u, "failed")
                 self._revert_locked(u, now)
             else:
-                self._failed_treatment_locked(u, now)
+                self._failed_treatment_locked(u, now, fx)
 
     def _adopt_volume_locked(self, u: UnitState, r: OutputInfo, now: float) -> Optional[bool]:
         """Take the level the row reports. None when deferred (a write is in
@@ -2111,7 +2135,7 @@ class OutputAuthority:
                     if not u.retry_allowed:
                         self._start_failure_locked(u, "timed_out")
                         u.failure_reported = True
-                    self._failed_treatment_locked(u, now)
+                    self._failed_treatment_locked(u, now, fx)
                     changed = True
                 if u.pin_sinks and now >= u.pin_deadline:
                     # No verdict on the PIN yet: its request is answered as
@@ -2192,8 +2216,7 @@ class OutputAuthority:
                 # while the session plays. The select starts only what is
                 # not playing.
                 if u.retry_at is None:
-                    u.retry_at = now + _retry_gap(u.retry_n)
-                    u.retry_n += 1
+                    self._arm_retry_locked(u, now, fx)
                 elif now >= u.retry_at and not busy:
                     u.retry_at = None
                     self._queue_reapply_select_locked(u)
@@ -2843,7 +2866,7 @@ class OutputAuthority:
             # The speaker is not following the clock: a couple of tries, then the notice
             u.retry_limit = MIDSESSION_RETRIES
         u.fail_notice = notice
-        self._failed_treatment_locked(u, now)
+        self._failed_treatment_locked(u, now, fx)
 
 
 _AUTHORITY = OutputAuthority()
