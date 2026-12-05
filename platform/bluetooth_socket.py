@@ -53,6 +53,9 @@ DEFAULT_SOCKET_PATH = "/run/autostream-bluetooth/bluetooth.sock"
 SOCKET_MODE = 0o660
 REQUEST_MAX_BYTES = 4096
 CLIENT_TIMEOUT = 2.0
+# How long the serve loop waits between checks for stop(). A connection
+# wakes it at once, so this bounds only how long stop() takes.
+SERVE_POLL_INTERVAL_S = 1.0
 
 # Every call this module makes into the service/state machine crosses onto
 # the loop thread via the bridge; this is the one timeout for all of them --
@@ -488,7 +491,7 @@ class BluetoothControlServer:
 
         t = threading.Thread(
             target=server.serve_forever,
-            kwargs={"poll_interval": 0.1},
+            kwargs={"poll_interval": SERVE_POLL_INTERVAL_S},
             daemon=True,
             name="bt-control",
         )

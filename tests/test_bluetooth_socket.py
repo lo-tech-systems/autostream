@@ -31,6 +31,7 @@ from bluetooth_socket import (  # noqa: E402
     BluetoothControlServer,
     dispatch,
 )
+import bluetooth_socket  # noqa: E402
 
 _HAS_AF_UNIX = hasattr(socket, "AF_UNIX")
 skip_no_unix = pytest.mark.skipif(not _HAS_AF_UNIX, reason="AF_UNIX not available on this platform")
@@ -545,6 +546,11 @@ def _make_server(tmpdir: str) -> BluetoothControlServer:
 
 @skip_no_unix
 class TestUnixSocketServer:
+    @pytest.fixture(autouse=True)
+    def _quick_stop(self, monkeypatch):
+        # A short serve poll keeps each stop() in these tests near 0.1 s.
+        monkeypatch.setattr(bluetooth_socket, "SERVE_POLL_INTERVAL_S", 0.1)
+
     def _tmpdir(self) -> str:
         return tempfile.mkdtemp(prefix="bt-")
 
@@ -694,3 +700,23 @@ class TestUnixSocketServer:
             assert r2["ok"] is True and r2["state"] == "idle"
         finally:
             srv.stop()
+
+
+@skip_no_unix
+class TestServePoll:
+    def test_the_serve_loop_wakes_once_a_second(self, monkeypatch):
+        assert bluetooth_socket.SERVE_POLL_INTERVAL_S == 1.0
+        seen = []
+        original = bluetooth_socket._ThreadingUnixStreamServer.serve_forever
+
+        def recording(server, poll_interval=0.5):
+            seen.append(poll_interval)
+            original(server, poll_interval)
+
+        monkeypatch.setattr(bluetooth_socket._ThreadingUnixStreamServer,
+                            "serve_forever", recording)
+        srv = _make_server(tempfile.mkdtemp(prefix="bt-"))
+        srv.start()
+        time.sleep(0.05)
+        srv.stop()
+        assert seen == [1.0]
