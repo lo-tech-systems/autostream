@@ -16,6 +16,11 @@ from __future__ import annotations
 
 from typing import Optional
 
+# What the web UI says when the daemon replied busy: it did not finish the
+# request in time, and the next status shows whether it took effect.
+BLUETOOTH_BUSY_TEXT = "Bluetooth is still working. Check again in a moment."
+
+
 def _format_sample_rate_khz(sample_rate) -> Optional[str]:
     """Render a Hz integer as '44.1 kHz' / '48 kHz' (one decimal only when
     the kHz value is non-integer), or None when *sample_rate* isn't a

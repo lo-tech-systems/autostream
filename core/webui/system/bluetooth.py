@@ -27,10 +27,12 @@ from autostream_bluetooth_facts import (
     read_boot_config,
 )
 from autostream_bluetooth_presentation import (
+    BLUETOOTH_BUSY_TEXT,
     bluetooth_input_fragment_text,
     bluetooth_paired_row_text,
 )
 from autostream_bluetooth_protocol import (
+    ERR_BUSY,
     ERR_INVALID_BUFFER_MS,
     ERR_NO_WINDOW,
     ERR_UNKNOWN_DEVICE,
@@ -54,6 +56,7 @@ from webui import common
 # same pattern as send_network_status_json) when the subsystem isn't
 # installed, the daemon socket is absent, or the daemon reply is malformed
 # -- callers never see a bare exception.
+# A daemon that replies busy is a retryable 503 "busy" with the message.
 # -----------------------------------------------------------------------------
 
 _BLUETOOTH_WINDOW_ALLOWED_ACTIONS = frozenset({"start", "stop"})
@@ -67,6 +70,18 @@ _BLUETOOTH_SERVICES_MESSAGES = {
 # The reply when the subsystem is not installed, the daemon does not answer,
 # or its reply cannot be used.
 _UNAVAILABLE = "bluetooth_unavailable"
+
+
+def _send_busy(handler) -> None:
+    """The daemon did not finish the request in time: it may still take
+    effect, and the next status or poll shows whether it did."""
+    common.send_browser_api_error(
+        handler, 503, ERR_BUSY, retryable=True, extra={"message": BLUETOOTH_BUSY_TEXT},
+    )
+
+
+def _is_busy(result) -> bool:
+    return isinstance(result, dict) and result.get("error") == ERR_BUSY
 
 
 def send_bluetooth_status_json(handler, state) -> None:
@@ -86,7 +101,8 @@ def send_bluetooth_status_json(handler, state) -> None:
     -- computed from the same ``services_enabled``/
     ``daemon`` data by the single shared presentation-string implementation
     also used by the Setup page's server render, so the card's summary line
-    can never disagree between the initial render and this poll.
+    can never disagree between the initial render and this poll. A daemon
+    that replies busy is treated the same way.
     """
     installed = bluetooth_installed()
     boot_config = read_boot_config() if installed else None
@@ -125,12 +141,17 @@ def send_bluetooth_pair_window_json(handler, state=None) -> None:
     One round trip to the daemon that is both the window's heartbeat (the
     daemon closes the window when these stop for thirty seconds) and its
     list. There is no separate heartbeat route, and this process keeps no
-    window state, so a short WebUI restart is invisible to the window.
+    window state, so a short WebUI restart is invisible to the window. A
+    daemon that replies busy is a retryable 503 ``busy`` carrying the
+    message.
     """
     if not bluetooth_installed():
         common.send_browser_api_error(handler, 503, _UNAVAILABLE)
         return
     result = BluetoothClient().window_poll()
+    if _is_busy(result):
+        _send_busy(handler)
+        return
     if not isinstance(result, dict) or result.get("ok") is not True:
         common.send_browser_api_error(handler, 503, _UNAVAILABLE)
         return
@@ -145,7 +166,8 @@ def send_bluetooth_pair_window_post_json(handler, json_obj) -> None:
     as a 409 for the screen to retry on its next poll. ``stop`` is best
     effort and always succeeds when the daemon answers: a window that has
     already closed is the goal state. Anything else is a 503
-    ``bluetooth_unavailable``.
+    ``bluetooth_unavailable``. A daemon that replies busy is a retryable
+    503 ``busy`` carrying the message.
     """
     if not bluetooth_installed():
         common.send_browser_api_error(handler, 503, _UNAVAILABLE)
@@ -161,6 +183,9 @@ def send_bluetooth_pair_window_post_json(handler, json_obj) -> None:
 
     client = BluetoothClient()
     result = client.window_start() if action == "start" else client.window_stop()
+    if _is_busy(result):
+        _send_busy(handler)
+        return
     if not isinstance(result, dict):
         common.send_browser_api_error(handler, 503, _UNAVAILABLE)
         return
@@ -190,7 +215,8 @@ def send_bluetooth_pair_post_json(handler, json_obj) -> None:
     outcome arrives through ``GET /api/bluetooth/pair_window``. A tap while
     another is running is a 409 ``window_adopting``, a tap with no window
     open a 409 ``no_window``, and a device no longer in the list a 404
-    ``unknown_device``.
+    ``unknown_device``. A daemon that replies busy is a retryable 503
+    ``busy`` carrying the message.
     """
     if not bluetooth_installed():
         common.send_browser_api_error(handler, 503, _UNAVAILABLE)
@@ -205,6 +231,9 @@ def send_bluetooth_pair_post_json(handler, json_obj) -> None:
         return
 
     result = BluetoothClient().pair(address)
+    if _is_busy(result):
+        _send_busy(handler)
+        return
     if not isinstance(result, dict):
         common.send_browser_api_error(handler, 503, _UNAVAILABLE)
         return
@@ -221,11 +250,16 @@ def send_bluetooth_pair_post_json(handler, json_obj) -> None:
 
 
 def send_bluetooth_forget_post_json(handler) -> None:
-    """POST /api/bluetooth/forget — RemoveDevice + clear daemon state."""
+    """POST /api/bluetooth/forget: RemoveDevice + clear daemon state. A
+    daemon that replies busy is a retryable 503 ``busy`` carrying the
+    message."""
     if not bluetooth_installed():
         common.send_browser_api_error(handler, 503, _UNAVAILABLE)
         return
     result = BluetoothClient().forget()
+    if _is_busy(result):
+        _send_busy(handler)
+        return
     if not isinstance(result, dict) or result.get("ok") is not True:
         common.send_browser_api_error(handler, 503, _UNAVAILABLE)
         return
@@ -314,7 +348,8 @@ def send_bluetooth_buffer_post_json(handler, json_obj) -> None:
     Server-side range validation (100-500 ms, matching the card's slider)
     happens before ever touching the daemon; the daemon's own
     ``invalid_buffer_ms`` rejection (defence in depth) is surfaced as 400
-    too. An unreachable daemon is a 503 ``bluetooth_unavailable``.
+    too. An unreachable daemon is a 503 ``bluetooth_unavailable``. A daemon
+    that replies busy is a retryable 503 ``busy`` carrying the message.
     """
     if not bluetooth_installed():
         common.send_browser_api_error(handler, 503, _UNAVAILABLE)
@@ -334,6 +369,9 @@ def send_bluetooth_buffer_post_json(handler, json_obj) -> None:
         return
 
     result = BluetoothClient().configure(buffer_ms)
+    if _is_busy(result):
+        _send_busy(handler)
+        return
     if not isinstance(result, dict):
         common.send_browser_api_error(handler, 503, _UNAVAILABLE)
         return
@@ -351,7 +389,8 @@ def send_bluetooth_discoverable_post_json(handler, json_obj) -> None:
     discoverable" switch, a daemon configure passthrough.
 
     A non-bool value is a 400 ``invalid_enabled``; an unreachable or
-    refusing daemon is a 503 ``bluetooth_unavailable``.
+    refusing daemon is a 503 ``bluetooth_unavailable``. A daemon that
+    replies busy is a retryable 503 ``busy`` carrying the message.
     """
     if not bluetooth_installed():
         common.send_browser_api_error(handler, 503, _UNAVAILABLE)
@@ -366,6 +405,9 @@ def send_bluetooth_discoverable_post_json(handler, json_obj) -> None:
         return
 
     result = BluetoothClient().configure(always_discoverable=enabled)
+    if _is_busy(result):
+        _send_busy(handler)
+        return
     if not isinstance(result, dict) or result.get("ok") is not True:
         common.send_browser_api_error(handler, 503, _UNAVAILABLE)
         return

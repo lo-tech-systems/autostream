@@ -102,6 +102,7 @@ ALLOWED_FOR_WEBUI: dict[str, frozenset[str]] = {
     }),
     "autostream_bluetooth_presentation": frozenset({
         "bluetooth_paired_row_text", "bluetooth_input_fragment_text",
+        "BLUETOOTH_BUSY_TEXT",
     }),
     # The daemon's wire contract (constants only): the version, the MAC
     # pattern, the buffer limits, the error strings the handlers compare
@@ -110,7 +111,7 @@ ALLOWED_FOR_WEBUI: dict[str, frozenset[str]] = {
         "BLUETOOTH_SERVICE_VERSION", "MAC_RE",
         "DEFAULT_BUFFER_MS", "MIN_BUFFER_MS", "MAX_BUFFER_MS",
         "ERR_INVALID_BUFFER_MS", "ERR_NO_WINDOW", "ERR_UNKNOWN_DEVICE",
-        "ERR_WINDOW_ADOPTING", "ERR_WINDOW_CLOSING",
+        "ERR_WINDOW_ADOPTING", "ERR_WINDOW_CLOSING", "ERR_BUSY",
         "WINDOW_IDLE", "WINDOW_OPEN", "WINDOW_ADOPTING", "WINDOW_CLOSING",
         "DEVICE_FOUND", "DEVICE_PROVISIONAL", "DEVICE_CONFIRMING", "DEVICE_PAIRED",
         "REASON_PAIRED", "REASON_CANCEL", "REASON_LIMIT", "REASON_NO_HEARTBEAT",

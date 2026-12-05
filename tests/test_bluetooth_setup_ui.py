@@ -964,6 +964,11 @@ def test_the_pairing_names_are_the_protocols():
     assert BLUETOOTH_PAIRING_NAMES == {n: getattr(protocol, n) for n in BLUETOOTH_PAIRING_NAMES}
 
 
+def test_the_pairing_names_carry_the_busy_error():
+    from webui.browser.setup.cards_bluetooth import BLUETOOTH_PAIRING_NAMES
+    assert BLUETOOTH_PAIRING_NAMES["ERR_BUSY"] == "busy"
+
+
 def test_the_pairing_script_types_none_of_the_daemons_names():
     from webui.browser.setup.cards_bluetooth import BLUETOOTH_PAIRING_NAMES
     js = (REPO_ROOT / "nginx" / "static" / "page" / "setup_bt_pairing.js").read_text(

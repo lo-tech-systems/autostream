@@ -615,6 +615,83 @@ class TestSetup:
         finally:
             server.shutdown()
 
+    def test_a_busy_bluetooth_daemon_keeps_the_pairing_window_going(self, page: "Page"):
+        from autostream_bluetooth_presentation import BLUETOOTH_BUSY_TEXT
+
+        status = {"adapter_present": True, "paired": {"mac": "AA:BB:CC:DD:EE:FF", "name": "Test Turntable"},
+                  "link": "connected", "streaming": False, "scanning": False}
+        busy = {"ok": False, "error": "busy", "error_status": 503, "retryable": True,
+                "message": BLUETOOTH_BUSY_TEXT}
+        incoming = {"mac": "AA:BB:CC:DD:EE:02", "name": "Portable CD", "source": "incoming",
+                    "state": "provisional", "passkey": 42}
+        idle = {"ok": True, "state": "idle", "remaining_s": None, "devices": [],
+                "adopting": None, "last_close": None, "last_error": None}
+        opened = dict(idle, state="open", remaining_s=270, devices=[incoming])
+        posts = []
+        started = {"ok": False}
+        get_busy = {"on": False}
+
+        def _pair_window(route):
+            if route.request.method == "POST":
+                posts.append(json.loads(route.request.post_data or "{}"))
+                if len(posts) == 1:
+                    route.fulfill(json=busy)
+                else:
+                    started["ok"] = True
+                    route.fulfill(json={"ok": True, "action": "start"})
+            elif get_busy["on"]:
+                route.fulfill(json=busy)
+            else:
+                route.fulfill(json=opened if started["ok"] else idle)
+
+        def _busy(route):
+            posts.append(json.loads(route.request.post_data or "{}"))
+            route.fulfill(json=busy)
+
+        server, base = _serve_setup(bt_enabled=True, bt_status=status)
+        try:
+            errors = _watch_errors(page)
+            page.route("**/api/bluetooth/pair_window", _pair_window)
+            page.goto(f"{base}/")
+            page.wait_for_load_state("networkidle")
+            error = page.locator("#btWindowError")
+
+            # A busy start shows the message and is tried again once a poll
+            # finds no window open; the window then opens and the message goes.
+            page.evaluate("openBtPairingModal()")
+            expect(error).to_have_text(BLUETOOTH_BUSY_TEXT)
+            row = page.locator("#btWindowDeviceList .bt-scan-row")
+            expect(row).to_have_count(1)
+            expect(error).to_be_hidden()
+            assert posts.count({"action": "start"}) == 2
+
+            # A busy poll shows the message and the window stays up.
+            get_busy["on"] = True
+            page.evaluate("_btWindowPoller.refresh()")
+            expect(error).to_have_text(BLUETOOTH_BUSY_TEXT)
+            expect(page.locator("#btWindowPanel")).to_be_visible()
+
+            # A busy tap shows the message.
+            page.route("**/api/bluetooth/pair", _busy)
+            row.click()
+            page.click("#btPairingOk")
+            expect(error).to_have_text(BLUETOOTH_BUSY_TEXT)
+            assert {"address": "AA:BB:CC:DD:EE:02"} in posts
+
+            # The settings status line shows a busy refusal as it is.
+            page.route("**/api/bluetooth/discoverable", _busy)
+            page.evaluate("btAlwaysDiscoverableChanged(true)")
+            expect(page.locator("#autosave-status")).to_have_text(BLUETOOTH_BUSY_TEXT)
+
+            # A busy forget is shown in a notice.
+            page.route("**/api/bluetooth/forget", _busy)
+            page.once("dialog", lambda dialog: dialog.accept())
+            page.evaluate("btForgetFromCard()")
+            expect(page.locator("#infoModalMessage")).to_have_text(BLUETOOTH_BUSY_TEXT)
+            assert errors == []
+        finally:
+            server.shutdown()
+
     def test_the_input3_switch_asks_then_reports_through_the_services_modal(self, page: "Page"):
         posts = []
 

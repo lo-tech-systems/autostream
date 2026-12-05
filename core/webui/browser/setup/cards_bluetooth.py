@@ -29,6 +29,7 @@ from autostream_bluetooth_protocol import (
     DEVICE_FOUND,
     DEVICE_PAIRED,
     DEVICE_PROVISIONAL,
+    ERR_BUSY,
     MAX_BUFFER_MS,
     MIN_BUFFER_MS,
     REASON_ADAPTER_LOST,
@@ -70,7 +71,8 @@ from webui.browser.setup import context
 BLUETOOTH_BUFFER_MS_STEP = 50
 
 # The daemon's names the pairing script compares the window's replies
-# against: given to the page, so the script does not type them.
+# against, and its busy error: given to the page, so the script does not
+# type them.
 BLUETOOTH_PAIRING_NAMES = {
     "WINDOW_IDLE": WINDOW_IDLE,
     "WINDOW_OPEN": WINDOW_OPEN,
@@ -86,6 +88,7 @@ BLUETOOTH_PAIRING_NAMES = {
     "REASON_NO_HEARTBEAT": REASON_NO_HEARTBEAT,
     "REASON_ADAPTER_LOST": REASON_ADAPTER_LOST,
     "REASON_FORGET": REASON_FORGET,
+    "ERR_BUSY": ERR_BUSY,
 }
 
 BLUETOOTH_BUFFER_HELP = (

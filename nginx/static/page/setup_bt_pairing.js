@@ -55,6 +55,12 @@ var pageData = (function () {
           return (res && res.body && res.body.error_status) || (res ? res.status : 0);
         }
 
+        // A daemon that took too long: what was asked may still happen, and
+        // the next poll shows whether it did.
+        function _btBusyText(body) {
+          return (body && body.error === _BT.ERR_BUSY) ? body.message : null;
+        }
+
         var _BT_UNAVAILABLE = 'Bluetooth is not available: the adapter or the Bluetooth service is missing.';
 
         function _btPost(path, payload) {
@@ -74,8 +80,10 @@ var pageData = (function () {
 
         async function btForgetFromCard() {
           if (!window.confirm('Forget the currently paired Bluetooth device?')) return;
-          await _btPost('/api/bluetooth/forget', {});
+          var res = await _btPost('/api/bluetooth/forget', {});
           _btRefreshLinkStatus();
+          var busyText = _btBusyText(res.body);
+          if (busyText) showInfoModal('Bluetooth', busyText);
         }
 
         function _btEntryLabel(d) {
@@ -158,11 +166,14 @@ var pageData = (function () {
         function _btOnWindowPoll(body) {
           if (!body || _btFinished) return;
           if (body.ok === false) {
+            var busyText = _btBusyText(body);
+            if (busyText) { _btShowWindowError(busyText); return; }
             _btOnWindowError({status: body.error_status || 0}, body);
             return;
           }
           _btWindowState = body.state;
           if (body.state === _BT.WINDOW_OPEN || body.state === _BT.WINDOW_ADOPTING) {
+            _btStartPending = false;
             _btDevices = body.devices || [];
             _btShowCountdown(body.remaining_s);
             _btRenderList(_btDevices, body.adopting);
@@ -185,9 +196,12 @@ var pageData = (function () {
           _btStartPending = false;
           var res = await _btPost('/api/bluetooth/pair_window', {action: 'start'});
           var status = _btStatus(res);
-          if (status === 409) {
-            // The last window is still cleaning up; start again once it has.
+          var busyText = _btBusyText(res.body);
+          if (status === 409 || busyText) {
+            // The last window is still cleaning up, or the daemon did not
+            // answer in time. Start again once a poll finds no window open.
             _btStartPending = true;
+            if (busyText) _btShowWindowError(busyText);
           } else if (status === 503 || status === 0) {
             _btShowResult(false, _BT_UNAVAILABLE);
             return;
@@ -205,7 +219,10 @@ var pageData = (function () {
           if (okBtn) okBtn.style.display = 'none';
           var res = await _btPost('/api/bluetooth/pair', {address: mac});
           var status = _btStatus(res);
-          if (status === 409) {
+          var busyText = _btBusyText(res.body);
+          if (busyText) {
+            _btShowWindowError(busyText);
+          } else if (status === 409) {
             _btShowWindowError('Another device is being paired.');
           } else if (status === 404) {
             _btShowWindowError('That device is no longer in the list.');
@@ -257,11 +274,13 @@ var pageData = (function () {
 
         async function _btForgetCurrent() {
           if (!window.confirm('Forget the currently paired Bluetooth device?')) return;
-          await _btPost('/api/bluetooth/forget', {});
+          var res = await _btPost('/api/bluetooth/forget', {});
           btPaired = false;
           _btLinkState = 'disconnected';
           _btRefreshLinkStatus();
           closeBtPairingModal();
+          var busyText = _btBusyText(res.body);
+          if (busyText) showInfoModal('Bluetooth', busyText);
         }
 
         function _btOpenWindow() {

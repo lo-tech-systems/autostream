@@ -862,6 +862,67 @@ class TestBluetoothForgetPost:
 
 
 # ---------------------------------------------------------------------------
+# A daemon that replies busy
+# ---------------------------------------------------------------------------
+
+def _busy_calls():
+    """Each handler that can reply busy: the client method it calls and the
+    handler call."""
+    from webui.system import bluetooth as b
+    return [
+        pytest.param("window_poll", lambda h: b.send_bluetooth_pair_window_json(h),
+                     id="pair_window_get"),
+        pytest.param("window_start",
+                     lambda h: b.send_bluetooth_pair_window_post_json(h, {"action": "start"}),
+                     id="pair_window_start"),
+        pytest.param("window_stop",
+                     lambda h: b.send_bluetooth_pair_window_post_json(h, {"action": "stop"}),
+                     id="pair_window_stop"),
+        pytest.param("pair",
+                     lambda h: b.send_bluetooth_pair_post_json(h, {"address": "AA:BB:CC:DD:EE:01"}),
+                     id="pair"),
+        pytest.param("forget", lambda h: b.send_bluetooth_forget_post_json(h), id="forget"),
+        pytest.param("configure",
+                     lambda h: b.send_bluetooth_buffer_post_json(h, {"buffer_ms": 250}),
+                     id="buffer"),
+        pytest.param("configure",
+                     lambda h: b.send_bluetooth_discoverable_post_json(h, {"enabled": True}),
+                     id="discoverable"),
+    ]
+
+
+class TestBluetoothBusy:
+    @pytest.mark.parametrize("method,call", _busy_calls())
+    def test_a_busy_daemon_is_a_retryable_503_with_the_message(self, method, call):
+        from autostream_bluetooth_presentation import BLUETOOTH_BUSY_TEXT
+        handler = _make_handler()
+        with patch("webui.system.bluetooth.bluetooth_installed", return_value=True),              patch("webui.system.bluetooth.BluetoothClient") as m_cls:
+            getattr(m_cls.return_value, method).return_value = {"ok": False, "error": "busy"}
+            call(handler)
+        assert _response(handler) == (200, {
+            "ok": False, "error": "busy", "error_status": 503, "retryable": True,
+            "message": BLUETOOTH_BUSY_TEXT,
+        })
+
+    def test_a_busy_status_falls_back_to_the_cached_copy(self, tmp_path, fake_store):
+        from webui.system.bluetooth import send_bluetooth_status_json
+        state, store = _make_state(tmp_path)
+        cached = {"ok": True, "adapter_present": True, "paired": None, "link": "disconnected",
+                  "streaming": False, "scanning": False}
+        fake_store.devices(bluetooth_status=cached)
+        handler = _make_handler()
+        try:
+            with patch("webui.system.bluetooth.bluetooth_installed", return_value=True),                  patch("webui.system.bluetooth.bluetooth_services_enabled", return_value=True),                  patch("webui.system.bluetooth.bluetooth_onboard_enabled", return_value=False),                  patch("webui.system.bluetooth.BluetoothClient") as m_cls:
+                m_cls.return_value.status.return_value = {"ok": False, "error": "busy"}
+                send_bluetooth_status_json(handler, state)
+        finally:
+            store.close(save=False)
+        code, body = _response(handler)
+        assert code == 200
+        assert body["daemon"] == cached
+
+
+# ---------------------------------------------------------------------------
 # Route registration in autostream_webui.py
 # ---------------------------------------------------------------------------
 

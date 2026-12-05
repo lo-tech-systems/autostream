@@ -257,6 +257,9 @@ Some players only reconnect to a speaker they can see. Turn on **Always discover
 **Pairing stopped by itself.**
 The screen has to stay open and visible for pairing to continue. Switching tabs, locking your phone or closing the screen stops it shortly afterwards, and it always stops after five minutes. Open it again to carry on.
 
+**The card says Bluetooth is still working.**
+The appliance took longer than usual to answer, for example just after it has started. What you asked for may still happen. Wait a moment and look again: the card shows whether it did, and you can try again if it didn't.
+
 **Your device says it's already paired but won't connect.**
 It may still remember an old pairing that autostream no longer has. Open the pairing screen and let the device pair again from its side.
 

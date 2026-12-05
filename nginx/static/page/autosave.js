@@ -159,7 +159,10 @@
       body: JSON.stringify(payload)
     }).then(function(r) { return r.json(); }).then(function(d) {
       if (!d.ok) {
-        _setStatus('Could not apply \u2014 ' + (d.error || 'error'));
+        // A retryable refusal carrying its own message (a Bluetooth daemon
+        // still busy) shows that message as it is.
+        _setStatus(d.retryable && d.message ? d.message
+                   : 'Could not apply \u2014 ' + (d.error || 'error'));
         if (opts.onError) opts.onError(d);
         return;
       }
