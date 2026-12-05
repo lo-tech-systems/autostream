@@ -541,7 +541,9 @@ def run_autostream(config_path: str, start_webui=None, settings=None) -> None:
                     # safety limit that must survive a flapping daemon
                     # connection, not something a reconnect should clear.
 
-                status = client.get_status()
+                # The one reader of the windowed peaks (the Setup level
+                # meter's poll_peak_dbfs, output clipping): restart them.
+                status = client.get_status(reset_peaks=True)
                 if status is None:
                     _set_monitor_runtime_info(connected=False, output_health={})
                     monitor_daemon_recovery_log.fail(time.time())

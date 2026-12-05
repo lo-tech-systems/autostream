@@ -347,10 +347,22 @@ class MonitorClient:
         with self._lock:
             return self._command({"type": "stop_output_dump"})
 
-    def get_status(self) -> Optional[dict]:
-        """Return the parsed status dict, or None on failure."""
+    def get_status(self, reset_peaks: bool = False, vu_history: bool = True) -> Optional[dict]:
+        """Return the parsed status dict, or None on failure.
+
+        reset_peaks restarts the monitor's per-input poll peak and output clip
+        windows after reading them: only the coordinator's poll, the one reader
+        of those windowed peaks, asks for it. vu_history=False leaves out the
+        VU bins, for callers that only want a field or two. Both are sent only
+        when they differ from the monitor's defaults.
+        """
+        cmd: dict = {"type": "get_status"}
+        if reset_peaks:
+            cmd["reset_peaks"] = True
+        if not vu_history:
+            cmd["vu_history"] = False
         with self._lock:
-            return self._command({"type": "get_status"})
+            return self._command(cmd)
 
     def get_id_snapshot(
         self, index: int, max_seconds: int = 20

@@ -801,6 +801,17 @@ class TestPublicCommands:
         result = c.get_status()
         assert result == payload
 
+    def test_get_status_sends_no_flags_by_default(self):
+        sock = FakeSocket((json.dumps({"ok": True}) + "\n").encode())
+        _client(sock).get_status()
+        assert json.loads(b"".join(sock.sent).strip()) == {"type": "get_status"}
+
+    def test_get_status_sends_reset_peaks_and_vu_history_when_asked(self):
+        sock = FakeSocket((json.dumps({"ok": True}) + "\n").encode())
+        _client(sock).get_status(reset_peaks=True, vu_history=False)
+        cmd = json.loads(b"".join(sock.sent).strip())
+        assert cmd == {"type": "get_status", "reset_peaks": True, "vu_history": False}
+
     def test_get_status_returns_none_on_failure(self):
         c = _client(FakeSocket(self._fail()))
         result = c.get_status()

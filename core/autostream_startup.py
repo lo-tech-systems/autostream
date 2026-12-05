@@ -230,7 +230,7 @@ def resync_monitor_daemon(
     # already running the format the backend wants), it is a same-order
     # no-op ahead of a real pipe-format sync. Never fails the caller (see
     # docstring above).
-    format_status = client.get_status()
+    format_status = client.get_status(vu_history=False)
     monitor_format_result = reconcile_monitor_format(
         owntone_base_url, format_status, timeout=3.0, audio_path=audio_path,
     )
@@ -727,7 +727,7 @@ def await_startup(
         # the `client.connect()` retry above and the pipe-format
         # reconcile naturally re-runs against the post-restart report on
         # that next lap. Unconditionally non-fatal to startup.
-        format_status = client.get_status()
+        format_status = client.get_status(vu_history=False)
         monitor_format_result = reconcile_monitor_format(
             cfg.owntone.base_url, format_status, timeout=3.0,
             audio_path=cfg.general.audio_path,

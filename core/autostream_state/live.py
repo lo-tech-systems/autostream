@@ -25,7 +25,7 @@ def get_live_output_eq_status(
         with monitor_client._connected_monitor(socket_path) as client:
             if client is None:
                 return None
-            status = client.get_status()
+            status = client.get_status(vu_history=False)
             if not status:
                 return None
             return {
@@ -54,7 +54,7 @@ def get_live_monitor_output_rate(
         with monitor_client._connected_monitor(socket_path) as client:
             if client is None:
                 return fallback
-            status = client.get_status()
+            status = client.get_status(vu_history=False)
             if not status:
                 return fallback
             rate = status.get("output_rate")

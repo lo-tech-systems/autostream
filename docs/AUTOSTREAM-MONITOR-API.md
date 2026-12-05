@@ -13,7 +13,11 @@ remain documented alongside the relevant C++ code.
 The daemon listens on a Unix domain socket and speaks newline-delimited JSON.
 
 - Default socket path: `/tmp/autostream_monitor.sock`
-- Each request must be one complete JSON object followed by `\n`
+- Each request must be one complete JSON object followed by `\n`. Requests
+  are parsed as strict JSON (RFC 8259): no `NaN` or `Infinity`, no trailing
+  commas, at most eight levels of nesting. Fields are read from the top-level
+  object only; a field of the wrong type (for example `null` where a string
+  is expected) counts as absent, and an integer field must be a whole number
 - Each request receives exactly one response
 - Most responses are a single JSON line
 - `get_id_snapshot` is the only command that may send binary data after the JSON
@@ -48,6 +52,17 @@ Unknown commands return:
 ```json
 {"type":"ack","command":"unknown","ok":false,"error":"unknown command: ..."}
 ```
+
+A line that is not a JSON object returns:
+
+```json
+{"type":"ack","command":"unknown","ok":false,"error":"invalid JSON"}
+```
+
+If the daemon cannot start its socket (another monitor is already listening
+on the path, or the path cannot be bound) it exits with status `1`, so
+systemd's `Restart=on-failure` tries again. A socket file nothing is
+listening on is replaced.
 
 ## Data Types
 
@@ -1195,6 +1210,18 @@ Request:
 {"type":"get_status"}
 ```
 
+Optional request fields:
+
+- `reset_peaks` (default `false`): after reading them, restart the windows
+  behind `output_clip_dbfs` and each input's `poll_peak_dbfs`. The
+  coordinator's own status poll sends `true`; it is the one reader of those
+  windowed peaks. Any other reader leaves them alone, so a plain `get_status`
+  changes nothing. The coordinator and the monitor must be upgraded together:
+  an older coordinator never resets the peaks, and the Setup level meter
+  would then hold its maximum
+- `vu_history` (default `true`): `false` sends each input's `vu_history`
+  with an empty `bins` array, for callers that want a field or two
+
 Success response:
 
 ```json
@@ -1381,10 +1408,9 @@ Top-level fields:
   - `"flag"` if `--src` selected the tier, `"auto"` if it came from the
     CPU-part auto-detect fallback
 - `output_clip_dbfs`
-  - maximum post-EQ, post-gain overshoot above 0 dBFS since the previous
-    `get_status` call
+  - maximum post-EQ, post-gain overshoot above 0 dBFS since the last
+    `get_status` with `reset_peaks: true`
   - `0.0` means no clipping
-  - this value is reset on every `get_status` call
 - `output_gain_db`
   - currently configured manual output gain
   - range `[-10.0, +10.0]`; default `0.0`
@@ -1578,8 +1604,8 @@ Per-input fields:
 - `level_dbfs`
   - current raw input level
 - `poll_peak_dbfs`
-  - maximum raw peak seen since the previous `get_status` call
-  - reset on each poll
+  - maximum raw peak seen since the last `get_status` with
+    `reset_peaks: true`
 - `silent`
   - whether silence timeout conditions currently consider the input silent
 - `capturing`
