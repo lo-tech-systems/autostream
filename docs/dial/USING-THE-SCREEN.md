@@ -42,7 +42,9 @@ icon (top right).*
 
 The idle screen has one button and one sign, rich or compact:
 
-- **Top left, the round settings button** opens the [Info page](#info-page).
+- **Top left, the round settings button** opens the
+  [settings menu](#settings-menu) on the 2.8 inch panel, and the
+  [Info page](#info-page) on the 1.3 and 1.44 inch panels.
 - **While the dial has warnings, the bell** takes the settings button's place
   and pulses slowly in its colour. Tap it to read them; see
   [The warning bell](#the-warning-bell). The settings button comes back when
@@ -88,7 +90,8 @@ example, straight after a reboot), so dropping to red would wrongly
 suggest something has gone wrong, when it may simply not have joined yet.*
 
 On the 1.8 inch panel a tap on the icon opens the [Info page](#info-page),
-whatever it is showing; on the others the settings button does. When the dial has been connected and then loses the link, it also raises a
+whatever it is showing; on the others the settings button leads to it. When
+the dial has been connected and then loses the link, it also raises a
 No WiFi warning in the [bell](#no-wifi-and-restart) after a few seconds. A
 dial that is still connecting for the first time raises none, so a reboot
 does not look like a fault.
@@ -360,12 +363,38 @@ turn the speaker on or off. While it is off, the level bar and its buttons
 are dimmed. Compact panels have no volume
 readout to tap, so this whole feature is unreachable there.
 
-If a speaker needs pairing (a new Apple TV, for example), the page reads
-**Pair in Autostream**: enter the PIN in the appliance's web UI, where the
-prompt appears, then try again. Tap anywhere to go back. A speaker that asks
-for its PIN a few seconds after you switch it on (an Apple TV often does)
-shows the same page, on the speaker list or on any speaker's page of that
-appliance.
+### Entering a speaker's PIN
+
+If a speaker needs pairing (a new Apple TV, for example), switching it on
+makes it show a PIN on the TV, and on the 2.8 inch panel a keypad opens on
+the dial:
+
+![The PIN keypad: the speaker's name and a round X top left, "Enter the PIN shown on the TV" over four boxes, and the number keys with delete and OK on the right](images/showcase/spi-dial/speaker-pin.png)
+
+*The keypad: the speaker's name, four boxes for the digits, and the keys.*
+
+Type the 4 digits and press **OK**; OK only lights up once all four are in,
+and the delete key takes the last digit back. While the appliance checks the
+PIN the card says **Pairing...**, and when the speaker is paired the keypad
+closes and the speaker's page shows **Paired** for a moment.
+
+![The keypad after a wrong PIN: red boxes and the line "That PIN was not accepted. A new PIN is showing on the TV."](images/showcase/spi-dial/speaker-pin-wrong.png)
+
+*A wrong PIN: the boxes turn red and the line under them says so.*
+
+If the PIN is wrong, the line under the boxes says so; an Apple TV usually
+shows a new PIN at the same time, and the line tells you when it has. After
+several quick attempts the line asks you to wait, counting the seconds down,
+and the keys are greyed out until it is time. The round **X** closes the
+keypad and goes back to the speaker's page; it also closes by itself if the
+speaker stops waiting for a PIN. A speaker that asks for its PIN a few
+seconds after you switch it on (an Apple TV often does) opens the same
+keypad. The digits you type stay on the dial and are never written to its
+logs.
+
+The 1.8 inch panel has no keypad. There the page reads **Pair in
+Autostream**: enter the PIN in the appliance's web UI, where the prompt
+appears, then try again. Tap anywhere to go back.
 
 If a speaker you switched on from the dial does not start, a page reads
 **Could not start** with the speaker's name and a short reason. It shows only
@@ -388,7 +417,9 @@ list as on the other two pages; there's no mute control on this page.*
 ## Info page
 
 Opened by the round settings button at the top left of the idle screen (on
-the 1.8 inch panel, by tapping the Wi-Fi icon). It shows a handful of read-only diagnostic fields about the dial itself, in
+the 2.8 inch panel, from the first row of the
+[settings menu](#settings-menu); on the 1.8 inch panel, by tapping the Wi-Fi
+icon). It shows a handful of read-only diagnostic fields about the dial itself, in
 this order: the Wi-Fi network, its signal, the IP address, the dial's
 configured name, the firmware version, free disk space, and the SD card's
 remaining health, where monitoring is turned on. The HD dial's pull-down lists
@@ -413,6 +444,95 @@ picker uses. Tap a row to see its value.*
 Values fill in within about a second of opening the page; expect to see
 placeholder dashes very briefly first. The page closes by itself after a
 short while without a touch.
+
+## Settings menu
+
+On the 2.8 inch panel the round settings button at the top left of the idle
+screen opens a menu. The 1.3, 1.44 and 1.8 inch panels have no menu: their
+settings button (or Wi-Fi icon) opens the [Info page](#info-page) directly.
+
+![Settings menu: a card of four rows, Info, Software update, Change or set PIN and Restart, each with a chevron, under a round close button](images/showcase/spi-dial/settings.png)
+
+*The settings menu. Each row opens a page of its own, and each page's round X
+comes back here.*
+
+- **Info** opens the [Info page](#info-page).
+- **Software update** checks for and starts an update of the dial's own
+  software (below).
+- **Change or set PIN** sets the dial's own PIN on a keypad (below).
+- **Restart** restarts the dial, after asking first (below).
+
+The round **X** closes the menu, and like the other lists it closes by itself
+after a short while without a touch.
+
+### Software update
+
+![Software update card: "0.8.1 is available" over "Version 0.8.0, stable", with a wide Update to 0.8.1 button](images/showcase/spi-dial/software-update.png)
+
+*An update is available: the card names it, and the wide button starts it.*
+
+The card shows the installed version and the dial's update channel, and a
+status line. Opening it checks for a newer release, unless the dial checked
+a few minutes ago, in which case it shows that result. The status line reads
+**Checking...** while it looks, **Up to date**, the new version with **is
+available**, or **Could not check** if the dial could not reach the release
+server.
+
+![The same card while it looks: "Checking..."](images/showcase/spi-dial/software-update-checking.png)
+
+The wide button reads **Check for update**, or **Update to** and the new
+version once one is found. Update asks first, on the same card:
+
+![The confirmation: "Update this dial?" and "It will restart when the update is done.", with a wide Update button](images/showcase/spi-dial/software-update-confirm.png)
+
+Press **Update** to start it, or the round X to go back without updating.
+Once it starts, the **Updating...** card takes over the screen, exactly as
+for an update started from the appliance; see
+[Software update](#software-update-cards) below. If an update is already
+running, or one was started a moment ago, the card says so and nothing more
+happens.
+
+### Change or set PIN
+
+The dial's PIN protects its settings, its updates and its development page
+on the network. **Change or set PIN** opens the same keypad a speaker's PIN
+uses, titled **PIN**, and takes you through up to three steps:
+
+1. **Enter the current PIN.** Only when the dial has a PIN. A wrong one says
+   **Wrong PIN** and stays on this step; after several wrong tries the line
+   asks you to wait, counting down, and the keys are greyed out until then.
+2. **Enter a new PIN.** Exactly 4 digits.
+3. **Enter it again.** If the two do not match, the keypad says **PINs did
+   not match** and goes back to step 2 with both cleared.
+
+With no PIN set it starts at step 2. When the new PIN is saved, a card says
+**PIN changed successfully** (or **PIN set successfully** when there was none
+before). If it could not be saved, the card says **Could not change the PIN**
+and the PIN stays as it was. Either card has one wide **Done** button and a
+round X, both back to the settings menu. The round X on the keypad leaves at
+any step and keeps nothing.
+
+A PIN longer than 4 digits, set on an older release, keeps working over the
+network but cannot be typed on the keypad: the first step then says **Change
+this PIN in the web UI**. Change it from the appliance's Dials page to a
+4-digit one.
+
+**Forgotten the PIN?** If the dial was installed with a factory PIN (the
+installer asks for one, the same way the appliance's installer does), that
+PIN is accepted in place of the current PIN for the first 30 minutes after
+the dial starts. Restart the dial, then enter the factory PIN at step 1 and
+set a new one. After 30 minutes only the dial's own PIN works.
+
+### Restart
+
+![Restart card: "Restart this dial?" with a round close and a wide Restart button](images/showcase/spi-dial/restart-confirm.png)
+
+*Restart asks first.*
+
+Press **Restart** to restart the dial, or the round X to go back. The
+**Restarting...** screen then shows until the dial goes down, as for the
+[No WiFi card's Restart](#no-wifi-and-restart). A second restart straight
+after the first is refused.
 
 ## The warning bell
 
@@ -560,8 +680,10 @@ message names the appliances that run newer software than the dial, for example
 "Turntable, CD Player need a newer dial". It is one entry however many
 appliances are ahead of the dial. Where there is room, the smaller line under
 the message says where to update it ("Update it from Turntable's web UI (Setup,
-Dials)"). Update the dial from the appliance's web UI; its card in the Dials
-panel shows a **Needs update** badge and an **Update firmware** button. The dial
+Dials)"). Update the dial from the appliance's web UI, where its card in the
+Dials panel shows a **Needs update** badge and an **Update firmware** button,
+or on the 2.8 inch dial from [Software update](#software-update) in the
+settings menu. The dial
 cannot control an appliance that speaks a different protocol number, so those
 appliances are listed as needing an update and are not selectable until the
 dial and the appliance are on the same release.
@@ -571,10 +693,12 @@ dial raises **Update** followed by the appliance's name, with the message "Its
 software is older than this dial's. Update it from its web UI." Update the
 appliance, not the dial.
 
-## Software update
+## Software update cards
 
 When the dial updates its own software (see
-[System Maintenance](SYSTEM-MAINTENANCE.md#firmware-updates)), a card
+[System Maintenance](SYSTEM-MAINTENANCE.md#firmware-updates)), whether the
+update was started from the appliance's Dials page or from the dial's own
+[settings menu](#software-update), a card
 appears on the screen. It can come up over whatever is showing, including a
 list, and it wakes a sleeping panel. Touching the screen does nothing while
 it shows, but turning the volume control and pressing it still work as normal.

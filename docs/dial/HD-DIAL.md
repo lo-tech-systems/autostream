@@ -132,8 +132,8 @@ then they are in name order.
 - Switching on a speaker that needs pairing (a new Apple TV, for example)
   makes that device show a code, and a keypad card opens on the dial. Enter
   the code and press OK; the card says Pairing while the appliance checks it,
-  and closes when the speaker is paired. The code needs at least four digits,
-  and the boxes grow if it is longer (up to eight). If the code is wrong the
+  and closes when the speaker is paired. The code is exactly 4 digits, and OK
+  lights up once all four are in. If the code is wrong the
   card says so and you can try again. After several quick attempts it asks
   you to wait a few seconds, counting down, and the keys stay greyed out until
   it is time. Cancel closes the card, and so does leaving it alone for a
@@ -231,6 +231,9 @@ Pull the handle at the top of the screen down (or tap it) to open a sheet:
   firmware version, free disk space and, where monitoring is on, SD card
   health. The small screen's Info page lists the same fields in the same
   order.
+- **Software**: the installed version and update channel, what the last check
+  for an update found, and a button to check or update (below).
+- **Restart this dial**, with a **Restart** button (below).
 - A **power button** at the top right, which shuts the dial down.
 
 Changes apply at once and are saved by the dial. The sheet closes
@@ -244,6 +247,26 @@ away, and unplug and replug the dial to start it again. If the dial does not
 switch off, a card says so; press **OK** and you can try again. Only the dial's
 own touchscreen can do this: the page served on the local network for
 development (see below) refuses it.
+
+The **Software** row shows whether a newer release is published for the
+dial's channel. Press **Check for update** to look: the line reads
+**Checking...**, then **Up to date**, the new version with **is available**,
+or **Could not check** if the dial could not reach the release server. A
+check made a few minutes ago is reused rather than asking again. Once a
+release is found the button reads **Update to** and its version. Pressing it
+asks **Update this dial?**; choose **Update** to start or **Cancel** to leave
+it. The card reads **Starting the update...** for a moment, then the pull-down
+closes and the **Updating...** card takes over, as it does for an update
+started from the appliance's Dials page (see
+[System Maintenance](SYSTEM-MAINTENANCE.md#firmware-updates)). If an update is
+already running, or one was started a moment ago, a short message says so.
+
+**Restart** asks **Restart this dial?**; choose **Restart** to go ahead or
+**Cancel** to leave things as they are. The screen then goes dark while the
+dial starts again. A second restart straight after the first is refused.
+
+Like Shut down, Software update and Restart work only from the dial's own
+touchscreen, never from the development page.
 
 ### Warnings
 
@@ -347,7 +370,8 @@ If you select **HD touchscreen** for a dial, the card reminds you that it
 needs the HD kiosk install.
 
 Everything else (name, step size, PIN, updates, authorization) is set on the
-appliance as for any dial. See [Getting Started](GETTING-STARTED.md).
+appliance as for any dial; an update can also be started from the pull-down.
+See [Getting Started](GETTING-STARTED.md).
 
 ## Trying the page from a laptop
 
@@ -401,7 +425,7 @@ header, and every POST must carry the header `X-Requested-With: autostream-hd`.
 | `GET /api/v1/state` | The page's state, built fresh for the request: `{boot, version, time, part_versions, parts}`. `parts` holds two parts. `dial` is what the dial itself knows: the appliance roster, which one is focused, warnings, panel and screen settings, the held artwork and the dial's own pending requests. `focused` is the focused appliance's own readings (session, repeat record, track, inputs, speakers and equaliser) exactly as the appliance reported them, with its id, boot, version, reachability and whether this dial may control it. It is `null` when nothing is focused. `time` is the dial's clock; deadlines in `dial` are readings on it. |
 | `GET /api/v1/events?since=<boot>-<version>` | A server-sent event stream. Each `change` event carries only the parts that changed since the last one, with the id `<boot>-<version>`. A page that is not at the current version of this boot is sent `resync: true` and fetches the state. At most four pages are served at once, and nothing is built while none is connected. |
 | `POST /api/v1/intents/<name>` | A change to the focused appliance, with the body `{"appliance_id": "...", "args": {...}}`. The dial sends it on to the appliance and answers with the appliance's own reply, `{ok, error, version, boot, result, retry_after_s}`, as a 200 even when the appliance refuses it. A bad body is a 400, a name outside the list below is answered `unknown_intent`, and an appliance that takes more than six seconds is a 504 `timeout`. The arguments are never logged, because they can hold a speaker's PIN. |
-| `POST /api/v1/actions/<name>` | Things the dial does itself: `focus`, `volume_set`, `volume_step` (one configured step; its `direction` is 1 for up or -1 for down), `mute_toggle`, `start_failure_dismiss`, `status_close` (closes an update result card), `dial_restart`, `dial_shutdown` and `presence`. The answer is `{"ok": true}` or `{"ok": false, "error": "..."}` with a 4xx status. |
+| `POST /api/v1/actions/<name>` | Things the dial does itself: `focus`, `volume_set`, `volume_step` (one configured step; its `direction` is 1 for up or -1 for down), `mute_toggle`, `start_failure_dismiss`, `status_close` (closes an update result card), `dial_restart`, `dial_shutdown`, `dial_update_check` (starts a check; its outcome arrives in the state's `update_check`), `dial_update` (starts the dial's own update) and `presence`. `dial_restart`, `dial_shutdown`, `dial_update_check`, `dial_update` and `presence` are refused with `local_only` on the development listener. The answer is `{"ok": true}` or `{"ok": false, "error": "..."}` with a 4xx status; `dial_update` answers a 504 `no_answer` if the start takes more than seven seconds. |
 | `POST /api/v1/settings`, `POST /api/v1/panel/<wake\|sleep\|activity>`, `GET /api/v1/info` | The pull-down settings, the panel's sleep and wake, and the information sheet. |
 | `GET /api/v1/artwork/<key>`, `GET /api/v1/logo/backdrop` | The held artwork and its blurred backdrop, and the backdrop of the logo. |
 

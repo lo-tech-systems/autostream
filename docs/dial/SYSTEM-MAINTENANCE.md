@@ -13,8 +13,25 @@ The dial's card in the appliance's **Dials** panel (see
 When a newer release is available for the dial's channel and the dial is
 online, an **Update firmware** button appears on its card. Tapping it asks
 you to confirm ("Start firmware update? The dial will restart."), then
-starts the update. Every update ends with the dial restarting once, so
+starts the update. When the dial has a PIN set, the card asks for that PIN
+instead ("Enter your Dial PIN to start the update. The dial will restart."),
+unless you have already unlocked the card's settings with it. A dial with no
+PIN set needs none. Every update ends with the dial restarting once, so
 expect it to be unavailable for a minute or two at the end.
+
+You can also start an update from the dial itself:
+
+- On a dial with the 2.8 inch screen, open the settings button on the idle
+  screen, then **Software update**. The card checks for a new release, and
+  **Update to** and its version starts it after asking first. See
+  [Using the Screen](USING-THE-SCREEN.md#software-update).
+- On an HD dial, open the pull-down: the **Software** row has **Check for
+  update**, then **Update to** and the version, which asks first. See
+  [HD dial](HD-DIAL.md#pull-down-settings-and-information).
+
+These need someone at the dial rather than a PIN. However it is started, an
+update that is already running, or one started a moment ago, is not started
+again.
 
 A dial that is running an older protocol number (see
 [mDNS service types](DIAL_PROTOCOL.md#2-mdns-service-types)) is flagged
@@ -87,7 +104,7 @@ release could mistake for an update in progress.
 - **On the dial's screen**, if one is fitted, an **Updating...** card shows a
   progress bar and a short label for the step (Downloading, Upgrading OS,
   Installing, Restarting). See
-  [Using the Screen](USING-THE-SCREEN.md#software-update). You can still
+  [Using the Screen](USING-THE-SCREEN.md#software-update-cards). You can still
   turn the dial's volume control while this shows.
 - **On the dial's card in the appliance's Dials panel**, a progress bar and
   line of text follow the update, ending with "Updated to <version>" or a

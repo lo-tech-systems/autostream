@@ -21,8 +21,8 @@ The HD dial's page at 1024x600.
 The small SPI dial's screens in the rich layout (320x240), drawn by the dial's
 own display code and scaled up two times. The same screens in the compact
 layout (240x240) are in `compact/` under the same names, apart from the ones
-that layout cannot reach: the appliance list, the speakers, the equaliser and
-the replay timer.
+that layout cannot reach: the appliance list, the speakers, the equaliser,
+the replay timer, the PIN keypad and the settings menu.
 
 Start-up and system screens:
 
@@ -61,7 +61,9 @@ Appliances and speakers (rich layout only):
 - `appliances.png`: the appliance list, with the playing one marked.
 - `appliances-unauthorised.png`: an appliance this dial is not yet allowed to control.
 - `not-authorised-hint.png`: what a tap on that appliance explains.
-- `pair-hint.png`: the hint for a speaker that must be paired in the appliance's web page.
+- `pair-hint.png`: the hint for a speaker that must be paired in the appliance's web page, as the 1.8 inch dial shows it.
+- `speaker-pin.png`: the PIN keypad that opens instead on the 2.8 inch dial, with two digits typed.
+- `speaker-pin-wrong.png`: the keypad after a wrong PIN, when the TV shows a new one.
 - `speakers.png`: the speakers list, with levels and the default marked.
 - `speaker-detail.png`: one speaker, on, with its level and the volume controls.
 - `speaker-detail-off.png`: one speaker, off.
@@ -79,6 +81,14 @@ Information:
 - `info-list.png`: the dial's information list, first page.
 - `info-list-more.png`: the second page of the list.
 - `info-value.png`: one field shown full screen (compact layout only; the rich list shows values inline).
+
+Settings (rich layout only):
+
+- `settings.png`: the settings menu: Info, Software update, Change or set PIN and Restart.
+- `software-update.png`: the software update card with a new release available.
+- `software-update-checking.png`: the same card while it checks.
+- `software-update-confirm.png`: the question before an update starts.
+- `restart-confirm.png`: the question before a restart.
 
 ## Regenerating
 

@@ -25,8 +25,30 @@
   and `list_card_transparency`, set how many rows a tap scrolls a list and how
   the artwork shows behind the lists on the 2.8 inch dial. They are set in the
   dial's settings file for now.
+- new: on the 2.8 inch dial, a speaker that needs a PIN (a new Apple TV, for
+  example) opens a keypad on the dial in place of "Pair in Autostream". Type
+  the 4 digits shown on the TV and press OK. The keypad says when a PIN was
+  wrong and counts down any wait before the next try.
+- new: on the 2.8 inch dial the settings button opens a settings menu: Info,
+  Software update, Change or set PIN, and Restart. Software update checks for
+  a new release of the dial's software and starts the update after asking
+  first. Restart asks first too.
+- new: the dial's own PIN can be set or changed on the 2.8 inch dial's keypad,
+  with the new PIN entered twice.
+- new: a dial installed with a factory PIN accepts it in place of its PIN for
+  the first 30 minutes after it starts, as an appliance does, so a forgotten
+  PIN can be replaced by restarting the dial.
+- changed: dial PINs are exactly 4 digits, on the dial and on the appliance's
+  Dials page. A longer PIN set before keeps working until it is changed.
+- changed: Update firmware on the appliance's Dials page asks for the dial's
+  PIN when the dial has one, and checking for or starting a dial update over
+  the network needs it too.
+- new: the HD dial's pull-down has Software update and Restart, each asking
+  first. Restart no longer needs the dial to be off the network.
+- changed: the HD dial's keypad takes speaker PINs of exactly 4 digits.
 - The 1.3 and 1.4 inch dials keep their other screens as they were, and the
-  1.8 inch dial is unchanged.
+  1.8 inch dial is unchanged; the keypad and the settings menu are on the 2.8
+  inch dial only.
 - fixed: on the small-screen dial, the appliance list and the replay list
   could show "No devices" or "Nothing to replay" for a few seconds when opened,
   before the appliances appeared.
