@@ -1191,6 +1191,16 @@ public:
 private:
     void worker_thread_func();
 
+public:
+    // Applies everything queued, in stamp order. Recorder worker thread
+    // only: the worker's own loop, and RepeatController's arena build
+    // between the slices of a chunk it populates (so an edge never waits
+    // for a whole chunk).
+    void drain_queue();
+
+private:
+    std::vector<float> _scratch;   // worker thread only
+
     RepeatController& _owner;
 
     // Sample ring size: interleaved stereo float samples. 1<<19 floats (double

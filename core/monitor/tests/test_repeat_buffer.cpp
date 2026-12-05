@@ -2515,10 +2515,39 @@ static void test_a_full_single_chunk_arena_refuses_whole_blocks()
           "full: an arena of two chunks wraps as before");
 }
 
+// ---------------------------------------------------------------------------
+// make_populated_chunk + adopt_spare_chunk: populate in slices, then adopt
+// ---------------------------------------------------------------------------
+
+static void test_populate_in_slices_then_adopt()
+{
+    const size_t kBytes = RepeatBuffer::kPopulateSliceBytes * 2 + 4096;   // three slices
+    int slices = 0;
+    RepeatBuffer::ChunkStorage s = RepeatBuffer::make_populated_chunk(kBytes, [&] { ++slices; });
+    CHECK(static_cast<bool>(s), "populate: storage made");
+    CHECK(slices == 3, "populate: the callback runs after each slice");
+
+    RepeatBuffer buf(kBytes);
+    CHECK(buf.spare_chunk_count() == 0, "populate: nothing adopted yet");
+    buf.adopt_spare_chunk(std::move(s));
+    CHECK(buf.spare_chunk_count() == 1, "populate: adopted as a spare");
+    CHECK(buf.arena_bytes() == kBytes, "populate: counted in the arena");
+
+    auto data = make_pattern(100);
+    CHECK(buf.try_append(data.data(), data.size()) == RepeatBuffer::AppendResult::Ok,
+          "populate: an adopted chunk takes appends");
+    CHECK(buf.total_bytes() == 100, "populate: bytes kept");
+
+    int none = 0;
+    CHECK(!RepeatBuffer::make_populated_chunk(0, [&] { ++none; }), "populate: zero bytes is empty");
+    CHECK(none == 0, "populate: and calls nothing");
+}
+
 int main()
 {
     test_u1_append_rollover();
     test_a_full_single_chunk_arena_refuses_whole_blocks();
+    test_populate_in_slices_then_adopt();
     test_u2_drop_oldest_chunk();
     test_u3_truncate_tail();
     test_u4_reader_sequential();

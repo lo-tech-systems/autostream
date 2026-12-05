@@ -503,8 +503,6 @@ void RepeatRecorder::worker_thread_func()
     // PID) applies to this thread only.
     setpriority(PRIO_PROCESS, static_cast<id_t>(syscall(SYS_gettid)), 10);
 
-    std::vector<float> scratch;
-
     while (true)
     {
         {
@@ -541,57 +539,62 @@ void RepeatRecorder::worker_thread_func()
         if (_pending_start_requested.exchange(false, std::memory_order_acq_rel))
             _owner.perform_pending_start();
 
-        // Everything queued, in stamp order. Each input's edges are ordered
-        // exactly against its own blocks, so a stop is applied after every
-        // block that input produced before it.
-        RecorderItem item;
-        while (_queue.pop(item, scratch))
-        {
-            if (item.kind != RecorderItem::Kind::Block)
-            {
-                double waited = get_monotonic_time() - item.posted;
-                uint64_t us = waited > 0.0 ? static_cast<uint64_t>(waited * 1e6) : 0;
-                if (us > _edge_latency_max_us.load(std::memory_order_relaxed))
-                    _edge_latency_max_us.store(us, std::memory_order_relaxed);
-            }
-
-            switch (item.kind)
-            {
-                case RecorderItem::Kind::Block:
-                    _owner.process_recorder_samples(item.input, scratch.data(),
-                                                     static_cast<int>(item.frames),
-                                                     item.above_threshold);
-                    break;
-                case RecorderItem::Kind::CaptureStarted:
-                    _owner.handle_capture_started(item.input, item.immediate_interrupt,
-                                                  item.epoch);
-                    break;
-                case RecorderItem::Kind::CaptureStopped:
-                    _owner.handle_capture_stopped(item.input);
-                    break;
-                case RecorderItem::Kind::ProbationBlock:
-                {
-                    SignalTime signal;
-                    signal.seconds          = item.signal_seconds;
-                    signal.trailing_seconds = item.signal_trailing;
-                    signal.gap              = item.signal_gap;
-                    _owner.handle_probation_block(item.input, signal, item.posted);
-                    break;
-                }
-            }
-
-            // A start just applied may have asked for a session start; do it
-            // now, so the blocks queued behind the edge find the encoder.
-            if (item.kind != RecorderItem::Kind::Block
-                && _pending_start_requested.exchange(false, std::memory_order_acq_rel))
-                _owner.perform_pending_start();
-        }
+        drain_queue();
 
         if (_stop_requested.load(std::memory_order_relaxed))
         {
             if (_queue.empty())
                 break;
         }
+    }
+}
+
+void RepeatRecorder::drain_queue()
+{
+    // Everything queued, in stamp order. Each input's edges are ordered
+    // exactly against its own blocks, so a stop is applied after every
+    // block that input produced before it.
+    RecorderItem item;
+    while (_queue.pop(item, _scratch))
+    {
+        if (item.kind != RecorderItem::Kind::Block)
+        {
+            double waited = get_monotonic_time() - item.posted;
+            uint64_t us = waited > 0.0 ? static_cast<uint64_t>(waited * 1e6) : 0;
+            if (us > _edge_latency_max_us.load(std::memory_order_relaxed))
+                _edge_latency_max_us.store(us, std::memory_order_relaxed);
+        }
+
+        switch (item.kind)
+        {
+            case RecorderItem::Kind::Block:
+                _owner.process_recorder_samples(item.input, _scratch.data(),
+                                                 static_cast<int>(item.frames),
+                                                 item.above_threshold);
+                break;
+            case RecorderItem::Kind::CaptureStarted:
+                _owner.handle_capture_started(item.input, item.immediate_interrupt,
+                                              item.epoch);
+                break;
+            case RecorderItem::Kind::CaptureStopped:
+                _owner.handle_capture_stopped(item.input);
+                break;
+            case RecorderItem::Kind::ProbationBlock:
+            {
+                SignalTime signal;
+                signal.seconds          = item.signal_seconds;
+                signal.trailing_seconds = item.signal_trailing;
+                signal.gap              = item.signal_gap;
+                _owner.handle_probation_block(item.input, signal, item.posted);
+                break;
+            }
+        }
+
+        // A start just applied may have asked for a session start; do it
+        // now, so the blocks queued behind the edge find the encoder.
+        if (item.kind != RecorderItem::Kind::Block
+            && _pending_start_requested.exchange(false, std::memory_order_acq_rel))
+            _owner.perform_pending_start();
     }
 }
 
@@ -1566,21 +1569,20 @@ void RepeatController::maybe_build_arena()
             break;
         }
 
-        // The memset inside preallocate_one_more_chunk() runs under the
-        // lock: ~16 MiB of first-touch writes costs on the order of a
-        // millisecond, far below the threshold that would meaningfully
-        // stall get_status()/set_enabled()/notify_capture_started() (all of
-        // which take this same lock only briefly themselves), and keeping
-        // it under the lock is the simplest correct form -- allocating
-        // outside and re-validating on re-acquire would need to handle a
-        // superseding disable/teardown racing the allocation, for no
-        // benefit worth that complexity at this size.
-        bool ok;
+        // Populate without the lock (faulting a chunk in takes milliseconds
+        // to tens of milliseconds on the smaller boards), applying queued
+        // edges between slices; then adopt it under the lock, re-validated.
+        // Storage a superseding disable leaves unadopted is freed on return,
+        // after the lock is released.
+        RepeatBuffer::ChunkStorage storage = RepeatBuffer::make_populated_chunk(
+            _buffer.chunk_bytes(), [this] { _recorder.drain_queue(); });
+        const bool ok = static_cast<bool>(storage);
         {
             std::lock_guard<std::mutex> lock(_repeat_mutex);
             if (!_enabled_cfg || !_arena_build_in_progress)
                 return;
-            ok = _buffer.preallocate_one_more_chunk();
+            if (ok)
+                _buffer.adopt_spare_chunk(std::move(storage));
         }
         if (!ok)
         {
@@ -1891,17 +1893,22 @@ void RepeatController::extend_arena_step()
             break;
         }
 
+        // As in the build loop: populate unlocked, adopt under the lock.
+        RepeatBuffer::ChunkStorage storage = RepeatBuffer::make_populated_chunk(
+            chunk_bytes, [this] { _recorder.drain_queue(); });
+
         std::lock_guard<std::mutex> lock(_repeat_mutex);
         if (!_enabled_cfg || !arena_ready_locked() || _arena_extend_goal_chunks == 0)
         {
             _arena_extend_goal_chunks = 0;
             return;
         }
-        if (!_buffer.preallocate_one_more_chunk())
+        if (!storage)
         {
             finished = true;
             break;
         }
+        _buffer.adopt_spare_chunk(std::move(storage));
         // Publish the new capacity at once: get_status() reads these, and a
         // session already recording reports its frozen limit from
         // _max_recording_seconds, which must grow with the arena it is in.

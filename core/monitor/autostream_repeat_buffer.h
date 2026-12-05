@@ -253,18 +253,56 @@ public:
     // pool and the fixed-capacity flag exactly as they were.
     bool preallocate_one_more_chunk()
     {
-        auto storage = allocate_chunk_storage(_chunk_bytes);
+        auto storage = make_populated_chunk(_chunk_bytes, [] {});
         if (!storage)
             return false;
+        adopt_spare_chunk(std::move(storage));
+        return true;
+    }
+
+    // The two halves of preallocate_one_more_chunk(), for a caller that
+    // populates without its lock held and adopts under it.
+    //
+    // make_populated_chunk() maps `bytes` and commits every page (the same
+    // volatile touch, plus a best-effort mlock()) one slice at a time,
+    // calling between_slices() after each, so the calling thread can do
+    // other work while a large chunk is faulted in. Touches nothing of any
+    // RepeatBuffer, so it needs no lock. Empty storage on failure.
+    static constexpr size_t kPopulateSliceBytes = 1u << 20;
+
+    template <typename BetweenSlices>
+    static ChunkStorage make_populated_chunk(size_t bytes, BetweenSlices&& between_slices)
+    {
+        if (bytes == 0)
+            return ChunkStorage();
+        // No MAP_POPULATE and no whole-range mlock(): both would fault the
+        // whole chunk in at once. The slices below do it piecewise.
+        void* p = mmap(nullptr, bytes, PROT_READ | PROT_WRITE,
+                       MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (p == MAP_FAILED)
+            return ChunkStorage();
+        ChunkStorage storage(static_cast<uint8_t*>(p), ChunkStorageDeleter{bytes});
+
         volatile uint8_t* pages = storage.get();
         constexpr size_t kPageBytes = 4096;
-        for (size_t off = 0; off < _chunk_bytes; off += kPageBytes)
-            pages[off] = 0;
-        if (_chunk_bytes > 0)
-            pages[_chunk_bytes - 1] = 0;   // last page, if not stride-aligned
+        for (size_t slice = 0; slice < bytes; slice += kPopulateSliceBytes)
+        {
+            const size_t end = (bytes - slice < kPopulateSliceBytes) ? bytes : slice + kPopulateSliceBytes;
+            mlock(storage.get() + slice, end - slice);   // best-effort, as in allocate_chunk_storage()
+            for (size_t off = slice; off < end; off += kPageBytes)
+                pages[off] = 0;
+            pages[end - 1] = 0;   // last page, if not stride-aligned
+            between_slices();
+        }
+        return storage;
+    }
+
+    // Adds populated storage (make_populated_chunk()) to the spare pool and
+    // latches fixed-capacity mode, as preallocate_one_more_chunk() does.
+    void adopt_spare_chunk(ChunkStorage storage)
+    {
         _spare_storage.push_back(std::move(storage));
         _fixed_capacity = true;
-        return true;
     }
 
     // Removes bytes_from_end bytes from the tail, across chunk boundaries.
