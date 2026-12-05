@@ -47,6 +47,9 @@ from autostream_config import (
     REPEAT_CODEC_CHOICES,
     SILENCE_THRESHOLD_MAX_DBFS,
     SILENCE_THRESHOLD_MIN_DBFS,
+    HISS_STRENGTH_DEFAULT,
+    HISS_STRENGTH_MAX,
+    HISS_STRENGTH_MIN,
     START_AFTER_MS_DEFAULT,
     START_AFTER_MS_MAX,
     START_AFTER_MS_MIN,
@@ -925,6 +928,20 @@ def _validate_start_after_ms(value: object) -> int:
     return v
 
 
+def _validate_hiss_strength(value: object) -> int:
+    import math
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError("Value must be a number")
+    if not math.isfinite(value):
+        raise ValueError("Value must be a number")
+    v = int(round(value))
+    if v < HISS_STRENGTH_MIN or v > HISS_STRENGTH_MAX:
+        raise ValueError(
+            f"Value must be between {HISS_STRENGTH_MIN} and {HISS_STRENGTH_MAX}"
+        )
+    return v
+
+
 def _sync_playback_input_config(snap, input_index: int) -> None:
     """Hand one input's current settings to the playback tracker."""
     a = snap.audio_section(input_index)
@@ -961,6 +978,15 @@ def _live_silence_threshold(index: int, state: object, value: object) -> bool:
 
 def _live_start_after_ms(index: int, state: object, value: object) -> bool:
     return update_live_start_after_ms(index, int(value))
+
+
+def _live_hiss(index: int, state: object, value: object) -> bool:
+    settings = writable_store(getattr(state, "settings", None))
+    if settings is None:
+        return False
+    a = settings.snapshot().audio_section(index)
+    return bool(monitor_control.set_live_input_hiss(
+        index, a.hiss_reduction, a.hiss_strength))
 
 
 def _live_dynamic_rate_matching(index: int, state: object, value: object) -> bool:
@@ -1011,6 +1037,10 @@ def _register_input_fields(index: int) -> None:
         default=START_AFTER_MS_DEFAULT)
     row("dynamic_rate_matching", _validate_bool, partial(_live_dynamic_rate_matching, index),
         LiveClass.LIVE)
+    row("hiss_reduction", _validate_bool, partial(_live_hiss, index), LiveClass.LIVE)
+    row("hiss_strength", _validate_hiss_strength, partial(_live_hiss, index),
+        LiveClass.LIVE, type=int, bounds=(HISS_STRENGTH_MIN, HISS_STRENGTH_MAX),
+        default=HISS_STRENGTH_DEFAULT)
 
 
 # Rows of the settings schema whose change has a live effect. The validators

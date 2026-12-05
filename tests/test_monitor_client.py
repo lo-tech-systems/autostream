@@ -747,6 +747,19 @@ class TestPublicCommands:
         assert cmd["input"] == 2
         assert cmd["gain_db"] == pytest.approx(-3.5)
 
+    def test_set_hiss_reduction_sends_enabled_and_strength(self):
+        sock = FakeSocket(self._ok())
+        c = _client(sock)
+        assert c.set_hiss_reduction(3, True, 65) is True
+        cmd = json.loads(b"".join(sock.sent).strip())
+        assert cmd == {"type": "set_hiss_reduction", "input": 3, "enabled": True,
+                       "strength": 65}
+
+    def test_set_hiss_reduction_is_false_when_refused(self):
+        sock = FakeSocket(b'{"ok": false, "error": "strength must be an integer in the range [0, 100]"}\n')
+        c = _client(sock)
+        assert c.set_hiss_reduction(1, True, 500) is False
+
     def test_set_output_eq_sends_bands(self):
         bands = [{"type": "LowShelf", "freq_hz": 200.0, "gain_db": 1.0, "q": 0.7}]
         sock = FakeSocket(self._ok())

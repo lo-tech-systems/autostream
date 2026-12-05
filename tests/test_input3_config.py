@@ -100,7 +100,8 @@ class TestParse:
 
 class TestSchemaRows:
     _PER_INPUT = ("gain_db", "eq_40hz_db", "eq_100hz_db", "eq_8khz_db", "enabled",
-                  "input_type", "silence_threshold", "start_after_ms", "dynamic_rate_matching")
+                  "input_type", "silence_threshold", "start_after_ms", "dynamic_rate_matching",
+                  "hiss_reduction", "hiss_strength")
 
     @pytest.mark.parametrize("index", INPUT_INDICES)
     @pytest.mark.parametrize("key", _PER_INPUT)

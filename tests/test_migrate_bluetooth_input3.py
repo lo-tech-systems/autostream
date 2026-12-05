@@ -38,7 +38,7 @@ from autostream_settings import SettingsStore
 _BT_SETTINGS = {
     "input_type": "turntable", "turntable": True, "silence_threshold": -45, "gain_db": 3.0,
     "eq_40hz_db": 1.0, "eq_100hz_db": -1.0, "eq_8khz_db": 2.0, "dynamic_rate_matching": False,
-    "start_after_ms": 120, "stylus_life_hours": 500, "belt_life_hours": 1000, "belt_life_years": 2,
+    "start_after_ms": 120, "hiss_reduction": True, "hiss_strength": 70, "stylus_life_hours": 500, "belt_life_hours": 1000, "belt_life_years": 2,
     "bearing_life_hours": 500, "bearing_life_years": 3,
 }
 _COUNTERS = {"total_playback_seconds": 3600, "stylus_seconds": 1800}
@@ -85,6 +85,8 @@ def test_a_binding_moves_with_its_settings_and_counters(tmp_path, index):
     assert parsed.audio3.input_type == "turntable"
     assert parsed.audio3.gain_db == 3.0
     assert parsed.audio3.start_after_ms == 120
+    assert parsed.audio3.hiss_reduction is True
+    assert parsed.audio3.hiss_strength == 70
     assert parsed.audio_enabled(index) is False
     assert parsed.audio_section(index).capture_device == ""
     assert parsed.bluetooth_moved_from == index

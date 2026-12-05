@@ -1930,3 +1930,81 @@ class TestSampleRateText:
         assert stepped.count("\u00a0kHz") == 2 and " kHz" not in stepped
         # The note keeps the plain space.
         assert "44.1 kHz" in _inputs().rate_texts(1)[0]
+
+
+class TestHissReductionPlumbing:
+    def test_the_monitor_defaults_to_off_at_fifty(self):
+        mon = _make_monitor()
+        assert mon.hiss_reduction is False
+        assert mon.hiss_strength == 50
+
+    def test_the_monitor_keeps_the_values_it_is_given(self):
+        mon = _make_monitor(hiss_reduction=True, hiss_strength=80)
+        assert (mon.hiss_reduction, mon.hiss_strength) == (True, 80)
+
+    def test_the_live_setter_updates_the_cache_and_sends(self):
+        mon = _make_monitor(input_index=2)
+        mock_client = MagicMock(spec=MonitorClient)
+        mock_client.set_hiss_reduction.return_value = True
+        with patch.object(monitor_client, "_connected_monitor", _fake_connected(mock_client)):
+            assert monitor_control.set_live_input_hiss(2, True, 70) is True
+        mock_client.set_hiss_reduction.assert_called_once_with(2, True, 70)
+        assert (mon.hiss_reduction, mon.hiss_strength) == (True, 70)
+
+    def test_the_live_setter_leaves_the_cache_when_refused(self):
+        mon = _make_monitor(input_index=2)
+        mock_client = MagicMock(spec=MonitorClient)
+        mock_client.set_hiss_reduction.return_value = False
+        with patch.object(monitor_client, "_connected_monitor", _fake_connected(mock_client)):
+            assert monitor_control.set_live_input_hiss(2, True, 70) is False
+        assert (mon.hiss_reduction, mon.hiss_strength) == (False, 50)
+
+    def test_startup_pushes_the_setting_after_gain_and_eq(self):
+        from autostream_config import parse_config
+        cfg = parse_config({
+            "audio1": {"capture_device": "hw:0,0", "hiss_reduction": True, "hiss_strength": 70},
+            "owntone": {"output_name": "Kitchen"},
+        })
+        client = MagicMock(spec=MonitorClient)
+        for name in ("configure_input", "start_input", "set_gain", "set_eq",
+                     "set_hiss_reduction"):
+            getattr(client, name).return_value = True
+        mon = startup._start_input(client, cfg, 1, "/tmp/test.fifo")
+        order = [c[0] for c in client.method_calls
+                 if c[0] in ("set_gain", "set_eq", "set_hiss_reduction")]
+        assert order == ["set_gain", "set_eq", "set_hiss_reduction"]
+        client.set_hiss_reduction.assert_called_once_with(1, True, 70)
+        assert (mon.hiss_reduction, mon.hiss_strength) == (True, 70)
+
+    def test_startup_fails_when_the_setting_is_refused(self):
+        from autostream_config import parse_config
+        cfg = parse_config({"audio1": {"capture_device": "hw:0,0"},
+                            "owntone": {"output_name": "Kitchen"}})
+        client = MagicMock(spec=MonitorClient)
+        for name in ("configure_input", "start_input", "set_gain", "set_eq"):
+            getattr(client, name).return_value = True
+        client.set_hiss_reduction.return_value = False
+        assert startup._start_input(client, cfg, 1, "/tmp/test.fifo") is None
+
+    def test_resync_sends_each_monitors_own_setting_after_the_eq(self):
+        client = MagicMock(spec=MonitorClient)
+        for name in ("set_fifo", "set_log_level", "stop_input", "configure_input",
+                     "start_input", "set_allow_capture", "set_repeat_enabled",
+                     "set_gain", "set_eq", "set_hiss_reduction"):
+            getattr(client, name).return_value = True
+        monitors = [
+            _make_monitor(input_index=1, hiss_reduction=True, hiss_strength=20),
+            _make_monitor(input_index=3, hiss_reduction=False, hiss_strength=90),
+        ]
+        with patch("autostream_startup.reconcile_fifo_with_backend") as rf, \
+             patch("autostream_monitor_control._apply_output_eq_config", return_value=True):
+            rf.return_value = MagicMock(ok=True, message="")
+            ok = startup.resync_monitor_daemon(
+                client, monitors, "/tmp/test.fifo", "http://localhost:3689",
+                MagicMock(), repeat_enabled=False, repeat_codec="auto",
+            )
+        assert ok is True
+        sent = [c.args for c in client.set_hiss_reduction.call_args_list]
+        assert sent == [(1, True, 20), (3, False, 90)]
+        names = [c[0] for c in client.method_calls]
+        assert names.index("set_eq") < names.index("set_hiss_reduction")

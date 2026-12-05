@@ -123,6 +123,13 @@ def _publish_input_gain(index: int, gain_db: float) -> None:
         lambda cur: replace(cur, input_gain={**cur.input_gain, int(index): gain_db})).notify()
 
 
+def _publish_input_hiss(index: int, enabled: bool, strength: int) -> None:
+    _eq_writer.update(
+        lambda cur: replace(
+            cur, input_hiss={**cur.input_hiss, int(index): (bool(enabled), int(strength))})
+    ).notify()
+
+
 def _publish_output_bands(bands: tuple, requester: Optional[str] = None) -> None:
     _eq_writer.update(lambda cur: replace(cur, output_bands=bands), requester=requester).notify()
 
@@ -182,6 +189,19 @@ def apply_input_gain(
     return ok
 
 
+def apply_input_hiss(
+    client: "monitor_client.MonitorClient",
+    input_index: int,
+    enabled: bool,
+    strength: int,
+) -> bool:
+    """Push one input's hiss reduction to autostream_monitor; published when acked."""
+    ok = client.set_hiss_reduction(input_index, bool(enabled), int(strength))
+    if ok:
+        _publish_input_hiss(input_index, enabled, strength)
+    return ok
+
+
 def set_live_input_eq(
     input_index: int,
     eq_40hz_db: float,
@@ -227,6 +247,27 @@ def set_live_input_gain(
                 if mon.input_index == input_index:
                     mon.gain_db = float(gain_db)
         _publish_input_gain(input_index, float(gain_db))
+    return ok
+
+
+def set_live_input_hiss(
+    input_index: int,
+    enabled: bool,
+    strength: int,
+    socket_path: Optional[str] = None,
+) -> bool:
+    """Apply one input's hiss reduction immediately to the running autostream_monitor."""
+    with monitor_client._connected_monitor(socket_path) as client:
+        if client is None:
+            return False
+        ok = client.set_hiss_reduction(input_index, bool(enabled), int(strength))
+    if ok:
+        with runtime._monitors_lock:
+            for mon in runtime.all_monitors:
+                if mon.input_index == input_index:
+                    mon.hiss_reduction = bool(enabled)
+                    mon.hiss_strength = int(strength)
+        _publish_input_hiss(input_index, enabled, strength)
     return ok
 
 

@@ -35,7 +35,7 @@ def collect():
 
 def client(ok=True):
     c = MagicMock()
-    for name in ("set_eq", "set_gain", "set_output_eq", "set_output_gain", "set_output_auto_trim"):
+    for name in ("set_eq", "set_gain", "set_hiss_reduction", "set_output_eq", "set_output_gain", "set_output_auto_trim"):
         getattr(c, name).return_value = ok
     return c
 
@@ -48,7 +48,7 @@ def connected(c):
 
 
 def test_the_part_starts_empty():
-    assert eq().input_bands == {} and eq().input_gain == {}
+    assert eq().input_bands == {} and eq().input_gain == {} and eq().input_hiss == {}
     assert eq().output_bands == () and eq().output_gain_db is None
     assert eq().auto_trim_enabled is None
 
@@ -63,6 +63,18 @@ def test_an_input_equaliser_is_published_when_acked():
 def test_an_input_gain_is_published_when_acked():
     assert control.apply_input_gain(client(), 2, -4.0) is True
     assert eq().input_gain == {2: -4.0}
+
+
+def test_an_input_hiss_setting_is_published_when_acked():
+    seen = collect()
+    assert control.apply_input_hiss(client(), 3, True, 70) is True
+    assert eq().input_hiss == {3: (True, 70)}
+    assert [c.parts for c in seen] == [frozenset({"eq"})]
+
+
+def test_a_hiss_setting_the_daemon_refused_publishes_nothing():
+    assert control.apply_input_hiss(client(ok=False), 1, True, 40) is False
+    assert eq().input_hiss == {}
 
 
 def test_the_output_values_are_published_when_acked():

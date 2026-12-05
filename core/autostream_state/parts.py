@@ -170,6 +170,7 @@ class EqPart:
 
     input_bands: FrozenDict = field(default_factory=FrozenDict)   # input index -> (40 Hz, 100 Hz, 8 kHz) dB
     input_gain: FrozenDict = field(default_factory=FrozenDict)    # input index -> dB
+    input_hiss: FrozenDict = field(default_factory=FrozenDict)    # input index -> (enabled, strength)
     output_bands: tuple = ()                # (peq1 .. peq6) dB; () before the first push
     output_gain_db: Optional[float] = None
     auto_trim_enabled: Optional[bool] = None
@@ -512,6 +513,7 @@ def _eq_digest(p: EqPart) -> tuple:
     return (
         tuple(sorted(p.input_bands.items())),
         tuple(sorted(p.input_gain.items())),
+        tuple(sorted(p.input_hiss.items())),
         p.output_bands, p.output_gain_db, p.auto_trim_enabled,
     )
 

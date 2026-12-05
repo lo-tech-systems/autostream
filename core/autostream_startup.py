@@ -357,6 +357,17 @@ def resync_monitor_daemon(
             return False
 
     for m in monitors:
+        if not monitor_control.apply_input_hiss(
+            client, m.input_index, m.hiss_reduction, m.hiss_strength,
+        ):
+            logging.warning(
+                "set_hiss_reduction(%d) failed after reconnect; will retry full resync.",
+                m.input_index,
+            )
+            client.close()
+            return False
+
+    for m in monitors:
         if not client.set_allow_capture(m.input_index, m._allow_capture):
             logging.warning(
                 "set_allow_capture(%d, %r) failed after reconnect; will retry full resync.",
@@ -506,6 +517,9 @@ def _start_input(client, cfg, index: int, fifo_path: str) -> Optional["audio_mon
     if not monitor_control.apply_input_eq(client, index, a.eq_40hz_db, a.eq_100hz_db, a.eq_8khz_db):
         log("set_eq(%d) failed during startup; %s.", index, outcome)
         return None
+    if not monitor_control.apply_input_hiss(client, index, a.hiss_reduction, a.hiss_strength):
+        log("set_hiss_reduction(%d) failed during startup; %s.", index, outcome)
+        return None
 
     return audio_monitor.AudioMonitor(
         input_index=index,
@@ -526,6 +540,8 @@ def _start_input(client, cfg, index: int, fifo_path: str) -> Optional["audio_mon
         input_type=a.input_type,
         dynamic_rate_matching=a.dynamic_rate_matching,
         start_after_ms=a.start_after_ms,
+        hiss_reduction=a.hiss_reduction,
+        hiss_strength=a.hiss_strength,
     )
 
 

@@ -108,6 +108,7 @@ _SETTINGS_FIELDS: dict = {
 _INPUT_KEYS = (
     "gain_db", "eq_40hz_db", "eq_100hz_db", "eq_8khz_db", "capture_device", "enabled",
     "input_type", "silence_threshold", "dynamic_rate_matching", "start_after_ms",
+    "hiss_reduction", "hiss_strength",
 )
 _INPUT_PATHS = tuple(f"{audio_section_name(i)}.{key}" for i in INPUT_INDICES for key in _INPUT_KEYS)
 

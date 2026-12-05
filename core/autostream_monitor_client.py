@@ -223,6 +223,16 @@ class MonitorClient:
             resp = self._command({"type": "set_gain", "input": index, "gain_db": gain_db})
             return bool(resp and resp.get("ok"))
 
+    def set_hiss_reduction(self, index: int, enabled: bool, strength: int) -> bool:
+        with self._lock:
+            resp = self._command({
+                "type": "set_hiss_reduction",
+                "input": index,
+                "enabled": bool(enabled),
+                "strength": int(strength),
+            })
+            return bool(resp and resp.get("ok"))
+
     def set_output_eq(self, bands: list[dict]) -> bool:
         with self._lock:
             resp = self._command({"type": "set_output_eq", "bands": bands})

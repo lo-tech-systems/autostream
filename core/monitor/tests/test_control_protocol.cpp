@@ -78,6 +78,7 @@ static const std::vector<std::string> EXPECTED_COMMANDS = {
     "set_allow_capture",
     "set_eq",
     "set_gain",
+    "set_hiss_reduction",
     "set_output_eq",
     "set_output_gain",
     "set_output_auto_trim",

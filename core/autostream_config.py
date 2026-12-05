@@ -162,6 +162,11 @@ START_AFTER_MS_DEFAULT = 60
 START_AFTER_MS_MIN = 30
 START_AFTER_MS_MAX = 250
 
+# An input's "Hiss reduction" Strength: 0 (Light) to 100 (Strong).
+HISS_STRENGTH_DEFAULT = 50
+HISS_STRENGTH_MIN = 0
+HISS_STRENGTH_MAX = 100
+
 # The appliance's inputs, by number. Inputs 1 and 2 are wired (each has a
 # user-chosen capture device); input 3 is Bluetooth, whose device is the
 # loopback the Bluetooth daemon feeds. Code that does something per input
@@ -220,6 +225,20 @@ def normalize_start_after_ms(value: object) -> int:
     if not math.isfinite(v):
         return START_AFTER_MS_DEFAULT
     return int(min(START_AFTER_MS_MAX, max(START_AFTER_MS_MIN, round(v))))
+
+
+def normalize_hiss_strength(value: object) -> int:
+    """Return a Hiss reduction Strength clamped to its range; the default
+    for a missing or unusable value."""
+    if isinstance(value, bool):
+        return HISS_STRENGTH_DEFAULT
+    try:
+        v = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return HISS_STRENGTH_DEFAULT
+    if not math.isfinite(v):
+        return HISS_STRENGTH_DEFAULT
+    return int(min(HISS_STRENGTH_MAX, max(HISS_STRENGTH_MIN, round(v))))
 
 
 def input_type_from_section(section: dict) -> str:
@@ -468,6 +487,8 @@ class AudioInputConfig:
     input_type: str = INPUT_TYPE_DEFAULT
     dynamic_rate_matching: bool = True
     start_after_ms: int = START_AFTER_MS_DEFAULT
+    hiss_reduction: bool = False
+    hiss_strength: int = HISS_STRENGTH_DEFAULT
 
 
 DEFAULT_OUTPUTS_MAX = 32
@@ -869,6 +890,8 @@ def _parse_audio_input_config(
         input_type=input_type,
         dynamic_rate_matching=bool(section.get("dynamic_rate_matching", True)),
         start_after_ms=normalize_start_after_ms(section.get("start_after_ms")),
+        hiss_reduction=bool(section.get("hiss_reduction", False)),
+        hiss_strength=normalize_hiss_strength(section.get("hiss_strength")),
     )
 
 

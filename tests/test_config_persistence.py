@@ -765,3 +765,35 @@ class TestPlaybackStatsReexports:
         assert ps.TURNTABLE_SILENCE_THRESHOLD_DBFS is c.TURNTABLE_SILENCE_THRESHOLD_DBFS
         assert ps.LINE_LEVEL_SILENCE_THRESHOLD_DBFS is c.LINE_LEVEL_SILENCE_THRESHOLD_DBFS
         assert ps.suggested_silence_threshold_dbfs is c.suggested_silence_threshold_dbfs
+
+
+class TestHissReductionParse:
+    @staticmethod
+    def _section(section, key="audio1"):
+        return getattr(c.parse_config({key: section}), key)
+
+    def test_absent_keys_are_off_at_fifty_on_every_input(self):
+        cfg = c.parse_config({})
+        for a in (cfg.audio1, cfg.audio2, cfg.audio3):
+            assert a.hiss_reduction is False
+            assert a.hiss_strength == 50
+
+    @pytest.mark.parametrize("key", ["audio1", "audio2", "audio3"])
+    def test_each_input_is_read_separately(self, key):
+        cfg = c.parse_config({key: {"hiss_reduction": True, "hiss_strength": 80}})
+        mine = getattr(cfg, key)
+        assert mine.hiss_reduction is True and mine.hiss_strength == 80
+        for other in {"audio1", "audio2", "audio3"} - {key}:
+            assert getattr(cfg, other).hiss_reduction is False
+            assert getattr(cfg, other).hiss_strength == 50
+
+    def test_out_of_range_is_clamped(self):
+        assert self._section({"hiss_strength": -5}).hiss_strength == 0
+        assert self._section({"hiss_strength": 250}).hiss_strength == 100
+
+    def test_a_float_is_rounded(self):
+        assert self._section({"hiss_strength": 33.6}).hiss_strength == 34
+
+    @pytest.mark.parametrize("value", [True, False, None, "strong", float("nan")])
+    def test_unusable_values_give_the_default(self, value):
+        assert self._section({"hiss_strength": value}).hiss_strength == 50

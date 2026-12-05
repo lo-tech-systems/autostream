@@ -499,7 +499,7 @@ _LOOPBACK_CARD = "CARD=ASBT"
 _BLUETOOTH_MOVED_KEYS = (
     "input_type", "turntable", "silence_threshold", "gain_db",
     "eq_40hz_db", "eq_100hz_db", "eq_8khz_db", "eq_10khz_db",
-    "dynamic_rate_matching", "start_after_ms",
+    "dynamic_rate_matching", "start_after_ms", "hiss_reduction", "hiss_strength",
     "stylus_life_hours", "belt_life_hours", "belt_life_years",
     "bearing_life_hours", "bearing_life_years",
 )

@@ -23,6 +23,7 @@ import autostream_state
 from autostream_artwork import ArtworkMemoryCache
 from autostream_config import (
     INPUT_TYPE_DEFAULT,
+    HISS_STRENGTH_DEFAULT,
     START_AFTER_MS_DEFAULT,
     input_type_label,
     normalize_input_type,
@@ -100,6 +101,8 @@ class AudioMonitor:
         input_type: str = INPUT_TYPE_DEFAULT,
         dynamic_rate_matching: bool = True,
         start_after_ms: int = START_AFTER_MS_DEFAULT,
+        hiss_reduction: bool = False,
+        hiss_strength: int = HISS_STRENGTH_DEFAULT,
     ) -> None:
         self.input_index = input_index
         self.input_device = input_device
@@ -119,6 +122,8 @@ class AudioMonitor:
         self.eq_40hz_db = eq_40hz_db
         self.eq_100hz_db = eq_100hz_db
         self.eq_8khz_db = eq_8khz_db
+        self.hiss_reduction = bool(hiss_reduction)
+        self.hiss_strength = int(hiss_strength)
 
         # --- Now-playing metadata helpers ---
         self._nowplaying_cache = PersistentNowPlayingCache()

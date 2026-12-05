@@ -880,3 +880,60 @@ class TestWp4bValidationRejection:
         state, _ = _make_state(str(tmp_path))
         code, resp = _post_resp(state, "track_identification.analysis_lead_in_seconds", True)
         assert resp["ok"] is False
+
+
+# -- Hiss reduction rows -------------------------------------------------------
+
+class TestHissReductionRows:
+    @pytest.mark.parametrize("index", [1, 2, 3])
+    def test_fields_are_registered_for_every_input(self, index):
+        assert f"audio{index}.hiss_reduction" in _SETTINGS_FIELDS
+        assert f"audio{index}.hiss_strength" in _SETTINGS_FIELDS
+
+    def test_stored_under_the_input_section(self, tmp_path):
+        state, store = _make_state(str(tmp_path))
+        code, resp = _post_resp(state, "audio1.hiss_strength", 75)
+        assert resp["ok"] is True and resp["value"] == 75
+        assert store.snapshot().audio1.hiss_strength == 75
+        assert store.snapshot().audio2.hiss_strength == 50
+        assert store.snapshot().audio1.hiss_reduction is False
+
+    def test_input_3_accepts_the_switch(self, tmp_path):
+        state, store = _make_state(str(tmp_path))
+        code, resp = _post_resp(state, "audio3.hiss_reduction", True)
+        assert resp["ok"] is True
+        assert store.snapshot().audio3.hiss_reduction is True
+
+    @pytest.mark.parametrize("good", [0, 100, 35.0])
+    def test_the_ends_of_the_range_are_accepted(self, tmp_path, good):
+        state, store = _make_state(str(tmp_path))
+        code, resp = _post_resp(state, "audio2.hiss_strength", good)
+        assert resp["ok"] is True
+        assert store.snapshot().audio2.hiss_strength == int(good)
+
+    @pytest.mark.parametrize("bad", [-1, 101, True, "50", None])
+    def test_strength_outside_the_range_is_rejected(self, tmp_path, bad):
+        state, store = _make_state(str(tmp_path))
+        code, resp = _post_resp(state, "audio1.hiss_strength", bad)
+        assert code == 400
+        assert store.snapshot().audio1.hiss_strength == 50
+
+    @pytest.mark.parametrize("bad", [1, "true", None])
+    def test_the_switch_wants_a_bool(self, tmp_path, bad):
+        state, store = _make_state(str(tmp_path))
+        code, resp = _post_resp(state, "audio1.hiss_reduction", bad)
+        assert code == 400
+        assert store.snapshot().audio1.hiss_reduction is False
+
+    def test_the_live_push_carries_both_values(self, tmp_path):
+        state, store = _make_state(str(tmp_path))
+        _make_live_monitor(1)
+        mock_client = MagicMock(spec=MonitorClient)
+        mock_client.set_hiss_reduction.return_value = True
+        with patch.object(monitor_client, "_connected_monitor", _fake_connected(mock_client)), \
+             patch("autostream_runtime.request_config_reload") as m_rel:
+            _post_resp(state, "audio1.hiss_strength", 80)
+            code, resp = _post_resp(state, "audio1.hiss_reduction", True)
+        assert resp["live"] is True
+        assert mock_client.set_hiss_reduction.call_args_list[-1].args == (1, True, 80)
+        m_rel.assert_not_called()
