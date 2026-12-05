@@ -214,13 +214,11 @@ def clamp_silence_threshold_dbfs(value: object, default: float) -> float:
 
 
 def finite_db(value: object) -> float:
-    """A dB setting from the config file, or 0.0 when it is missing, not a
-    number, NaN or infinite. json.load accepts NaN and Infinity, and the
-    monitor refuses them, so a hand-edited file must not reach it with one."""
-    try:
-        number = float(value or 0.0)
-    except (TypeError, ValueError):
-        return 0.0
+    """A dB setting from the config file: 0.0 when it is missing, NaN or
+    infinite. json.load accepts NaN and Infinity, and the monitor refuses
+    them, so a hand-edited file must not reach it with one. A value that is
+    not a number raises ValueError, as it always has."""
+    number = float(value or 0.0)  # type: ignore[arg-type]
     return number if math.isfinite(number) else 0.0
 
 

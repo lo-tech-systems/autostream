@@ -126,9 +126,13 @@ class TestFiniteDb:
     """json.load accepts NaN and Infinity; the monitor refuses them, so the
     dB settings read from the file are made finite before they reach it."""
 
-    @pytest.mark.parametrize("raw", [float("nan"), float("inf"), float("-inf"), "x", None, ""])
-    def test_unusable_values_read_as_zero(self, raw):
+    @pytest.mark.parametrize("raw", [float("nan"), float("inf"), float("-inf"), "nan", None, ""])
+    def test_missing_and_non_finite_values_read_as_zero(self, raw):
         assert c.finite_db(raw) == 0.0
+
+    def test_a_value_that_is_not_a_number_still_raises(self):
+        with pytest.raises(ValueError):
+            c.finite_db("not_a_number")
 
     @pytest.mark.parametrize("raw", [-3.5, 0, 6, "2.5"])
     def test_numbers_are_kept(self, raw):
