@@ -273,6 +273,11 @@ int main(int argc, char** argv)
     }
 
     std::string dispatcher_src = read_file(dispatcher_path);
+    // The dispatcher's range checks live beside it in their own header.
+    std::filesystem::path validation_path =
+        std::filesystem::path(dispatcher_path).parent_path() / "autostream_control_validation.h";
+    if (std::filesystem::exists(validation_path))
+        dispatcher_src += '\n' + read_file(validation_path.generic_string());
     std::string python_src;
     for (const auto& path : python_paths)
         python_src += read_file(path) + '\n';

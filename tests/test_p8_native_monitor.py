@@ -104,7 +104,8 @@ class TestControlProtocolSourceInspection:
         p = REPO_ROOT / "core" / "monitor" / "autostream_monitor.cpp"
         if not p.exists():
             pytest.skip(f"autostream_monitor.cpp not found at {p}")
-        return _read_source(p)
+        # The dispatcher's range checks live beside it in their own header.
+        return _read_source(p) + "\n" + _read_source(p.parent / "autostream_control_validation.h")
 
     @pytest.fixture(scope="class")
     def python_src(self):
@@ -464,7 +465,7 @@ class TestActivityGateSourceInspection:
         p = REPO_ROOT / "core" / "monitor" / "autostream_monitor.cpp"
         if not p.exists():
             pytest.skip(f"autostream_monitor.cpp not found at {p}")
-        src = _read_source(p)
+        src = _read_source(p) + "\n" + _read_source(p.parent / "autostream_control_validation.h")
         assert 'json_get_int(json_command, "start_after_ms", -1)' in src, (
             "start_after_ms is not read with the not-sent sentinel"
         )

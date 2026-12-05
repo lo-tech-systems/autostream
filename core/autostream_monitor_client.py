@@ -110,7 +110,10 @@ class MonitorClient:
         if not self._sock:
             return None
         try:
-            self._sock.sendall((json.dumps(cmd) + "\n").encode())
+            # allow_nan=False: the monitor refuses NaN and Infinity, which
+            # json.dumps would otherwise send as bare tokens; the ValueError is
+            # handled as a failed command below.
+            self._sock.sendall((json.dumps(cmd, allow_nan=False) + "\n").encode())
             line = self._readline()
             if line is None:
                 return None

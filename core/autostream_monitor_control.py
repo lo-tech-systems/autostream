@@ -17,6 +17,7 @@ Copyright (c) 2025-2026 Lo-tech Systems Limited. All rights reserved.
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import replace
 from typing import Optional
 
@@ -406,6 +407,9 @@ def _clamp_output_eq_db(value_raw: object) -> float:
     try:
         value = float(value_raw)
     except ValueError:
+        raise ValueError("Value must be numeric")
+    if not math.isfinite(value):
+        # max/min with NaN answer differently depending on argument order
         raise ValueError("Value must be numeric")
     return max(eq_bands.OUTPUT_EQ_DB_MIN, min(eq_bands.OUTPUT_EQ_DB_MAX, value))
 

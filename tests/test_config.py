@@ -120,3 +120,21 @@ class TestIncludeTvSetting:
 
     def test_a_section_that_is_not_an_object_is_empty(self):
         assert dict(c.parse_config({"owntone": {"include_tv": [1]}}, high_perf=False).owntone.include_tv) == {}
+
+
+class TestFiniteDb:
+    """json.load accepts NaN and Infinity; the monitor refuses them, so the
+    dB settings read from the file are made finite before they reach it."""
+
+    @pytest.mark.parametrize("raw", [float("nan"), float("inf"), float("-inf"), "x", None, ""])
+    def test_unusable_values_read_as_zero(self, raw):
+        assert c.finite_db(raw) == 0.0
+
+    @pytest.mark.parametrize("raw", [-3.5, 0, 6, "2.5"])
+    def test_numbers_are_kept(self, raw):
+        assert c.finite_db(raw) == float(raw)
+
+    def test_a_nan_output_gain_in_the_file_reads_as_zero(self):
+        data = json.loads('{"output_eq": {"gain_db": NaN, "peq3_db": Infinity}}')
+        eq = c.parse_config(data, high_perf=False).output_eq
+        assert eq.gain_db == 0.0 and eq.peq3_db == 0.0

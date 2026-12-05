@@ -213,6 +213,17 @@ def clamp_silence_threshold_dbfs(value: object, default: float) -> float:
     return min(SILENCE_THRESHOLD_MAX_DBFS, max(SILENCE_THRESHOLD_MIN_DBFS, v))
 
 
+def finite_db(value: object) -> float:
+    """A dB setting from the config file, or 0.0 when it is missing, not a
+    number, NaN or infinite. json.load accepts NaN and Infinity, and the
+    monitor refuses them, so a hand-edited file must not reach it with one."""
+    try:
+        number = float(value or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+    return number if math.isfinite(number) else 0.0
+
+
 def normalize_start_after_ms(value: object) -> int:
     """Return a Start after time clamped to its range; the default for a
     missing or unusable value."""
@@ -882,11 +893,11 @@ def _parse_audio_input_config(
         belt_life_years=normalize_maintenance_life_years(section.get("belt_life_years", 0)),
         bearing_life_hours=normalize_bearing_life_hours(section.get("bearing_life_hours", 0)),
         bearing_life_years=normalize_maintenance_life_years(section.get("bearing_life_years", 0)),
-        gain_db=float(section.get("gain_db", 0.0) or 0.0),
-        eq_40hz_db=float(section.get("eq_40hz_db", 0.0) or 0.0),
-        eq_100hz_db=float(section.get("eq_100hz_db", 0.0) or 0.0),
+        gain_db=finite_db(section.get("gain_db", 0.0)),
+        eq_40hz_db=finite_db(section.get("eq_40hz_db", 0.0)),
+        eq_100hz_db=finite_db(section.get("eq_100hz_db", 0.0)),
         # Support legacy eq_10khz_db key from pre-migration INI configs.
-        eq_8khz_db=float(section.get("eq_8khz_db", section.get("eq_10khz_db", 0.0)) or 0.0),
+        eq_8khz_db=finite_db(section.get("eq_8khz_db", section.get("eq_10khz_db", 0.0))),
         input_type=input_type,
         dynamic_rate_matching=bool(section.get("dynamic_rate_matching", True)),
         start_after_ms=normalize_start_after_ms(section.get("start_after_ms")),
@@ -1054,14 +1065,14 @@ def parse_config(
 
     eq_d = data.get("output_eq") or {}
     output_eq = OutputEqConfig(
-        gain_db=float(eq_d.get("gain_db", 0.0) or 0.0),
+        gain_db=finite_db(eq_d.get("gain_db", 0.0)),
         auto_trim_enabled=bool(eq_d.get("auto_trim_enabled", False)),
-        peq1_db=float(eq_d.get("peq1_db", 0.0) or 0.0),
-        peq2_db=float(eq_d.get("peq2_db", 0.0) or 0.0),
-        peq3_db=float(eq_d.get("peq3_db", 0.0) or 0.0),
-        peq4_db=float(eq_d.get("peq4_db", 0.0) or 0.0),
-        peq5_db=float(eq_d.get("peq5_db", 0.0) or 0.0),
-        peq6_db=float(eq_d.get("peq6_db", 0.0) or 0.0),
+        peq1_db=finite_db(eq_d.get("peq1_db", 0.0)),
+        peq2_db=finite_db(eq_d.get("peq2_db", 0.0)),
+        peq3_db=finite_db(eq_d.get("peq3_db", 0.0)),
+        peq4_db=finite_db(eq_d.get("peq4_db", 0.0)),
+        peq5_db=finite_db(eq_d.get("peq5_db", 0.0)),
+        peq6_db=finite_db(eq_d.get("peq6_db", 0.0)),
     )
 
     updates_d = data.get("updates") or {}

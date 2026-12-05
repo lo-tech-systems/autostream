@@ -747,6 +747,13 @@ class TestPublicCommands:
         assert cmd["input"] == 2
         assert cmd["gain_db"] == pytest.approx(-3.5)
 
+    def test_a_nan_value_is_not_sent(self):
+        # The monitor refuses NaN; json.dumps would send it as a bare token
+        sock = FakeSocket(self._ok())
+        c = _client(sock)
+        assert c.set_gain(2, float("nan")) is False
+        assert sock.sent == []
+
     def test_set_hiss_reduction_sends_enabled_and_strength(self):
         sock = FakeSocket(self._ok())
         c = _client(sock)

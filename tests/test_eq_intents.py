@@ -130,3 +130,12 @@ def test_the_requester_reaches_the_published_change(store, daemon):
     state.store().subscribe(seen.append)
     _set((("peq1_db", "4"),), requester="dial:abc")
     assert [c.requester for c in seen if "eq" in c.parts] == ["dial:abc"]
+
+
+@pytest.mark.parametrize("raw", ["nan", "inf", "-inf"])
+def test_a_non_finite_value_is_reported_as_invalid(store, daemon, raw):
+    # min/max with NaN answer differently depending on argument order, so a
+    # NaN would otherwise be "clamped" to a bound or passed through
+    reply = _set((("peq1_db", raw),))
+    assert (reply.ok, reply.result) == (False, {"invalid": "Value must be numeric"})
+    daemon.set_output_eq.assert_not_called()
