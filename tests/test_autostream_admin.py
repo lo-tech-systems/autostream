@@ -1312,9 +1312,11 @@ class TestBtServicesEnable:
         rc_map = rc_map or {}
         file_states = file_states or {}
         calls = []
+        envs = []
 
-        def fake_run_cmd(cmd):
+        def fake_run_cmd(cmd, env=None):
             calls.append(cmd)
+            envs.append(env)
             joined = " ".join(cmd)
             if "show" in cmd and "LoadState" in cmd:
                 unit = cmd[-1]
@@ -1331,13 +1333,15 @@ class TestBtServicesEnable:
         with patch.object(m, "find_systemctl", return_value="/bin/systemctl"), \
              patch.object(m, "run_cmd", side_effect=fake_run_cmd):
             result = m.bt_services_enable()
+        self.envs = envs
         return result, calls
 
     @staticmethod
     def _reloading(calls):
         """The calls that make systemd reload its configuration."""
         verbs = ("enable", "disable", "unmask", "mask")
-        return [c for c in calls if len(c) > 1 and c[1] in verbs]
+        return [c for c in calls
+                if len(c) > 1 and c[1] in verbs and "--no-reload" not in c]
 
     def test_no_systemctl_returns_false(self):
         with patch.object(m, "find_systemctl", return_value=None):
@@ -1347,19 +1351,27 @@ class TestBtServicesEnable:
         result, calls = self._run()
         assert result is True
 
-    def test_one_reload_when_nothing_is_masked(self):
-        """Each enable, disable or unmask reloads systemd, which takes seconds
-        on a two-core board; the usual case must cost exactly one."""
+    def test_no_reload_when_nothing_is_masked(self):
+        """Each reload takes seconds on a two-core board and the Web UI waits
+        only 30 s; the usual case must cost none."""
         _, calls = self._run()
-        assert self._reloading(calls) == [
-            ["/bin/systemctl", "enable", "bluetooth.service", "bluealsad.service",
-             "autostream_bluetooth.service"]]
+        assert self._reloading(calls) == []
+        assert ["/bin/systemctl", "enable", "--no-reload", "bluetooth.service",
+                "bluealsad.service", "autostream_bluetooth.service"] in calls
+
+    def test_enable_skips_the_sysv_step(self):
+        """bluetooth.service's init script would make update-rc.d reload
+        systemd twice more."""
+        _, calls = self._run()
+        enable_idx = next(i for i, c in enumerate(calls) if c[1] == "enable")
+        assert self.envs[enable_idx]["SYSTEMCTL_SKIP_SYSV"] == "1"
 
     def test_starts_the_set_in_one_call_after_enabling(self):
         _, calls = self._run()
         joined = [" ".join(c) for c in calls]
         enable_idx = joined.index(
-            "/bin/systemctl enable bluetooth.service bluealsad.service autostream_bluetooth.service")
+            "/bin/systemctl enable --no-reload bluetooth.service bluealsad.service "
+            "autostream_bluetooth.service")
         start_idx = joined.index(
             "/bin/systemctl start bluetooth.service bluealsad.service autostream_bluetooth.service")
         assert enable_idx < start_idx
@@ -1407,7 +1419,7 @@ class TestBtServicesEnable:
         result, calls = self._run(bluealsa_state="not-found")
         assert result is True  # non-fatal
         enable = next(c for c in calls if c[1] == "enable")
-        assert enable == ["/bin/systemctl", "enable", "bluetooth.service",
+        assert enable == ["/bin/systemctl", "enable", "--no-reload", "bluetooth.service",
                           "autostream_bluetooth.service"]
 
     def test_unmask_failure_tolerated(self):
@@ -1420,16 +1432,16 @@ class TestBtServicesEnable:
         assert result is True
 
     def test_a_refused_set_enable_falls_back_to_one_unit_at_a_time(self):
-        result, calls = self._run(rc_map={"enable bluetooth.service bluealsad.service": 1})
+        result, calls = self._run(rc_map={"--no-reload bluetooth.service bluealsad.service": 1})
         assert result is True
-        singles = [c for c in calls if c[1] == "enable" and len(c) == 3]
-        assert [c[2] for c in singles] == [
+        singles = [c for c in calls if c[1] == "enable" and len(c) == 4]
+        assert [c[3] for c in singles] == [
             "bluetooth.service", "bluealsad.service", "autostream_bluetooth.service"]
 
     def test_bluetooth_enable_failure_tolerated(self):
         result, _ = self._run(rc_map={
-            "enable bluetooth.service bluealsad.service": 1,
-            "enable bluetooth.service": 1,
+            "--no-reload bluetooth.service bluealsad.service": 1,
+            "--no-reload bluetooth.service": 1,
         })
         assert result is True
 
@@ -1450,9 +1462,11 @@ class TestBtServicesDisable:
     def _run(self, bluealsa_state="loaded", rc_map=None):
         rc_map = rc_map or {}
         calls = []
+        envs = []
 
-        def fake_run_cmd(cmd):
+        def fake_run_cmd(cmd, env=None):
             calls.append(cmd)
+            envs.append(env)
             joined = " ".join(cmd)
             if "show" in cmd and "LoadState" in cmd:
                 unit = cmd[-1]
@@ -1467,6 +1481,7 @@ class TestBtServicesDisable:
         with patch.object(m, "find_systemctl", return_value="/bin/systemctl"), \
              patch.object(m, "run_cmd", side_effect=fake_run_cmd):
             result = m.bt_services_disable()
+        self.envs = envs
         return result, calls
 
     def test_no_systemctl_returns_false(self):
@@ -1478,12 +1493,15 @@ class TestBtServicesDisable:
         assert result is True
 
     def test_disables_the_set_in_one_call(self):
-        """One disable call means one systemd reload, which takes seconds on a
-        two-core board; autostream_bluetooth comes first, bluetoothd last."""
+        """One disable call without the SysV step means one systemd reload,
+        which takes seconds on a two-core board; that reload is kept so
+        systemd forgets the BlueZ D-Bus alias. autostream_bluetooth comes
+        first, bluetoothd last."""
         _, calls = self._run()
         joined = [" ".join(c) for c in calls if "show" not in c]
         assert joined == ["/bin/systemctl disable --now autostream_bluetooth.service "
                           "bluealsad.service bluetooth.service"]
+        assert self.envs[calls.index(joined[0].split())]["SYSTEMCTL_SKIP_SYSV"] == "1"
 
     def test_disables_bluetooth_service(self):
         _, calls = self._run()

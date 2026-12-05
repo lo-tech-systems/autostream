@@ -330,9 +330,10 @@ def log(level: str, msg: str) -> None:
         print(line, file=sys.stdout, flush=True)
 
 
-def run_cmd(cmd: list[str]) -> Tuple[int, str, str]:
-    """Run a command returning (rc, stdout, stderr) with text decoding."""
-    p = subprocess.run(cmd, capture_output=True, text=True)
+def run_cmd(cmd: list[str], env: Optional[dict] = None) -> Tuple[int, str, str]:
+    """Run a command returning (rc, stdout, stderr) with text decoding.
+    *env*, when given, replaces the environment."""
+    p = subprocess.run(cmd, capture_output=True, text=True, env=env)
     return p.returncode, (p.stdout or "").strip(), (p.stderr or "").strip()
 
 
@@ -2166,14 +2167,26 @@ def _unit_file_state(systemctl: str, unit: str) -> str:
     return out.strip() if rc == 0 else ""
 
 
+def _skip_sysv_env() -> dict:
+    """The environment for enabling or disabling the Bluetooth units.
+
+    bluetooth.service also ships a SysV init script, so on Debian every
+    enable or disable of it runs systemd-sysv-install, whose update-rc.d
+    reloads systemd twice more. The native unit always wins over the script,
+    so keeping the script's rc.d links in step serves nothing here."""
+    return dict(os.environ, SYSTEMCTL_SKIP_SYSV="1")
+
+
 def bt_services_enable() -> bool:
     """Unmask, enable, and start the Bluetooth service set.
 
-    Every unmask, enable or disable makes systemd reload its whole
-    configuration, which takes seconds on a Pi Zero 2 W and starves audio of
-    CPU while it runs. So a unit is unmasked only when it really is masked,
-    bluealsa-aplay is disabled only when it is enabled, the set is enabled in
-    one call (one reload) and then started, which needs no reload.
+    Every systemd reload takes 4 to 5 seconds on a Pi Zero 2 W and starves
+    audio of CPU while it runs, and the Web UI waits only 30 seconds for this
+    command. So a unit is unmasked only when it really is masked,
+    bluealsa-aplay is disabled only when it is enabled, and the set is
+    enabled with --no-reload and without the SysV step: starting a unit whose
+    file has not changed needs no reload, and the new links are read at the
+    next boot or reload. The set is then started in one call.
 
     Each step is best-effort and logged; only failure to enable or start
     autostream_bluetooth itself causes this to return False.
@@ -2216,7 +2229,7 @@ def bt_services_enable() -> bool:
                      f"(tried {', '.join(_BLUEALSA_UNIT_CANDIDATES)})")
     units.append("autostream_bluetooth.service")
 
-    rc, out, err = run_cmd([systemctl, "enable", *units])
+    rc, out, err = run_cmd([systemctl, "enable", "--no-reload", *units], env=_skip_sysv_env())
     if rc == 0:
         log("INFO", f"bt-services-enable: enable {' '.join(units)} succeeded")
     else:
@@ -2224,7 +2237,7 @@ def bt_services_enable() -> bool:
         log("WARN", f"bt-services-enable: enable {' '.join(units)} failed "
                      f"rc={rc} stderr='{err}'; enabling one at a time")
         for unit in units:
-            rc, out, err = run_cmd([systemctl, "enable", unit])
+            rc, out, err = run_cmd([systemctl, "enable", "--no-reload", unit], env=_skip_sysv_env())
             if rc == 0:
                 log("INFO", f"bt-services-enable: enable {unit} succeeded")
                 continue
@@ -2255,9 +2268,11 @@ def bt_services_disable() -> bool:
 
     Stopping bluetooth.service (bluetoothd) guarantees any active A2DP stream
     or connection drops immediately. Pairing bonds are preserved on disk and
-    are unaffected by this. The set is disabled in one call, so systemd
-    reloads once; should that call fail, each unit is tried on its own.
-    Tolerant of already-stopped/absent units.
+    are unaffected by this. The set is disabled in one call without the SysV
+    step, so systemd reloads once. That one reload is kept: it drops the
+    dbus-org.bluez.service alias from systemd's memory, so a D-Bus request
+    for BlueZ cannot start bluetoothd again. Should the call fail, each unit
+    is tried on its own. Tolerant of already-stopped/absent units.
     """
     log("INFO", "bt-services-disable: received request")
     systemctl = find_systemctl()
@@ -2275,14 +2290,14 @@ def bt_services_disable() -> bool:
     # Stopping bluetoothd is what actually drops any live A2DP connection.
     units.append("bluetooth.service")
 
-    rc, out, err = run_cmd([systemctl, "disable", "--now", *units])
+    rc, out, err = run_cmd([systemctl, "disable", "--now", *units], env=_skip_sysv_env())
     if rc == 0:
         log("INFO", f"bt-services-disable: disable --now {' '.join(units)} succeeded")
         return True
     log("WARN", f"bt-services-disable: disable --now {' '.join(units)} failed "
                  f"rc={rc} stderr='{err}'; disabling one at a time")
     for unit in units:
-        rc, out, err = run_cmd([systemctl, "disable", "--now", unit])
+        rc, out, err = run_cmd([systemctl, "disable", "--now", unit], env=_skip_sysv_env())
         if rc == 0:
             log("INFO", f"bt-services-disable: disable --now {unit} succeeded")
         else:
