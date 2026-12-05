@@ -259,7 +259,7 @@ class TestSelectorOpenCloseAndRepaint:
             display._repaint_current_locked()
         width, height = display._active_panel_dims()
         with display._lock:
-            list_state = display._build_row_list_state_locked("selector", width, height, metrics=display._layout_metrics())
+            list_state = display._build_row_list_state_locked(display._layout_metrics(), "selector")
         assert list_state.rows == (("No devices", False),)
         assert list_state.has_prev is False
         assert list_state.has_next is False
@@ -882,7 +882,7 @@ class TestReplayPickerRows:
             display._repaint_current_locked()
         width, height = display._active_panel_dims()
         with display._lock:
-            list_state = display._build_row_list_state_locked("picker", width, height, metrics=display._layout_metrics())
+            list_state = display._build_row_list_state_locked(display._layout_metrics(), "picker")
         assert list_state.rows == (("Nothing to replay", False),)
 
 
@@ -1375,6 +1375,26 @@ class TestInfoPage:
         ip.assert_called_once_with(1)
 
 
+class TestListScreenPolicyParts:
+    """A list screen's ListState builder and row tap are fields of its policy row."""
+
+    LIST_SCREENS = ("selector", "picker", "info", "outputs", "settings")
+
+    def test_every_list_screen_has_both_and_nothing_else_does(self):
+        for name, policy in SCREEN_POLICIES.items():
+            assert (policy.list_state is not None) == (name in self.LIST_SCREENS), name
+            assert (policy.row_tap is not None) == (name in self.LIST_SCREENS), name
+
+    def test_a_row_tap_on_a_screen_with_no_rows_is_ignored(self):
+        display, fb, gt = make_display(targets=[])
+        display.enable()
+        with patch.object(display, "selector_pick") as sp, patch.object(display, "close_list") as close:
+            display.list_row_tap(0)
+        sp.assert_not_called()
+        close.assert_not_called()
+        assert display._screen == "main"
+
+
 class TestInfoPagePaging:
     def test_rich_scrolls_a_row_at_a_time_to_the_last_four(self):
         fb = FakeBackend()
@@ -1387,7 +1407,7 @@ class TestInfoPagePaging:
             display._repaint_current_locked()
         with display._lock:
             metrics = display._layout_metrics()
-            page0 = display._build_info_list_state_locked(metrics.width, metrics.height, metrics=metrics)
+            page0 = display._build_info_list_state_locked(metrics)
         assert metrics.rows_per_page == 4  # the round list's four card rows on this panel
         assert len(page0.rows) == 4
         assert page0.has_prev is False
@@ -1397,7 +1417,7 @@ class TestInfoPagePaging:
         with display._lock:
             display._repaint_current_locked()
         with display._lock:
-            page1 = display._build_info_list_state_locked(metrics.width, metrics.height, metrics=metrics)
+            page1 = display._build_info_list_state_locked(metrics)
         # One row down: the second to fifth fields, with more below.
         assert [r[0] for r in page1.rows] == ["Signal", "IPv4", "Dial name", "Firmware"]
         assert page1.has_prev is True
@@ -1407,7 +1427,7 @@ class TestInfoPagePaging:
         with display._lock:
             display._repaint_current_locked()
         with display._lock:
-            last = display._build_info_list_state_locked(metrics.width, metrics.height, metrics=metrics)
+            last = display._build_info_list_state_locked(metrics)
         # Scrolling stops with the seventh field at the bottom of a full card.
         assert display._info.first == 3
         assert len(last.rows) == 4

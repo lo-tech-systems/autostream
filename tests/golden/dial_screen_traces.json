@@ -37589,7 +37589,7 @@
       "frame_sizes": [],
       "idle_started": false,
       "info": null,
-      "manual_focus_id": "w101_100000000000000",
+      "manual_focus_id": null,
       "network": null,
       "now_playing": {
         "album": "",
@@ -37649,7 +37649,7 @@
       "frame_sizes": [],
       "idle_started": false,
       "info": null,
-      "manual_focus_id": "w101_100000000000000",
+      "manual_focus_id": null,
       "network": null,
       "now_playing": {
         "album": "",
@@ -37709,7 +37709,7 @@
       "frame_sizes": [],
       "idle_started": false,
       "info": null,
-      "manual_focus_id": "w101_100000000000000",
+      "manual_focus_id": null,
       "network": null,
       "now_playing": {
         "album": "",
@@ -37769,7 +37769,7 @@
       "frame_sizes": [],
       "idle_started": false,
       "info": null,
-      "manual_focus_id": "w101_100000000000000",
+      "manual_focus_id": null,
       "network": null,
       "now_playing": {
         "album": "",
@@ -37829,7 +37829,7 @@
       "frame_sizes": [],
       "idle_started": false,
       "info": null,
-      "manual_focus_id": "w101_100000000000000",
+      "manual_focus_id": null,
       "network": null,
       "now_playing": {
         "album": "",
@@ -37894,7 +37894,7 @@
       ],
       "idle_started": false,
       "info": null,
-      "manual_focus_id": "w101_100000000000000",
+      "manual_focus_id": null,
       "network": null,
       "now_playing": {
         "album": "",
@@ -37943,7 +37943,7 @@
       "frame_sizes": [],
       "idle_started": false,
       "info": null,
-      "manual_focus_id": "w101_100000000000000",
+      "manual_focus_id": null,
       "network": null,
       "now_playing": {
         "album": "",
@@ -37997,7 +37997,7 @@
       ],
       "idle_started": false,
       "info": null,
-      "manual_focus_id": "w101_100000000000000",
+      "manual_focus_id": null,
       "network": null,
       "now_playing": {
         "album": "",
@@ -38050,7 +38050,7 @@
       "frame_sizes": [],
       "idle_started": false,
       "info": null,
-      "manual_focus_id": "w101_100000000000000",
+      "manual_focus_id": null,
       "network": null,
       "now_playing": {
         "album": "",
@@ -38093,7 +38093,7 @@
         0,
         null
       ],
-      "bound_appliance_id": "w101_100000000000000",
+      "bound_appliance_id": "w101_000000000000000",
       "display_sleeping": false,
       "eq": null,
       "eq_available": false,
@@ -38150,7 +38150,7 @@
         0,
         null
       ],
-      "bound_appliance_id": "w101_100000000000000",
+      "bound_appliance_id": "w101_000000000000000",
       "display_sleeping": false,
       "eq": null,
       "eq_available": false,
@@ -38207,7 +38207,7 @@
         0,
         null
       ],
-      "bound_appliance_id": "w101_100000000000000",
+      "bound_appliance_id": "w101_000000000000000",
       "display_sleeping": false,
       "eq": null,
       "eq_available": false,
@@ -38264,7 +38264,7 @@
         0,
         null
       ],
-      "bound_appliance_id": "w101_100000000000000",
+      "bound_appliance_id": "w101_000000000000000",
       "display_sleeping": false,
       "eq": null,
       "eq_available": false,
@@ -38321,7 +38321,7 @@
         0,
         null
       ],
-      "bound_appliance_id": "w101_100000000000000",
+      "bound_appliance_id": "w101_000000000000000",
       "display_sleeping": false,
       "eq": null,
       "eq_available": false,
@@ -38378,7 +38378,7 @@
         0,
         null
       ],
-      "bound_appliance_id": "w101_100000000000000",
+      "bound_appliance_id": "w101_000000000000000",
       "display_sleeping": false,
       "eq": null,
       "eq_available": false,
@@ -38435,7 +38435,7 @@
         0,
         null
       ],
-      "bound_appliance_id": "w101_100000000000000",
+      "bound_appliance_id": "w101_000000000000000",
       "display_sleeping": false,
       "eq": null,
       "eq_available": false,
@@ -48399,7 +48399,7 @@
       "reporting_appliance_id": "w101_200000000000000",
       "restarting_open": false,
       "screen": "main",
-      "screen_request": "main",
+      "screen_request": null,
       "selector": null,
       "showing": "noop",
       "source_artwork_url": "",
@@ -48451,7 +48451,7 @@
       "reporting_appliance_id": "w101_200000000000000",
       "restarting_open": false,
       "screen": "main",
-      "screen_request": "main",
+      "screen_request": null,
       "selector": null,
       "showing": "noop",
       "source_artwork_url": "",
@@ -48503,7 +48503,7 @@
       "reporting_appliance_id": "w101_200000000000000",
       "restarting_open": false,
       "screen": "main",
-      "screen_request": "main",
+      "screen_request": null,
       "selector": null,
       "showing": "noop",
       "source_artwork_url": "",
@@ -48555,7 +48555,7 @@
       "reporting_appliance_id": "w101_200000000000000",
       "restarting_open": false,
       "screen": "main",
-      "screen_request": "main",
+      "screen_request": null,
       "selector": null,
       "showing": "noop",
       "source_artwork_url": "",
@@ -48607,7 +48607,7 @@
       "reporting_appliance_id": "w101_200000000000000",
       "restarting_open": false,
       "screen": "main",
-      "screen_request": "main",
+      "screen_request": null,
       "selector": null,
       "showing": "noop",
       "source_artwork_url": "",
@@ -48659,7 +48659,7 @@
       "reporting_appliance_id": "w101_200000000000000",
       "restarting_open": false,
       "screen": "main",
-      "screen_request": "main",
+      "screen_request": null,
       "selector": null,
       "showing": "noop",
       "source_artwork_url": "",
@@ -48702,7 +48702,10 @@
       "page_request": 0,
       "persistent_overlay_shown": false,
       "picker": null,
-      "pressed": null,
+      "pressed": [
+        "list_down",
+        null
+      ],
       "repeat_appliance_id": null,
       "repeat_close_reveal": false,
       "reporting_appliance_id": "w101_200000000000000",
@@ -48755,7 +48758,10 @@
         "opened_at": 0.0,
         "rows": 0
       },
-      "pressed": null,
+      "pressed": [
+        "list_down",
+        null
+      ],
       "repeat_appliance_id": null,
       "repeat_close_reveal": false,
       "reporting_appliance_id": "w101_000000000000000",
@@ -50788,7 +50794,7 @@
       "reporting_appliance_id": "w101_000000000000000",
       "restarting_open": false,
       "screen": "main",
-      "screen_request": "main",
+      "screen_request": "selector",
       "selector": null,
       "showing": "noop",
       "source_artwork_url": "",
@@ -50837,7 +50843,7 @@
       "reporting_appliance_id": "w101_000000000000000",
       "restarting_open": false,
       "screen": "main",
-      "screen_request": "main",
+      "screen_request": "selector",
       "selector": null,
       "showing": "noop",
       "source_artwork_url": "",
@@ -50885,16 +50891,20 @@
       "repeat_close_reveal": false,
       "reporting_appliance_id": "w101_000000000000000",
       "restarting_open": false,
-      "screen": "main",
+      "screen": "selector",
       "screen_request": null,
-      "selector": null,
+      "selector": {
+        "first": 0,
+        "opened_at": 5629.0,
+        "rows": 3
+      },
       "showing": "noop",
       "source_artwork_url": "",
       "touch_surface": [
-        "hidden",
-        true,
-        true,
-        true,
+        "selector",
+        false,
+        false,
+        false,
         false
       ],
       "warnings_page": null
@@ -50934,16 +50944,20 @@
       "repeat_close_reveal": false,
       "reporting_appliance_id": "w101_000000000000000",
       "restarting_open": false,
-      "screen": "main",
+      "screen": "selector",
       "screen_request": null,
-      "selector": null,
+      "selector": {
+        "first": 0,
+        "opened_at": 5629.0,
+        "rows": 3
+      },
       "showing": "noop",
       "source_artwork_url": "",
       "touch_surface": [
-        "hidden",
-        true,
-        true,
-        true,
+        "selector",
+        false,
+        false,
+        false,
         false
       ],
       "warnings_page": null
@@ -50983,16 +50997,20 @@
       "repeat_close_reveal": false,
       "reporting_appliance_id": "w101_000000000000000",
       "restarting_open": false,
-      "screen": "main",
+      "screen": "selector",
       "screen_request": null,
-      "selector": null,
+      "selector": {
+        "first": 0,
+        "opened_at": 5629.0,
+        "rows": 3
+      },
       "showing": "noop",
       "source_artwork_url": "",
       "touch_surface": [
-        "hidden",
-        true,
-        true,
-        true,
+        "selector",
+        false,
+        false,
+        false,
         false
       ],
       "warnings_page": null
@@ -51032,16 +51050,20 @@
       "repeat_close_reveal": false,
       "reporting_appliance_id": "w101_000000000000000",
       "restarting_open": false,
-      "screen": "main",
+      "screen": "selector",
       "screen_request": "main",
-      "selector": null,
+      "selector": {
+        "first": 0,
+        "opened_at": 5629.0,
+        "rows": 3
+      },
       "showing": "noop",
       "source_artwork_url": "",
       "touch_surface": [
-        "hidden",
-        true,
-        true,
-        true,
+        "selector",
+        false,
+        false,
+        false,
         false
       ],
       "warnings_page": null
@@ -51085,20 +51107,20 @@
       "repeat_close_reveal": false,
       "reporting_appliance_id": "w101_200000000000000",
       "restarting_open": false,
-      "screen": "main",
+      "screen": "selector",
       "screen_request": "main",
       "selector": {
         "first": 0,
-        "opened_at": 0.0,
+        "opened_at": 5629.0,
         "rows": 3
       },
       "showing": "noop",
       "source_artwork_url": "",
       "touch_surface": [
-        "hidden",
-        true,
-        true,
-        true,
+        "selector",
+        false,
+        false,
+        false,
         false
       ],
       "warnings_page": null
@@ -51142,20 +51164,20 @@
       "repeat_close_reveal": false,
       "reporting_appliance_id": "w101_200000000000000",
       "restarting_open": false,
-      "screen": "main",
+      "screen": "selector",
       "screen_request": "main",
       "selector": {
         "first": 0,
-        "opened_at": 0.0,
+        "opened_at": 5629.0,
         "rows": 3
       },
       "showing": "noop",
       "source_artwork_url": "",
       "touch_surface": [
-        "hidden",
-        true,
-        true,
-        true,
+        "selector",
+        false,
+        false,
+        false,
         false
       ],
       "warnings_page": null
@@ -51199,20 +51221,20 @@
       "repeat_close_reveal": false,
       "reporting_appliance_id": "w101_200000000000000",
       "restarting_open": false,
-      "screen": "main",
+      "screen": "selector",
       "screen_request": "main",
       "selector": {
         "first": 0,
-        "opened_at": 0.0,
+        "opened_at": 5629.0,
         "rows": 3
       },
       "showing": "noop",
       "source_artwork_url": "",
       "touch_surface": [
-        "hidden",
-        true,
-        true,
-        true,
+        "selector",
+        false,
+        false,
+        false,
         false
       ],
       "warnings_page": null
@@ -51256,20 +51278,20 @@
       "repeat_close_reveal": false,
       "reporting_appliance_id": "w101_200000000000000",
       "restarting_open": false,
-      "screen": "main",
+      "screen": "selector",
       "screen_request": "main",
       "selector": {
         "first": 0,
-        "opened_at": 0.0,
+        "opened_at": 5629.0,
         "rows": 3
       },
       "showing": "noop",
       "source_artwork_url": "",
       "touch_surface": [
-        "hidden",
-        true,
-        true,
-        true,
+        "selector",
+        false,
+        false,
+        false,
         false
       ],
       "warnings_page": null
@@ -51313,20 +51335,20 @@
       "repeat_close_reveal": false,
       "reporting_appliance_id": "w101_200000000000000",
       "restarting_open": false,
-      "screen": "main",
+      "screen": "selector",
       "screen_request": "main",
       "selector": {
         "first": 0,
-        "opened_at": 0.0,
+        "opened_at": 5629.0,
         "rows": 3
       },
       "showing": "noop",
       "source_artwork_url": "",
       "touch_surface": [
-        "hidden",
-        true,
-        true,
-        true,
+        "selector",
+        false,
+        false,
+        false,
         false
       ],
       "warnings_page": null
@@ -51370,20 +51392,20 @@
       "repeat_close_reveal": false,
       "reporting_appliance_id": "w101_200000000000000",
       "restarting_open": false,
-      "screen": "main",
+      "screen": "selector",
       "screen_request": "main",
       "selector": {
         "first": 0,
-        "opened_at": 0.0,
+        "opened_at": 5629.0,
         "rows": 3
       },
       "showing": "noop",
       "source_artwork_url": "",
       "touch_surface": [
-        "hidden",
-        true,
-        true,
-        true,
+        "selector",
+        false,
+        false,
+        false,
         false
       ],
       "warnings_page": null
@@ -51427,20 +51449,20 @@
       "repeat_close_reveal": false,
       "reporting_appliance_id": "w101_200000000000000",
       "restarting_open": false,
-      "screen": "main",
+      "screen": "selector",
       "screen_request": "main",
       "selector": {
         "first": 0,
-        "opened_at": 0.0,
+        "opened_at": 5629.0,
         "rows": 3
       },
       "showing": "noop",
       "source_artwork_url": "",
       "touch_surface": [
-        "hidden",
-        true,
-        true,
-        true,
+        "selector",
+        false,
+        false,
+        false,
         false
       ],
       "warnings_page": null
@@ -51484,20 +51506,20 @@
       "repeat_close_reveal": false,
       "reporting_appliance_id": "w101_200000000000000",
       "restarting_open": false,
-      "screen": "main",
+      "screen": "selector",
       "screen_request": "main",
       "selector": {
         "first": 0,
-        "opened_at": 0.0,
+        "opened_at": 5629.0,
         "rows": 3
       },
       "showing": "noop",
       "source_artwork_url": "",
       "touch_surface": [
-        "hidden",
-        true,
-        true,
-        true,
+        "selector",
+        false,
+        false,
+        false,
         false
       ],
       "warnings_page": null
@@ -57934,7 +57956,7 @@
       "frame_sizes": [],
       "idle_started": true,
       "info": null,
-      "manual_focus_id": "w202_200000000000000",
+      "manual_focus_id": null,
       "network": null,
       "now_playing": null,
       "output_detail": null,
@@ -57975,7 +57997,7 @@
         0,
         null
       ],
-      "bound_appliance_id": "w202_200000000000000",
+      "bound_appliance_id": null,
       "display_sleeping": false,
       "eq": null,
       "eq_available": false,
@@ -57985,15 +58007,9 @@
       "frame_sizes": [],
       "idle_started": true,
       "info": null,
-      "manual_focus_id": "w202_200000000000000",
+      "manual_focus_id": null,
       "network": null,
-      "now_playing": {
-        "album": "",
-        "artist": "",
-        "master_volume": 50,
-        "service_name": "W2022",
-        "title": ""
-      },
+      "now_playing": null,
       "output_detail": null,
       "outputs": null,
       "outputs_optimistic": null,
@@ -58007,7 +58023,7 @@
       "pressed": null,
       "repeat_appliance_id": null,
       "repeat_close_reveal": false,
-      "reporting_appliance_id": "w202_200000000000000",
+      "reporting_appliance_id": null,
       "restarting_open": false,
       "screen": "main",
       "screen_request": "main",
@@ -58019,10 +58035,10 @@
       "showing": "noop",
       "source_artwork_url": "",
       "touch_surface": [
-        "hidden",
-        true,
-        true,
-        true,
+        "idle",
+        false,
+        false,
+        false,
         false
       ],
       "warnings_page": null
@@ -58032,7 +58048,7 @@
         0,
         null
       ],
-      "bound_appliance_id": "w202_200000000000000",
+      "bound_appliance_id": null,
       "display_sleeping": false,
       "eq": null,
       "eq_available": false,
@@ -58042,15 +58058,9 @@
       "frame_sizes": [],
       "idle_started": true,
       "info": null,
-      "manual_focus_id": "w202_200000000000000",
+      "manual_focus_id": null,
       "network": null,
-      "now_playing": {
-        "album": "",
-        "artist": "",
-        "master_volume": 50,
-        "service_name": "W2022",
-        "title": ""
-      },
+      "now_playing": null,
       "output_detail": null,
       "outputs": null,
       "outputs_optimistic": null,
@@ -58064,7 +58074,7 @@
       "pressed": null,
       "repeat_appliance_id": null,
       "repeat_close_reveal": false,
-      "reporting_appliance_id": "w202_200000000000000",
+      "reporting_appliance_id": null,
       "restarting_open": false,
       "screen": "main",
       "screen_request": "main",
@@ -58076,10 +58086,10 @@
       "showing": "noop",
       "source_artwork_url": "",
       "touch_surface": [
-        "hidden",
-        true,
-        true,
-        true,
+        "idle",
+        false,
+        false,
+        false,
         false
       ],
       "warnings_page": null
@@ -58089,7 +58099,7 @@
         0,
         null
       ],
-      "bound_appliance_id": "w202_200000000000000",
+      "bound_appliance_id": null,
       "display_sleeping": false,
       "eq": null,
       "eq_available": false,
@@ -58099,15 +58109,9 @@
       "frame_sizes": [],
       "idle_started": true,
       "info": null,
-      "manual_focus_id": "w202_200000000000000",
+      "manual_focus_id": null,
       "network": null,
-      "now_playing": {
-        "album": "",
-        "artist": "",
-        "master_volume": 50,
-        "service_name": "W2022",
-        "title": ""
-      },
+      "now_playing": null,
       "output_detail": null,
       "outputs": null,
       "outputs_optimistic": null,
@@ -58121,7 +58125,7 @@
       "pressed": null,
       "repeat_appliance_id": null,
       "repeat_close_reveal": false,
-      "reporting_appliance_id": "w202_200000000000000",
+      "reporting_appliance_id": null,
       "restarting_open": false,
       "screen": "main",
       "screen_request": "main",
@@ -58133,10 +58137,10 @@
       "showing": "noop",
       "source_artwork_url": "",
       "touch_surface": [
-        "hidden",
-        true,
-        true,
-        true,
+        "idle",
+        false,
+        false,
+        false,
         false
       ],
       "warnings_page": null
@@ -58146,7 +58150,7 @@
         0,
         null
       ],
-      "bound_appliance_id": "w202_200000000000000",
+      "bound_appliance_id": null,
       "display_sleeping": false,
       "eq": null,
       "eq_available": false,
@@ -58156,15 +58160,9 @@
       "frame_sizes": [],
       "idle_started": true,
       "info": null,
-      "manual_focus_id": "w202_200000000000000",
+      "manual_focus_id": null,
       "network": null,
-      "now_playing": {
-        "album": "",
-        "artist": "",
-        "master_volume": 50,
-        "service_name": "W2022",
-        "title": ""
-      },
+      "now_playing": null,
       "output_detail": null,
       "outputs": null,
       "outputs_optimistic": null,
@@ -58178,7 +58176,7 @@
       "pressed": null,
       "repeat_appliance_id": null,
       "repeat_close_reveal": false,
-      "reporting_appliance_id": "w202_200000000000000",
+      "reporting_appliance_id": null,
       "restarting_open": false,
       "screen": "main",
       "screen_request": "main",
@@ -58190,10 +58188,10 @@
       "showing": "noop",
       "source_artwork_url": "",
       "touch_surface": [
-        "hidden",
-        true,
-        true,
-        true,
+        "idle",
+        false,
+        false,
+        false,
         false
       ],
       "warnings_page": null
@@ -58203,7 +58201,7 @@
         0,
         null
       ],
-      "bound_appliance_id": "w202_200000000000000",
+      "bound_appliance_id": null,
       "display_sleeping": false,
       "eq": null,
       "eq_available": false,
@@ -58213,15 +58211,9 @@
       "frame_sizes": [],
       "idle_started": true,
       "info": null,
-      "manual_focus_id": "w202_200000000000000",
+      "manual_focus_id": null,
       "network": null,
-      "now_playing": {
-        "album": "",
-        "artist": "",
-        "master_volume": 50,
-        "service_name": "W2022",
-        "title": ""
-      },
+      "now_playing": null,
       "output_detail": null,
       "outputs": null,
       "outputs_optimistic": null,
@@ -58235,7 +58227,7 @@
       "pressed": null,
       "repeat_appliance_id": null,
       "repeat_close_reveal": false,
-      "reporting_appliance_id": "w202_200000000000000",
+      "reporting_appliance_id": null,
       "restarting_open": false,
       "screen": "main",
       "screen_request": "main",
@@ -58247,10 +58239,10 @@
       "showing": "noop",
       "source_artwork_url": "",
       "touch_surface": [
-        "hidden",
-        true,
-        true,
-        true,
+        "idle",
+        false,
+        false,
+        false,
         false
       ],
       "warnings_page": null
@@ -58260,7 +58252,7 @@
         0,
         null
       ],
-      "bound_appliance_id": "w202_200000000000000",
+      "bound_appliance_id": null,
       "display_sleeping": false,
       "eq": null,
       "eq_available": false,
@@ -58272,13 +58264,7 @@
       "info": null,
       "manual_focus_id": "w202_000000000000000",
       "network": null,
-      "now_playing": {
-        "album": "",
-        "artist": "",
-        "master_volume": 50,
-        "service_name": "W2022",
-        "title": ""
-      },
+      "now_playing": null,
       "output_detail": null,
       "outputs": null,
       "outputs_optimistic": null,
@@ -58292,7 +58278,7 @@
       "pressed": null,
       "repeat_appliance_id": null,
       "repeat_close_reveal": false,
-      "reporting_appliance_id": "w202_200000000000000",
+      "reporting_appliance_id": null,
       "restarting_open": false,
       "screen": "main",
       "screen_request": "main",
@@ -58304,10 +58290,10 @@
       "showing": "noop",
       "source_artwork_url": "",
       "touch_surface": [
-        "hidden",
-        true,
-        true,
-        true,
+        "idle",
+        false,
+        false,
+        false,
         false
       ],
       "warnings_page": null
@@ -58317,7 +58303,7 @@
         0,
         null
       ],
-      "bound_appliance_id": "w202_200000000000000",
+      "bound_appliance_id": null,
       "display_sleeping": false,
       "eq": null,
       "eq_available": false,
@@ -58329,13 +58315,7 @@
       "info": null,
       "manual_focus_id": "w202_000000000000000",
       "network": null,
-      "now_playing": {
-        "album": "",
-        "artist": "",
-        "master_volume": 50,
-        "service_name": "W2022",
-        "title": ""
-      },
+      "now_playing": null,
       "output_detail": null,
       "outputs": null,
       "outputs_optimistic": null,
@@ -58349,7 +58329,7 @@
       "pressed": null,
       "repeat_appliance_id": null,
       "repeat_close_reveal": false,
-      "reporting_appliance_id": "w202_200000000000000",
+      "reporting_appliance_id": null,
       "restarting_open": false,
       "screen": "main",
       "screen_request": "main",
@@ -58361,10 +58341,10 @@
       "showing": "noop",
       "source_artwork_url": "",
       "touch_surface": [
-        "hidden",
-        true,
-        true,
-        true,
+        "idle",
+        false,
+        false,
+        false,
         false
       ],
       "warnings_page": null
@@ -58374,7 +58354,7 @@
         0,
         null
       ],
-      "bound_appliance_id": "w202_200000000000000",
+      "bound_appliance_id": null,
       "display_sleeping": false,
       "eq": null,
       "eq_available": false,
@@ -58386,13 +58366,7 @@
       "info": null,
       "manual_focus_id": "w202_000000000000000",
       "network": null,
-      "now_playing": {
-        "album": "",
-        "artist": "",
-        "master_volume": 50,
-        "service_name": "W2022",
-        "title": ""
-      },
+      "now_playing": null,
       "output_detail": null,
       "outputs": null,
       "outputs_optimistic": null,
@@ -58406,7 +58380,7 @@
       "pressed": null,
       "repeat_appliance_id": null,
       "repeat_close_reveal": false,
-      "reporting_appliance_id": "w202_200000000000000",
+      "reporting_appliance_id": null,
       "restarting_open": false,
       "screen": "main",
       "screen_request": "main",
@@ -58418,10 +58392,10 @@
       "showing": "noop",
       "source_artwork_url": "",
       "touch_surface": [
-        "hidden",
-        true,
-        true,
-        true,
+        "idle",
+        false,
+        false,
+        false,
         false
       ],
       "warnings_page": null
@@ -58431,7 +58405,7 @@
         0,
         null
       ],
-      "bound_appliance_id": "w202_200000000000000",
+      "bound_appliance_id": null,
       "display_sleeping": false,
       "eq": null,
       "eq_available": false,
@@ -58443,13 +58417,7 @@
       "info": null,
       "manual_focus_id": "w202_000000000000000",
       "network": null,
-      "now_playing": {
-        "album": "",
-        "artist": "",
-        "master_volume": 50,
-        "service_name": "W2022",
-        "title": ""
-      },
+      "now_playing": null,
       "output_detail": null,
       "outputs": null,
       "outputs_optimistic": null,
@@ -58463,7 +58431,7 @@
       "pressed": null,
       "repeat_appliance_id": null,
       "repeat_close_reveal": false,
-      "reporting_appliance_id": "w202_200000000000000",
+      "reporting_appliance_id": null,
       "restarting_open": false,
       "screen": "main",
       "screen_request": "main",
@@ -58475,10 +58443,10 @@
       "showing": "noop",
       "source_artwork_url": "",
       "touch_surface": [
-        "hidden",
-        true,
-        true,
-        true,
+        "idle",
+        false,
+        false,
+        false,
         false
       ],
       "warnings_page": null
@@ -58488,7 +58456,7 @@
         0,
         null
       ],
-      "bound_appliance_id": "w202_200000000000000",
+      "bound_appliance_id": null,
       "display_sleeping": false,
       "eq": null,
       "eq_available": false,
@@ -58500,13 +58468,7 @@
       "info": null,
       "manual_focus_id": "w202_000000000000000",
       "network": null,
-      "now_playing": {
-        "album": "",
-        "artist": "",
-        "master_volume": 50,
-        "service_name": "W2022",
-        "title": ""
-      },
+      "now_playing": null,
       "output_detail": null,
       "outputs": null,
       "outputs_optimistic": null,
@@ -58520,7 +58482,7 @@
       "pressed": null,
       "repeat_appliance_id": null,
       "repeat_close_reveal": false,
-      "reporting_appliance_id": "w202_200000000000000",
+      "reporting_appliance_id": null,
       "restarting_open": false,
       "screen": "main",
       "screen_request": "main",
@@ -58532,10 +58494,10 @@
       "showing": "noop",
       "source_artwork_url": "",
       "touch_surface": [
-        "hidden",
-        true,
-        true,
-        true,
+        "idle",
+        false,
+        false,
+        false,
         false
       ],
       "warnings_page": null
@@ -58545,7 +58507,7 @@
         0,
         null
       ],
-      "bound_appliance_id": "w202_200000000000000",
+      "bound_appliance_id": null,
       "display_sleeping": false,
       "eq": null,
       "eq_available": false,
@@ -58557,13 +58519,7 @@
       "info": null,
       "manual_focus_id": "w202_000000000000000",
       "network": null,
-      "now_playing": {
-        "album": "",
-        "artist": "",
-        "master_volume": 50,
-        "service_name": "W2022",
-        "title": ""
-      },
+      "now_playing": null,
       "output_detail": null,
       "outputs": null,
       "outputs_optimistic": null,
@@ -58577,7 +58533,7 @@
       "pressed": null,
       "repeat_appliance_id": null,
       "repeat_close_reveal": false,
-      "reporting_appliance_id": "w202_200000000000000",
+      "reporting_appliance_id": null,
       "restarting_open": false,
       "screen": "main",
       "screen_request": "main",
@@ -58589,10 +58545,10 @@
       "showing": "noop",
       "source_artwork_url": "",
       "touch_surface": [
-        "hidden",
-        true,
-        true,
-        true,
+        "idle",
+        false,
+        false,
+        false,
         false
       ],
       "warnings_page": null
@@ -58602,7 +58558,7 @@
         0,
         null
       ],
-      "bound_appliance_id": "w202_200000000000000",
+      "bound_appliance_id": null,
       "display_sleeping": false,
       "eq": null,
       "eq_available": false,
@@ -58614,13 +58570,7 @@
       "info": null,
       "manual_focus_id": "w202_000000000000000",
       "network": null,
-      "now_playing": {
-        "album": "",
-        "artist": "",
-        "master_volume": 50,
-        "service_name": "W2022",
-        "title": ""
-      },
+      "now_playing": null,
       "output_detail": null,
       "outputs": null,
       "outputs_optimistic": null,
@@ -58634,7 +58584,7 @@
       "pressed": null,
       "repeat_appliance_id": null,
       "repeat_close_reveal": false,
-      "reporting_appliance_id": "w202_200000000000000",
+      "reporting_appliance_id": null,
       "restarting_open": false,
       "screen": "main",
       "screen_request": "main",
@@ -58646,10 +58596,10 @@
       "showing": "noop",
       "source_artwork_url": "",
       "touch_surface": [
-        "hidden",
-        true,
-        true,
-        true,
+        "idle",
+        false,
+        false,
+        false,
         false
       ],
       "warnings_page": null
@@ -66672,361 +66622,6 @@
       "reporting_appliance_id": "w202_000000000000000",
       "restarting_open": false,
       "screen": "main",
-      "screen_request": "main",
-      "selector": null,
-      "showing": "noop",
-      "source_artwork_url": "",
-      "touch_surface": [
-        "hidden",
-        true,
-        true,
-        true,
-        false
-      ],
-      "warnings_page": null
-    },
-    {
-      "bell": [
-        0,
-        null
-      ],
-      "bound_appliance_id": "w202_000000000000000",
-      "display_sleeping": false,
-      "eq": null,
-      "eq_available": false,
-      "eq_optimistic": null,
-      "focus_pending": false,
-      "frame_count": 0,
-      "frame_sizes": [],
-      "idle_started": false,
-      "info": null,
-      "manual_focus_id": null,
-      "network": null,
-      "now_playing": {
-        "album": "",
-        "artist": "",
-        "master_volume": 50,
-        "service_name": "W2020",
-        "title": ""
-      },
-      "output_detail": null,
-      "outputs": null,
-      "outputs_optimistic": null,
-      "page_request": 0,
-      "persistent_overlay_shown": false,
-      "picker": null,
-      "pressed": null,
-      "repeat_appliance_id": null,
-      "repeat_close_reveal": false,
-      "reporting_appliance_id": "w202_000000000000000",
-      "restarting_open": false,
-      "screen": "main",
-      "screen_request": "main",
-      "selector": null,
-      "showing": "noop",
-      "source_artwork_url": "",
-      "touch_surface": [
-        "hidden",
-        true,
-        true,
-        true,
-        false
-      ],
-      "warnings_page": null
-    },
-    {
-      "bell": [
-        0,
-        null
-      ],
-      "bound_appliance_id": "w202_000000000000000",
-      "display_sleeping": false,
-      "eq": null,
-      "eq_available": false,
-      "eq_optimistic": null,
-      "focus_pending": false,
-      "frame_count": 0,
-      "frame_sizes": [],
-      "idle_started": false,
-      "info": null,
-      "manual_focus_id": null,
-      "network": null,
-      "now_playing": {
-        "album": "",
-        "artist": "",
-        "master_volume": 50,
-        "service_name": "W2020",
-        "title": ""
-      },
-      "output_detail": null,
-      "outputs": null,
-      "outputs_optimistic": null,
-      "page_request": 1,
-      "persistent_overlay_shown": false,
-      "picker": null,
-      "pressed": null,
-      "repeat_appliance_id": null,
-      "repeat_close_reveal": false,
-      "reporting_appliance_id": "w202_000000000000000",
-      "restarting_open": false,
-      "screen": "main",
-      "screen_request": "main",
-      "selector": null,
-      "showing": "noop",
-      "source_artwork_url": "",
-      "touch_surface": [
-        "hidden",
-        true,
-        true,
-        true,
-        false
-      ],
-      "warnings_page": null
-    },
-    {
-      "bell": [
-        0,
-        null
-      ],
-      "bound_appliance_id": "w202_000000000000000",
-      "display_sleeping": false,
-      "eq": null,
-      "eq_available": false,
-      "eq_optimistic": null,
-      "focus_pending": false,
-      "frame_count": 0,
-      "frame_sizes": [],
-      "idle_started": false,
-      "info": null,
-      "manual_focus_id": null,
-      "network": null,
-      "now_playing": {
-        "album": "",
-        "artist": "",
-        "master_volume": 50,
-        "service_name": "W2020",
-        "title": ""
-      },
-      "output_detail": null,
-      "outputs": null,
-      "outputs_optimistic": null,
-      "page_request": 1,
-      "persistent_overlay_shown": false,
-      "picker": null,
-      "pressed": [
-        "list_down",
-        null
-      ],
-      "repeat_appliance_id": null,
-      "repeat_close_reveal": false,
-      "reporting_appliance_id": "w202_000000000000000",
-      "restarting_open": false,
-      "screen": "main",
-      "screen_request": "main",
-      "selector": null,
-      "showing": "noop",
-      "source_artwork_url": "",
-      "touch_surface": [
-        "hidden",
-        true,
-        true,
-        true,
-        false
-      ],
-      "warnings_page": null
-    },
-    {
-      "bell": [
-        0,
-        null
-      ],
-      "bound_appliance_id": "w202_000000000000000",
-      "display_sleeping": false,
-      "eq": null,
-      "eq_available": false,
-      "eq_optimistic": null,
-      "focus_pending": false,
-      "frame_count": 0,
-      "frame_sizes": [],
-      "idle_started": false,
-      "info": null,
-      "manual_focus_id": null,
-      "network": null,
-      "now_playing": {
-        "album": "",
-        "artist": "",
-        "master_volume": 50,
-        "service_name": "W2020",
-        "title": ""
-      },
-      "output_detail": null,
-      "outputs": null,
-      "outputs_optimistic": null,
-      "page_request": 1,
-      "persistent_overlay_shown": false,
-      "picker": null,
-      "pressed": [
-        "list_down",
-        null
-      ],
-      "repeat_appliance_id": null,
-      "repeat_close_reveal": false,
-      "reporting_appliance_id": "w202_000000000000000",
-      "restarting_open": false,
-      "screen": "main",
-      "screen_request": "main",
-      "selector": null,
-      "showing": "noop",
-      "source_artwork_url": "",
-      "touch_surface": [
-        "hidden",
-        true,
-        true,
-        true,
-        false
-      ],
-      "warnings_page": null
-    },
-    {
-      "bell": [
-        0,
-        null
-      ],
-      "bound_appliance_id": "w202_000000000000000",
-      "display_sleeping": false,
-      "eq": null,
-      "eq_available": false,
-      "eq_optimistic": null,
-      "focus_pending": false,
-      "frame_count": 0,
-      "frame_sizes": [],
-      "idle_started": false,
-      "info": null,
-      "manual_focus_id": null,
-      "network": null,
-      "now_playing": {
-        "album": "",
-        "artist": "",
-        "master_volume": 50,
-        "service_name": "W2020",
-        "title": ""
-      },
-      "output_detail": null,
-      "outputs": null,
-      "outputs_optimistic": null,
-      "page_request": 1,
-      "persistent_overlay_shown": false,
-      "picker": null,
-      "pressed": [
-        "list_down",
-        null
-      ],
-      "repeat_appliance_id": null,
-      "repeat_close_reveal": false,
-      "reporting_appliance_id": "w202_000000000000000",
-      "restarting_open": false,
-      "screen": "main",
-      "screen_request": "main",
-      "selector": null,
-      "showing": "noop",
-      "source_artwork_url": "",
-      "touch_surface": [
-        "hidden",
-        true,
-        true,
-        true,
-        false
-      ],
-      "warnings_page": null
-    },
-    {
-      "bell": [
-        0,
-        null
-      ],
-      "bound_appliance_id": "w202_000000000000000",
-      "display_sleeping": false,
-      "eq": null,
-      "eq_available": false,
-      "eq_optimistic": null,
-      "focus_pending": false,
-      "frame_count": 0,
-      "frame_sizes": [],
-      "idle_started": false,
-      "info": null,
-      "manual_focus_id": null,
-      "network": null,
-      "now_playing": {
-        "album": "",
-        "artist": "",
-        "master_volume": 50,
-        "service_name": "W2020",
-        "title": ""
-      },
-      "output_detail": null,
-      "outputs": null,
-      "outputs_optimistic": null,
-      "page_request": 1,
-      "persistent_overlay_shown": false,
-      "picker": null,
-      "pressed": [
-        "list_down",
-        null
-      ],
-      "repeat_appliance_id": null,
-      "repeat_close_reveal": false,
-      "reporting_appliance_id": "w202_000000000000000",
-      "restarting_open": false,
-      "screen": "main",
-      "screen_request": "main",
-      "selector": null,
-      "showing": "noop",
-      "source_artwork_url": "",
-      "touch_surface": [
-        "hidden",
-        true,
-        true,
-        true,
-        false
-      ],
-      "warnings_page": null
-    },
-    {
-      "bell": [
-        0,
-        null
-      ],
-      "bound_appliance_id": "w202_000000000000000",
-      "display_sleeping": false,
-      "eq": null,
-      "eq_available": false,
-      "eq_optimistic": null,
-      "focus_pending": false,
-      "frame_count": 0,
-      "frame_sizes": [],
-      "idle_started": false,
-      "info": null,
-      "manual_focus_id": null,
-      "network": null,
-      "now_playing": {
-        "album": "",
-        "artist": "",
-        "master_volume": 50,
-        "service_name": "W2020",
-        "title": ""
-      },
-      "output_detail": null,
-      "outputs": null,
-      "outputs_optimistic": null,
-      "page_request": 0,
-      "persistent_overlay_shown": false,
-      "picker": null,
-      "pressed": null,
-      "repeat_appliance_id": null,
-      "repeat_close_reveal": false,
-      "reporting_appliance_id": "w202_000000000000000",
-      "restarting_open": false,
-      "screen": "main",
       "screen_request": null,
       "selector": null,
       "showing": "noop",
@@ -67116,7 +66711,7 @@
       "output_detail": null,
       "outputs": null,
       "outputs_optimistic": null,
-      "page_request": 0,
+      "page_request": 1,
       "persistent_overlay_shown": false,
       "picker": null,
       "pressed": null,
@@ -67165,10 +66760,169 @@
       "output_detail": null,
       "outputs": null,
       "outputs_optimistic": null,
-      "page_request": 0,
+      "page_request": 1,
       "persistent_overlay_shown": false,
       "picker": null,
-      "pressed": null,
+      "pressed": [
+        "list_down",
+        null
+      ],
+      "repeat_appliance_id": null,
+      "repeat_close_reveal": false,
+      "reporting_appliance_id": "w202_000000000000000",
+      "restarting_open": false,
+      "screen": "main",
+      "screen_request": null,
+      "selector": null,
+      "showing": "noop",
+      "source_artwork_url": "",
+      "touch_surface": [
+        "hidden",
+        true,
+        true,
+        true,
+        false
+      ],
+      "warnings_page": null
+    },
+    {
+      "bell": [
+        0,
+        null
+      ],
+      "bound_appliance_id": "w202_000000000000000",
+      "display_sleeping": false,
+      "eq": null,
+      "eq_available": false,
+      "eq_optimistic": null,
+      "focus_pending": false,
+      "frame_count": 0,
+      "frame_sizes": [],
+      "idle_started": false,
+      "info": null,
+      "manual_focus_id": null,
+      "network": null,
+      "now_playing": {
+        "album": "",
+        "artist": "",
+        "master_volume": 50,
+        "service_name": "W2020",
+        "title": ""
+      },
+      "output_detail": null,
+      "outputs": null,
+      "outputs_optimistic": null,
+      "page_request": 1,
+      "persistent_overlay_shown": false,
+      "picker": null,
+      "pressed": [
+        "list_down",
+        null
+      ],
+      "repeat_appliance_id": null,
+      "repeat_close_reveal": false,
+      "reporting_appliance_id": "w202_000000000000000",
+      "restarting_open": false,
+      "screen": "main",
+      "screen_request": null,
+      "selector": null,
+      "showing": "noop",
+      "source_artwork_url": "",
+      "touch_surface": [
+        "hidden",
+        true,
+        true,
+        true,
+        false
+      ],
+      "warnings_page": null
+    },
+    {
+      "bell": [
+        0,
+        null
+      ],
+      "bound_appliance_id": "w202_000000000000000",
+      "display_sleeping": false,
+      "eq": null,
+      "eq_available": false,
+      "eq_optimistic": null,
+      "focus_pending": false,
+      "frame_count": 0,
+      "frame_sizes": [],
+      "idle_started": false,
+      "info": null,
+      "manual_focus_id": null,
+      "network": null,
+      "now_playing": {
+        "album": "",
+        "artist": "",
+        "master_volume": 50,
+        "service_name": "W2020",
+        "title": ""
+      },
+      "output_detail": null,
+      "outputs": null,
+      "outputs_optimistic": null,
+      "page_request": 1,
+      "persistent_overlay_shown": false,
+      "picker": null,
+      "pressed": [
+        "list_down",
+        null
+      ],
+      "repeat_appliance_id": null,
+      "repeat_close_reveal": false,
+      "reporting_appliance_id": "w202_000000000000000",
+      "restarting_open": false,
+      "screen": "main",
+      "screen_request": null,
+      "selector": null,
+      "showing": "noop",
+      "source_artwork_url": "",
+      "touch_surface": [
+        "hidden",
+        true,
+        true,
+        true,
+        false
+      ],
+      "warnings_page": null
+    },
+    {
+      "bell": [
+        0,
+        null
+      ],
+      "bound_appliance_id": "w202_000000000000000",
+      "display_sleeping": false,
+      "eq": null,
+      "eq_available": false,
+      "eq_optimistic": null,
+      "focus_pending": false,
+      "frame_count": 0,
+      "frame_sizes": [],
+      "idle_started": false,
+      "info": null,
+      "manual_focus_id": null,
+      "network": null,
+      "now_playing": {
+        "album": "",
+        "artist": "",
+        "master_volume": 50,
+        "service_name": "W2020",
+        "title": ""
+      },
+      "output_detail": null,
+      "outputs": null,
+      "outputs_optimistic": null,
+      "page_request": 1,
+      "persistent_overlay_shown": false,
+      "picker": null,
+      "pressed": [
+        "list_down",
+        null
+      ],
       "repeat_appliance_id": null,
       "repeat_close_reveal": false,
       "reporting_appliance_id": "w202_000000000000000",
@@ -67217,7 +66971,218 @@
       "page_request": 0,
       "persistent_overlay_shown": false,
       "picker": null,
-      "pressed": null,
+      "pressed": [
+        "list_down",
+        null
+      ],
+      "repeat_appliance_id": null,
+      "repeat_close_reveal": false,
+      "reporting_appliance_id": "w202_000000000000000",
+      "restarting_open": false,
+      "screen": "main",
+      "screen_request": null,
+      "selector": null,
+      "showing": "noop",
+      "source_artwork_url": "",
+      "touch_surface": [
+        "hidden",
+        true,
+        true,
+        true,
+        false
+      ],
+      "warnings_page": null
+    },
+    {
+      "bell": [
+        0,
+        null
+      ],
+      "bound_appliance_id": "w202_000000000000000",
+      "display_sleeping": false,
+      "eq": null,
+      "eq_available": false,
+      "eq_optimistic": null,
+      "focus_pending": false,
+      "frame_count": 0,
+      "frame_sizes": [],
+      "idle_started": false,
+      "info": null,
+      "manual_focus_id": null,
+      "network": null,
+      "now_playing": {
+        "album": "",
+        "artist": "",
+        "master_volume": 50,
+        "service_name": "W2020",
+        "title": ""
+      },
+      "output_detail": null,
+      "outputs": null,
+      "outputs_optimistic": null,
+      "page_request": 0,
+      "persistent_overlay_shown": false,
+      "picker": null,
+      "pressed": [
+        "list_down",
+        null
+      ],
+      "repeat_appliance_id": null,
+      "repeat_close_reveal": false,
+      "reporting_appliance_id": "w202_000000000000000",
+      "restarting_open": false,
+      "screen": "main",
+      "screen_request": null,
+      "selector": null,
+      "showing": "noop",
+      "source_artwork_url": "",
+      "touch_surface": [
+        "hidden",
+        true,
+        true,
+        true,
+        false
+      ],
+      "warnings_page": null
+    },
+    {
+      "bell": [
+        0,
+        null
+      ],
+      "bound_appliance_id": "w202_000000000000000",
+      "display_sleeping": false,
+      "eq": null,
+      "eq_available": false,
+      "eq_optimistic": null,
+      "focus_pending": false,
+      "frame_count": 0,
+      "frame_sizes": [],
+      "idle_started": false,
+      "info": null,
+      "manual_focus_id": null,
+      "network": null,
+      "now_playing": {
+        "album": "",
+        "artist": "",
+        "master_volume": 50,
+        "service_name": "W2020",
+        "title": ""
+      },
+      "output_detail": null,
+      "outputs": null,
+      "outputs_optimistic": null,
+      "page_request": 0,
+      "persistent_overlay_shown": false,
+      "picker": null,
+      "pressed": [
+        "list_down",
+        null
+      ],
+      "repeat_appliance_id": null,
+      "repeat_close_reveal": false,
+      "reporting_appliance_id": "w202_000000000000000",
+      "restarting_open": false,
+      "screen": "main",
+      "screen_request": null,
+      "selector": null,
+      "showing": "noop",
+      "source_artwork_url": "",
+      "touch_surface": [
+        "hidden",
+        true,
+        true,
+        true,
+        false
+      ],
+      "warnings_page": null
+    },
+    {
+      "bell": [
+        0,
+        null
+      ],
+      "bound_appliance_id": "w202_000000000000000",
+      "display_sleeping": false,
+      "eq": null,
+      "eq_available": false,
+      "eq_optimistic": null,
+      "focus_pending": false,
+      "frame_count": 0,
+      "frame_sizes": [],
+      "idle_started": false,
+      "info": null,
+      "manual_focus_id": null,
+      "network": null,
+      "now_playing": {
+        "album": "",
+        "artist": "",
+        "master_volume": 50,
+        "service_name": "W2020",
+        "title": ""
+      },
+      "output_detail": null,
+      "outputs": null,
+      "outputs_optimistic": null,
+      "page_request": 0,
+      "persistent_overlay_shown": false,
+      "picker": null,
+      "pressed": [
+        "list_down",
+        null
+      ],
+      "repeat_appliance_id": null,
+      "repeat_close_reveal": false,
+      "reporting_appliance_id": "w202_000000000000000",
+      "restarting_open": false,
+      "screen": "main",
+      "screen_request": null,
+      "selector": null,
+      "showing": "noop",
+      "source_artwork_url": "",
+      "touch_surface": [
+        "hidden",
+        true,
+        true,
+        true,
+        false
+      ],
+      "warnings_page": null
+    },
+    {
+      "bell": [
+        0,
+        null
+      ],
+      "bound_appliance_id": "w202_000000000000000",
+      "display_sleeping": false,
+      "eq": null,
+      "eq_available": false,
+      "eq_optimistic": null,
+      "focus_pending": false,
+      "frame_count": 0,
+      "frame_sizes": [],
+      "idle_started": false,
+      "info": null,
+      "manual_focus_id": null,
+      "network": null,
+      "now_playing": {
+        "album": "",
+        "artist": "",
+        "master_volume": 50,
+        "service_name": "W2020",
+        "title": ""
+      },
+      "output_detail": null,
+      "outputs": null,
+      "outputs_optimistic": null,
+      "page_request": 0,
+      "persistent_overlay_shown": false,
+      "picker": null,
+      "pressed": [
+        "list_down",
+        null
+      ],
       "repeat_appliance_id": null,
       "repeat_close_reveal": false,
       "reporting_appliance_id": "w202_000000000000000",
@@ -67266,7 +67231,10 @@
       "page_request": 0,
       "persistent_overlay_shown": false,
       "picker": null,
-      "pressed": null,
+      "pressed": [
+        "list_down",
+        null
+      ],
       "repeat_appliance_id": null,
       "repeat_close_reveal": false,
       "reporting_appliance_id": "w202_000000000000000",
@@ -67315,7 +67283,10 @@
       "page_request": 0,
       "persistent_overlay_shown": false,
       "picker": null,
-      "pressed": null,
+      "pressed": [
+        "list_down",
+        null
+      ],
       "repeat_appliance_id": null,
       "repeat_close_reveal": false,
       "reporting_appliance_id": "w202_000000000000000",
@@ -67364,7 +67335,10 @@
       "page_request": 0,
       "persistent_overlay_shown": false,
       "picker": null,
-      "pressed": null,
+      "pressed": [
+        "list_down",
+        null
+      ],
       "repeat_appliance_id": null,
       "repeat_close_reveal": false,
       "reporting_appliance_id": "w202_000000000000000",
@@ -67413,7 +67387,10 @@
       "page_request": 0,
       "persistent_overlay_shown": false,
       "picker": null,
-      "pressed": null,
+      "pressed": [
+        "list_down",
+        null
+      ],
       "repeat_appliance_id": null,
       "repeat_close_reveal": false,
       "reporting_appliance_id": "w202_000000000000000",
@@ -67983,7 +67960,7 @@
       "frame_sizes": [],
       "idle_started": false,
       "info": null,
-      "manual_focus_id": "w202_000000000000000",
+      "manual_focus_id": null,
       "network": null,
       "now_playing": {
         "album": "",
@@ -68011,7 +67988,7 @@
       "reporting_appliance_id": "w202_000000000000000",
       "restarting_open": false,
       "screen": "main",
-      "screen_request": "main",
+      "screen_request": "outputs",
       "selector": {
         "first": 0,
         "opened_at": 0.0,
@@ -68043,7 +68020,7 @@
       "frame_sizes": [],
       "idle_started": false,
       "info": null,
-      "manual_focus_id": "w202_000000000000000",
+      "manual_focus_id": null,
       "network": null,
       "now_playing": {
         "album": "",
@@ -68071,7 +68048,7 @@
       "reporting_appliance_id": "w202_000000000000000",
       "restarting_open": false,
       "screen": "main",
-      "screen_request": "main",
+      "screen_request": "outputs",
       "selector": {
         "first": 0,
         "opened_at": 0.0,
@@ -68103,7 +68080,7 @@
       "frame_sizes": [],
       "idle_started": false,
       "info": null,
-      "manual_focus_id": "w202_000000000000000",
+      "manual_focus_id": null,
       "network": null,
       "now_playing": {
         "album": "",
@@ -70681,7 +70658,7 @@
       "reporting_appliance_id": "w303_000000000000000",
       "restarting_open": false,
       "screen": "main",
-      "screen_request": "main",
+      "screen_request": "selector",
       "selector": {
         "first": 0,
         "opened_at": 0.0,
@@ -70738,7 +70715,7 @@
       "reporting_appliance_id": "w303_000000000000000",
       "restarting_open": false,
       "screen": "main",
-      "screen_request": "main",
+      "screen_request": "selector",
       "selector": {
         "first": 0,
         "opened_at": 0.0,
@@ -70798,7 +70775,7 @@
       "reporting_appliance_id": "w303_000000000000000",
       "restarting_open": false,
       "screen": "main",
-      "screen_request": "main",
+      "screen_request": "selector",
       "selector": {
         "first": 0,
         "opened_at": 0.0,
@@ -77027,6 +77004,234 @@
       "reporting_appliance_id": "w303_idle00000000000",
       "restarting_open": false,
       "screen": "main",
+      "screen_request": "selector",
+      "selector": {
+        "first": 0,
+        "opened_at": 0.0,
+        "rows": 3
+      },
+      "showing": "waking",
+      "source_artwork_url": "",
+      "touch_surface": [
+        "hidden",
+        true,
+        false,
+        true,
+        false
+      ],
+      "warnings_page": null
+    },
+    {
+      "bell": [
+        0,
+        null
+      ],
+      "bound_appliance_id": "w303_idle00000000000",
+      "display_sleeping": false,
+      "eq": null,
+      "eq_available": false,
+      "eq_optimistic": null,
+      "focus_pending": false,
+      "frame_count": 0,
+      "frame_sizes": [],
+      "idle_started": false,
+      "info": null,
+      "manual_focus_id": "w303_200000000000000",
+      "network": null,
+      "now_playing": {
+        "album": "",
+        "artist": "",
+        "master_volume": 50,
+        "service_name": "w303Idle",
+        "title": ""
+      },
+      "output_detail": null,
+      "outputs": null,
+      "outputs_optimistic": null,
+      "page_request": 2,
+      "persistent_overlay_shown": false,
+      "picker": {
+        "first": 0,
+        "opened_at": 0.0,
+        "rows": 0
+      },
+      "pressed": null,
+      "repeat_appliance_id": null,
+      "repeat_close_reveal": false,
+      "reporting_appliance_id": "w303_idle00000000000",
+      "restarting_open": false,
+      "screen": "main",
+      "screen_request": "main",
+      "selector": {
+        "first": 0,
+        "opened_at": 0.0,
+        "rows": 3
+      },
+      "showing": "waking",
+      "source_artwork_url": "",
+      "touch_surface": [
+        "hidden",
+        true,
+        false,
+        true,
+        false
+      ],
+      "warnings_page": null
+    },
+    {
+      "bell": [
+        0,
+        null
+      ],
+      "bound_appliance_id": "w303_idle00000000000",
+      "display_sleeping": false,
+      "eq": null,
+      "eq_available": false,
+      "eq_optimistic": null,
+      "focus_pending": false,
+      "frame_count": 0,
+      "frame_sizes": [],
+      "idle_started": false,
+      "info": null,
+      "manual_focus_id": "w303_200000000000000",
+      "network": null,
+      "now_playing": {
+        "album": "",
+        "artist": "",
+        "master_volume": 50,
+        "service_name": "w303Idle",
+        "title": ""
+      },
+      "output_detail": null,
+      "outputs": null,
+      "outputs_optimistic": null,
+      "page_request": 2,
+      "persistent_overlay_shown": false,
+      "picker": {
+        "first": 0,
+        "opened_at": 0.0,
+        "rows": 0
+      },
+      "pressed": null,
+      "repeat_appliance_id": null,
+      "repeat_close_reveal": false,
+      "reporting_appliance_id": "w303_idle00000000000",
+      "restarting_open": false,
+      "screen": "main",
+      "screen_request": "main",
+      "selector": {
+        "first": 0,
+        "opened_at": 0.0,
+        "rows": 3
+      },
+      "showing": "waking",
+      "source_artwork_url": "",
+      "touch_surface": [
+        "hidden",
+        true,
+        false,
+        true,
+        false
+      ],
+      "warnings_page": null
+    },
+    {
+      "bell": [
+        0,
+        null
+      ],
+      "bound_appliance_id": "w303_idle00000000000",
+      "display_sleeping": false,
+      "eq": null,
+      "eq_available": false,
+      "eq_optimistic": null,
+      "focus_pending": false,
+      "frame_count": 0,
+      "frame_sizes": [],
+      "idle_started": false,
+      "info": null,
+      "manual_focus_id": "w303_200000000000000",
+      "network": null,
+      "now_playing": {
+        "album": "",
+        "artist": "",
+        "master_volume": 50,
+        "service_name": "w303Idle",
+        "title": ""
+      },
+      "output_detail": null,
+      "outputs": null,
+      "outputs_optimistic": null,
+      "page_request": 2,
+      "persistent_overlay_shown": false,
+      "picker": {
+        "first": 0,
+        "opened_at": 0.0,
+        "rows": 0
+      },
+      "pressed": null,
+      "repeat_appliance_id": null,
+      "repeat_close_reveal": false,
+      "reporting_appliance_id": "w303_idle00000000000",
+      "restarting_open": false,
+      "screen": "main",
+      "screen_request": "main",
+      "selector": {
+        "first": 0,
+        "opened_at": 0.0,
+        "rows": 3
+      },
+      "showing": "waking",
+      "source_artwork_url": "",
+      "touch_surface": [
+        "hidden",
+        true,
+        false,
+        true,
+        false
+      ],
+      "warnings_page": null
+    },
+    {
+      "bell": [
+        0,
+        null
+      ],
+      "bound_appliance_id": "w303_idle00000000000",
+      "display_sleeping": false,
+      "eq": null,
+      "eq_available": false,
+      "eq_optimistic": null,
+      "focus_pending": false,
+      "frame_count": 0,
+      "frame_sizes": [],
+      "idle_started": false,
+      "info": null,
+      "manual_focus_id": "w303_200000000000000",
+      "network": null,
+      "now_playing": {
+        "album": "",
+        "artist": "",
+        "master_volume": 50,
+        "service_name": "w303Idle",
+        "title": ""
+      },
+      "output_detail": null,
+      "outputs": null,
+      "outputs_optimistic": null,
+      "page_request": 2,
+      "persistent_overlay_shown": false,
+      "picker": {
+        "first": 0,
+        "opened_at": 0.0,
+        "rows": 0
+      },
+      "pressed": null,
+      "repeat_appliance_id": null,
+      "repeat_close_reveal": false,
+      "reporting_appliance_id": "w303_idle00000000000",
+      "restarting_open": false,
+      "screen": "main",
       "screen_request": "main",
       "selector": {
         "first": 0,
@@ -77287,7 +77492,7 @@
       "frame_sizes": [],
       "idle_started": false,
       "info": null,
-      "manual_focus_id": "w303_000000000000000",
+      "manual_focus_id": "w303_200000000000000",
       "network": null,
       "now_playing": {
         "album": "",
@@ -77344,7 +77549,7 @@
       "frame_sizes": [],
       "idle_started": false,
       "info": null,
-      "manual_focus_id": "w303_000000000000000",
+      "manual_focus_id": "w303_200000000000000",
       "network": null,
       "now_playing": {
         "album": "",
@@ -77401,7 +77606,7 @@
       "frame_sizes": [],
       "idle_started": false,
       "info": null,
-      "manual_focus_id": "w303_000000000000000",
+      "manual_focus_id": "w303_200000000000000",
       "network": null,
       "now_playing": {
         "album": "",
@@ -77458,7 +77663,7 @@
       "frame_sizes": [],
       "idle_started": false,
       "info": null,
-      "manual_focus_id": "w303_000000000000000",
+      "manual_focus_id": "w303_200000000000000",
       "network": null,
       "now_playing": {
         "album": "",
@@ -77515,7 +77720,7 @@
       "frame_sizes": [],
       "idle_started": false,
       "info": null,
-      "manual_focus_id": "w303_000000000000000",
+      "manual_focus_id": "w303_200000000000000",
       "network": null,
       "now_playing": {
         "album": "",
@@ -77572,7 +77777,7 @@
       "frame_sizes": [],
       "idle_started": false,
       "info": null,
-      "manual_focus_id": "w303_000000000000000",
+      "manual_focus_id": "w303_200000000000000",
       "network": null,
       "now_playing": {
         "album": "",
@@ -77629,235 +77834,7 @@
       "frame_sizes": [],
       "idle_started": false,
       "info": null,
-      "manual_focus_id": "w303_000000000000000",
-      "network": null,
-      "now_playing": {
-        "album": "",
-        "artist": "",
-        "master_volume": 50,
-        "service_name": "w303Idle",
-        "title": ""
-      },
-      "output_detail": null,
-      "outputs": null,
-      "outputs_optimistic": null,
-      "page_request": 2,
-      "persistent_overlay_shown": false,
-      "picker": {
-        "first": 0,
-        "opened_at": 0.0,
-        "rows": 0
-      },
-      "pressed": null,
-      "repeat_appliance_id": null,
-      "repeat_close_reveal": false,
-      "reporting_appliance_id": "w303_idle00000000000",
-      "restarting_open": false,
-      "screen": "main",
-      "screen_request": "main",
-      "selector": {
-        "first": 0,
-        "opened_at": 0.0,
-        "rows": 3
-      },
-      "showing": "waking",
-      "source_artwork_url": "",
-      "touch_surface": [
-        "hidden",
-        true,
-        false,
-        true,
-        false
-      ],
-      "warnings_page": null
-    },
-    {
-      "bell": [
-        0,
-        null
-      ],
-      "bound_appliance_id": "w303_idle00000000000",
-      "display_sleeping": false,
-      "eq": null,
-      "eq_available": false,
-      "eq_optimistic": null,
-      "focus_pending": false,
-      "frame_count": 0,
-      "frame_sizes": [],
-      "idle_started": false,
-      "info": null,
-      "manual_focus_id": "w303_000000000000000",
-      "network": null,
-      "now_playing": {
-        "album": "",
-        "artist": "",
-        "master_volume": 50,
-        "service_name": "w303Idle",
-        "title": ""
-      },
-      "output_detail": null,
-      "outputs": null,
-      "outputs_optimistic": null,
-      "page_request": 2,
-      "persistent_overlay_shown": false,
-      "picker": {
-        "first": 0,
-        "opened_at": 0.0,
-        "rows": 0
-      },
-      "pressed": null,
-      "repeat_appliance_id": null,
-      "repeat_close_reveal": false,
-      "reporting_appliance_id": "w303_idle00000000000",
-      "restarting_open": false,
-      "screen": "main",
-      "screen_request": "main",
-      "selector": {
-        "first": 0,
-        "opened_at": 0.0,
-        "rows": 3
-      },
-      "showing": "waking",
-      "source_artwork_url": "",
-      "touch_surface": [
-        "hidden",
-        true,
-        false,
-        true,
-        false
-      ],
-      "warnings_page": null
-    },
-    {
-      "bell": [
-        0,
-        null
-      ],
-      "bound_appliance_id": "w303_idle00000000000",
-      "display_sleeping": false,
-      "eq": null,
-      "eq_available": false,
-      "eq_optimistic": null,
-      "focus_pending": false,
-      "frame_count": 0,
-      "frame_sizes": [],
-      "idle_started": false,
-      "info": null,
-      "manual_focus_id": "w303_000000000000000",
-      "network": null,
-      "now_playing": {
-        "album": "",
-        "artist": "",
-        "master_volume": 50,
-        "service_name": "w303Idle",
-        "title": ""
-      },
-      "output_detail": null,
-      "outputs": null,
-      "outputs_optimistic": null,
-      "page_request": 2,
-      "persistent_overlay_shown": false,
-      "picker": {
-        "first": 0,
-        "opened_at": 0.0,
-        "rows": 0
-      },
-      "pressed": null,
-      "repeat_appliance_id": null,
-      "repeat_close_reveal": false,
-      "reporting_appliance_id": "w303_idle00000000000",
-      "restarting_open": false,
-      "screen": "main",
-      "screen_request": "main",
-      "selector": {
-        "first": 0,
-        "opened_at": 0.0,
-        "rows": 3
-      },
-      "showing": "waking",
-      "source_artwork_url": "",
-      "touch_surface": [
-        "hidden",
-        true,
-        false,
-        true,
-        false
-      ],
-      "warnings_page": null
-    },
-    {
-      "bell": [
-        0,
-        null
-      ],
-      "bound_appliance_id": "w303_idle00000000000",
-      "display_sleeping": false,
-      "eq": null,
-      "eq_available": false,
-      "eq_optimistic": null,
-      "focus_pending": false,
-      "frame_count": 0,
-      "frame_sizes": [],
-      "idle_started": false,
-      "info": null,
-      "manual_focus_id": "w303_000000000000000",
-      "network": null,
-      "now_playing": {
-        "album": "",
-        "artist": "",
-        "master_volume": 50,
-        "service_name": "w303Idle",
-        "title": ""
-      },
-      "output_detail": null,
-      "outputs": null,
-      "outputs_optimistic": null,
-      "page_request": 2,
-      "persistent_overlay_shown": false,
-      "picker": {
-        "first": 0,
-        "opened_at": 0.0,
-        "rows": 0
-      },
-      "pressed": null,
-      "repeat_appliance_id": null,
-      "repeat_close_reveal": false,
-      "reporting_appliance_id": "w303_idle00000000000",
-      "restarting_open": false,
-      "screen": "main",
-      "screen_request": "main",
-      "selector": {
-        "first": 0,
-        "opened_at": 0.0,
-        "rows": 3
-      },
-      "showing": "waking",
-      "source_artwork_url": "",
-      "touch_surface": [
-        "hidden",
-        true,
-        false,
-        true,
-        false
-      ],
-      "warnings_page": null
-    },
-    {
-      "bell": [
-        0,
-        null
-      ],
-      "bound_appliance_id": "w303_idle00000000000",
-      "display_sleeping": false,
-      "eq": null,
-      "eq_available": false,
-      "eq_optimistic": null,
-      "focus_pending": false,
-      "frame_count": 0,
-      "frame_sizes": [],
-      "idle_started": false,
-      "info": null,
-      "manual_focus_id": "w303_000000000000000",
+      "manual_focus_id": "w303_200000000000000",
       "network": null,
       "now_playing": {
         "album": "",
@@ -77919,7 +77896,7 @@
       ],
       "idle_started": false,
       "info": null,
-      "manual_focus_id": "w303_000000000000000",
+      "manual_focus_id": "w303_200000000000000",
       "network": null,
       "now_playing": {
         "album": "",
@@ -77968,7 +77945,7 @@
       "frame_sizes": [],
       "idle_started": false,
       "info": null,
-      "manual_focus_id": "w303_000000000000000",
+      "manual_focus_id": "w303_200000000000000",
       "network": null,
       "now_playing": {
         "album": "",
@@ -78017,7 +77994,7 @@
       "frame_sizes": [],
       "idle_started": false,
       "info": null,
-      "manual_focus_id": "w303_000000000000000",
+      "manual_focus_id": "w303_200000000000000",
       "network": null,
       "now_playing": {
         "album": "",
@@ -78071,7 +78048,7 @@
       ],
       "idle_started": false,
       "info": null,
-      "manual_focus_id": "w303_000000000000000",
+      "manual_focus_id": "w303_200000000000000",
       "network": null,
       "now_playing": {
         "album": "",
@@ -78120,7 +78097,7 @@
       "frame_sizes": [],
       "idle_started": false,
       "info": null,
-      "manual_focus_id": "w303_000000000000000",
+      "manual_focus_id": "w303_200000000000000",
       "network": null,
       "now_playing": {
         "album": "",
@@ -78169,7 +78146,7 @@
       "frame_sizes": [],
       "idle_started": false,
       "info": null,
-      "manual_focus_id": "w303_000000000000000",
+      "manual_focus_id": "w303_200000000000000",
       "network": null,
       "now_playing": {
         "album": "",
@@ -78208,7 +78185,7 @@
         0,
         null
       ],
-      "bound_appliance_id": "w303_000000000000000",
+      "bound_appliance_id": "w303_200000000000000",
       "display_sleeping": false,
       "eq": null,
       "eq_available": false,
@@ -78227,13 +78204,13 @@
       ],
       "idle_started": false,
       "info": null,
-      "manual_focus_id": null,
+      "manual_focus_id": "w303_200000000000000",
       "network": null,
       "now_playing": {
         "album": "",
         "artist": "",
         "master_volume": 50,
-        "service_name": "W3031",
+        "service_name": "W3032",
         "title": ""
       },
       "output_detail": null,
@@ -78249,7 +78226,7 @@
       "pressed": null,
       "repeat_appliance_id": null,
       "repeat_close_reveal": false,
-      "reporting_appliance_id": "w303_100000000000000",
+      "reporting_appliance_id": "w303_200000000000000",
       "restarting_open": false,
       "screen": "main",
       "screen_request": null,
@@ -78263,7 +78240,7 @@
       "touch_surface": [
         "hidden",
         true,
-        true,
+        false,
         true,
         false
       ],
@@ -78274,7 +78251,7 @@
         0,
         null
       ],
-      "bound_appliance_id": "w303_100000000000000",
+      "bound_appliance_id": "w303_200000000000000",
       "display_sleeping": false,
       "eq": null,
       "eq_available": false,
@@ -78284,13 +78261,13 @@
       "frame_sizes": [],
       "idle_started": false,
       "info": null,
-      "manual_focus_id": null,
+      "manual_focus_id": "w303_200000000000000",
       "network": null,
       "now_playing": {
         "album": "",
         "artist": "",
         "master_volume": 50,
-        "service_name": "W3031",
+        "service_name": "W3032",
         "title": ""
       },
       "output_detail": null,
@@ -78306,7 +78283,7 @@
       "pressed": null,
       "repeat_appliance_id": null,
       "repeat_close_reveal": false,
-      "reporting_appliance_id": "w303_100000000000000",
+      "reporting_appliance_id": "w303_200000000000000",
       "restarting_open": false,
       "screen": "main",
       "screen_request": null,
@@ -78320,7 +78297,7 @@
       "touch_surface": [
         "hidden",
         true,
-        true,
+        false,
         true,
         false
       ],
@@ -78331,7 +78308,7 @@
         0,
         null
       ],
-      "bound_appliance_id": "w303_100000000000000",
+      "bound_appliance_id": "w303_200000000000000",
       "display_sleeping": false,
       "eq": null,
       "eq_available": false,
@@ -78341,13 +78318,13 @@
       "frame_sizes": [],
       "idle_started": false,
       "info": null,
-      "manual_focus_id": null,
+      "manual_focus_id": "w303_200000000000000",
       "network": null,
       "now_playing": {
         "album": "",
         "artist": "",
         "master_volume": 50,
-        "service_name": "W3031",
+        "service_name": "W3032",
         "title": ""
       },
       "output_detail": null,
@@ -78363,7 +78340,7 @@
       "pressed": null,
       "repeat_appliance_id": null,
       "repeat_close_reveal": false,
-      "reporting_appliance_id": "w303_100000000000000",
+      "reporting_appliance_id": "w303_200000000000000",
       "restarting_open": false,
       "screen": "main",
       "screen_request": null,
@@ -78377,7 +78354,7 @@
       "touch_surface": [
         "hidden",
         true,
-        true,
+        false,
         true,
         false
       ],
@@ -78388,7 +78365,7 @@
         0,
         null
       ],
-      "bound_appliance_id": "w303_100000000000000",
+      "bound_appliance_id": "w303_200000000000000",
       "display_sleeping": false,
       "eq": null,
       "eq_available": false,
@@ -78398,13 +78375,13 @@
       "frame_sizes": [],
       "idle_started": false,
       "info": null,
-      "manual_focus_id": null,
+      "manual_focus_id": "w303_200000000000000",
       "network": null,
       "now_playing": {
         "album": "",
         "artist": "",
         "master_volume": 50,
-        "service_name": "W3031",
+        "service_name": "W3032",
         "title": ""
       },
       "output_detail": null,
@@ -78420,7 +78397,7 @@
       "pressed": null,
       "repeat_appliance_id": null,
       "repeat_close_reveal": false,
-      "reporting_appliance_id": "w303_100000000000000",
+      "reporting_appliance_id": "w303_200000000000000",
       "restarting_open": false,
       "screen": "main",
       "screen_request": "selector",
@@ -78434,7 +78411,7 @@
       "touch_surface": [
         "hidden",
         true,
-        true,
+        false,
         true,
         false
       ],
@@ -78445,7 +78422,7 @@
         0,
         null
       ],
-      "bound_appliance_id": "w303_100000000000000",
+      "bound_appliance_id": "w303_200000000000000",
       "display_sleeping": false,
       "eq": null,
       "eq_available": false,
@@ -78455,13 +78432,13 @@
       "frame_sizes": [],
       "idle_started": false,
       "info": null,
-      "manual_focus_id": null,
+      "manual_focus_id": "w303_200000000000000",
       "network": null,
       "now_playing": {
         "album": "",
         "artist": "",
         "master_volume": 50,
-        "service_name": "W3031",
+        "service_name": "W3032",
         "title": ""
       },
       "output_detail": null,
@@ -78477,7 +78454,7 @@
       "pressed": null,
       "repeat_appliance_id": null,
       "repeat_close_reveal": false,
-      "reporting_appliance_id": "w303_100000000000000",
+      "reporting_appliance_id": "w303_200000000000000",
       "restarting_open": false,
       "screen": "main",
       "screen_request": "selector",
@@ -78491,7 +78468,7 @@
       "touch_surface": [
         "hidden",
         true,
-        true,
+        false,
         true,
         false
       ],
@@ -78502,7 +78479,126 @@
         0,
         null
       ],
-      "bound_appliance_id": "w303_100000000000000",
+      "bound_appliance_id": "w303_200000000000000",
+      "display_sleeping": false,
+      "eq": null,
+      "eq_available": false,
+      "eq_optimistic": null,
+      "focus_pending": false,
+      "frame_count": 1,
+      "frame_sizes": [
+        [
+          320,
+          240
+        ]
+      ],
+      "idle_started": false,
+      "info": null,
+      "manual_focus_id": "w303_200000000000000",
+      "network": null,
+      "now_playing": {
+        "album": "",
+        "artist": "",
+        "master_volume": 50,
+        "service_name": "W3032",
+        "title": ""
+      },
+      "output_detail": null,
+      "outputs": null,
+      "outputs_optimistic": null,
+      "page_request": 0,
+      "persistent_overlay_shown": false,
+      "picker": {
+        "first": 0,
+        "opened_at": 0.0,
+        "rows": 0
+      },
+      "pressed": null,
+      "repeat_appliance_id": null,
+      "repeat_close_reveal": false,
+      "reporting_appliance_id": "w303_200000000000000",
+      "restarting_open": false,
+      "screen": "selector",
+      "screen_request": null,
+      "selector": {
+        "first": 0,
+        "opened_at": 6526.0,
+        "rows": 4
+      },
+      "showing": "logo",
+      "source_artwork_url": "",
+      "touch_surface": [
+        "selector",
+        false,
+        false,
+        false,
+        false
+      ],
+      "warnings_page": null
+    },
+    {
+      "bell": [
+        0,
+        null
+      ],
+      "bound_appliance_id": "w303_200000000000000",
+      "display_sleeping": false,
+      "eq": null,
+      "eq_available": false,
+      "eq_optimistic": null,
+      "focus_pending": false,
+      "frame_count": 0,
+      "frame_sizes": [],
+      "idle_started": false,
+      "info": null,
+      "manual_focus_id": "w303_200000000000000",
+      "network": null,
+      "now_playing": {
+        "album": "",
+        "artist": "",
+        "master_volume": 50,
+        "service_name": "W3032",
+        "title": ""
+      },
+      "output_detail": null,
+      "outputs": null,
+      "outputs_optimistic": null,
+      "page_request": 0,
+      "persistent_overlay_shown": false,
+      "picker": {
+        "first": 0,
+        "opened_at": 0.0,
+        "rows": 0
+      },
+      "pressed": null,
+      "repeat_appliance_id": null,
+      "repeat_close_reveal": false,
+      "reporting_appliance_id": "w303_200000000000000",
+      "restarting_open": false,
+      "screen": "selector",
+      "screen_request": null,
+      "selector": {
+        "first": 0,
+        "opened_at": 6526.0,
+        "rows": 4
+      },
+      "showing": "logo",
+      "source_artwork_url": "",
+      "touch_surface": [
+        "selector",
+        false,
+        false,
+        false,
+        false
+      ],
+      "warnings_page": null
+    },
+    {
+      "bell": [
+        0,
+        null
+      ],
+      "bound_appliance_id": "w303_200000000000000",
       "display_sleeping": false,
       "eq": null,
       "eq_available": false,
@@ -78564,7 +78660,7 @@
         0,
         null
       ],
-      "bound_appliance_id": "w303_100000000000000",
+      "bound_appliance_id": "w303_200000000000000",
       "display_sleeping": false,
       "eq": null,
       "eq_available": false,
@@ -78621,7 +78717,7 @@
         0,
         null
       ],
-      "bound_appliance_id": "w303_100000000000000",
+      "bound_appliance_id": "w303_200000000000000",
       "display_sleeping": false,
       "eq": null,
       "eq_available": false,
@@ -78678,121 +78774,7 @@
         0,
         null
       ],
-      "bound_appliance_id": "w303_100000000000000",
-      "display_sleeping": false,
-      "eq": null,
-      "eq_available": false,
-      "eq_optimistic": null,
-      "focus_pending": false,
-      "frame_count": 0,
-      "frame_sizes": [],
-      "idle_started": false,
-      "info": null,
-      "manual_focus_id": null,
-      "network": null,
-      "now_playing": {
-        "album": "",
-        "artist": "",
-        "master_volume": 50,
-        "service_name": "W3031",
-        "title": ""
-      },
-      "output_detail": null,
-      "outputs": null,
-      "outputs_optimistic": null,
-      "page_request": 0,
-      "persistent_overlay_shown": false,
-      "picker": {
-        "first": 0,
-        "opened_at": 0.0,
-        "rows": 0
-      },
-      "pressed": null,
-      "repeat_appliance_id": null,
-      "repeat_close_reveal": false,
-      "reporting_appliance_id": "w303_100000000000000",
-      "restarting_open": false,
-      "screen": "selector",
-      "screen_request": null,
-      "selector": {
-        "first": 0,
-        "opened_at": 6526.0,
-        "rows": 4
-      },
-      "showing": "logo",
-      "source_artwork_url": "",
-      "touch_surface": [
-        "selector",
-        false,
-        false,
-        false,
-        false
-      ],
-      "warnings_page": null
-    },
-    {
-      "bell": [
-        0,
-        null
-      ],
-      "bound_appliance_id": "w303_100000000000000",
-      "display_sleeping": false,
-      "eq": null,
-      "eq_available": false,
-      "eq_optimistic": null,
-      "focus_pending": false,
-      "frame_count": 0,
-      "frame_sizes": [],
-      "idle_started": false,
-      "info": null,
-      "manual_focus_id": null,
-      "network": null,
-      "now_playing": {
-        "album": "",
-        "artist": "",
-        "master_volume": 50,
-        "service_name": "W3031",
-        "title": ""
-      },
-      "output_detail": null,
-      "outputs": null,
-      "outputs_optimistic": null,
-      "page_request": 0,
-      "persistent_overlay_shown": false,
-      "picker": {
-        "first": 0,
-        "opened_at": 0.0,
-        "rows": 0
-      },
-      "pressed": null,
-      "repeat_appliance_id": null,
-      "repeat_close_reveal": false,
-      "reporting_appliance_id": "w303_100000000000000",
-      "restarting_open": false,
-      "screen": "selector",
-      "screen_request": null,
-      "selector": {
-        "first": 0,
-        "opened_at": 6526.0,
-        "rows": 4
-      },
-      "showing": "logo",
-      "source_artwork_url": "",
-      "touch_surface": [
-        "selector",
-        false,
-        false,
-        false,
-        false
-      ],
-      "warnings_page": null
-    },
-    {
-      "bell": [
-        0,
-        null
-      ],
-      "bound_appliance_id": "w303_100000000000000",
+      "bound_appliance_id": "w303_200000000000000",
       "display_sleeping": false,
       "eq": null,
       "eq_available": false,
@@ -78849,7 +78831,7 @@
         0,
         null
       ],
-      "bound_appliance_id": "w303_100000000000000",
+      "bound_appliance_id": "w303_200000000000000",
       "display_sleeping": false,
       "eq": null,
       "eq_available": false,
@@ -78906,7 +78888,7 @@
         0,
         null
       ],
-      "bound_appliance_id": "w303_100000000000000",
+      "bound_appliance_id": "w303_200000000000000",
       "display_sleeping": false,
       "eq": null,
       "eq_available": false,
@@ -78963,7 +78945,7 @@
         0,
         null
       ],
-      "bound_appliance_id": "w303_100000000000000",
+      "bound_appliance_id": "w303_200000000000000",
       "display_sleeping": false,
       "eq": null,
       "eq_available": false,
@@ -79020,7 +79002,7 @@
         0,
         null
       ],
-      "bound_appliance_id": "w303_100000000000000",
+      "bound_appliance_id": "w303_200000000000000",
       "display_sleeping": false,
       "eq": null,
       "eq_available": false,
@@ -79077,7 +79059,7 @@
         0,
         null
       ],
-      "bound_appliance_id": "w303_100000000000000",
+      "bound_appliance_id": "w303_200000000000000",
       "display_sleeping": false,
       "eq": null,
       "eq_available": false,
@@ -79139,7 +79121,7 @@
         0,
         null
       ],
-      "bound_appliance_id": "w303_100000000000000",
+      "bound_appliance_id": "w303_200000000000000",
       "display_sleeping": false,
       "eq": null,
       "eq_available": false,
@@ -79201,7 +79183,7 @@
         0,
         null
       ],
-      "bound_appliance_id": "w303_100000000000000",
+      "bound_appliance_id": "w303_200000000000000",
       "display_sleeping": false,
       "eq": null,
       "eq_available": false,
@@ -79258,7 +79240,7 @@
         0,
         null
       ],
-      "bound_appliance_id": "w303_100000000000000",
+      "bound_appliance_id": "w303_200000000000000",
       "display_sleeping": false,
       "eq": null,
       "eq_available": false,
@@ -79315,7 +79297,7 @@
         0,
         null
       ],
-      "bound_appliance_id": "w303_100000000000000",
+      "bound_appliance_id": "w303_200000000000000",
       "display_sleeping": false,
       "eq": null,
       "eq_available": false,
@@ -80313,7 +80295,7 @@
       "reporting_appliance_id": "w303_200000000000000",
       "restarting_open": false,
       "screen": "main",
-      "screen_request": "main",
+      "screen_request": "selector",
       "selector": null,
       "showing": "logo",
       "source_artwork_url": "",
@@ -80362,7 +80344,7 @@
       "reporting_appliance_id": "w303_200000000000000",
       "restarting_open": false,
       "screen": "main",
-      "screen_request": "main",
+      "screen_request": "selector",
       "selector": null,
       "showing": "logo",
       "source_artwork_url": "",
@@ -80411,7 +80393,7 @@
       "reporting_appliance_id": "w303_200000000000000",
       "restarting_open": false,
       "screen": "main",
-      "screen_request": "main",
+      "screen_request": "selector",
       "selector": null,
       "showing": "logo",
       "source_artwork_url": "",
@@ -80460,7 +80442,7 @@
       "reporting_appliance_id": "w303_200000000000000",
       "restarting_open": false,
       "screen": "main",
-      "screen_request": "main",
+      "screen_request": "selector",
       "selector": null,
       "showing": "logo",
       "source_artwork_url": "",

@@ -669,7 +669,7 @@ class TestOutputsPaintBuilders:
         display = _make_outputs_display()
         display._open_outputs_locked()
         with display._lock:
-            state = display._build_outputs_list_state_locked(160, 128, metrics=display._layout_metrics())
+            state = display._build_outputs_list_state_locked(display._layout_metrics())
         assert state.rows == (("Loading", False),)
 
     def test_no_outputs_placeholder_once_loaded_and_empty(self):
@@ -677,7 +677,7 @@ class TestOutputsPaintBuilders:
         display._open_outputs_locked()
         seed_outputs(display, ())
         with display._lock:
-            state = display._build_outputs_list_state_locked(160, 128, metrics=display._layout_metrics())
+            state = display._build_outputs_list_state_locked(display._layout_metrics())
         assert state.rows == (("No outputs", False),)
 
     def test_optimistic_override_applied_before_row_tuples(self):
@@ -687,7 +687,7 @@ class TestOutputsPaintBuilders:
         seed_outputs(display, (row,))
         tap_output(display, "1", True, 55)
         with display._lock:
-            state = display._build_outputs_list_state_locked(160, 128, metrics=display._layout_metrics())
+            state = display._build_outputs_list_state_locked(display._layout_metrics())
         assert state.rows == (("Bedroom", False, "55", ""),)
         # Paint-time only: the manager's own row is never mutated.
         assert display._rows_of(display._outputs)[0].selected is False
@@ -856,7 +856,7 @@ class TestOutputsHeldByTheCore:
             display._open_outputs_locked()
             on_outputs_result(display, "fetch", self.AID, 200, self._body(*rows), {})
             with display._lock:
-                frames.append(display._build_outputs_list_state_locked(160, 128, metrics=display._layout_metrics()))
+                frames.append(display._build_outputs_list_state_locked(display._layout_metrics()))
         assert frames[0] == frames[1]
 
     def test_the_filtered_rows_equal_what_the_screen_always_parsed(self):

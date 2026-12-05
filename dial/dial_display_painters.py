@@ -330,22 +330,15 @@ class _PaintersMixin:
 
     def _display_list_locked(self) -> None:
         """Compose and push whichever list-chassis screen is open (the appliance selector, the
-        replay picker, the outputs list or the read-only info page). Bypasses _display_locked(), so
+        replay picker, the outputs list, the settings menu or the read-only info page), its
+        ListState built by the screen's own policy row (ScreenPolicy.list_state). Bypasses _display_locked(), so
         self._current_base_image survives a list visit and the frame never picks up the main
         overlay. Caller holds self._lock; the backend-open check is _repaint_current_locked's.
 
         Passes self._current_base_image as compose_list()'s `base` unconditionally: only the compact
         tier's picker frame draws it (dimmed); every other tier, and the info page, ignore it."""
         metrics = self._layout_metrics()
-        if self._screen == "outputs":
-            list_state = self._build_outputs_list_state_locked(metrics.width, metrics.height, metrics=metrics)
-        elif self._screen == "info":
-            list_state = self._build_info_list_state_locked(metrics.width, metrics.height, metrics=metrics)
-        elif self._screen == "settings":
-            list_state = self._build_settings_list_state_locked(metrics)
-        else:
-            screen = self._screen if self._screen in _ROW_LISTS else "selector"
-            list_state = self._build_row_list_state_locked(screen, metrics.width, metrics.height, metrics=metrics)
+        list_state = self._policy_of(self._screen).list_state(self, metrics)
         self._paint_locked(
             self._compositor.compose_list, metrics=metrics, after=(list_state,), base=self._current_base_image,
             look=self._list_look(),
@@ -360,14 +353,14 @@ class _PaintersMixin:
             return None
         return self._list_scroll.position(self._screen, state.first, time.monotonic())
 
-    def _build_row_list_state_locked(self, screen: str, width: int, height: int, metrics: "LayoutMetrics") -> ListState:
+    def _build_row_list_state_locked(self, metrics: "LayoutMetrics", screen: str) -> ListState:
         """Build the compositor's ListState for the current page of the row-list screen *screen*
         ("selector" or "picker"). Caller holds self._lock; repaint thread only. The picker's rows
         carry the buffer length in their secondary slot, formatted "m:ss". The pressed zone comes
         from the unified pressed channel (self._pressed)."""
         placeholder, to_row = _ROW_LISTS[screen]
         list_state = list_state_for(
-            getattr(self, self._policy_of(screen).state_attr), rows_per_page_for(width, height, metrics=metrics),
+            getattr(self, self._policy_of(screen).state_attr), rows_per_page_for(metrics.width, metrics.height, metrics=metrics),
             placeholder, to_row, pressed=self._pressed,
             scroll_pos=self._list_scroll_pos_locked(getattr(self, self._policy_of(screen).state_attr)),
         )
@@ -376,7 +369,7 @@ class _PaintersMixin:
         return dataclasses.replace(list_state, title=title,
                                    row_mark=ROW_MARK_PLAY if screen == "picker" else ROW_MARK_NONE)
 
-    def _build_info_list_state_locked(self, width: int, height: int, metrics: "LayoutMetrics") -> ListState:
+    def _build_info_list_state_locked(self, metrics: "LayoutMetrics") -> ListState:
         """Build the compositor's ListState for the info page's current page: read-only rows, all
         pages held in self._info.rows as the selector's and the picker's are in ListScreenState.
         title and plain_background mark the read-only variant: the compact tier's title band reads
@@ -389,7 +382,7 @@ class _PaintersMixin:
         compact = metrics.content_tier == CONTENT_COMPACT
         to_row = (lambda row: (row.label, False)) if compact else (lambda row: (row.label, False, row.value))
         list_state = list_state_for(
-            self._info, rows_per_page_for(width, height, metrics=metrics), "-",
+            self._info, rows_per_page_for(metrics.width, metrics.height, metrics=metrics), "-",
             to_row, pressed=self._pressed, scroll_pos=self._list_scroll_pos_locked(self._info),
         )
         return dataclasses.replace(list_state, title=INFO_TITLE, plain_background=True)
@@ -403,7 +396,7 @@ class _PaintersMixin:
             return dataclasses.replace(row, selected=override[1], volume=override[2])
         return row
 
-    def _build_outputs_list_state_locked(self, width: int, height: int, metrics: "LayoutMetrics") -> ListState:
+    def _build_outputs_list_state_locked(self, metrics: "LayoutMetrics") -> ListState:
         """Build the compositor's ListState for the outputs list's current page. "Loading" until the
         first fetch has landed, "No outputs" once it has and there is nothing to show. The
         optimistic override is applied to the rows before they become row tuples, so the tap that
@@ -413,7 +406,7 @@ class _PaintersMixin:
         placeholder = "Loading" if (held is None or not held.loaded) else "No outputs"
         rows = tuple(self._row_with_optimistic_locked(r) for r in offerable(held.rows)) if held is not None else ()
         list_state = list_state_for(
-            state, rows_per_page_for(width, height, metrics=metrics), placeholder,
+            state, rows_per_page_for(metrics.width, metrics.height, metrics=metrics), placeholder,
             output_list_row, pressed=self._pressed, rows=rows, scroll_pos=self._list_scroll_pos_locked(state),
         )
         return dataclasses.replace(list_state, title=OUTPUTS_TITLE)

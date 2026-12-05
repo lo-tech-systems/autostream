@@ -191,6 +191,13 @@ class ScreenPolicy:
     # state is dropped as soon as another screen shows, and a close that its
     # back_to screen refuses goes to main rather than leave it up.
     transient: bool = False
+    # A list screen's own parts, so the manager names no list screen: the builder
+    # of its ListState (unbound DialDisplay method (self, metrics) -> ListState,
+    # called at paint under the lock) and what a tap on one of its rows does
+    # (unbound DialDisplay method (self, index) -> None, called on the touch
+    # thread). None: not a list screen.
+    list_state: object = None
+    row_tap: object = None
 
 
 def _defers_sleep(screen: str, request: "str | None") -> bool:
@@ -850,6 +857,8 @@ SCREEN_POLICIES: dict[str, ScreenPolicy] = {
         inactivity_timeout_s=SELECTOR_TIMEOUT_SECONDS, touch_extends_timeout=True,
         when_nothing_plays=IDLE_KEEP, defers_sleep=True,
         close_reveals_overlay=False, closes_on_focus_clear=False, back_to="main",
+        list_state=functools.partial(DialDisplay._build_row_list_state_locked, screen="selector"),
+        row_tap=DialDisplay.selector_pick,
     ),
     "picker": ScreenPolicy(
         state_attr="_picker", surface=(SURFACE_PICKER, False, False, False),
@@ -858,6 +867,8 @@ SCREEN_POLICIES: dict[str, ScreenPolicy] = {
         inactivity_timeout_s=SELECTOR_TIMEOUT_SECONDS, touch_extends_timeout=True,
         when_nothing_plays=IDLE_KEEP, defers_sleep=True,
         close_reveals_overlay=False, closes_on_focus_clear=False, back_to="main",
+        list_state=functools.partial(DialDisplay._build_row_list_state_locked, screen="picker"),
+        row_tap=DialDisplay.picker_pick,
     ),
     "info": ScreenPolicy(
         state_attr="_info", surface=(SURFACE_INFO, False, False, False),
@@ -865,6 +876,7 @@ SCREEN_POLICIES: dict[str, ScreenPolicy] = {
         inactivity_timeout_s=SELECTOR_TIMEOUT_SECONDS, touch_extends_timeout=True,
         when_nothing_plays=IDLE_KEEP, defers_sleep=True,
         close_reveals_overlay=False, closes_on_focus_clear=False, back_to="main",
+        list_state=DialDisplay._build_info_list_state_locked, row_tap=DialDisplay.info_list_row_tap,
     ),
     # The compact info page's own drill-in — a tapped field's own
     # full-screen value, closed by a tap anywhere (LIST_BACK) or its own
@@ -906,6 +918,7 @@ SCREEN_POLICIES: dict[str, ScreenPolicy] = {
         when_nothing_plays=IDLE_KEEP, defers_sleep=True,
         close_reveals_overlay=False, closes_on_focus_clear=True, back_to="main",
         bound_to_appliance=True,
+        list_state=DialDisplay._build_outputs_list_state_locked, row_tap=DialDisplay.outputs_row_tap,
     ),
     "output": ScreenPolicy(
         state_attr="_output_detail", surface=(SURFACE_OUTPUT, True, False, False),
@@ -936,6 +949,7 @@ SCREEN_POLICIES: dict[str, ScreenPolicy] = {
         inactivity_timeout_s=SELECTOR_TIMEOUT_SECONDS, touch_extends_timeout=True,
         when_nothing_plays=IDLE_KEEP, defers_sleep=True,
         close_reveals_overlay=False, closes_on_focus_clear=False, back_to="main",
+        list_state=DialDisplay._build_settings_list_state_locked, row_tap=DialDisplay.settings_row_tap,
     ),
     # A settings card: software update, or a confirmation. Its X steps back
     # (a card action, see dial_display_settings); its touch surface is the

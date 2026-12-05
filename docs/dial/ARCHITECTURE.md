@@ -368,6 +368,10 @@ New appliance-derived state goes in the core and its snapshot, with the
 decision logic as a pure function beside its kind: focus in
 `dial_core_focus.py`, request checks in `dial_core_requests.py`, everything else
 in `dial_core_state.py`. New screen
-behaviour goes in the view and reads the snapshot. If a view needs to react to
+behaviour goes in the view and reads the snapshot. A screen is one row of the
+screen policy table in `dial_display.py`; a list screen's row also names the
+method that builds its rows for painting (`list_state`) and the one that
+handles a tap on a row (`row_tap`), so nothing else in the view names list
+screens. If a view needs to react to
 a one-off event rather than a state change, add an effect rather than a second
 snapshot field the view has to diff.

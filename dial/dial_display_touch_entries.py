@@ -302,23 +302,20 @@ class _TouchEntriesMixin:
         self.close_list()
 
     def list_row_tap(self, index: int) -> None:
-        """Touch-thread entry (a LIST_ROW tap): routes to whichever list screen is open: the
-        appliance selector (selector_pick), the replay picker (picker_pick), the outputs list
-        (outputs_row_tap), the settings menu (settings_row_tap) or, on the compact tier only, the
-        info page (info_row_tap). Off compact the info page's rows have no LIST_ROW geometry, so
-        this is a no-op there."""
-        if self._screen == "info":
-            if self._compact_tier():
-                self.info_row_tap(index)
-            return
-        if self._screen == "settings":
-            self.settings_row_tap(index)
-        elif self._screen == "picker":
-            self.picker_pick(index)
-        elif self._screen == "outputs":
-            self.outputs_row_tap(index)
-        else:
-            self.selector_pick(index)
+        """Touch-thread entry (a LIST_ROW tap): routes to the open screen's own row tap
+        (ScreenPolicy.row_tap: the selector's selector_pick, the picker's picker_pick, the
+        outputs list's outputs_row_tap, the settings menu's settings_row_tap, the info page's
+        info_list_row_tap). A screen without one ignores the tap. Plain reads."""
+        row_tap = self._policy_of(self._screen).row_tap
+        if row_tap is not None:
+            row_tap(self, index)
+
+    def info_list_row_tap(self, index: int) -> None:
+        """Touch-thread entry (the info page's row tap): on the compact tier the tapped field's
+        value view (info_row_tap). Off compact the info page's rows have no LIST_ROW geometry,
+        so this is a no-op there."""
+        if self._compact_tier():
+            self.info_row_tap(index)
 
     def info_row_tap(self, index: int) -> None:
         """Touch-thread entry (a LIST_ROW tap on the compact info list): remember the tapped field's

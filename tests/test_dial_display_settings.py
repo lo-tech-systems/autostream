@@ -157,8 +157,8 @@ class TestMenu:
     def test_the_other_lists_keep_their_marks(self):
         display = _display()
         with display._lock:
-            picker = display._build_row_list_state_locked("picker", 320, 240, metrics=RICH)
-            selector = display._build_row_list_state_locked("selector", 320, 240, metrics=RICH)
+            picker = display._build_row_list_state_locked(RICH, "picker")
+            selector = display._build_row_list_state_locked(RICH, "selector")
         assert picker.row_mark == ROW_MARK_PLAY and selector.row_mark == ROW_MARK_NONE
 
     def test_the_menu_body_carries_the_chevron_mark(self):
@@ -242,8 +242,8 @@ class TestInfo:
     def test_the_other_tiers_draw_their_lists_as_before(self, tier):
         display = _display(tier)
         with display._lock:
-            picker = display._build_row_list_state_locked("picker", 320, 240, metrics=display._layout_metrics())
-            info = display._build_info_list_state_locked(320, 240, metrics=display._layout_metrics())
+            picker = display._build_row_list_state_locked(display._layout_metrics(), "picker")
+            info = display._build_info_list_state_locked(display._layout_metrics())
         assert picker.row_mark == ROW_MARK_PLAY and info.row_mark == ROW_MARK_NONE
 
 
