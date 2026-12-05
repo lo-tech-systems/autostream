@@ -203,7 +203,11 @@ DISPLAY_PROFILES: dict[str, DisplayProfile] = {
         touch_swap_xy=True,
         touch_invert_x=True,
         touch_invert_y=True,
-        baudrate=32_000_000,
+        # Asked for at 64 MHz: the Pi rounds an SPI clock down to the step
+        # its divider can make, so the panel runs somewhat slower than this,
+        # and pixels go about half as fast again as at 32 MHz. The touch
+        # controller sets its own, slower clock for each of its reads.
+        baudrate=64_000_000,
         default_diagonal_inches=2.8,
     ),
     # Headless HD surface: a kiosk browser shows the page the dial serves.
