@@ -1111,8 +1111,14 @@ static void test_rate_concurrent_callers_elect_one_emitter()
     {
         const char* at = std::strstr(lines[1].c_str(), "input 1: ");
         long long flushed = at ? std::atoll(at + std::strlen("input 1: ")) : -1;
-        CHECK(admitted.load() + flushed == kThreads * kCalls,
-              "T8 emitted plus flushed counts equal the number of calls");
+        // Calls the losers counted between the winner's admission and its
+        // write are reported on the winner's own line instead ("(N more
+        // suppressed since the last ...)"), so under contention the count is
+        // split between the two lines.
+        const char* own = std::strstr(lines[0].c_str(), " (");
+        long long on_line = own ? std::atoll(own + 2) : 0;
+        CHECK(admitted.load() + on_line + flushed == kThreads * kCalls,
+              "T8 emitted plus reported counts equal the number of calls");
     }
     rate_test_end();
 }
