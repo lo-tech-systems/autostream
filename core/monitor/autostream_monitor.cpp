@@ -565,7 +565,11 @@ std::string ControlServer::dispatch_command(const std::string& line,
 
     if (type == "get_status")
     {
-        return _monitor.api_get_status();
+        // Both optional: a plain get_status reads without resetting the
+        // peak windows, and carries the VU history.
+        bool reset_peaks = json_get_bool(cmd, "reset_peaks", false);
+        bool vu_history  = json_get_bool(cmd, "vu_history", true);
+        return _monitor.api_get_status(reset_peaks, vu_history);
     }
     else if (type == "get_id_snapshot")
     {
@@ -1096,14 +1100,14 @@ static const char* rate_lock_name(int state)
 // Called in response to a {"type":"get_status"} command.  Python polls this
 // at whatever rate the UI requires.
 //
-std::string AudioMonitor::api_get_status()
+std::string AudioMonitor::api_get_status(bool reset_peaks, bool vu_history)
 {
     LOG_SPAM("[monitor] get_status requested");
 
-    // Poll and reset the output clip accumulator.  Must be called before
-    // building the response so the dBFS conversion happens once here rather
-    // than on the hot path.
-    float clip_dbfs = _output_processor.poll_clip_overshoot_dbfs();
+    // The output clip accumulator, reset only when asked (the coordinator's
+    // poll). The dBFS conversion happens here rather than on the hot path.
+    float clip_dbfs = reset_peaks ? _output_processor.poll_clip_overshoot_dbfs()
+                                  : _output_processor.peek_clip_overshoot_dbfs();
 
     // Snapshot the current output gain state.
     OutputGainState gs = _output_processor.get_gain_state();
@@ -1259,7 +1263,7 @@ std::string AudioMonitor::api_get_status()
         if (i > 0)
             oss << ",";
 
-        InputChannelStatus s = _inputs[i]->get_status();
+        InputChannelStatus s = _inputs[i]->get_status(reset_peaks);
 
         std::vector<VuBin> vu = _inputs[i]->get_vu_history();
         uint32_t latest_seq = vu.empty() ? 0u : vu.back().seq;
@@ -1315,7 +1319,7 @@ std::string AudioMonitor::api_get_status()
             << "\"test_noise_dbfs\":"     << noise_json                       << ","
             << "\"vu_history\":{\"bin_ms\":100,\"latest_seq\":" << latest_seq << ",\"bins\":[";
 
-        for (size_t j = 0; j < vu.size(); ++j)
+        for (size_t j = 0; vu_history && j < vu.size(); ++j)
         {
             if (j > 0) oss << ",";
             oss << "{\"seq\":"  << vu[j].seq

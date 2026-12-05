@@ -1582,8 +1582,13 @@ static void test_output_processor_clip_detected_for_over_unity()
     // Input samples at 0.8 linear — after +6 dB ≈ ×2, output ≈ 1.6 (clips).
     std::vector<float> samples(512, 0.8f);
     op.apply(samples.data(), 256);
+    float peeked = op.peek_clip_overshoot_dbfs();
+    CHECK(peeked > 0.0f, "peek sees the clip");
+    CHECK_CLOSE(op.peek_clip_overshoot_dbfs(), peeked, 1e-6f, "peeking does not reset it");
     float overshoot = op.poll_clip_overshoot_dbfs();
     CHECK(overshoot > 0.0f, "clipping detected when signal pushed above 1.0");
+    CHECK_CLOSE(overshoot, peeked, 1e-6f, "poll reads the same value");
+    CHECK_CLOSE(op.peek_clip_overshoot_dbfs(), 0.0f, 1e-6f, "poll resets it");
 }
 
 // ---------------------------------------------------------------------------

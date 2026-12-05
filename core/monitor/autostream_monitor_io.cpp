@@ -1120,7 +1120,7 @@ void InputChannel::set_allow_capture(bool allow)
     log_allow_capture(allow);
 }
 
-InputChannelStatus InputChannel::get_status() const
+InputChannelStatus InputChannel::get_status(bool reset_peaks) const
 {
     // All log10 conversions happen here, not in the hot path.
     // get_status() is called ~10 times/second so the cost is negligible.
@@ -1135,7 +1135,9 @@ InputChannelStatus InputChannel::get_status() const
     // -- converts them directly; the separate sample_to_dbfs() int16-scale
     // helper is gone.
     s.level_dbfs             = linear_to_dbfs(_current_peak_sample.load(std::memory_order_relaxed));
-    s.poll_peak_dbfs         = linear_to_dbfs(_poll_peak_sample.exchange(0.0f, std::memory_order_relaxed));
+    s.poll_peak_dbfs         = linear_to_dbfs(reset_peaks
+        ? _poll_peak_sample.exchange(0.0f, std::memory_order_relaxed)
+        : _poll_peak_sample.load(std::memory_order_relaxed));
     s.raw_peak_dbfs          = linear_to_dbfs(_session_raw_peak_sample.load(std::memory_order_relaxed));
     s.effective_peak_dbfs    = linear_to_dbfs(_session_effective_peak_linear.load(std::memory_order_relaxed));
     s.is_started             = _started.load(std::memory_order_relaxed);

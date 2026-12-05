@@ -342,6 +342,9 @@ public:
     // Safe to call from any thread; uses a single atomic exchange.
     float poll_clip_overshoot_dbfs();
 
+    // The same value without resetting the accumulator.
+    float peek_clip_overshoot_dbfs() const;
+
     // Return a snapshot of the current output gain state.
     // Safe to call from any thread at any time.
     OutputGainState get_gain_state() const;
@@ -3470,7 +3473,10 @@ public:
     void set_test_noise(bool on, float level_dbfs);
 
     // Returns a snapshot of the channel's current state (thread-safe).
-    InputChannelStatus get_status() const;
+    // reset_peaks: also restart the poll peak (poll_peak_dbfs) window. Only
+    // the coordinator's own poll asks for that; any other reader leaves the
+    // window alone.
+    InputChannelStatus get_status(bool reset_peaks = false) const;
 
     // Cumulative capture-side loss counts, for get_status(): recovered ALSA
     // xruns and periods dropped because the process thread fell behind.
@@ -4289,8 +4295,11 @@ public:
     std::string api_set_log_level(const std::string& level_text);
 
     // Return a status snapshot for all inputs plus top-level daemon metadata
-    // such as the compiled-in monitor_build identifier.
-    std::string api_get_status();
+    // such as the compiled-in monitor_build identifier. reset_peaks restarts
+    // the per-input poll peak and the output clip windows after reading them
+    // (off by default, so a plain get_status changes nothing); vu_history
+    // false leaves out the VU bins.
+    std::string api_get_status(bool reset_peaks = false, bool vu_history = true);
 
     // Copy up to max_seconds (1..32, clamped to [1,32]) of recent mono 16000 Hz
     // audio for the given input into binary_out (s16le, no header), returning a

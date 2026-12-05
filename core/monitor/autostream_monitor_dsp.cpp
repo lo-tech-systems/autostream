@@ -330,6 +330,14 @@ void OutputProcessor::apply(float* samples, int n_frames)
         ;  // prev refreshed on failure; retry
 }
 
+float OutputProcessor::peek_clip_overshoot_dbfs() const
+{
+    float peak = _clip_peak_linear.load(std::memory_order_relaxed);
+    if (peak <= 1.0f)
+        return 0.0f;
+    return 20.0f * std::log10(peak);
+}
+
 float OutputProcessor::poll_clip_overshoot_dbfs()
 {
     // Atomically swap the accumulator for zero and convert to dBFS.
