@@ -188,6 +188,14 @@ _CROSS_FRACTION = 0.6
 _CHEVRON_FRACTION = 0.5
 
 
+def close_spec(placed: bl.Placed, zone: TouchZone) -> ButtonSpec:
+    """The round close button every round screen draws: its circle and cross
+    come from here alone, so no screen's close can differ in size or glyph."""
+    side = round(placed.rect[3] - placed.rect[1])
+    face = ButtonFace(glyph=GLYPH_CROSS, size=round(side * _CROSS_FRACTION))
+    return ButtonSpec(Button(SHAPE_CIRCLE, placed.rect, faces=(face,)), zone)
+
+
 def list_frame(state: ListState, width: int, height: int, metrics: LayoutMetrics, ground,
                card_alpha: int = DEFAULT_LIST_LOOK.card_alpha) -> Frame:
     """A list (appliances, speakers, replay picker, info): the header's
@@ -197,10 +205,9 @@ def list_frame(state: ListState, width: int, height: int, metrics: LayoutMetrics
     header = bl.list_header(width, metrics)
     zone, index = state.pressed if state.pressed is not None else (None, None)
     side = round(header.close.rect[3] - header.close.rect[1])
-    chevron, cross = round(side * _CHEVRON_FRACTION), round(side * _CROSS_FRACTION)
+    chevron = round(side * _CHEVRON_FRACTION)
     specs = (
-        ButtonSpec(Button(SHAPE_CIRCLE, header.close.rect, faces=(ButtonFace(glyph=GLYPH_CROSS, size=cross),)),
-                   TouchZone.LIST_BACK),
+        close_spec(header.close, TouchZone.LIST_BACK),
         ButtonSpec(
             Button(SHAPE_CAPSULE, header.updown, dividers=(header.divider_x,), faces=(
                 ButtonFace(glyph=GLYPH_CHEVRON, params=("up", True), centre_x=header.up_cx, size=chevron,
@@ -225,10 +232,7 @@ def hint_frame(view: InfoValueView, width: int, height: int, metrics: LayoutMetr
     """A hint (not authorised, pair in Autostream): the list header's round
     close and the hint's title over its message in a card."""
     header = bl.list_header(width, metrics)
-    side = round(header.close.rect[3] - header.close.rect[1])
-    spec = ButtonSpec(Button(SHAPE_CIRCLE, header.close.rect,
-                             faces=(ButtonFace(glyph=GLYPH_CROSS, size=round(side * _CROSS_FRACTION)),)),
-                      TouchZone.LIST_BACK)
+    spec = close_spec(header.close, TouchZone.LIST_BACK)
     return Frame(
         background=BG_CHASSIS,
         body=Body(BODY_MESSAGE_CARD, title=view.label, line=view.value),
@@ -285,11 +289,8 @@ def output_frame(state: OutputViewState, width: int, height: int, metrics: Layou
     inert) while the speaker is off."""
     ob = bl.output_buttons(width, height, metrics)
     fade = 1.0 if state.selected else SPEAKER_OFF_OPACITY
-    side = ob.header.close.rect[3] - ob.header.close.rect[1]
     specs = (
-        ButtonSpec(Button(SHAPE_CIRCLE, ob.header.close.rect,
-                          faces=(ButtonFace(glyph=GLYPH_CROSS, size=round(side * _CROSS_FRACTION)),)),
-                   TouchZone.OUTPUT_BACK),
+        close_spec(ob.header.close, TouchZone.OUTPUT_BACK),
         ButtonSpec(Button(SHAPE_CIRCLE, ob.down.rect, faces=(ButtonFace(glyph=GLYPH_MINUS),), opacity=fade),
                    TouchZone.OUTPUT_DOWN),
         ButtonSpec(Button(SHAPE_CIRCLE, ob.up.rect, faces=(ButtonFace(glyph=GLYPH_PLUS),), opacity=fade),
@@ -304,12 +305,11 @@ def output_frame(state: OutputViewState, width: int, height: int, metrics: Layou
     )
 
 
-# The PIN keypad's faces as a share of a key's diameter: a digit, delete,
-# OK and the round X's cross.
+# The PIN keypad's faces as a share of a key's diameter: a digit, delete
+# and OK.
 _PIN_DIGIT_FRACTION = 0.46
 _PIN_DELETE_FRACTION = 0.42
 _PIN_OK_FRACTION = 0.36
-_PIN_CROSS_FRACTION = 0.4
 _PIN_DELETE_GLYPH = "⌫"
 
 
@@ -333,9 +333,7 @@ def pin_frame(view: PinViewState, width: int, height: int, metrics: LayoutMetric
     dimmed artwork) or None for a plain chassis."""
     keypad = bl.keypad_buttons(width, height, metrics)
     d = bl.button_d(metrics)
-    specs = [ButtonSpec(Button(SHAPE_CIRCLE, keypad.close.rect,
-                               faces=(ButtonFace(glyph=GLYPH_CROSS, size=round(d * _PIN_CROSS_FRACTION)),)),
-                        TouchZone.PIN_CLOSE)]
+    specs = [close_spec(keypad.close, TouchZone.PIN_CLOSE)]
     for key, placed in keypad.keys:
         lit = view.ok_live if key == PIN_OK_KEY else view.keys_live
         specs.append(ButtonSpec(Button(SHAPE_CIRCLE, placed.rect, faces=(_pin_face(key, d, lit),)),
@@ -408,8 +406,7 @@ def card_frame(view: WarningView, width: int, height: int, metrics: LayoutMetric
     side = cb.close.rect[3] - cb.close.rect[1]
     specs = []
     if ROLE_CLOSE in roles:
-        specs.append(ButtonSpec(Button(SHAPE_CIRCLE, cb.close.rect, faces=(
-            ButtonFace(glyph=GLYPH_CROSS, size=round(side * _CROSS_FRACTION)),)), TouchZone.CARD_CLOSE))
+        specs.append(close_spec(cb.close, TouchZone.CARD_CLOSE))
     if ROLE_NEXT in roles:
         specs.append(ButtonSpec(Button(SHAPE_CIRCLE, cb.next.rect, faces=(
             ButtonFace(glyph=GLYPH_CHEVRON, params=("right", True), size=round(side * _CHEVRON_FRACTION)),)),

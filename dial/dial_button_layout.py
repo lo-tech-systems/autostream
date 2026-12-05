@@ -181,6 +181,21 @@ class ListHeader(NamedTuple):
     card_top: int       # where the content card starts below the header
 
 
+def close_circle(metrics: LayoutMetrics) -> Rect:
+    """The round close button's circle, top left: the one place and size
+    every round screen (lists, hints, speaker detail, PIN keypad, cards)
+    draws it, a 40 px circle 4 px in from the panel's corner."""
+    inset, d = px(metrics, 4), px(metrics, 40)
+    return circle(inset + d / 2, inset + d / 2, d)
+
+
+def next_circle(width: int, metrics: LayoutMetrics) -> Rect:
+    """The card's round next button: the close circle mirrored to the top
+    right."""
+    close = close_circle(metrics)
+    return (width - close[2], close[1], width - close[0], close[3])
+
+
 def list_header(width: int, metrics: LayoutMetrics) -> ListHeader:
     """The header the rich-tier lists, hints and speaker detail share: a
     40 px round close button, the title beside it and a 116 x 40 stretched
@@ -188,7 +203,7 @@ def list_header(width: int, metrics: LayoutMetrics) -> ListHeader:
     its chevrons 6 px in from the end-cap centres. Each control reaches the
     full header height."""
     inset, d = px(metrics, 4), px(metrics, 40)
-    close = circle(inset + d / 2, inset + d / 2, d)
+    close = close_circle(metrics)
     header_h = inset + d + px(metrics, 4)
     x1 = width - inset
     x0 = x1 - span(metrics, 116)
@@ -334,7 +349,7 @@ def card_buttons(width: int, height: int, metrics: LayoutMetrics, *, action: boo
     the card's top left and a matching next button at its top right, the
     bell centred between them, and, when *action*, a wide stretched button
     along the bottom inside the card."""
-    inset = px(metrics, 6)
+    inset = px(metrics, 4)
     d = button_d(metrics)
     act = None
     bottom = height - inset
@@ -344,10 +359,8 @@ def card_buttons(width: int, height: int, metrics: LayoutMetrics, *, action: boo
         a = (inset + margin, bottom - margin - d, width - inset - margin, bottom - margin)
         act = Placed(a, (0, a[1] - px(metrics, 4), width, height))
         foot = a[1] - px(metrics, 10)
-    small = px(metrics, 40)
-    c = inset + px(metrics, 4) + small / 2
-    close = circle(c, c, small)
-    nxt = circle(width - c, c, small)
+    close = close_circle(metrics)
+    nxt = next_circle(width, metrics)
     reach_h = close[3] + px(metrics, 8)
     side = px(metrics, 28)
     bell = (round(width / 2 - side / 2), px(metrics, 16), round(width / 2 - side / 2) + side, px(metrics, 16) + side)
