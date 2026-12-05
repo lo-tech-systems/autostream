@@ -125,6 +125,21 @@ Zero 2 W.
   as a cassette deck whenever the music has little treble of its own, and
   leave it untouched otherwise. It acts after Gain and before the Equaliser,
   and a repeat replay follows it.
+- fixed: Bluetooth audio from a phone or a Bluetooth CD player no longer
+  breaks up every minute or so. The appliance now reads the Bluetooth stream
+  on every pass instead of waiting on its own output, so bursts from the
+  source are held rather than lost. When a source runs late the gap is
+  faded in and out, the delay is restored straight after, and the appliance
+  follows the source's clock so a long session never drifts into a gap. The
+  Bluetooth service is now version 0.7.0.
+- changed: the Bluetooth Audio Buffer is now exactly the delay the Bluetooth
+  input adds, and how late the source may run before there is a gap. At the
+  default of 200 ms the delay is about 55 ms shorter than before.
+- new: an **Always discoverable** switch on Input 3's card keeps the
+  appliance visible to Bluetooth devices at all times, for players that only
+  reconnect to a speaker they can see. Pairing a new device still needs the
+  pairing screen. The Bluetooth service's log level now follows the
+  appliance's log level.
 
 ### System
 

@@ -9,11 +9,19 @@ loopback playback PCM
 whether an A2DP transport is currently active, feeds it either zero-fill
 silence or a copy of the BlueALSA capture stream.
 
-This is the load-bearing detail of the whole feature: the loopback capture
-side's clock is driven entirely by writes on the playback side, so a gap in
-writes (e.g. closing DEV=0 between transports) would stall the monitor's
-``snd_pcm_readi`` instead of reading clean silence. The zero-fill path must
-therefore never close the playback handle.
+The playback handle is never closed between transports. The loopback's
+capture side keeps its own clock whatever the playback side does: when the
+writes stop it reads the stale ring for a moment and then zeros, so a gap
+does not stall the monitor, but it does play a fragment of old audio, and
+a closed playback side would cost the monitor a reopen on the next rate
+change. Holding the ring at its target with zeros is cheap and gives the
+monitor clean silence; kernels other than the one measured are not relied
+on to behave the same.
+
+The pump also runs the rate servo (``bluetooth_servo.py``) on snd-aloop's
+rate shift control (``bluetooth_rate_shift.py``), so the cable consumes
+audio at the source's clock and the queued level stays at the target over a
+long session. The control is put at neutral at start and at stop.
 
 Both handles are nonblocking and the pump never waits on either: each wake
 is one sleep, a drain of the capture, one look at the playback ring and one

@@ -183,6 +183,16 @@ Nothing is paired until you tap it. A device that tries to connect is held in th
 
 The screen only accepts devices while it's open and visible, and for at most five minutes. If you switch to another tab, lock your phone or close the screen, pairing stops by itself shortly afterwards. Some players fail their first attempt and try again a minute or two later, so leave the screen open while you wait.
 
+### Always discoverable
+
+Normally autostream can only be seen by Bluetooth devices while the pairing screen is open. That suits most sources: once paired, they reconnect with the pairing they already have and don't need to see autostream first. Some simple players only reconnect to a speaker they can see, though, so they come back while the pairing screen is open and not otherwise.
+
+For those, turn on **Always discoverable** on the Input 3 card, under the paired device. autostream then stays visible under the appliance's name all the time, and your player can find it whenever it's switched on. The setting is kept through restarts; after a restart the appliance is visible again within a few seconds.
+
+It only makes autostream visible. Pairing a new device still needs the pairing screen, and a device that isn't paired can't play anything. If your player has lost its pairing (for example after you forgot it on the player), open the pairing screen and pair it again.
+
+Anyone nearby who searches for Bluetooth devices will see the appliance's name while this is on. Leave it off unless your player needs it.
+
 ### Input type and the other settings
 
 A paired device plays on Input 3; pairing doesn't change any other input. If your Bluetooth source is a record player, set Input 3's **Input type** to Turntable, which also turns on [service tracking](SERVICE.md) for it. A CD player uses **CD**, and a tape deck or cassette player uses **Line**. autostream doesn't set this for you. Sensitivity, Start after, Dynamic Rate Matching, Gain, Equaliser and Dynamic Noise Reduction work exactly as they do on Input 1 and Input 2.
@@ -201,10 +211,14 @@ Both cards say so (*"Bluetooth was moved here from Input 2 by the update."* on I
 
 ### Bluetooth Audio Buffer
 
-The Input 3 card includes a **Bluetooth Audio Buffer** slider, below Gain and Equaliser, adjustable from 100 ms to 500 ms (default 200 ms):
+The Input 3 card includes a **Bluetooth Audio Buffer** slider, below Gain and Equaliser, adjustable from 100 ms to 500 ms (default 200 ms). The number is the audio autostream holds before it plays it, so it is two things at once:
 
-* Larger values ride out wireless glitches more smoothly, at the cost of a slightly longer delay before you hear the needle drop.
-* Smaller values reduce that delay, but are more likely to stumble if the wireless connection briefly hiccups.
+* The delay the Bluetooth input adds: how long after the needle drops you hear it.
+* How late the wireless stream may run before there is a gap. Bluetooth sends audio in bursts and sometimes runs a little behind; anything up to the buffer (less about 35 ms) is absorbed without a sound.
+
+Larger values ride out wireless glitches more smoothly, at the cost of a longer delay. Smaller values reduce the delay, but are more likely to stumble if the wireless connection briefly hiccups. If the stream does run later than the buffer, autostream fades the sound out, fills the gap with silence, and fades back in when the audio returns, with the delay back where you set it.
+
+autostream also follows the source's own clock, so a long session doesn't slowly drift into a gap or build up extra delay.
 
 The default works well for most setups. Only change it if you're hearing dropouts (try larger) or the start-up delay bothers you (try smaller).
 
@@ -235,7 +249,10 @@ Plug in a USB Bluetooth adapter, it's picked up automatically, no restart needed
 Make sure it's actually in pairing mode; many devices only stay in this mode for a short window (often around a minute), so open the pairing screen first and then put the device into pairing mode. Keep it close to the Pi while pairing; walls and distance can prevent it from appearing.
 
 **Your device never sees autostream.**
-autostream can only be found while the pairing screen is open, so open it first and keep it open. Some players fail their first attempt and try again on their own a minute or two later; leave the screen up until the device appears.
+Unless **Always discoverable** is on, autostream can only be found while the pairing screen is open, so open it first and keep it open. Some players fail their first attempt and try again on their own a minute or two later; leave the screen up until the device appears.
+
+**Your player only reconnects while the pairing screen is open.**
+Some players only reconnect to a speaker they can see. Turn on **Always discoverable** on the Input 3 card (see [Always discoverable](#always-discoverable)), and the player can find autostream whenever it's switched on.
 
 **Pairing stopped by itself.**
 The screen has to stay open and visible for pairing to continue. Switching tabs, locking your phone or closing the screen stops it shortly afterwards, and it always stops after five minutes. Open it again to carry on.
