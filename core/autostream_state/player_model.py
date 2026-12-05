@@ -1,16 +1,13 @@
 """autostream_state.player_model -- what a player's rows can be taken to say.
 
 What the output authority may conclude from a player, by what the player
-reports. Two things vary between players, independently:
-
-  session_rows    the rows carry a session object (owntone-mini), so a row
-                  says whether a speaker is starting, playing or failed; a
-                  player without one (upstream OwnTone) says only whether a
-                  speaker is selected
-  outcome_events  the player answers a speaker request at once and reports
-                  how the start went as an output_state event (owntone-mini
-                  with its event channel up); it then also retries a lost
-                  speaker once itself
+reports. Two players exist. owntone-mini's rows carry a session object, so a
+row says whether a speaker is starting, playing or failed; it answers a
+speaker request at once, reports every transition as an output_state event and
+retries a lost speaker itself. Upstream OwnTone (an install made with
+--owntone=full) says only whether a speaker is selected. session_rows tells
+them apart: set by the first row that carries a session, or by the event
+channel's hello, and kept.
 
 Each question the authority asks of a row is answered here, so the authority
 asks it by name instead of testing a flag. Pure: no lock, no clock, no units.
@@ -42,14 +39,6 @@ def taking_audio(row: OutputInfo) -> bool:
 @dataclass(frozen=True)
 class PlayerModel:
     session_rows: bool = False
-    outcome_events: bool = False
-
-    @property
-    def authority_retries_loss(self) -> bool:
-        """A speaker lost while it played is retried by the authority: the
-        player shows the loss but does not retry it itself."""
-        return self.session_rows and not self.outcome_events
-
     @property
     def follows_hold(self) -> bool:
         """The rows say whether a speaker is held."""
@@ -105,7 +94,7 @@ class PlayerModel:
 
     def pending_start(self, row: OutputInfo) -> PendingStart:
         """A start being waited for whose result the row does not show."""
-        if self.outcome_events and row.selected and row.session_state == "stopped":
+        if self.session_rows and row.selected and row.session_state == "stopped":
             return PendingStart.NO_WAIT
         if not self.session_rows and not row.selected:
             # The player answers a read only after the start it was busy with

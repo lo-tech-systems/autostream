@@ -96,8 +96,8 @@ RETRY_STEADY_S = 30.0
 def _retry_gap(n: int) -> float:
     """The wait before retry *n* (from 0): 10 s, 20 s, 30 s, then every 30 s."""
     return RETRY_GAPS_S[n] if n < len(RETRY_GAPS_S) else RETRY_STEADY_S
-# A speaker that fails while it plays is retried this many times (10 s and
-# 30 s after the failure, the first two gaps), then switched off
+# A speaker whose start fails because it is not following the clock is tried
+# this many times, then switched off with the notice
 MIDSESSION_RETRIES = 2
 _READ_BACKOFF_S = (0.5, 1.0, 2.0, 5.0)
 _FAILED_READS_BEFORE_DOWN = 3
@@ -542,13 +542,11 @@ class OutputAuthority:
         self._ws_degraded_until = 0.0
         # Whether the player starts a speaker at the level it is enabled with,
         # as its hello last said. Kept through the polling between two sockets
-        # of one boot; forgotten when a restart is seen without a hello.
+        # of one boot.
         self._start_volume_cap = False
         # What the player's rows can be taken to say: whether they carry a
-        # session (seen in a read, and kept), and whether the player reports
-        # each speaker's transitions as events and answers a speaker request
-        # without waiting for the speaker (as its hello last said; kept and
-        # forgotten as the start-volume flag is). Replaced whole, never edited
+        # session (owntone-mini: seen in a read or said by the hello, and
+        # kept). Replaced whole, never edited
         self._model = PlayerModel()
         # With events, the earliest time a "changed" read is made (worker only)
         self._next_changed_read = 0.0
@@ -803,10 +801,11 @@ class OutputAuthority:
             return self._start_volume
 
     def starts_are_async(self) -> bool:
-        """Whether the player answers a speaker request at once and reports
-        how the start went as events (its hello lists output_state)."""
+        """Whether the player answers a speaker request at once and reports how
+        the start went as events: owntone-mini, known by its session rows or
+        its hello."""
         with self._lock:
-            return self._model.outcome_events
+            return self._model.session_rows
 
     def _member_unit_locked(self, m: _Member) -> Optional[UnitState]:
         """The unit a member stands for: by id, else by exact name."""
@@ -1711,23 +1710,18 @@ class OutputAuthority:
         # Otherwise a boot id the socket gave stays through the polling
         # between two sockets of one boot; the next hello compares it.
         delivers = {"device_volume", "receiver_command"} <= set(info.capabilities)
-        async_changed = None
         with self._lock:
             if info.boot is not None or info.capabilities:
                 # Only the event channel's hello says what the player can do.
                 self._start_volume_cap = "start_volume" in info.capabilities
-                async_cap = "output_state" in info.capabilities
-                if async_cap != self._model.outcome_events:
-                    async_changed = async_cap
-                self._model = dataclasses.replace(self._model, outcome_events=async_cap)
+                if "output_state" in info.capabilities and not self._model.session_rows:
+                    # The hello came before the first read: the rows will carry sessions
+                    self._model = dataclasses.replace(self._model, session_rows=True)
             changed = delivers != self._delivers_device_events
             self._delivers_device_events = delivers
             pending = self._publish_locked(Origin.BACKEND, None) if changed else None
         if pending is not None:
             pending.notify()
-        if async_changed is not None:
-            LOG.info("The player %s speaker transitions as events",
-                     "reports" if async_changed else "no longer reports")
         self._dirty = True
 
     def _handle_disconnected(self, reason: str, now: float) -> None:
@@ -1817,7 +1811,7 @@ class OutputAuthority:
             LOG.debug("Output read raised", exc_info=True)
             result = ListOutputsResult(ok=False, error=str(exc), error_code="request_failed")
         # Events carry each transition, so the reads they ask for are spaced out
-        self._next_changed_read = now + CHANGED_READ_MIN_S if self._model.outcome_events else 0.0
+        self._next_changed_read = now + CHANGED_READ_MIN_S if self._model.session_rows else 0.0
         if result.ok:
             self._on_read_ok(list(result.outputs), now)
         else:
@@ -1826,9 +1820,9 @@ class OutputAuthority:
     def _on_read_failed(self, result: ListOutputsResult, now: float) -> None:
         pending = None
         with self._lock:
-            # A player that waits for its speakers may be too busy to answer a
-            # read; one that answers at once and reports by events is not
-            exempt = not self._model.outcome_events and (
+            # Upstream OwnTone waits for its speakers and may be too busy to
+            # answer a read; owntone-mini answers at once
+            exempt = not self._model.session_rows and (
                 (self._inflight > 0 and not self._exempt_off)
                 or any(u.start_pending_until > now for u in self._units.values())
             )
@@ -1890,9 +1884,8 @@ class OutputAuthority:
         """A start failed on a speaker the user did not just ask for (or one
         that timed out): keep it wanted and retry it while a session plays, at
         gaps of 10 s, 20 s and 30 s and then every 30 s. Otherwise it is
-        turned back off at once. A speaker that failed while it played gets
-        MIDSESSION_RETRIES retries; when they are spent it is switched off
-        and the failure reported."""
+        turned back off at once. A speaker with a retry limit (a start failing
+        for no_clock) is switched off and reported once the limit is reached."""
         if u.retry_limit is not None and u.retry_n >= u.retry_limit:
             self._revert_locked(u, now)
             if not u.failure_reported:
@@ -1925,10 +1918,6 @@ class OutputAuthority:
             if self._boot_id is None:
                 if self._ever_connected:
                     boot_changed = True
-                    self._start_volume_cap = False
-                    if self._model.outcome_events:
-                        fx.log(logging.INFO, "The player no longer reports speaker transitions as events")
-                    self._model = dataclasses.replace(self._model, outcome_events=False)
                 self._epoch += 1
             self._connected = True
             self._ever_connected = True
@@ -2069,17 +2058,6 @@ class OutputAuthority:
                 u.retry_n = 0
             u.retry_limit = None
             u.group_hold_backoff = RETRY_MIN_S
-        if (not outcome_handled and sel and model.authority_retries_loss and avail == "failed" and was
-                and not u.attempt and self._session_active and u.retry_at is None):
-            # It failed while it played (it went away, or closed its session):
-            # tried again a few times before it is given up, with no notice
-            # until then. A player that reports events retries it itself, and
-            # its give-up is handled with the event (_handle_output_state).
-            u.retry_allowed = True
-            u.retry_n = 0
-            u.retry_limit = MIDSESSION_RETRIES
-            u.failure_reported = False
-            self._failed_treatment_locked(u, now)
         if sel and previous == "starting" and avail == "ok":
             fx.republish = True
         if not outcome_handled and sel and u.attempt and avail == "failed":
@@ -2212,7 +2190,7 @@ class OutputAuthority:
                     busy = True
                     changed = True
                     continue
-            elif (self._model.outcome_events and u.availability == "ok" and r.members_missing == 0
+            elif (self._model.session_rows and u.availability == "ok" and r.members_missing == 0
                     and not u.attempt and u.retry_at is not None):
                 # Whole again on its own: the schedule starts afresh next time
                 u.retry_at = None
@@ -2468,7 +2446,7 @@ class OutputAuthority:
         failed), or any group plays with a speaker missing. No start of ours
         is waiting for its result."""
         failed = u.availability == "failed"
-        return (self._model.outcome_events and u.desired.selected and self._session_active and not u.attempt
+        return (self._model.session_rows and u.desired.selected and self._session_active and not u.attempt
                 and ((failed and self._is_default_unit_locked(u)) or (not failed and r.members_missing > 0)))
 
     def _player_gave_up_locked(self, u: UnitState, ev: DeviceEvent) -> bool:
@@ -2476,7 +2454,7 @@ class OutputAuthority:
         speaker that is not a default: its row reads failed (a speaker the
         player still retries reads connecting), whatever its selection says,
         and no start of ours is waiting for its result."""
-        return (self._model.outcome_events and ev.state == "failed" and u.desired.selected
+        return (self._model.session_rows and ev.state == "failed" and u.desired.selected
                 and self._session_active and (not u.attempt or u.outcome_applied)
                 and not self._is_default_unit_locked(u))
 
@@ -2741,7 +2719,7 @@ class OutputAuthority:
                 u.own_write_at = now
                 if u.desired.selected and u.availability != "password" and not u.outcome_applied:
                     u.availability = "starting"
-                    if self._model.outcome_events and not stale:
+                    if self._model.session_rows and not stale:
                         # Accepted, not started: the outcome comes as an
                         # event, and this guard ends a start that never says
                         u.start_pending_until = now + START_PENDING_S
@@ -2762,7 +2740,7 @@ class OutputAuthority:
                 u.own_write_at = now
                 u.availability = "starting"
                 u.start_pending_until = now + START_PENDING_S
-            if self._model.outcome_events:
+            if self._model.session_rows:
                 fx.log(logging.WARNING, "Start of %s not answered in %.0f s by a player that answers at once",
                        self._unit_name_locked(w.unit_id), WRITE_TIMEOUT_S)
             return WriteOutcome(ok=True, error_code="timeout", pending=True)
@@ -2795,7 +2773,7 @@ class OutputAuthority:
         answer, says whether the PIN was right, and the claim stays until it
         does."""
         stale = u is None or u.desired_seq != w.seq
-        if r.ok and u is not None and self._model.outcome_events:
+        if r.ok and u is not None and self._model.session_rows:
             r_now = u.reported
             if stale and u.outcome_applied and r_now is not None and r_now.session_state in ("failed", "password"):
                 # The verdict came as an event before this answer

@@ -256,7 +256,7 @@ class TestReading:
         desired = {uid: dataclasses.replace(u.desired) for uid, u in w.a._units.items()}
         w.fb.list_result = ListOutputsResult(ok=False, error="busy", error_code="timeout")
         w.a.on_outputs_changed()
-        for t in (0, 0.5, 1.5):
+        for t in (0, 1.0, 3.0):
             w.a.step(now=T0 + t)
         after = snap()
         assert w.fb.reads == 3
@@ -584,12 +584,6 @@ class TestStartVolumeCapability:
         self.hello(w, {"start_volume"})
         self.poll_connected(w)
         assert self.level_first(w) is False
-
-    def test_a_restart_seen_without_a_hello_forgets_it(self, w):
-        w.a.merge_for_tests([row(1, volume_percent=44)], now=T0)
-        w.a.mark_unreachable_for_tests()
-        w.a.merge_for_tests([row(1, volume_percent=44)], now=T0)
-        assert self.level_first(w) is True
 
     def test_a_new_hello_after_a_restart_sets_it_again(self, w):
         w.a.merge_for_tests([row(1, volume_percent=44)], now=T0)
@@ -1515,14 +1509,14 @@ class TestReselect:
 
     def test_a_new_boot_resends_the_stored_choice(self, w):
         w.a.set_include_tv_reader(lambda uid: False)
-        merge(w, self.tv(), boot="b0")
+        merge(w, [row(1, has_homepods=True, selected=True, volume_percent=40)], boot="b0")
         w.a.select("1", Origin.USER, volume=40)
         w.fb.calls.clear()
-        merge(w, [homepods_row(1, "stopped", selected=False)], boot="b1")
+        merge(w, [row(1, has_homepods=True, selected=False)], boot="b1")
         for t in (3, 6):
             w.t[0] = T0 + t
             w.a.step(now=T0 + t)
-            merge(w, [homepods_row(1, "stopped", selected=False)], boot="b1")
+            merge(w, [row(1, has_homepods=True, selected=False)], boot="b1")
         assert any(f.get("include_tv") is False for _, f in w.fb.updates())
 
 
@@ -1898,17 +1892,6 @@ class TestReconcile:
         for s in (0.1, 3, 6):
             at(w, s)
         assert selects(w) == []
-
-    def test_a_lost_select_is_sent_again_after_two_seconds(self, w):
-        put(w, [group_row(1, "stopped")])
-        w.a.select("1", Origin.USER, volume=30)
-        w.fb.calls.clear()
-        w.t[0] += 3                                   # past the debounce after the write
-        put(w, [group_row(1, "stopped", selected=False)])
-        at(w, 3.1)
-        assert selects(w) == []
-        at(w, 6)
-        assert len(selects(w)) == 1
 
     def test_a_write_still_in_flight_is_not_second_guessed(self, w):
         put(w, [group_row(1, "stopped")])
@@ -3420,27 +3403,26 @@ class TestReadingWithEvents:
 
 
 class TestAsyncCapability:
-    def test_output_state_in_the_hello_sets_the_async_flag(self, w, caplog):
+    def test_output_state_in_the_hello_sets_the_async_flag(self, w):
         assert w.a.starts_are_async() is False
-        with caplog.at_level(logging.INFO, logger="autostream.outputs"):
-            async_hello(w.a)
+        async_hello(w.a)
         assert w.a.starts_are_async() is True
-        assert "The player reports speaker transitions as events" in caplog.text
+        # A hello listing only changed keeps it: the rows said so
         w.a._handle_connected(ConnectInfo("b0", 1, frozenset({"changed"}), "unix_socket"))
-        assert w.a.starts_are_async() is False
+        assert w.a.starts_are_async() is True
         # Polling between two sockets of one boot keeps it
         async_hello(w.a)
         w.a._source = FakeSource("poll")
         w.a._handle_connected(ConnectInfo(None, None, frozenset(), "poll"))
         assert w.a.starts_are_async() is True
 
-    def test_a_restart_without_a_hello_forgets_it(self, w):
+    def test_a_restart_without_a_hello_keeps_the_model(self, w):
         async_hello(w.a)
         w.a.merge_for_tests([row(1)], now=T0)
         w.a._handle_connected(ConnectInfo(None, None, frozenset(), "poll"))
         w.a.mark_unreachable_for_tests()
         w.a.merge_for_tests([row(1)], now=T0 + 5)
-        assert w.a.starts_are_async() is False
+        assert w.a.starts_are_async() is True
 
 
 class TestAsyncOutcomes:
@@ -3468,7 +3450,7 @@ class TestAsyncOutcomes:
         assert "Start of Speaker 1 not answered in 3 s by a player that answers at once" in caplog.text
 
     def test_the_reply_path_is_unchanged_without_the_capability(self, w, caplog):
-        put(w, [group_row(1), group_row(2)])
+        put(w, [row(1), row(2)])
         out = w.a.select("1", Origin.USER, volume=30).outcome.result()[0]
         assert out.ok is True and w.a._units["1"].start_pending_until == 0.0
         w.fb.results = [error("timeout")]

@@ -1054,7 +1054,7 @@ class TestPinWithSelectOnAnAsyncPlayer:
         assert pairing.holder(ID) == "webui"
 
     def test_without_the_capability_the_two_step_flow_stands(self, player):
-        arrange(group_row(ID, name="Kitchen"))
+        arrange(row(ID, name="Kitchen"))
         assert change(self.pin()) == {"ok": True, "id": ID}
         assert [c[0] for c in player.calls] == ["submit_output_pin", "update_output"]
         assert len(player.calls[0]) == 3
