@@ -38,7 +38,7 @@ def _card_and_rows(width: int, metrics):
 def _strip(rows: tuple, metrics, mark: str, width: int, row_h: int):
     """Every row drawn top to bottom as (add, keep) uint16 arrays."""
     global _strip_memo
-    key = (rows, metrics.width, metrics.height, mark, width, row_h)
+    key = (rows, metrics, mark, width, row_h)
     memo = _strip_memo
     if memo is not None and memo[0] == key:
         return memo[1], memo[2]
@@ -61,8 +61,7 @@ def _static(state, metrics, ground, card, per: int, list_frame, compose):
     """The screen without its rows, as an image, the card's pixels as a
     uint16 array, and the card's rounded mask as one too."""
     global _static_memo
-    key = (state.title, state.has_prev, state.has_next, state.pressed, state.plain_background,
-           metrics.width, metrics.height, card)
+    key = (state.title, state.has_prev, state.has_next, state.pressed, state.plain_background, metrics, card)
     memo = _static_memo
     if memo is not None and memo[0] == key and memo[1] is ground:
         return memo[2], memo[3], memo[4]

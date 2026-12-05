@@ -33,7 +33,7 @@ _logger = logging.getLogger(__name__)
 DEJAVU_SANS_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 
 
-@functools.lru_cache(maxsize=16)
+@functools.lru_cache(maxsize=32)
 def _load_font(size: int):
     """Load DejaVu Sans at *size*, falling back in order: the system TTF,
     Pillow's built-in default font (sized when Pillow supports it, else

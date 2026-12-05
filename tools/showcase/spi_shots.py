@@ -73,14 +73,16 @@ class _Cfg:
 
 
 class Panel:
-    """One panel's size and layout metrics."""
+    """One panel's size and layout metrics. *proportions* (small, medium or
+    large; None is medium) sets the round layouts' proportions."""
 
-    def __init__(self, variant):
+    def __init__(self, variant, proportions=None):
         profile = get_profile(VARIANTS[variant])
         ctx = layout_context_for(_Cfg(profile.key))
         self.variant = variant
         self.width, self.height = ctx.logical_size
-        self.metrics = metrics_for(self.width, self.height, mm_per_px=ctx.mm_per_px, size_chosen=False)
+        self.metrics = metrics_for(
+            self.width, self.height, mm_per_px=ctx.mm_per_px, size_chosen=False, proportions=proportions)
         self.compact = self.metrics.content_tier == CONTENT_COMPACT
         self.rows_per_page = list_layout_for(self.width, self.height, metrics=self.metrics).rows_per_page
         self.compositor = comp.DialDisplayCompositor()

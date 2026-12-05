@@ -239,7 +239,8 @@ def hint_frame(view: InfoValueView, width: int, height: int, metrics: LayoutMetr
 
 # The list ground: the artwork blurred this far (reference px) and dimmed
 # this much toward black. Memoised per base image, as the reveal's shrunk
-# base is, so a press flash or a page turn never blurs again.
+# base is, so a press flash or a page turn never blurs again. The blur's
+# radius follows the metrics, so they are part of the key.
 _GROUND_BLUR = 16
 _ground_memo: "tuple | None" = None
 
@@ -253,7 +254,7 @@ def list_ground(base, width: int, height: int, metrics: LayoutMetrics,
     if base is None:
         return None
     memo = _ground_memo
-    if memo is not None and memo[0] is base and memo[1] == (width, height, dim):
+    if memo is not None and memo[0] is base and memo[1] == (width, height, dim, metrics):
         return memo[2]
     try:
         img = base.convert("RGB")
@@ -263,7 +264,7 @@ def list_ground(base, width: int, height: int, metrics: LayoutMetrics,
         ground = Image.blend(img, Image.new("RGB", (width, height)), dim)
     except Exception:
         return None
-    _ground_memo = (base, (width, height, dim), ground)
+    _ground_memo = (base, (width, height, dim, metrics), ground)
     return ground
 
 
