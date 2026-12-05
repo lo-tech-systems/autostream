@@ -1454,7 +1454,7 @@ REPEAT_STOP_XY = _rect_center(_REPEAT_LAYOUT.stop)
 REPEAT_OUTPUTS_XY = _rect_center(_REPEAT_LAYOUT.volume_cluster)
 IDLE_XY = (WIDTH // 2, HEIGHT - 1)
 IDLE_BELL_XY = _rect_center(idle_layout_for(WIDTH, HEIGHT).info)
-IDLE_WIFI_XY = _rect_center(idle_layout_for(WIDTH, HEIGHT).wifi)
+IDLE_SETTINGS_XY = _rect_center(idle_layout_for(WIDTH, HEIGHT).wifi)
 
 
 class TestNewSurfacesArmImmediately:
@@ -1506,10 +1506,10 @@ class TestNewSurfacesArmImmediately:
     def test_idle_wifi_arms_immediately_without_reveal(self):
         sm = TouchStateMachine(WIDTH, HEIGHT)
         sm.set_surface(SURFACE_IDLE, False, now=0.0)
-        actions = sm.on_filter_event(press_event(IDLE_WIFI_XY), now=0.1)
+        actions = sm.on_filter_event(press_event(IDLE_SETTINGS_XY), now=0.1)
         assert kinds(actions) == [ACTION_SET_PRESSED_ZONE, ACTION_ZONE_TAP]
         tap = next(a for a in actions if a.kind == ACTION_ZONE_TAP)
-        assert tap.zone == TouchZone.IDLE_WIFI
+        assert tap.zone == TouchZone.IDLE_SETTINGS
 
     def test_picker_row_arms_immediately_without_reveal(self):
         sm = TouchStateMachine(WIDTH, HEIGHT)

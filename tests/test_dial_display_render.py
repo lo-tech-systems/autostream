@@ -1471,12 +1471,12 @@ class TestComposeIdle:
 
     @pytest.mark.parametrize("severity", sorted(_BELL_RGB))
     def test_the_bell_takes_its_severity_colour(self, compositor, severity):
-        metrics = metrics_for(320, 240, 0.1778)
+        metrics = metrics_for(160, 128)
         frame = compositor.compose_idle(
-            self._logo((320, 240)), 320, 240, rotate=False, bgr=False, metrics=metrics,
+            self._logo((160, 128)), 160, 128, rotate=False, bgr=False, metrics=metrics,
             bell=BellBadge(severity, 1),
         )
-        x0, y0, x1, y1 = idle_layout_for(320, 240, metrics=metrics).info
+        x0, y0, x1, y1 = idle_layout_for(160, 128, metrics=metrics).info
         side = round(min(x1 - x0, y1 - y0) * _BELL_GLYPH_FRACTION)
         bx0, by0, _, _ = _centred_box((x0, y0, x1, y1), side)
         # Inside the bell's body, left of the number, on the dome's straight side.
@@ -1484,13 +1484,14 @@ class TestComposeIdle:
         assert all(abs(a - b) <= 6 for a, b in zip(px, _BELL_RGB[severity]))
 
     def test_the_bell_carries_its_number_in_white(self, compositor):
+        # The rich tier's bell, in its round button top left.
         metrics = metrics_for(320, 240, 0.1778)
-        info = idle_layout_for(320, 240, metrics=metrics).info
+        info = idle_layout_for(320, 240, metrics=metrics).corner
         base = self._logo((320, 240))
         one = compositor.compose_idle(base, 320, 240, rotate=False, bgr=False, metrics=metrics, bell=BellBadge("warning", 1))
         two = compositor.compose_idle(base, 320, 240, rotate=False, bgr=False, metrics=metrics, bell=BellBadge("warning", 2))
         assert list(one.crop(info).getdata()) != list(two.crop(info).getdata())
-        assert any(px[0] > 245 and px[1] > 245 and px[2] > 245 for px in one.crop(info).getdata())
+        assert any(min(px) > 225 for px in one.crop(info).getdata())
 
     def test_wifi_glyph_drawn_inside_its_own_box(self, compositor):
         base = self._logo()
@@ -1590,11 +1591,11 @@ class TestComposeIdleWifi:
         assert _glyph_tile.cache_info().misses == 1
 
     def test_the_bell_fills_most_of_its_zone_and_stays_inside_it(self, compositor):
-        metrics = metrics_for(320, 240, 0.1778)
-        base = self._logo((320, 240))
+        metrics = metrics_for(160, 128)
+        base = self._logo((160, 128))
         frame = compositor.compose_idle(
-            base, 320, 240, rotate=False, bgr=False, metrics=metrics, bell=BellBadge("warning", 1))
-        x0, y0, x1, y1 = idle_layout_for(320, 240, metrics=metrics).info
+            base, 160, 128, rotate=False, bgr=False, metrics=metrics, bell=BellBadge("warning", 1))
+        x0, y0, x1, y1 = idle_layout_for(160, 128, metrics=metrics).info
         diff = [
             (x, y) for y in range(y0, y1) for x in range(x0, x1)
             if frame.getpixel((x, y)) != base.getpixel((x, y))

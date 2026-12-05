@@ -144,6 +144,7 @@ from dial_touch_layout import (
     GEOMETRY_REPEAT,
     GEOMETRY_REPEAT_REPLAY,
     Rect,
+    idle_layout_for,
     TouchZone,
     compact_layout_for,
     compact_picker_layout_for,
@@ -268,7 +269,8 @@ class DialDisplayCompositor:
             frame = _now_playing_frame(overlay, image.width, image.height, metrics)
         if metrics.content_tier == CONTENT_COMPACT or not reveal_progress > 0.0:
             if overlay.alert and overlay.pulse < 1.0:
-                return _pulse_frame(image, frame, metrics, overlay.pulse)
+                return _pulse_frame(image, frame, metrics, overlay.pulse,
+                                    _alert_ends(frame, metrics, image.width, image.height))
             return _compose_frame(
                 image, image.width, image.height, frame, rotate=False, bgr=False, metrics=metrics,
             )
@@ -451,7 +453,7 @@ class DialDisplayCompositor:
     def compose_idle(
         self, base, width: int, height: int, *, rotate: bool, bgr: bool,
         metrics: LayoutMetrics | None = None, wifi_bars: int = 0, wifi_style: str = WIFI_SIGNAL,
-        bell: "BellBadge | None" = None,
+        bell: "BellBadge | None" = None, bell_level: float = 1.0, pressed: "TouchZone | None" = None,
     ):
         """Build one display-ready frame for the idle screen: *base* — the
         logo the manager chose (the plain disc, or the replay-available
@@ -468,14 +470,28 @@ class DialDisplayCompositor:
         stays stateless. *base* is assumed already panel-sized (the manager's
         own logo load). rotate/bgr are applied last, in the same order
         compose() uses. Never raises beyond a None passthrough. metrics: see
-        compose()."""
+        compose().
+
+        On the tiers with round buttons (rich, large and compact) the corner
+        control is one round button top left instead (see
+        round_frames.idle_frame): the settings cog, or the bell in its place
+        while *bell* is given, lit while *pressed* names it; the Wi-Fi glyph
+        sits bare top right. *bell_level* (0..1) is the bell's slow pulse,
+        which fades only its glyph: below 1 only the button's own region
+        changes between steps (see _pulse_frame)."""
         if base is None:
             return base
-        return _compose_frame(
-            base, width, height,
-            Frame(BG_BASE, body=Body(BODY_IDLE_BADGE, wifi_bars=wifi_bars, wifi_style=wifi_style, bell=bell)),
-            rotate=rotate, bgr=bgr, metrics=metrics,
-        )
+        if metrics is None:
+            metrics = metrics_for(width, height)
+        if idle_layout_for(width, height, metrics=metrics).corner is None:
+            frame = Frame(BG_BASE, body=Body(BODY_IDLE_BADGE, wifi_bars=wifi_bars, wifi_style=wifi_style, bell=bell))
+            return _compose_frame(base, width, height, frame, rotate=rotate, bgr=bgr, metrics=metrics)
+        frame = round_frames.idle_frame(width, height, metrics, wifi_bars=wifi_bars, wifi_style=wifi_style,
+                                        bell=bell, pressed=pressed)
+        if bell is not None and bell_level < 1.0:
+            ends = round_frames.idle_bell_ends(frame, width, height, metrics)
+            return _finish(_pulse_frame(base, frame, metrics, bell_level, ends), rotate, bgr)
+        return _compose_frame(base, width, height, frame, rotate=rotate, bgr=bgr, metrics=metrics)
 
     def compose_warning(
         self, width: int, height: int, view: WarningView, *, rotate: bool, bgr: bool,
@@ -600,17 +616,20 @@ def _alert_ends(frame: Frame, metrics: LayoutMetrics, width: int, height: int) -
     return cell, dataclasses.replace(frame, washes=_alert_washes(cell, ALERT_ALPHA_LOW))
 
 
-def _pulse_frame(image, frame: Frame, metrics: LayoutMetrics, pulse: float) -> Image.Image:
-    """*frame* (which carries the solid alert wash) over *image* with the
-    wash at *pulse* of the way from see-through to solid. Every drawing step
-    after the wash is linear in the pixel behind it (see _reveal_layers), so
-    the cell at any strength is the blend of the two ends; both ends are
-    composed once per base and frame and the rest of the panel is the solid
-    end's own pixels, so a step changes nothing outside the cell."""
+def _pulse_frame(image, frame: Frame, metrics: LayoutMetrics, pulse: float, ends) -> Image.Image:
+    """*frame* (which carries the pulsing element at its solid end) over
+    *image* with that element at *pulse* of the way from see-through to
+    solid. *ends* is (cell, low): the region the pulse changes and the frame
+    at its see-through end (the mute/pause alert's, see _alert_ends(), or
+    the idle bell's). Every drawing step is linear in the pixel behind it
+    (see _reveal_layers), so the cell at any strength is the blend of the
+    two ends; both ends are composed once per base and frame and the rest
+    of the panel is the solid end's own pixels, so a step changes nothing
+    outside the cell."""
     global _alert_memo
     memo = _alert_memo
     if memo is None or memo[0] is not image or memo[1] != frame:
-        cell, low = _alert_ends(frame, metrics, image.width, image.height)
+        cell, low = ends
         see = _compose_frame(image, image.width, image.height, low, rotate=False, bgr=False, metrics=metrics)
         solid = _compose_frame(image, image.width, image.height, frame, rotate=False, bgr=False, metrics=metrics)
         memo = (image, frame, solid, cell,

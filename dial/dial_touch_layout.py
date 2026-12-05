@@ -100,7 +100,7 @@ the outputs list like the main screen — the repeat screen has no mute
 control of its own), REPEAT_PLAY (the enable layout's arm/disarm row),
 REPEAT_START, REPEAT_STOP, plus ARTWORK (the inter-band strip's remainder,
 taps hide the bands while a replay runs). The IDLE geometry
-(`idle_layout_for`) is the idle screen: IDLE_WIFI and
+(`idle_layout_for`) is the idle screen: IDLE_SETTINGS and
 IDLE_BELL, two small corner squares listed first so they win the corners
 they share with IDLE_REPLAY, which covers the whole panel below the top
 band; IDLE_BELL is live only while the dial has a warning to show (see the
@@ -128,7 +128,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from dial_layout_metrics import CONTENT_COMPACT, LayoutMetrics, metrics_for
-from dial_button_layout import band_bell_slot, eq_bass_drop, eq_button, playing_buttons
+from dial_button_layout import band_bell_slot, eq_bass_drop, eq_button, idle_buttons, playing_buttons
 from dial_touch_zones import (
     TouchZone,
     Rect,
@@ -429,8 +429,16 @@ def _idle_zone_rects(width: int, height: int, metrics: "LayoutMetrics | None" = 
     # first-match order is what gives each square its corner while leaving
     # IDLE_REPLAY's own published rect untouched.
     layout = idle_layout_for(width, height, metrics=metrics)
+    if layout.corner is not None:
+        # One round button top left: the bell while there is a warning to
+        # show (listed first, so it wins while live), else the settings cog.
+        return (
+            ZoneRect(TouchZone.IDLE_BELL, layout.corner, reach=layout.corner_reach),
+            ZoneRect(TouchZone.IDLE_SETTINGS, layout.corner, reach=layout.corner_reach),
+            ZoneRect(TouchZone.IDLE_REPLAY, layout.replay),
+        )
     return (
-        ZoneRect(TouchZone.IDLE_WIFI, layout.wifi),
+        ZoneRect(TouchZone.IDLE_SETTINGS, layout.wifi),
         ZoneRect(TouchZone.IDLE_BELL, layout.info),
         ZoneRect(TouchZone.IDLE_REPLAY, layout.replay),
     )
@@ -662,16 +670,26 @@ def output_layout_for(width: int, height: int, metrics: "LayoutMetrics | None" =
 @dataclass(frozen=True)
 class IdleLayout:
     """Idle-screen geometry: the actuating rect for the whole panel
-    below the top band (`replay`, == the IDLE_REPLAY zone in
-    the IDLE geometry), the small top-right square (`info`, == the
-    IDLE_BELL zone) that holds the warning bell and opens the warnings card
-    while the dial has one to show, and its mirror image top-left (`wifi`,
-    == the IDLE_WIFI zone): the Wi-Fi status glyph, the same side as `info`,
-    which opens the info list."""
+    below the top band (`replay`, == the IDLE_REPLAY zone in the IDLE
+    geometry) and the small top-right square (`info`), which holds the bell
+    on resting artwork on every tier (ARTWORK_BELL).
+
+    On the base tier `info` is also the idle screen's own bell (IDLE_BELL,
+    opening the warnings card while the dial has one to show) and its
+    mirror image top-left (`wifi`) is the Wi-Fi status glyph, a tap on
+    which opens the info list (IDLE_SETTINGS). On the tiers with round
+    buttons (rich, large and compact) the idle screen instead has one round
+    button top left (`corner`, reaching `corner_reach`): the settings cog
+    (IDLE_SETTINGS), or the bell in its place while there is a warning
+    (IDLE_BELL); the Wi-Fi glyph sits bare top right in `wifi_glyph` and
+    takes no touch."""
 
     replay: Rect
     info: Rect
     wifi: Rect = (0, 0, 0, 0)
+    corner: "Rect | None" = None
+    corner_reach: "Rect | None" = None
+    wifi_glyph: "Rect | None" = None
 
 
 @dataclass(frozen=True)
@@ -1033,6 +1051,10 @@ def idle_layout_for(width: int, height: int, metrics: "LayoutMetrics | None" = N
     side = metrics.touch_min_px if metrics.touch_min_px is not None else metrics.band_h
     info: Rect = (width - m - side, m, width - m, m + side)
     wifi: Rect = (m, m, m + side, m + side)
-    if metrics.content_tier == CONTENT_COMPACT:
-        return IdleLayout(replay=(0, 0, width, height), info=info, wifi=wifi)
-    return IdleLayout(replay=(0, layout.top_band[3], width, height), info=info, wifi=wifi)
+    replay: Rect = (0, 0, width, height) if metrics.content_tier == CONTENT_COMPACT else (
+        0, layout.top_band[3], width, height)
+    if metrics.round_buttons or metrics.content_tier == CONTENT_COMPACT:
+        buttons = idle_buttons(width, height, metrics)
+        return IdleLayout(replay=replay, info=info, wifi=wifi, corner=buttons.corner.rect,
+                          corner_reach=buttons.corner.reach, wifi_glyph=buttons.wifi)
+    return IdleLayout(replay=replay, info=info, wifi=wifi)

@@ -68,6 +68,7 @@ from dial_display_views import (
     BODY_COMPACT_TOGGLE,
     BODY_EQ_BARS,
     BODY_EQ_TRACKS,
+    BODY_IDLE_WIFI,
     BODY_IDLE_BADGE,
     BODY_INFO_VALUE,
     BODY_LIST_ROWS,
@@ -319,16 +320,33 @@ def _body_idle_badge(img: Image.Image, metrics: LayoutMetrics, body: Body) -> No
             img, _centred_box(layout.info, side), GLYPH_BELL, body.bell.severity, body.bell.count,
             supersample=metrics.supersample,
         )
+    wifi = _wifi_glyph_args(body)
+    if wifi is not None:
+        _draw_glyph(img, layout.wifi, GLYPH_WIFI, *wifi, supersample=metrics.supersample)
+
+
+def _wifi_glyph_args(body: Body) -> "tuple[int, tuple] | None":
+    """(lit, colour) for the Wi-Fi glyph as body.wifi_style says, or None
+    for WIFI_OFF (no glyph at all: the base shows through untouched)."""
     style = body.wifi_style
     if style == WIFI_OFF:
-        return
+        return None
     if style == WIFI_RED:
-        lit, color = 3, ALARM_RGB
-    elif style == WIFI_GREY:
-        lit, color = 0, GLYPH_RGB
-    else:
-        lit, color = clamp(int(body.wifi_bars), 0, 3), GLYPH_RGB
-    _draw_glyph(img, layout.wifi, GLYPH_WIFI, lit, color, supersample=metrics.supersample)
+        return 3, ALARM_RGB
+    if style == WIFI_GREY:
+        return 0, GLYPH_RGB
+    return clamp(int(body.wifi_bars), 0, 3), GLYPH_RGB
+
+
+def _body_idle_wifi(img: Image.Image, metrics: LayoutMetrics, body: Body) -> None:
+    """The idle screen's Wi-Fi glyph on the tiers with round buttons: bare
+    top right, sized to fill its box's height (the bell's height), styled
+    as _body_idle_badge styles it. The round button top left is the
+    frame's."""
+    wifi = _wifi_glyph_args(body)
+    box = idle_layout_for(metrics.width, metrics.height, metrics=metrics).wifi_glyph
+    if wifi is not None and box is not None:
+        _draw_glyph(img, box, GLYPH_WIFI, *wifi, True, supersample=metrics.supersample)
 
 
 def _body_now_playing(img: Image.Image, metrics: LayoutMetrics, body: Body) -> None:
@@ -834,6 +852,7 @@ def _body_eq_tracks(img: Image.Image, metrics: LayoutMetrics, body: Body) -> Non
 _BODY_RENDERERS = {
     BODY_NONE: _body_none,
     BODY_EQ_TRACKS: _body_eq_tracks,
+    BODY_IDLE_WIFI: _body_idle_wifi,
     BODY_NOW_PLAYING: _body_now_playing,
     BODY_TOGGLE_ROW: _body_toggle_row,
     BODY_REPEAT_LINE: _body_repeat_line,

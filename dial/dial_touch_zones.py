@@ -50,9 +50,9 @@ class TouchZone(str, Enum):
     quadrant. ARTWORK_BELL: the bell in the corner of resting artwork (the
     same corner as IDLE_BELL), live on the hidden surface. All four bells
     are live only while the dial has a warning to show.
-    IDLE_WIFI: the idle screen's own small top-left Wi-Fi status square,
-    the mirror image of IDLE_BELL — a tap opens the info list (see
-    GEOMETRY_INFO).
+    IDLE_SETTINGS: the idle screen's settings control, a tap on which opens
+    the info list (see GEOMETRY_INFO): the round cog top left on the tiers
+    with round buttons, the Wi-Fi status square top left on the base tier.
     CARD_BUTTON_0..2: a warning or status card's button cells, left to
     right; which action each runs is the card's own business.
     ARTWORK: the main surface's inter-band strip (between the top and
@@ -89,7 +89,7 @@ class TouchZone(str, Enum):
     EQ_BASS_UP = "eq_bass_up"
     EQ_TREBLE_DOWN = "eq_treble_down"
     EQ_TREBLE_UP = "eq_treble_up"
-    IDLE_WIFI = "idle_wifi"
+    IDLE_SETTINGS = "idle_settings"
     CARD_BUTTON_0 = "card_button_0"
     CARD_BUTTON_1 = "card_button_1"
     CARD_BUTTON_2 = "card_button_2"

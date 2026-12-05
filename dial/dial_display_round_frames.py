@@ -20,13 +20,23 @@ from PIL import Image, ImageDraw
 
 import dial_button_layout as bl
 from dial_display_buttons import ButtonSpec, buttons_for, draw_button
-from dial_display_draw import GLYPH_MINUS, GLYPH_MUTE, GLYPH_PAUSE, GLYPH_PLUS, _load_font, _text_size
+from dial_display_draw import (
+    GLYPH_BELL,
+    GLYPH_COG,
+    GLYPH_MINUS,
+    GLYPH_MUTE,
+    GLYPH_PAUSE,
+    GLYPH_PLUS,
+    _load_font,
+    _text_size,
+)
 from dial_display_palette import ALERT_ALPHA_LOW
 from dial_display_render import eq_steps_open
 from dial_display_views import (
     BG_BASE,
     BG_CHASSIS,
     BODY_EQ_TRACKS,
+    BODY_IDLE_WIFI,
     BODY_NOW_PLAYING,
     SHAPE_CAPSULE,
     SHAPE_CIRCLE,
@@ -39,7 +49,7 @@ from dial_display_views import (
     OverlayState,
 )
 from dial_layout_metrics import LayoutMetrics
-from dial_touch_layout import eq_layout_for
+from dial_touch_layout import eq_layout_for, idle_layout_for
 from dial_touch_zones import Rect, TouchZone
 
 # The alert's see-through end, as a fraction of the solid red glass: the
@@ -109,6 +119,45 @@ def eq_frame(state: EqViewState, width: int, height: int, metrics: LayoutMetrics
         body=Body(BODY_EQ_TRACKS, bass_db=state.bass_db, treble_db=state.treble_db),
         buttons=buttons_for(specs, state.pressed),
     )
+
+
+# The idle bell's pulse fades its glyph (never its button) to this opacity
+# at the see-through end.
+_IDLE_BELL_LOW = 0.4
+
+
+def idle_frame(width: int, height: int, metrics: LayoutMetrics, *, wifi_bars: int, wifi_style: str,
+               bell, pressed=None) -> Frame:
+    """The idle screen on the tiers with round buttons (rich, large and
+    compact): the logo with one round button top left, the settings cog or
+    the bell in its place while there is a warning, and the Wi-Fi glyph
+    bare top right."""
+    layout = idle_layout_for(width, height, metrics=metrics)
+    corner = layout.corner
+    d = corner[2] - corner[0]
+    if bell is None:
+        spec = ButtonSpec(Button(SHAPE_CIRCLE, corner, faces=(ButtonFace(glyph=GLYPH_COG, size=d),)),
+                          TouchZone.IDLE_SETTINGS)
+    else:
+        face = ButtonFace(glyph=GLYPH_BELL, params=(bell.severity, bell.count), size=round(d * 0.66))
+        spec = ButtonSpec(Button(SHAPE_CIRCLE, corner, faces=(face,)), TouchZone.IDLE_BELL)
+    return Frame(
+        background=BG_BASE,
+        body=Body(BODY_IDLE_WIFI, wifi_bars=wifi_bars, wifi_style=wifi_style),
+        buttons=buttons_for((spec,), pressed),
+    )
+
+
+def idle_bell_ends(frame: Frame, width: int, height: int, metrics: LayoutMetrics) -> "tuple[Rect, Frame]":
+    """The region the idle bell's pulse changes (its button), and *frame*
+    with the bell's glyph at the pulse's see-through end."""
+    corner = idle_layout_for(width, height, metrics=metrics).corner
+    cell = (max(0, corner[0] - 1), max(0, corner[1] - 1), min(width, corner[2] + 1), min(height, corner[3] + 1))
+    low = dataclasses.replace(frame, buttons=tuple(
+        dataclasses.replace(b, faces=tuple(dataclasses.replace(f, alpha=_IDLE_BELL_LOW) for f in b.faces))
+        for b in frame.buttons
+    ))
+    return cell, low
 
 
 def alert_cell(width: int, height: int, metrics: LayoutMetrics) -> Rect:

@@ -2131,3 +2131,28 @@ class TestAsleepIdleTouchDoesNotPressAnything:
 
         self._tap(display, sm, centre, 2.0)
         assert display._screen_request is not None
+
+
+class TestIdleBellPulse:
+    """While the idle screen shows the bell in place of the settings cog,
+    the slow pulse timer runs (it fades only the bell's glyph); with no
+    bell, or while asleep, it does not."""
+
+    def test_the_idle_bell_runs_the_pulse_timer(self):
+        from dial_display_views import BellBadge
+        display, fb, gt = make_display(targets=[])
+        display.enable()
+        with patch.object(display, "_bell_badge", return_value=BellBadge("warning", 1)):
+            assert display._idle_bell_pulsing()
+            assert display._alert_pulse_deadline() is not None
+        with patch.object(display, "_bell_badge", return_value=None):
+            assert not display._idle_bell_pulsing()
+            assert display._alert_pulse_deadline() is None
+
+    def test_no_pulse_while_the_panel_sleeps(self):
+        from dial_display_views import BellBadge
+        display, fb, gt = make_display(targets=[])
+        display.enable()
+        display._display_sleeping = True
+        with patch.object(display, "_bell_badge", return_value=BellBadge("warning", 1)):
+            assert not display._idle_bell_pulsing()

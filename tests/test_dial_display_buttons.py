@@ -243,3 +243,65 @@ class TestTouchAndDrawingAgree:
         assert frame.pressed == ()
         # Treble sits at its lower limit: its minus fades, its plus does not.
         assert [f.lit for b in frame.buttons for f in b.faces] == [True, True, False, True]
+
+
+class TestTheIdleButton:
+    """The idle screen on the tiers with round buttons: one round button top
+    left (the settings cog, or the bell in its place while there is a
+    warning) and the Wi-Fi glyph bare top right; nothing else is drawn."""
+
+    @pytest.fixture(params=["rich", "compact128", "compact240"])
+    def metrics(self, request):
+        return {"rich": RICH, "compact128": COMPACT_128, "compact240": COMPACT_240}[request.param]
+
+    def _idle(self, metrics, **kw):
+        from dial_display_compositor import DialDisplayCompositor
+        base = Image.new("RGB", (metrics.width, metrics.height), (14, 40, 65))
+        return base, DialDisplayCompositor().compose_idle(
+            base, metrics.width, metrics.height, rotate=False, bgr=False, metrics=metrics, wifi_bars=3, **kw)
+
+    def test_only_the_corner_button_and_the_wifi_glyph_are_drawn(self, metrics):
+        from dial_touch_layout import idle_layout_for
+        from dial_display_views import BellBadge
+        idle = idle_layout_for(metrics.width, metrics.height, metrics=metrics)
+        for kw in ({}, {"bell": BellBadge("warning", 2)}):
+            base, out = self._idle(metrics, **kw)
+            diff = np.argwhere(np.any(np.asarray(out, dtype=np.int32) != np.asarray(base, dtype=np.int32), axis=2))
+            c, wg = idle.corner, idle.wifi_glyph
+            for y, x in diff:
+                in_corner = c[0] - 1 <= x <= c[2] and c[1] - 1 <= y <= c[3]
+                in_wifi = wg[0] <= x < wg[2] and wg[1] <= y < wg[3]
+                assert in_corner or in_wifi
+
+    def test_the_bell_takes_the_cogs_place(self, metrics):
+        from dial_touch_layout import idle_layout_for
+        from dial_display_views import BellBadge
+        c = idle_layout_for(metrics.width, metrics.height, metrics=metrics).corner
+        _, cog = self._idle(metrics)
+        _, bell = self._idle(metrics, bell=BellBadge("warning", 2))
+        assert cog.crop(c).tobytes() != bell.crop(c).tobytes()
+        # The bell's orange shows inside the button.
+        assert any(r > 150 and g < 140 and b < 100 for r, g, b in bell.crop(c).getdata())
+
+    def test_the_bell_pulse_changes_only_its_button(self, metrics):
+        from dial_display_compositor import _reset_render_caches
+        from dial_display_views import BellBadge
+        from dial_touch_layout import idle_layout_for
+        _reset_render_caches()
+        c = idle_layout_for(metrics.width, metrics.height, metrics=metrics).corner
+        frames = [self._idle(metrics, bell=BellBadge("warning", 2), bell_level=lv)[1] for lv in (0.0, 0.5, 1.0)]
+        cell = (max(0, c[0] - 1), max(0, c[1] - 1), c[2] + 1, c[3] + 1)
+
+        def outside(img):
+            masked = img.copy()
+            masked.paste((0, 0, 0), cell)
+            return masked.tobytes()
+        assert len({outside(f) for f in frames}) == 1
+        assert len({f.crop(cell).tobytes() for f in frames}) == 3
+
+    def test_a_press_lights_the_cog(self, metrics):
+        from dial_touch_layout import TouchZone, idle_layout_for
+        c = idle_layout_for(metrics.width, metrics.height, metrics=metrics).corner
+        _, plain = self._idle(metrics)
+        _, pressed = self._idle(metrics, pressed=TouchZone.IDLE_SETTINGS)
+        assert sum(sum(px) for px in pressed.crop(c).getdata()) > sum(sum(px) for px in plain.crop(c).getdata())

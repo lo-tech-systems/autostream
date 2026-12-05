@@ -509,7 +509,7 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
             _Timer("controls_hidden", self._controls_hidden_deadline, self._controls_hidden_fire),
             _Timer("controls_shown", self._controls_shown_deadline, self._controls_shown_fire),
             _Timer("wifi_flash", self._wifi_flash_deadline, self._wifi_flashing),
-            _Timer("alert_pulse", self._alert_pulse_deadline, self._alert_pulsing),
+            _Timer("alert_pulse", self._alert_pulse_deadline, self._pulse_drawn),
             _Timer("due_status", _no_deadline, self._request_due_status),
             _Timer("reveal", self._reveal_deadline, self._reveal_fire),
             # Last: its deadline drops a timer that has run out.
@@ -900,9 +900,23 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
         stale read costs one extra repaint, which sends nothing when the frame is unchanged)."""
         return self._screen == "main" and any(self._alert()) and self._held_overlay(time.monotonic())
 
+    def _idle_bell_pulsing(self) -> bool:
+        """True while the idle screen shows the bell (in place of the settings cog), whose glyph
+        pulses slowly at the alert's pace. Gated like the Wi-Fi flash: only on screen, with the
+        backend open and the panel awake. Lock-free plain reads."""
+        return (
+            self._screen == "main" and self._core.snapshot().now_playing is None
+            and self._backend_open and not self._display_sleeping
+            and self._bell_badge() is not None
+        )
+
+    def _pulse_drawn(self) -> bool:
+        """True while either slow pulse is on screen (the mute/pause alert, or the idle bell)."""
+        return self._alert_pulsing() or self._idle_bell_pulsing()
+
     def _alert_pulse_deadline(self) -> "float | None":
         """The pulse's next step while it is drawn, so the repaint loop wakes onto it."""
-        if not self._alert_pulsing():
+        if not self._pulse_drawn():
             return None
         step = ALERT_PULSE_STEP_S
         return (math.floor(time.monotonic() / step) + 1) * step + DEADLINE_PAD_S
@@ -1396,6 +1410,8 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
         self._paint_locked(
             self._compositor.compose_idle, base, metrics=metrics,
             wifi_bars=wifi_bars, wifi_style=wifi_style, bell=bell,
+            bell_level=_alert_pulse_level(time.monotonic()) if bell is not None else 1.0,
+            pressed=self._pressed_zone(),
         )
 
     def _holds_idle_state(self, focus_cleared: bool) -> bool:

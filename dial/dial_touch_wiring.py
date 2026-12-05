@@ -148,7 +148,7 @@ class TouchWiring:
         on return, see display.cycle_pages()); REPEAT_* act on the repeat
         screen; EQ_BASS_*/EQ_TREBLE_* act on the EQ page's own bars;
         IDLE_REPLAY opens the replay picker; any bell (BELL_ZONES) opens the
-        warnings card; IDLE_WIFI opens the idle screen's read-only info
+        warnings card; IDLE_SETTINGS opens the idle screen's read-only info
         page; any card button (CARD_BUTTON_ZONES) goes to the display's
         card dispatch; OUTPUTS opens the outputs list; OUTPUT_* act on the
         per-output detail page; ARTWORK hides the main screen's own bands
@@ -179,7 +179,7 @@ class TouchWiring:
             (TouchZone.IDLE_REPLAY, lambda zone, index: display().open_picker()),
         ]
         pairs += [(z, lambda zone, index: display().open_warnings()) for z in BELL_ZONES]
-        pairs.append((TouchZone.IDLE_WIFI, lambda zone, index: display().open_info()))
+        pairs.append((TouchZone.IDLE_SETTINGS, lambda zone, index: display().open_info()))
         pairs += [(z, lambda zone, index: display().card_button_tap(zone)) for z in CARD_BUTTON_ZONES]
         pairs += [
             (TouchZone.OUTPUTS, lambda zone, index: display().open_outputs()),

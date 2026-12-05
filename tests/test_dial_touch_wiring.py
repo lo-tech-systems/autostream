@@ -38,7 +38,7 @@ def test_zone_table_covers_the_chains_zones():
         TouchZone.EQ_BASS_DOWN, TouchZone.EQ_BASS_UP,
         TouchZone.EQ_TREBLE_DOWN, TouchZone.EQ_TREBLE_UP,
         TouchZone.REPEAT_PLAY, TouchZone.REPEAT_START, TouchZone.REPEAT_STOP,
-        TouchZone.IDLE_REPLAY, TouchZone.IDLE_WIFI,
+        TouchZone.IDLE_REPLAY, TouchZone.IDLE_SETTINGS,
         TouchZone.OUTPUTS, TouchZone.OUTPUT_BACK, TouchZone.OUTPUT_TOGGLE,
         TouchZone.OUTPUT_UP, TouchZone.OUTPUT_DOWN, TouchZone.ARTWORK,
     }
@@ -348,7 +348,7 @@ class TestBuildTouchSourceWiring:
         pytest.param("BAND_BELL", None, "open_warnings", None, id="band_bell_opens_the_warnings_card"),
         pytest.param("DOTS_BELL", None, "open_warnings", None, id="dots_bell_opens_the_warnings_card"),
         pytest.param("ARTWORK_BELL", None, "open_warnings", None, id="artwork_bell_opens_the_warnings_card"),
-        pytest.param("IDLE_WIFI", None, "open_info", None, id="idle_wifi_opens_the_info_page"),
+        pytest.param("IDLE_SETTINGS", None, "open_info", None, id="idle_wifi_opens_the_info_page"),
         pytest.param("OUTPUTS", None, "open_outputs", None, id="outputs_opens_the_outputs_list"),
         pytest.param("OUTPUT_BACK", None, "close_list", None, id="output_back_closes_the_list_screen"),
         pytest.param("OUTPUT_TOGGLE", None, "output_toggle_tap", None, id="output_toggle_taps_the_output"),

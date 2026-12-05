@@ -673,7 +673,7 @@ class TestZoneRectsOrder:
     def test_idle_order(self):
         entries = zone_rects_for(GEOMETRY_IDLE, 160, 128)
         assert [(e.zone, e.index) for e in entries] == [
-            (TouchZone.IDLE_WIFI, None),
+            (TouchZone.IDLE_SETTINGS, None),
             (TouchZone.IDLE_BELL, None),
             (TouchZone.IDLE_REPLAY, None),
         ]
@@ -734,7 +734,7 @@ class TestZoneRectsMatchLayoutFields:
     def test_idle_rect_is_layout_field(self, width, height):
         layout = idle_layout_for(width, height)
         entries = {e.zone: e.rect for e in zone_rects_for(GEOMETRY_IDLE, width, height)}
-        assert entries[TouchZone.IDLE_WIFI] == layout.wifi
+        assert entries[TouchZone.IDLE_SETTINGS] == layout.wifi
         assert entries[TouchZone.IDLE_BELL] == layout.info
         assert entries[TouchZone.IDLE_REPLAY] == layout.replay
 
@@ -881,7 +881,7 @@ class TestInfoGeometry:
 
 class TestIdleZoneAtExhaustive:
     """Every pixel of every profile size, plus a one-pixel ring outside the
-    panel: IDLE_WIFI inside the top-left square, else IDLE_BELL inside the
+    panel: IDLE_SETTINGS inside the top-left square, else IDLE_BELL inside the
     "i" square (checked first, so the two corner squares win the corners
     they share with IDLE_REPLAY), else IDLE_REPLAY iff the point is
     on-panel and at or below the top band, else None."""
@@ -897,7 +897,7 @@ class TestIdleZoneAtExhaustive:
             for x in range(-1, width + 1):
                 expected = None
                 if wx0 <= x < wx1 and wy0 <= y < wy1:
-                    expected = TouchZone.IDLE_WIFI
+                    expected = TouchZone.IDLE_SETTINGS
                 elif ix0 <= x < ix1 and iy0 <= y < iy1:
                     expected = TouchZone.IDLE_BELL
                 elif 0 <= x < width and 0 <= y < height and y >= band_h:
@@ -2004,9 +2004,10 @@ class TestCompactZoneTables:
     def test_idle_table_is_the_whole_panel(self, metrics):
         entries = zone_rects_for(GEOMETRY_IDLE, metrics.width, metrics.height, metrics=metrics)
         idle = idle_layout_for(metrics.width, metrics.height, metrics=metrics)
+        # One round button top left: the bell while live, else the cog.
         assert entries == (
-            ZoneRect(TouchZone.IDLE_WIFI, idle.wifi),
-            ZoneRect(TouchZone.IDLE_BELL, idle.info),
+            ZoneRect(TouchZone.IDLE_BELL, idle.corner, reach=idle.corner_reach),
+            ZoneRect(TouchZone.IDLE_SETTINGS, idle.corner, reach=idle.corner_reach),
             ZoneRect(TouchZone.IDLE_REPLAY, (0, 0, metrics.width, metrics.height)),
         )
 
@@ -2062,25 +2063,23 @@ class TestCompactZoneTables:
 
     @pytest.mark.parametrize("metrics", [_COMPACT_240x240, _COMPACT_128x128])
     def test_idle_every_pixel_resolves_info_first_then_replay(self, metrics):
-        # GEOMETRY_IDLE's own version: IDLE_WIFI/IDLE_BELL and IDLE_REPLAY
+        # GEOMETRY_IDLE's own version: IDLE_SETTINGS/IDLE_BELL and IDLE_REPLAY
         # overlap by design (IDLE_REPLAY is the whole panel on compact), so
         # every pixel inside one of the two corner squares resolves to that
         # square's own zone and every other pixel resolves to IDLE_REPLAY —
         # no dead gap anywhere.
         w, h = metrics.width, metrics.height
         idle = idle_layout_for(w, h, metrics=metrics)
-        ix0, iy0, ix1, iy1 = idle.info
-        wx0, wy0, wx1, wy1 = idle.wifi
-        for y in range(h):
-            for x in range(w):
-                result = hit_test(GEOMETRY_IDLE, x, y, w, h, metrics=metrics)
-                assert result is not None
-                if wx0 <= x < wx1 and wy0 <= y < wy1:
-                    assert result.zone == TouchZone.IDLE_WIFI
-                elif ix0 <= x < ix1 and iy0 <= y < iy1:
-                    assert result.zone == TouchZone.IDLE_BELL
-                else:
-                    assert result.zone == TouchZone.IDLE_REPLAY
+        cx0, cy0, cx1, cy1 = idle.corner_reach
+        for skip, corner_zone in ((BELL_ZONES, TouchZone.IDLE_SETTINGS), (frozenset(), TouchZone.IDLE_BELL)):
+            for y in range(h):
+                for x in range(w):
+                    result = hit_test(GEOMETRY_IDLE, x, y, w, h, metrics=metrics, skip=skip)
+                    assert result is not None
+                    if cx0 <= x < cx1 and cy0 <= y < cy1:
+                        assert result.zone == corner_zone
+                    else:
+                        assert result.zone == TouchZone.IDLE_REPLAY
 
     @pytest.mark.parametrize("metrics", [_COMPACT_240x240, _COMPACT_128x128])
     def test_picker_table_every_pixel_hits_exactly_one_entry_or_a_dead_gap(self, metrics):
@@ -2145,7 +2144,7 @@ class TestCompactIdleGeometry:
             for x in range(metrics.width):
                 hit = hit_test(GEOMETRY_IDLE, x, y, metrics.width, metrics.height, metrics=metrics)
                 assert hit is not None and hit.zone in (
-                    TouchZone.IDLE_WIFI, TouchZone.IDLE_BELL, TouchZone.IDLE_REPLAY,
+                    TouchZone.IDLE_SETTINGS, TouchZone.IDLE_BELL, TouchZone.IDLE_REPLAY,
                 )
 
 

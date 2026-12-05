@@ -444,7 +444,7 @@ class _TouchEntriesMixin:
         self.close_list()
 
     def open_info(self) -> None:
-        """Touch-thread entry (the idle screen's IDLE_WIFI tap). Requests the info page and starts
+        """Touch-thread entry (the idle screen's IDLE_SETTINGS tap). Requests the info page and starts
         one bounded gather on its own daemon thread; the page paints at once with placeholder "-"
         values (_open_info_locked) and fills in when the gather lands (_gather_info()). Touches no
         lock and does no I/O itself: two plain writes, a signal and a thread start."""
