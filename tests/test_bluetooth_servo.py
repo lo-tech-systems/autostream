@@ -48,6 +48,14 @@ def _tracking(rate=44100, target=T, seed=0.0):
     return s
 
 
+def _loop_only(seed=0.0):
+    """A tracking servo whose one drain is already spent, for tests of the
+    PI loop alone (a clock far out would otherwise start one)."""
+    s = _tracking(seed=seed)
+    s._drain_used = True
+    return s
+
+
 class TestValueConversion:
     def test_neutral(self):
         assert servo_mod.rate_shift_value(0) == 100000
@@ -68,10 +76,18 @@ class TestValueConversion:
         assert servo_mod.rate_shift_value(-servo_mod.SERVO_MAX_PPM) == 100050
 
     def test_a_huge_error_never_leaves_the_clamp_range(self):
-        s = _tracking()
+        s = _loop_only()
         values = []
         _plant(s, 5000, 600, trace=values)
         assert all(99950 <= v <= 100050 for _, _, _, v in values)
+
+    def test_with_a_drain_the_output_stays_within_both_ranges(self):
+        s = _tracking()
+        values = []
+        _plant(s, 5000, 600, trace=values)
+        top = servo_mod.SERVO_MAX_PPM + servo_mod.DRAIN_MAX_PPM
+        lo, hi = servo_mod.rate_shift_value(top), servo_mod.rate_shift_value(-top)
+        assert all(lo <= v <= hi for _, _, _, v in values)
 
 
 class TestGains:
@@ -97,13 +113,25 @@ class TestGains:
 
 class TestSlewAndClamp:
     def test_no_tick_moves_u_more_than_the_slew_or_the_value_more_than_a_unit(self):
-        s = _tracking()
+        s = _loop_only()
         trace = []
-        _plant(s, 400, 900, level=T + 3000, trace=trace)
+        _plant(s, 400, 900, trace=trace)
         prev_u, prev_v = 0.0, 100000
         for _, _, u, v in trace:
             assert abs(u - prev_u) <= servo_mod.SERVO_SLEW_PPM_PER_S + 1e-9
             assert abs(v - prev_v) <= 1
+            prev_u, prev_v = u, v
+
+    def test_a_drain_moves_the_output_at_most_both_slews_a_tick(self):
+        s = _tracking()
+        trace = []
+        _plant(s, 400, 900, level=T + 3000, trace=trace)
+        assert s.drains == 1
+        limit = servo_mod.SERVO_SLEW_PPM_PER_S + servo_mod.DRAIN_SLEW_PPM_PER_S
+        prev_u, prev_v = 0.0, 100000
+        for _, _, u, v in trace:
+            assert abs(u - prev_u) <= limit + 1e-9
+            assert abs(v - prev_v) <= math.ceil(limit / 10)
             prev_u, prev_v = u, v
 
     def test_off_slews_to_zero_rather_than_stepping(self):
@@ -125,7 +153,7 @@ class TestSlewAndClamp:
         assert s.value == 100000
 
     def test_anti_windup_freezes_the_integrator_at_the_clamp(self):
-        s = _tracking()
+        s = _loop_only()
         _plant(s, 5000, 150)
         assert s.saturated
         before = s.integrator
@@ -240,7 +268,8 @@ def _step_run(d_ppm, step_ms, seconds, *, ramp_s=0, seed=None, rate=44100):
     """A level step on a tracking servo whose integrator already has the
     source (or *seed*): *step_ms* arrives at once, or spread over *ramp_s*
     seconds as late audio does. Returns the servo and a per-second trace of
-    (level - target, u, integrator, drain_ms)."""
+    (level - target, u, integrator, drain_ms); ``s.ff_peak`` is the largest
+    feed-forward seen, signed."""
     a = rate * 1e-6
     target = rate // 5
     s = servo_mod.RateServo(rate, target)
@@ -252,6 +281,7 @@ def _step_run(d_ppm, step_ms, seconds, *, ramp_s=0, seed=None, rate=44100):
     s._u = s.integrator
     s._value = servo_mod.rate_shift_value(s._u)
     trace = []
+    s.ff_peak = 0.0
     for second in range(seconds):
         if second < ramp_s:
             level += step / ramp_s
@@ -260,6 +290,8 @@ def _step_run(d_ppm, step_ms, seconds, *, ramp_s=0, seed=None, rate=44100):
         s.tick(t)
         level += a * (d_ppm - servo_mod.ppm_of_value(s.value))
         trace.append((level - target, s.ppm, s.integrator, s.drain_ms))
+        if abs(s._ff) > abs(s.ff_peak):
+            s.ff_peak = s._ff
     return s, trace
 
 
@@ -269,7 +301,7 @@ class TestDrain:
         s, trace = _step_run(-8, step_ms, 1500, ramp_s=ramp_s)
         assert s.drains == 1
         assert all(abs(i - -8) <= 10.0 for _, _, i, _ in trace)
-        assert max(abs(u) for _, u, _, _ in trace) < 250
+        assert max(abs(u) for _, u, _, _ in trace) < servo_mod.DRAIN_MAX_PPM
         began = next(n for n, row in enumerate(trace) if row[3] != 0.0)
         end = next(n for n, row in enumerate(trace) if n > began and row[3] == 0.0)
         assert abs(trace[end][0]) <= 2 * 44.1
@@ -278,12 +310,24 @@ class TestDrain:
         assert min(sign * e for e, _, _, _ in trace[end:]) > -5 * 44.1
         assert abs(trace[-1][0]) <= 2 * 44.1
 
-    def test_the_drain_runs_near_the_drain_rate(self):
-        _, trace = _step_run(-8, 85, 900)
-        busy = [u - -8 for _, u, _, d in trace if d != 0.0]
-        assert max(busy) == pytest.approx(servo_mod.DRAIN_PPM, abs=15)
-        # 85 ms at 200 ppm is about 425 s, plus the slew at each end
-        assert 380 <= len(busy) <= 520
+    @pytest.mark.parametrize("step_ms,peak,lo_s,hi_s", [
+        # Sized to finish in about DRAIN_TARGET_S from the last top-up, by
+        # when some 10 ms of 85 has gone: about 420 ppm
+        (85, 420, 150, 260),
+        # A step just past the start of a plan: about 250 ppm
+        (45, 250, 150, 260),
+        # Large steps run at the ceiling: 500 ms at 1000 ppm is about 500 s
+        (500, servo_mod.DRAIN_MAX_PPM, 480, 600),
+        # A deficit runs at the floor however large
+        (-85, -servo_mod.DRAIN_MIN_PPM, 380, 520),
+    ])
+    def test_the_drain_rate_escalates_with_the_step(self, step_ms, peak, lo_s, hi_s):
+        s, trace = _step_run(-8, step_ms, 1800)
+        busy = [u for _, u, _, d in trace if d != 0.0]
+        assert s.ff_peak == pytest.approx(peak, abs=30)
+        assert lo_s <= len(busy) <= hi_s
+        assert all(abs(i - -8) <= 10.0 for _, _, i, _ in trace)
+        assert abs(trace[-1][0]) <= 2 * 44.1
 
     @pytest.mark.parametrize("d_ppm", [100, -100, 260])
     def test_a_clock_offset_starts_no_drain(self, d_ppm):
@@ -333,7 +377,7 @@ class TestDrain:
         assert s.learned() == pytest.approx(settled, abs=2 * servo_mod.SEED_SETTLE_PPM)
 
     def test_a_step_after_the_top_up_time_is_left_to_the_loop(self):
-        s, trace = _step_run(-8, 85, 60)
+        s, trace = _step_run(-8, 85, 80)
         plan = s.drain_ms
         level = T + trace[-1][0]
         _plant(s, -8, 20, level=level + 30 * 44.1, t0=1000.0)
@@ -341,14 +385,14 @@ class TestDrain:
         assert s.drain_ms < plan
         assert s._filtered > 10 * 44.1
 
-    def test_at_the_limit_the_loop_takes_the_step_back(self, caplog):
+    def test_a_far_clock_with_a_step_drains_and_converges(self):
+        # The drain sits outside the loop's clamp, so the loop keeps its
+        # whole range to learn the clock
         s = _tracking()
-        with caplog.at_level(logging.INFO, logger=servo_mod.__name__):
-            _plant(s, 450, 1800, level=T + 4000)
-        assert any("the loop takes the remaining" in r.getMessage() for r in caplog.records)
+        _plant(s, 450, 3000, level=T + 4000)
         assert s.drains == 1 and s.drain_ms == 0.0
         assert s.state == servo_mod.SERVO_TRACKING
-        assert s.integrator > 200
+        assert s.integrator == pytest.approx(450, abs=15.0)
 
     def test_a_control_with_no_effect_still_trips_with_a_drain(self):
         s = _tracking()
@@ -360,20 +404,49 @@ class TestDrain:
         s, _ = _step_run(-8, 85, 60)
         assert s.drain_ms > 0
         s.retarget(44100, T)
-        assert s.drain_ms == 0.0
+        assert s.drain_ms == 0.0 and s.ppm == s._u
+
+    def test_a_stall_at_the_ceiling_ends_the_drain_cleanly(self):
+        s, trace = _step_run(-8, 500, 100)
+        assert s.ff_peak == pytest.approx(servo_mod.DRAIN_MAX_PPM)
+        s.hold()
+        assert s.drain_ms == 0.0 and s.ppm == s._u
+        s.start()
+        # The feed refilled to the target behind the gap
+        rows = []
+        _plant(s, -8, 900, t0=1000.0, trace=rows)
+        assert max(abs(level - T) for _, level, _, _ in rows) < 3 * 44.1
+        assert s.integrator == pytest.approx(-8, abs=10.0)
+
+    def test_a_top_up_resizes_the_rate(self):
+        # Late audio still arriving: the plan grows and its rate with it
+        early, _ = _step_run(-8, 300, 15, ramp_s=40)
+        later, _ = _step_run(-8, 300, 60, ramp_s=40)
+        assert 0 < early._drain_rate < later._drain_rate
+
+    def test_unavailable_drops_the_drain(self):
+        s, _ = _step_run(-8, 85, 60)
+        s.set_unavailable()
+        assert s.drain_ms == 0.0 and s.ppm == 0.0 and s.value == servo_mod.NEUTRAL_VALUE
+
+    def test_a_far_clock_with_a_drain_still_trips_in_time(self):
+        s = _tracking()
+        _plant(s, 800, 900)
+        assert s.drains == 1
+        assert s.state == servo_mod.SERVO_DISABLED
 
     def test_a_trip_clears_the_plan(self):
         s, _ = _step_run(-8, 85, 60)
         s._run_ticks = 1
-        s._trip()
-        assert s.state == servo_mod.SERVO_DISABLED and s.drain_ms == 0.0
+        assert s._trip() == servo_mod.NEUTRAL_VALUE
+        assert s.state == servo_mod.SERVO_DISABLED and s.drain_ms == 0.0 and s.ppm == 0.0
 
     def test_a_drain_restarts_the_settling_time(self):
         s = _tracking(seed=-8.0)
         level, t = _plant(s, -8, 600)
         before = s.learned()
         assert before == pytest.approx(-8, abs=3.0)
-        level, t = _plant(s, -8, 400, level=level + 85 * 44.1, t0=t)
+        level, t = _plant(s, -8, 120, level=level + 85 * 44.1, t0=t)
         # Only the few ticks before the filter shows the step count
         assert s.drains == 1 and s.learned() == pytest.approx(before, abs=2.0)
         assert s.drain_ms != 0.0
@@ -386,13 +459,13 @@ class TestDrain:
     def test_drain_logs_once_at_start(self, caplog):
         with caplog.at_level(logging.INFO, logger=servo_mod.__name__):
             _step_run(-8, 85, 900)
-        starts = [r for r in caplog.records if "draining at" in r.getMessage()]
+        starts = [r for r in caplog.records if "draining it over" in r.getMessage()]
         assert len(starts) == 1
 
 
 class TestRunawayGuard:
     def test_trips_for_a_source_beyond_the_range(self, caplog):
-        s = _tracking()
+        s = _loop_only()
         with caplog.at_level(logging.WARNING, logger="bluetooth_servo"):
             trace = []
             _plant(s, 800, 900, trace=trace)

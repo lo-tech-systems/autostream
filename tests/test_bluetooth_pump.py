@@ -421,10 +421,10 @@ class TestRateServoWiring:
         fake.sources[DEV_A] = _source_at(1000)
         pump.set_active_source(DEV_A)
         with caplog.at_level(logging.WARNING):
-            _run(pump, clock, 300.0)
+            _run(pump, clock, 420.0)
         st = pump.status()
         assert st["servo"] == "disabled"
-        assert set(st["servo_disabled_reason"]) == {"u", "error_slope_frames_per_s"}
+        assert set(st["servo_disabled_reason"]) == {"u", "drain_ppm", "error_slope_frames_per_s"}
         assert rs.writes[-1] == 100000 and st["rate_shift"] == 100000
         assert any("rate servo disabled" in r.getMessage() for r in caplog.records)
 
