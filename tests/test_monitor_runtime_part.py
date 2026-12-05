@@ -86,7 +86,7 @@ class TestOutputHealth:
         m = snap().monitor
         assert (m.connected, m.output_health) == (False, None)
 
-    def test_the_helper_picks_the_four_blocks_only(self):
+    def test_the_helper_picks_the_health_blocks_only(self):
         status = {
             "fifo": {"a": 1}, "underruns": {"b": 2}, "ring_drops": {"c": 3},
             "output_thread": {"d": 4}, "repeat": {"e": 5}, "inputs": [],
@@ -114,3 +114,32 @@ class TestHealthPart:
         selfheal._set_owntone_selfheal_state(watchdog_last_restart_at=float("-inf"))
         assert snap().health.watchdog_last_restart_at == -math.inf
         assert snap().health.as_json()["watchdog_last_restart_at"] is None
+
+    def test_the_realtime_block_rides_in_the_health(self):
+        rt = {"threads": 6, "threads_failed": 0, "memory_locked": True}
+        assert core._output_health_from_status({"realtime": rt}) == {"realtime": rt}
+
+
+class TestRealtimeProblem:
+    def test_in_force_is_no_problem(self):
+        assert core._realtime_problem(
+            {"realtime": {"threads": 6, "threads_failed": 0, "memory_locked": True}}) is None
+
+    def test_an_older_monitor_without_the_block_is_no_problem(self):
+        assert core._realtime_problem({}) is None
+        assert core._realtime_problem({"realtime": "x"}) is None
+
+    def test_a_refused_thread_is_named(self):
+        problem = core._realtime_problem(
+            {"realtime": {"threads": 4, "threads_failed": 2, "memory_locked": True}})
+        assert problem == "2 audio thread(s) refused real-time scheduling"
+
+    def test_unlocked_memory_is_named(self):
+        assert core._realtime_problem(
+            {"realtime": {"threads": 6, "threads_failed": 0, "memory_locked": False}}
+        ) == "its memory is not locked"
+
+    def test_both_together(self):
+        problem = core._realtime_problem(
+            {"realtime": {"threads": 0, "threads_failed": 6, "memory_locked": False}})
+        assert "6 audio thread(s)" in problem and "memory is not locked" in problem

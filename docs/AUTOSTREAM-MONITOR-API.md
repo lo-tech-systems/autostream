@@ -452,6 +452,11 @@ Success response:
 {"type":"ack","command":"set_fifo","ok":true}
 ```
 
+The output thread swaps the path in between blocks, so the reply comes once
+it has (within a block, or the wake from idle). If it has not taken the
+change within a second the change is withdrawn and the reply is
+`{"type":"ack","command":"set_fifo","ok":false,"error":"output thread busy; try again"}`.
+
 The daemon requests a 1 MiB pipe buffer on this path every time it opens
 it (including every reopen); a refusal falls back to the default pipe size
 with a one-time warning rather than failing `set_fifo` itself. Beyond the
@@ -526,6 +531,9 @@ Behavior:
 - enabling capture on one input disables capture on the other input(s)
 - disabling capture on an input does not stop monitoring; it only suppresses
   FIFO writes
+- on a handoff from another input, the output thread resets the output
+  auto-trim between blocks before the new input is enabled; the reply waits
+  for that (at most a block, bounded at a second)
 
 Success response:
 
@@ -1287,16 +1295,17 @@ Success response:
     "replay":0
   },
   "output_thread":{
-    "lock_contended":0,
-    "lock_wait_mean_us":0.0,
-    "lock_wait_max_us":0,
-    "lock_waits_over_1ms":0,
     "sched_late_max_us":0,
     "live_wait_timeouts":0,
     "live_late_takes":0,
     "live_cushion_takes":0,
     "live_wake_late_max_us":0,
     "prefill_dropped_bytes":0
+  },
+  "realtime":{
+    "threads":6,
+    "threads_failed":0,
+    "memory_locked":true
   },
   "repeat":{
     "enabled":true,
@@ -1492,11 +1501,10 @@ Top-level fields:
     is padding whose audio never came (it stays in the stream). Only a
     live source can have either
 - `output_thread`
-  - the output stage's own timing and loss counters, since daemon start
-  - `lock_contended`: blocks for which the thread had to wait to take the
-    processor lock; `lock_wait_mean_us` and `lock_wait_max_us` are the mean
-    and longest of those waits in microseconds, and `lock_waits_over_1ms`
-    counts the waits longer than a millisecond
+  - the output stage's own timing and loss counters, since daemon start.
+    The thread takes no lock a control thread holds, so the former
+    `lock_contended`, `lock_wait_mean_us`, `lock_wait_max_us` and
+    `lock_waits_over_1ms` are gone
   - `sched_late_max_us`: the latest a timer-paced wake has been past its
     deadline, in microseconds
   - `live_wait_timeouts`: times a live-clocked wait gave up and the block went
@@ -1509,6 +1517,14 @@ Top-level fields:
     past its deadline, in microseconds
   - `prefill_dropped_bytes`: bytes of a partial cold-start prefill discarded
     when the output went idle before it filled
+- `realtime`
+  - whether the real-time setup took. `threads`: audio threads given
+    real-time (SCHED_FIFO) scheduling since the daemon started (each input
+    start counts its two threads again); `threads_failed`: threads refused
+    it (they run at normal priority); `memory_locked`: whether the daemon's
+    memory is locked against paging. The coordinator logs a warning once per
+    connection when `threads_failed` is above 0 or `memory_locked` is false,
+    and passes the block on in the monitor part's `output_health`
 - `repeat`
   - snapshot of the "repeat" feature's state (record + replay + the
     live-interrupt crossfade trigger)

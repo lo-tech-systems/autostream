@@ -89,7 +89,25 @@ from autostream_sysutils import (
 _monitor_writer = autostream_state.store().claim("monitor", "autostream_core")
 
 
-_OUTPUT_HEALTH_BLOCKS = ("fifo", "underruns", "ring_drops", "output_thread")
+_OUTPUT_HEALTH_BLOCKS = ("fifo", "underruns", "ring_drops", "output_thread", "realtime")
+
+
+def _realtime_problem(status: dict) -> Optional[str]:
+    """What is wrong with the monitor's real-time setup, from one get_status
+    reply, or None when it is in force (or the block is absent: an older
+    monitor). Real-time scheduling refused for a thread, or memory not
+    locked, leaves the audio threads open to the stalls they exist to
+    avoid."""
+    rt = status.get("realtime")
+    if not isinstance(rt, dict):
+        return None
+    problems = []
+    failed = rt.get("threads_failed")
+    if isinstance(failed, int) and not isinstance(failed, bool) and failed > 0:
+        problems.append(f"{failed} audio thread(s) refused real-time scheduling")
+    if rt.get("memory_locked") is False:
+        problems.append("its memory is not locked")
+    return "; ".join(problems) or None
 
 
 def _output_health_from_status(status: dict) -> dict:
@@ -445,6 +463,9 @@ def run_autostream(config_path: str, start_webui=None, settings=None) -> None:
 
         current: Optional[audio_monitor.AudioMonitor] = None
         reconnect_at: float = 0.0
+        # Whether this connection's real-time setup has been checked: once
+        # per connection, so a restarted monitor is checked again.
+        realtime_checked = False
         _reloading = False
         # Unified playback-session tracker: fresh instance
         # each time this point is reached (startup and every config reload),
@@ -510,6 +531,8 @@ def run_autostream(config_path: str, start_webui=None, settings=None) -> None:
                         reconnect_at = time.time() + 5.0
                         continue
 
+                    realtime_checked = False
+
                     # Reconnected: re-send the full configuration because the
                     # daemon may have restarted and lost its state.
                     if not startup.resync_monitor_daemon(
@@ -552,6 +575,14 @@ def run_autostream(config_path: str, start_webui=None, settings=None) -> None:
                     continue
 
                 monitor_daemon_recovery_log.ok(time.time())
+                if not realtime_checked:
+                    realtime_checked = True
+                    problem = _realtime_problem(status)
+                    if problem:
+                        logging.warning(
+                            "autostream_monitor real-time setup not in force: %s; "
+                            "audio may stall under load.", problem,
+                        )
                 tick_batch = autostream_state.store().batch()
                 _set_monitor_runtime_info(
                     monitor_build=str(status.get("monitor_build") or "").strip() or "unknown",
