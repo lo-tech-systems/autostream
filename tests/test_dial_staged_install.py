@@ -239,6 +239,90 @@ class TestStageCodeTree:
         assert b"\r" not in data
 
 
+# A venv interpreter that records its arguments and writes a cache file the way
+# compileall does, so the tests see when and with what it ran.
+COMPILING_PYTHON = r"""#!/bin/bash
+echo "venv-python $*" >> "$TRACE"
+dir="${@: -1}"
+echo "tree: $(ls "$dir" | tr '\n' ' ')" >> "$TRACE"
+mkdir -p "$dir/__pycache__"
+echo bytecode > "$dir/__pycache__/dial_main.cpython-311.pyc"
+"""
+
+
+@bash_capable
+@posix_only
+class TestPrecompile:
+    def _venv(self, env, name, text=COMPILING_PYTHON):
+        py = env.venv(name) / "bin" / "python"
+        env.fake_script(py, text)
+
+    def test_staging_compiles_after_the_copy_with_the_new_venv_interpreter(self, env):
+        self._venv(env, "venv.1.3.0")
+        r = env.run("NEW_VENV=venv.1.3.0; stage_code_tree")
+        assert r.returncode == 0, r.stderr
+        compile_calls = [c for c in env.calls() if c.startswith("venv-python ")]
+        assert len(compile_calls) == 1
+        assert compile_calls[0].startswith("venv-python -m compileall -q ")
+        assert compile_calls[0].endswith((env.opt / ".next").as_posix())
+        tree = [c for c in env.calls() if c.startswith("tree: ")][0]
+        assert "dial_main.py" in tree and "autostream_wifi_watcher" in tree
+
+    def test_the_bytecode_is_listed_in_the_manifest_with_its_mode(self, env):
+        self._venv(env, "venv.1.3.0")
+        env.run("NEW_VENV=venv.1.3.0; stage_code_tree")
+        nxt = env.opt / ".next"
+        rows = {ln.split("\t")[2]: ln.split("\t")
+                for ln in (nxt / "MANIFEST").read_text(encoding="utf-8").splitlines()}
+        row = rows["__pycache__/dial_main.cpython-311.pyc"]
+        assert row[0] == "0644"
+        assert "MANIFEST" not in rows
+
+    def test_a_failing_compile_is_only_a_warning(self, env):
+        self._venv(env, "venv.1.3.0", "#!/bin/bash\nexit 1\n")
+        r = env.run("NEW_VENV=venv.1.3.0; stage_code_tree")
+        assert r.returncode == 0, r.stderr
+        assert "WARNING: precompiling" in r.stderr
+        assert (env.opt / ".next" / "MANIFEST").is_file()
+
+    def test_a_missing_interpreter_is_only_a_warning(self, env):
+        r = env.run("NEW_VENV=venv.absent; stage_code_tree")
+        assert r.returncode == 0, r.stderr
+        assert "not precompiled" in r.stderr
+        assert (env.opt / ".next" / "MANIFEST").is_file()
+
+    def test_a_fresh_install_compiles_the_installed_tree_with_the_venv(self, env):
+        self._venv(env, "venv")
+        r = env.run(
+            'install_code_tree "$(_opt_dir)"; '
+            'precompile_code_tree "$(_opt_dir)" "$(_opt_dir)/venv/bin/python" "$(_opt_dir)"',
+            update="false")
+        assert r.returncode == 0, r.stderr
+        assert (env.opt / "__pycache__" / "dial_main.cpython-311.pyc").is_file()
+
+    def test_real_bytecode_is_readable_and_matches_the_staged_sources(self, env):
+        (env.opt / "venv" / "bin").mkdir(parents=True)
+        (env.opt / "venv" / "bin" / "python").symlink_to(sys.executable)
+        r = env.run("NEW_VENV=venv; stage_code_tree")
+        assert r.returncode == 0, r.stderr
+        nxt = env.opt / ".next"
+        tag = sys.implementation.cache_tag
+        sources = list(nxt.rglob("*.py"))
+        assert sources
+        for src in sources:
+            pyc = src.parent / "__pycache__" / f"{src.stem}.{tag}.pyc"
+            assert pyc.is_file(), src
+            assert stat.S_IMODE(pyc.stat().st_mode) == 0o644
+            header = pyc.read_bytes()[:16]
+            # Timestamp-checked cache: flags 0, then source mtime and size.
+            assert int.from_bytes(header[4:8], "little") == 0
+            assert int.from_bytes(header[8:12], "little") == int(src.stat().st_mtime) & 0xFFFFFFFF
+            assert int.from_bytes(header[12:16], "little") == src.stat().st_size & 0xFFFFFFFF
+        listed = {ln.split("\t")[2]
+                  for ln in (nxt / "MANIFEST").read_text(encoding="utf-8").splitlines()}
+        assert f"__pycache__/dial_main.{tag}.pyc" in listed
+
+
 # ---------------------------------------------------------------------------
 # Versioned venv
 # ---------------------------------------------------------------------------
@@ -739,6 +823,7 @@ class TestInstallerDryRun:
         names = _names(calls)
         assert "install_code_tree" in names
         assert "build_venv" in names
+        assert names.index("install_code_tree") < names.index("precompile_code_tree")
         for absent in ("stage_code_tree", "backup_owned_files", "write_update_swap",
                        "schedule_update_reboot", "prepare_update_venv", "abort_update",
                        "phase staged", "phase reboot"):

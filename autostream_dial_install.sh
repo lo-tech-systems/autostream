@@ -245,6 +245,7 @@ if $UPDATE; then
     stage_code_tree
 else
     install_code_tree "$(_opt_dir)"
+    precompile_code_tree "$(_opt_dir)" "$(_opt_dir)/venv/bin/python" "$(_opt_dir)"
 fi
 install -m 0755 "$DEPLOY/dial/autostream-dial-control" \
     /usr/local/bin/autostream-dial-control

@@ -1817,24 +1817,49 @@ install_code_tree() {
 }
 
 write_code_manifest() {
-    # List every regular file under DIR (bytecode and the manifest itself
-    # excluded) as MODE<TAB>OWNER:GROUP<TAB>RELATIVE_PATH, sorted by path.
+    # List every regular file under DIR (the manifest itself excluded, the
+    # compiled bytecode included, so the swap and a rollback carry it with the
+    # sources) as MODE<TAB>OWNER:GROUP<TAB>RELATIVE_PATH, sorted by path.
     # Usage: write_code_manifest DIR OUTFILE
     local dir="$1" out="$2" tmp
     tmp="${out}.tmp.$$"
-    ( cd "${dir}" && find . -type f ! -path './MANIFEST*' ! -path '*/__pycache__/*' \
-        ! -name '*.pyc' -printf '0%m\t%u:%g\t%P\n' ) \
+    ( cd "${dir}" && find . -type f ! -path './MANIFEST*' -printf '0%m\t%u:%g\t%P\n' ) \
         | LC_ALL=C sort -t $'\t' -k3 > "${tmp}"
     mv -f "${tmp}" "${out}"
 }
 
+precompile_code_tree() {
+    # Compile the code set in DIR to bytecode, as the user running the
+    # installer (root), so the dial, which cannot write the code directory,
+    # does not recompile every module at each start. PYTHON is the interpreter
+    # the dial runs under (its venv's), so the cache is named for the right
+    # version. FINAL_DIR is where DIR ends up (the staged set moves), which
+    # keeps the paths recorded in the bytecode right. The cache keeps each
+    # source's modification time, which the file moves preserve, so it is
+    # checked against the sources the usual way and never goes stale. Failure
+    # only costs the start-up time, so it is a warning, never an error.
+    # Usage: precompile_code_tree DIR PYTHON FINAL_DIR
+    local dir="$1" py="$2" final="$3"
+    if [[ ! -x "${py}" ]]; then
+        echo "WARNING: ${py} not found; code not precompiled" >&2
+        return 0
+    fi
+    local ok=true
+    "${py}" -m compileall -q -d "${final}" "${dir}" || ok=false
+    find "${dir}" -name '*.pyc' -exec chmod 0644 {} + || ok=false
+    "${ok}" || echo "WARNING: precompiling the code failed; the dial will compile it at start" >&2
+    return 0
+}
+
 stage_code_tree() {
     # Build the new code set in .next with its manifest. Nothing the running
-    # dial has imported or will import lazily is touched.
+    # dial has imported or will import lazily is touched. The code is compiled
+    # before the manifest is written so the bytecode travels with it.
     local opt
     opt="$(_opt_dir)"
     rm -rf "${opt}/.next" "${opt}/.prev"
     install_code_tree "${opt}/.next"
+    precompile_code_tree "${opt}/.next" "${opt}/${NEW_VENV:-venv}/bin/python" "${opt}"
     write_code_manifest "${opt}/.next" "${opt}/.next/MANIFEST"
 }
 

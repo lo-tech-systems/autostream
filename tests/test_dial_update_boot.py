@@ -470,6 +470,36 @@ class TestBootSwap:
 # Boot finding a swap that never reached a verdict
 # ---------------------------------------------------------------------------
 
+PYC = "__pycache__/dial_main.cpython-311.pyc"
+SUB_PYC = "sub/__pycache__/inner.cpython-311.pyc"
+
+
+@pytest.fixture
+def with_bytecode(monkeypatch):
+    """Both trees carry compiled bytecode, listed in their manifests."""
+    monkeypatch.setitem(OLD_TREE, PYC, "old pyc")
+    monkeypatch.setitem(NEW_TREE, PYC, "new pyc")
+    monkeypatch.setitem(NEW_TREE, SUB_PYC, "new inner pyc")
+
+
+class TestBytecodeTravelsWithTheTree:
+    def test_swap_installs_the_staged_bytecode_and_displaces_the_old(
+            self, world, mod, with_bytecode):
+        world.build_staged(first_update=False)
+        mod.cmd_boot()
+        assert world.live_files() == swapped_tree(first_update=False)
+        assert (world.opt / PYC).read_text(encoding="utf-8") == "new pyc"
+        assert (world.opt / SUB_PYC).read_text(encoding="utf-8") == "new inner pyc"
+        assert (world.opt / ".prev" / PYC).read_text(encoding="utf-8") == "old pyc"
+
+    def test_rollback_restores_the_old_bytecode_and_drops_the_new(
+            self, world, mod, system, with_bytecode):
+        swap_in(world, mod, "verifying", first_update=False, migrate=False)
+        mod.cmd_rollback()
+        assert world.live_files() == OLD_TREE
+        assert not (world.opt / SUB_PYC).exists()
+
+
 def swap_in(world, mod, phase: str, **build):
     """Run the boot swap, then pretend a later phase was reached."""
     world.build_staged(**build)
