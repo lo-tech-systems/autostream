@@ -400,6 +400,12 @@ class TestBluetoothLib:
         assert "bluealsa-aplay.service" in m.group(0)
         assert re.search(r"disable\s+--now\s+bluealsa-aplay\.service", m.group(0))
 
+    def test_install_masks_mpris_proxy_for_all_users(self):
+        src = self._src()
+        m = re.search(r"^install_bluetooth_stack\(\)\s*\{.*?\n\}\n", src, re.S | re.M)
+        assert m is not None
+        assert re.search(r"systemctl\s+--global\s+mask\s+mpris-proxy\.service", m.group(0))
+
     def test_remove_does_not_call_firmware_config(self):
         """Firmware disable-bt is now unconditional, so remove_bluetooth_stack
         no longer needs to touch it."""

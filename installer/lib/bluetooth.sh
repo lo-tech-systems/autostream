@@ -171,6 +171,13 @@ install_bluetooth_stack() {
   # unit does not exist.
   systemctl disable --now bluealsa-aplay.service >/dev/null 2>&1 || true
 
+  # bluez also ships mpris-proxy as a user unit enabled for every user, so
+  # each login (an ssh session, say) starts one that attaches to BlueZ and
+  # the connected source's transport, and drops it again at logout. An
+  # appliance has no desktop media player to bridge. Masked rather than
+  # disabled, so a bluez upgrade cannot turn it back on.
+  systemctl --global mask mpris-proxy.service >/dev/null 2>&1 || true
+
   info "Bluetooth input subsystem installed (service disabled)"
 }
 
