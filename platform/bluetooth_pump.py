@@ -45,6 +45,7 @@ import logging
 import math
 import threading
 import time
+from enum import Enum
 from typing import Callable, Optional
 
 import bluetooth_feed as feed_mod
@@ -116,6 +117,39 @@ PCM_STATE_XRUN = 4
 
 # What the feed needs from pyalsaaudio (all present in 0.10.0).
 REQUIRED_PCM_METHODS = ("state", "htimestamp", "info")
+
+
+class PlaybackState(Enum):
+    """Whether the pump holds the loopback playback. The rate and buffer of
+    the last good open are recorded beside it by the same writer."""
+
+    CLOSED = "closed"          # not opened yet, or stopped
+    OPEN = "open"              # a verified handle the pump writes to
+    LOCKED_OUT = "locked_out"  # the last open was refused; retried on its pace
+
+
+class PlaybackEvent(Enum):
+    """What moves the playback state."""
+
+    OPENED = "opened"    # an open was granted and verified
+    REFUSED = "refused"  # an open was refused over a parameter mismatch
+    STOPPED = "stopped"  # stop() closed the handle after the pump thread ended
+
+
+# (state, event) -> next state, every pair listed. The state is the outcome
+# of the last open attempt, so the next state follows from the event; a
+# reopen keeps OPEN until its result arrives.
+_PLAYBACK_NEXT = {
+    (PlaybackState.CLOSED, PlaybackEvent.OPENED): PlaybackState.OPEN,
+    (PlaybackState.CLOSED, PlaybackEvent.REFUSED): PlaybackState.LOCKED_OUT,
+    (PlaybackState.CLOSED, PlaybackEvent.STOPPED): PlaybackState.CLOSED,
+    (PlaybackState.OPEN, PlaybackEvent.OPENED): PlaybackState.OPEN,
+    (PlaybackState.OPEN, PlaybackEvent.REFUSED): PlaybackState.LOCKED_OUT,
+    (PlaybackState.OPEN, PlaybackEvent.STOPPED): PlaybackState.CLOSED,
+    (PlaybackState.LOCKED_OUT, PlaybackEvent.OPENED): PlaybackState.OPEN,
+    (PlaybackState.LOCKED_OUT, PlaybackEvent.REFUSED): PlaybackState.LOCKED_OUT,
+    (PlaybackState.LOCKED_OUT, PlaybackEvent.STOPPED): PlaybackState.CLOSED,
+}
 
 
 def compute_prefill_periods(buffer_ms: int, rate: int, period_frames: int) -> int:
@@ -191,31 +225,33 @@ class LoopbackPump:
         self._lock = threading.Lock()
         self._active_capture_device: Optional[str] = None
         self._capture_rate = rate
-        # The rate the playback PCM is *currently open at* — may drift from
-        # ``self._rate`` (the constructor default) once a transport negotiates
-        # a non-default rate; see ``_maybe_reopen_playback``.
+        # What the playback is open at: the rate here and the buffer below, from
+        # the last good open, written together by _playback_event. ``self._rate``
+        # and ``self._buffer_ms`` are the wanted values; a wake reopens when they
+        # differ.
         self._playback_rate = rate
 
         self._thread: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
         self._playback_pcm = None
+        self._playback_state = PlaybackState.CLOSED
         self._capture_pcm = None
         # The device the open capture handle reads, so a change of source
         # closes it before the new one is opened.
         self._capture_device: Optional[str] = None
         self._capture_retry_at = 0.0
         self._last_stall_log = -math.inf
-        # Parameter-mismatch retry state: monotonic time before which
-        # another playback open must not be attempted after a refused one
-        # (see PLAYBACK_PIN_RETRY_SECONDS), and a separate log throttle so
-        # the mismatch warning stays visible without spamming.
+        # Pacing for the next playback open after a refused one (see
+        # PLAYBACK_PIN_RETRY_SECONDS), and a separate log throttle so the
+        # mismatch warning stays visible without spamming. Whether the pump is
+        # locked out is _playback_state.
         self._playback_retry_at = 0.0
         self._last_pin_log = -math.inf
         self._pin_recovery_log = loop_mod.RecoveryLog("bluetooth loopback playback open")
 
         self._geometry: Optional[feed_mod.Geometry] = None
-        # The buffer the playback is open at; set_buffer_ms() changes only
-        # the configured one, and the next wake reopens to match.
+        # The buffer of the last good open (see _playback_rate); set_buffer_ms()
+        # changes only the configured one, and the next wake reopens to match.
         self._open_buffer_ms: Optional[int] = None
         self._feed: Optional[feed_mod.FeedMachine] = None
         self._next_sleep = period_frames / float(rate or DEFAULT_RATE)
@@ -275,17 +311,17 @@ class LoopbackPump:
         negotiate to matching parameters. False during startup, and while
         a parameter mismatch has the pump paused/retrying."""
         with self._lock:
-            return self._playback_pcm is not None
+            return self._playback_state is PlaybackState.OPEN
 
     def playback_locked_out(self) -> bool:
         """True while the shared loopback cable is held at incompatible
         parameters by its other end and the pump is pausing rather than
-        writing garbled audio (thread-safe). False during startup before the
-        first open attempt, and clears itself once a reopen succeeds.
+        writing garbled audio (thread-safe). False before the first open
+        attempt and after stop(), and clears itself once a reopen succeeds.
         Recovery requires the other end to release/renegotiate the cable —
         the pump alone cannot force it."""
         with self._lock:
-            return self._playback_pcm is None and self._playback_retry_at > 0
+            return self._playback_state is PlaybackState.LOCKED_OUT
 
     def current_source(self) -> Optional[str]:
         """The capture device currently set (thread-safe), or None."""
@@ -326,9 +362,7 @@ class LoopbackPump:
             self._publish()
             return
         self._open_rate_shift()
-        playback = self._open_playback(alsaaudio)
-        with self._lock:
-            self._playback_pcm = playback
+        self._open_playback(alsaaudio)
         self._publish()
         self._stop_event.clear()
         self._thread = threading.Thread(target=self._run, name="bt-pump", daemon=True)
@@ -346,8 +380,7 @@ class LoopbackPump:
                 self._playback_pcm.close()
             except Exception:
                 pass
-            with self._lock:
-                self._playback_pcm = None
+        self._playback_event(PlaybackEvent.STOPPED)
 
     # ---- opening the loopback ----
 
@@ -407,12 +440,16 @@ class LoopbackPump:
         Returns the open PCM, or None when the device would not grant the
         requested rate/format (the shared cable is currently pinned by its
         other end at incompatible parameters). None means "do not write":
-        the caller-visible pump state is 'not holding the loopback', and
-        the wake loop retries on PLAYBACK_PIN_RETRY_SECONDS pacing until
-        the cable frees up. This is the one deliberate exception to the
+        the playback state becomes LOCKED_OUT and the wake loop retries on
+        PLAYBACK_PIN_RETRY_SECONDS pacing until the cable frees up. This is the one deliberate exception to the
         never-close-DEV=0 rule -- writing through a mismatched open would
         deliver noise to the capture side, which is strictly worse than the
         capture clock pausing until parameters agree.
+
+        This is the only place an open's outcome is recorded: it sends
+        OPENED with the handle and the buffer it opened for (the rate is
+        ``self._rate``), or REFUSED, to ``_playback_event``. Callers assign
+        nothing.
         """
         with self._lock:
             buffer_ms = self._buffer_ms
@@ -448,6 +485,7 @@ class LoopbackPump:
             except Exception:
                 pass
             self._playback_retry_at = self._clock() + PLAYBACK_PIN_RETRY_SECONDS
+            self._playback_event(PlaybackEvent.REFUSED)
             return None
 
         self._pin_recovery_log.ok(self._clock())
@@ -478,7 +516,7 @@ class LoopbackPump:
         except Exception as e:
             logger.debug("bluetooth pump: loopback prefill failed: %s", e)
         self._install_geometry(geometry)
-        self._open_buffer_ms = buffer_ms
+        self._playback_event(PlaybackEvent.OPENED, pcm, buffer_ms)
         return pcm
 
     def _install_geometry(self, geometry: feed_mod.Geometry) -> None:
@@ -489,15 +527,27 @@ class LoopbackPump:
             self._feed.retarget(geometry)
         self._servo.retarget(geometry.rate, geometry.target_frames)
 
+    def _playback_event(self, event: PlaybackEvent, pcm=None,
+                        buffer_ms: Optional[int] = None) -> None:
+        """Move the playback state on *event*. The one writer of the state,
+        the handle and what the playback is open at: OPENED brings the
+        verified *pcm* and the *buffer_ms* it was opened for, at
+        ``self._rate``; REFUSED and STOPPED clear the handle and keep the
+        record of the last good open."""
+        with self._lock:
+            self._playback_state = _PLAYBACK_NEXT[(self._playback_state, event)]
+            self._playback_pcm = pcm if event is PlaybackEvent.OPENED else None
+            if event is PlaybackEvent.OPENED:
+                self._playback_rate = self._rate
+                self._open_buffer_ms = buffer_ms
+
     def _retry_playback(self) -> None:
-        """While no verified playback handle exists (open refused over a
-        parameter mismatch), retry no more often than
+        """While the playback is not open (not opened yet, or its open
+        refused over a parameter mismatch), retry no more often than
         PLAYBACK_PIN_RETRY_SECONDS; the wake's sleep keeps real-time pace."""
         if self._clock() < self._playback_retry_at:
             return
-        playback = self._open_playback(self._alsaaudio)
-        with self._lock:
-            self._playback_pcm = playback
+        self._open_playback(self._alsaaudio)
 
     def _maybe_reopen_playback(self, rate: int) -> None:
         """Reopen the loopback playback PCM at *rate* if it differs from the
@@ -543,16 +593,12 @@ class LoopbackPump:
 
     def _reopen_playback(self) -> None:
         """Close the playback and open it again at ``self._rate`` and the
-        configured buffer; None from the open leaves the pin retry to it."""
+        configured buffer; a refused open leaves the pin retry to the wake loop."""
         try:
             self._playback_pcm.close()
         except Exception:
             pass
-        playback = self._open_playback(self._alsaaudio)
-        with self._lock:
-            self._playback_pcm = playback
-            if playback is not None:
-                self._playback_rate = self._rate
+        self._open_playback(self._alsaaudio)
 
     # ---- the capture ----
 
@@ -805,12 +851,12 @@ class LoopbackPump:
         """
         self._sleep(self._next_sleep)
         self._next_sleep = self._period_frames / float(self._rate or DEFAULT_RATE)
-        if self._playback_pcm is None:
+        if self._playback_state is not PlaybackState.OPEN:
             self._retry_playback()
             self._publish()
             return
         self._maybe_apply_buffer()
-        if self._playback_pcm is None:
+        if self._playback_state is not PlaybackState.OPEN:
             self._publish()
             return
 
@@ -859,7 +905,7 @@ class LoopbackPump:
                 "backlog_skips": 0, "late_drops": 0, "late_dropped_ms": 0,
                 "stalled_for_ms": None,
             }
-        if self._playback_pcm is None:
+        if self._playback_state is not PlaybackState.OPEN:
             snapshot["level_ms"] = None
         snapshot.update(self._servo_status())
         snapshot["pump_error"] = self._pump_error

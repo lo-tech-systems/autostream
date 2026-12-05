@@ -8,6 +8,7 @@ real thread or a real ALSA device.
 """
 from __future__ import annotations
 
+import itertools
 import logging
 import sys
 from pathlib import Path
@@ -42,7 +43,7 @@ def _make_pump(rate: int = 44100, buffer_ms: int = 200, **pump_kwargs):
     fake = FakeAlsa(clock)
     pump = pump_mod.LoopbackPump(rate=rate, buffer_ms=buffer_ms, alsaaudio_module=fake,
                                  clock=clock.monotonic, sleep=clock.sleep, **pump_kwargs)
-    pump._playback_pcm = pump._open_playback(fake)
+    pump._open_playback(fake)
     pump._publish()
     return pump, fake, clock
 
@@ -57,6 +58,24 @@ def _run(pump, clock, seconds):
     end = clock.now + seconds
     while clock.now < end:
         pump._step()
+
+
+def _retried_at_48000():
+    """A pump at 44100 whose rate-follow reopen to 48000 was refused (the
+    cable pinned at 44100), then retried successfully once the cable
+    freed up."""
+    pump, fake, clock = _make_pump()
+    fake.sources[DEV_A] = _streaming_source()
+    fake.sources[DEV_B] = _streaming_source()
+    fake.playback_grant_rate = 44100
+    pump.set_active_source(DEV_A, rate=48000)
+    pump._step()
+    assert pump.playback_locked_out() and len(fake.playbacks()) == 2
+    fake.playback_grant_rate = None
+    clock.advance(pump_mod.PLAYBACK_PIN_RETRY_SECONDS)
+    pump._step()
+    assert pump.holds_loopback() and fake.playbacks()[-1].rate_set == 48000
+    return pump, fake, clock
 
 
 class TestZeroFillWhenNoTransport:
@@ -339,7 +358,7 @@ def _servo_pump(connected=True, value=100000):
     pump = pump_mod.LoopbackPump(alsaaudio_module=fake, clock=clock.monotonic,
                                  sleep=clock.sleep, rate_shift_factory=lambda dev: rs)
     pump._open_rate_shift()
-    pump._playback_pcm = pump._open_playback(fake)
+    pump._open_playback(fake)
     return pump, fake, clock, rs
 
 
@@ -603,6 +622,31 @@ class TestRateFollow:
         assert not any(playback.written)
         assert playback.closed is False  # never reopened since capture never opened
 
+    def test_a_retried_open_after_a_refused_rate_change_records_the_new_rate(self):
+        pump, fake, clock = _retried_at_48000()
+        assert pump.get_negotiated_rate() == 48000
+        assert pump._playback_rate == 48000
+
+    def test_the_same_source_again_after_a_retried_open_does_not_reopen_the_playback(self):
+        pump, fake, clock = _retried_at_48000()
+        pump.set_active_source(None)
+        _run(pump, clock, 0.5)
+        assert pump._capture_pcm is None
+        pump.set_active_source(DEV_A, rate=48000)
+        _run(pump, clock, 0.5)
+        assert len(fake.captures()) == 2
+        assert len(fake.playbacks()) == 3
+
+    def test_a_44100_source_after_a_retried_48000_open_reopens_at_44100(self):
+        pump, fake, clock = _retried_at_48000()
+        pump.set_active_source(DEV_B, rate=44100)
+        _run(pump, clock, 0.5)
+        assert fake.captures()[-1].device == DEV_B
+        assert fake.captures()[-1].rate_set == 44100
+        assert len(fake.playbacks()) == 4
+        assert fake.playbacks()[-1].rate_set == 44100
+        assert pump.get_negotiated_rate() == 44100
+
 
 # ---------------------------------------------------------------------------
 # Configurable audio buffer: ring sizing from buffer_ms, the clamp, and
@@ -645,7 +689,7 @@ class TestPlaybackRing:
         pump = pump_mod.LoopbackPump(buffer_ms=200, alsaaudio_module=fake,
                                      clock=clock.monotonic, sleep=clock.sleep)
         with caplog.at_level(logging.INFO, logger="bluetooth_pump"):
-            pump._playback_pcm = pump._open_playback(fake)
+            pump._open_playback(fake)
         assert pump._geometry.target_frames == 8 * 512
         assert fake.playbacks()[0].fill == 8 * 512
         assert any("clamped" in r.getMessage() for r in caplog.records)
@@ -725,7 +769,7 @@ class TestGrantedParamVerification:
             setattr(fake, k, v)
         pump = pump_mod.LoopbackPump(alsaaudio_module=fake, buffer_ms=200, clock=clock.monotonic,
                                      sleep=clock.sleep)
-        pump._playback_pcm = pump._open_playback(fake)
+        pump._open_playback(fake)
         return pump, fake, clock
 
     def test_rate_mismatch_refuses_open_and_closes_pcm(self):
@@ -864,6 +908,94 @@ class TestGrantedParamVerification:
         assert len(fake.opened) == opened
         _run(pump, clock, 0.2)
         assert len(fake.opened) == opened + 1
+
+
+PlaybackState = pump_mod.PlaybackState
+PlaybackEvent = pump_mod.PlaybackEvent
+
+# (state, event, expected next state), every pair.
+PLAYBACK_TABLE = [
+    (PlaybackState.CLOSED, PlaybackEvent.OPENED, PlaybackState.OPEN),
+    (PlaybackState.CLOSED, PlaybackEvent.REFUSED, PlaybackState.LOCKED_OUT),
+    (PlaybackState.CLOSED, PlaybackEvent.STOPPED, PlaybackState.CLOSED),
+    (PlaybackState.OPEN, PlaybackEvent.OPENED, PlaybackState.OPEN),
+    (PlaybackState.OPEN, PlaybackEvent.REFUSED, PlaybackState.LOCKED_OUT),
+    (PlaybackState.OPEN, PlaybackEvent.STOPPED, PlaybackState.CLOSED),
+    (PlaybackState.LOCKED_OUT, PlaybackEvent.OPENED, PlaybackState.OPEN),
+    (PlaybackState.LOCKED_OUT, PlaybackEvent.REFUSED, PlaybackState.LOCKED_OUT),
+    (PlaybackState.LOCKED_OUT, PlaybackEvent.STOPPED, PlaybackState.CLOSED),
+]
+
+
+class TestPlaybackState:
+    def test_the_table_lists_every_pair(self):
+        assert set(pump_mod._PLAYBACK_NEXT) == set(
+            itertools.product(PlaybackState, PlaybackEvent))
+        assert len(PLAYBACK_TABLE) == 9
+
+    @pytest.mark.parametrize("state, event, expected", PLAYBACK_TABLE)
+    def test_each_event_from_each_state(self, state, event, expected):
+        pump = pump_mod.LoopbackPump(alsaaudio_module=FakeAlsa(FakeClock()))
+        pump._playback_state = state
+        pump._playback_pcm = object() if state is PlaybackState.OPEN else None
+        pump._open_buffer_ms = 200
+        pump._rate = 48000
+        handle = object() if event is PlaybackEvent.OPENED else None
+        pump._playback_event(event, handle, 250)
+        assert pump._playback_state is expected
+        assert pump.holds_loopback() == (expected is PlaybackState.OPEN)
+        assert pump.playback_locked_out() == (expected is PlaybackState.LOCKED_OUT)
+        if event is PlaybackEvent.OPENED:
+            assert pump._playback_pcm is handle
+            assert pump._playback_rate == 48000
+            assert pump._open_buffer_ms == 250
+        else:
+            assert pump._playback_pcm is None
+            assert pump._playback_rate == 44100
+            assert pump._open_buffer_ms == 200
+
+    def test_the_open_paths_send_the_events(self):
+        clock = FakeClock()
+        fake = FakeAlsa(clock)
+        pump = pump_mod.LoopbackPump(alsaaudio_module=fake, buffer_ms=200,
+                                     clock=clock.monotonic, sleep=clock.sleep)
+        assert pump._playback_state is PlaybackState.CLOSED
+        assert not pump.holds_loopback()
+        assert not pump.playback_locked_out()
+
+        fake.playback_grant_rate = 48000
+        pump._open_playback(fake)
+        assert pump._playback_state is PlaybackState.LOCKED_OUT
+        assert pump.get_negotiated_rate() == 44100
+        assert pump._open_buffer_ms is None
+
+        clock.advance(pump_mod.PLAYBACK_PIN_RETRY_SECONDS)
+        pump._step()
+        assert pump._playback_state is PlaybackState.LOCKED_OUT
+        assert len(fake.playbacks()) == 2
+
+        fake.playback_grant_rate = None
+        clock.advance(pump_mod.PLAYBACK_PIN_RETRY_SECONDS)
+        pump._step()
+        assert pump._playback_state is PlaybackState.OPEN
+        assert pump._open_buffer_ms == 200
+
+        pump.set_buffer_ms(300)
+        pump._step()
+        assert pump._playback_state is PlaybackState.OPEN
+        assert pump._open_buffer_ms == 300
+        assert len(fake.playbacks()) == 4
+
+        fake.playback_grant_format_name = "S32_LE"
+        pump.set_buffer_ms(400)
+        pump._step()
+        assert pump._playback_state is PlaybackState.LOCKED_OUT
+        assert pump._open_buffer_ms == 300
+
+        pump.stop()
+        assert pump._playback_state is PlaybackState.CLOSED
+        assert not pump.holds_loopback()
+        assert not pump.playback_locked_out()
 
 
 # ---------------------------------------------------------------------------
