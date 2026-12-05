@@ -430,7 +430,7 @@ class DialDisplayCompositor:
         metrics: LayoutMetrics | None = None, base=None, look: ListLook = DEFAULT_LIST_LOOK,
     ):
         """Build one display-ready frame for the PIN keypad (the tiers with
-        round buttons only; see round_frames.pin_frame): its card and keys
+        round buttons only; see round_frames.pin_frame): its column and keys
         on the list's ground (*base*, the current artwork, blurred and
         dimmed), as the speaker page it opens over. rotate/bgr last, as
         always. Never raises beyond what every other screen may. metrics:

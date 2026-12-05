@@ -324,8 +324,9 @@ def _pin_face(key: str, d: int, lit: bool) -> ButtonFace:
 
 def pin_frame(view: PinViewState, width: int, height: int, metrics: LayoutMetrics, ground=None,
               card_alpha: int = DEFAULT_LIST_LOOK.card_alpha) -> Frame:
-    """The PIN keypad: the list header's round X over a card down the left
-    holding the title, the instruction, the digit boxes and the status line,
+    """The PIN keypad: the list header's round X over the card's wash, a
+    column down the left holding the title, the instruction, the digit
+    boxes and the status line,
     and the three by four grid of round keys on the right. The digits and
     delete fade (and take no press) while the keys are not live; OK is lit
     only when it can be used. *ground* is the image behind it (the blurred,

@@ -493,14 +493,17 @@ def _centred_wrapped(img: Image.Image, box, text: str, font, colour, gap: int, r
 
 
 def _body_pin_card(img: Image.Image, metrics: LayoutMetrics, body: Body) -> None:
-    """The PIN keypad's card down the left: the title beside the frame's
-    round X, the instruction in grey, one box per digit (the next to fill
+    """The PIN keypad under its keys: the card's wash over the whole panel
+    (a card down the left only had an edge that read as a divider beside
+    the keys), then in the left column the title beside the frame's round
+    X, the instruction in grey, one box per digit (the next to fill
     outlined in orange, every one in red after a refusal until a digit is
     typed) and the status line under them, red for a refusal. The keys
     and the X are the frame's."""
     keypad = bl.keypad_buttons(metrics.width, metrics.height, metrics)
     card = keypad.card
-    draw_card(img, card, metrics, _CARD_ALPHA if body.card_alpha is None else body.card_alpha)
+    _over(img, (0, 0, metrics.width, metrics.height), CARD_RGB,
+          _CARD_ALPHA if body.card_alpha is None else body.card_alpha)
     draw = ImageDraw.Draw(img)
     title_font = _load_font(bl.px(metrics, _PIN_TITLE_PX))
     if body.title and title_font is not None:
