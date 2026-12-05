@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from dial_layout_metrics import CONTENT_COMPACT, LayoutMetrics, metrics_for
+from dial_layout_metrics import CONTENT_COMPACT, LayoutMetrics
 from dial_button_layout import eq_bass_drop, idle_buttons, list_rows
 from dial_touch_zones import Rect, _split
 
@@ -112,12 +112,10 @@ class OutputLayout:
     bottom_band: Rect
 
 
-def output_layout_for(width: int, height: int, metrics: "LayoutMetrics | None" = None) -> OutputLayout:
+def output_layout_for(width: int, height: int, metrics: "LayoutMetrics") -> OutputLayout:
     """Compute the per-output detail-page geometry for a *width* x *height*
     panel — the tiered repeat layout's own toggle row and two-way minus/
     plus, under the detail page's own field names."""
-    if metrics is None:
-        metrics = metrics_for(width, height)
     layout = layout_for(width, height, metrics=metrics)
     repeat = repeat_layout_for(width, height, metrics=metrics)
     return OutputLayout(
@@ -206,7 +204,7 @@ class WarningLayout:
 
 
 def warning_layout_for(
-    width: int, height: int, buttons: int, metrics: "LayoutMetrics | None" = None,
+    width: int, height: int, buttons: int, metrics: "LayoutMetrics",
 ) -> WarningLayout:
     """The card geometry for *buttons* cells. The card is the whole panel on
     every tier. Off the compact tier the button row is the playing screen's
@@ -219,9 +217,7 @@ def warning_layout_for(
     and source_band_h is None. One cell spans the whole bottom row. No
     buttons is a notice on every tier: the message row is the whole card,
     with no cells, no dividers and no horizontal divider (divider_y is
-    None). metrics=None means metrics_for(width, height)."""
-    if metrics is None:
-        metrics = metrics_for(width, height)
+    None)."""
     m = metrics.margin
     card: Rect = (0, 0, width, height)
     count = max(0, int(buttons))
@@ -249,11 +245,10 @@ def warning_layout_for(
     )
 
 
-def layout_for(width: int, height: int, metrics: "LayoutMetrics | None" = None) -> OverlayLayout:
+def layout_for(width: int, height: int, metrics: "LayoutMetrics") -> OverlayLayout:
     """Compute the full overlay geometry for a *width* x *height* panel.
 
-    m and band_h come from *metrics* (metrics_for(width, height) when None
-    is passed — today's geometry). Bands are a plain floor-divide of the
+    m and band_h come from *metrics* (the tier's own numbers). Bands are a plain floor-divide of the
     panel height (no dead-zone gap of their own — the artwork above and
     below them is the "gap"); the name/cluster split and the down/up split
     each carry the usual dead-zone margins. The artist line sits centre-low,
@@ -262,8 +257,6 @@ def layout_for(width: int, height: int, metrics: "LayoutMetrics | None" = None) 
     docstring for the exact arithmetic and the pinned 160x128 reference
     numbers.
     """
-    if metrics is None:
-        metrics = metrics_for(width, height)
     m = metrics.margin
     band_h = metrics.band_h
     top_band: Rect = (0, 0, width, band_h)
@@ -338,7 +331,7 @@ def layout_for(width: int, height: int, metrics: "LayoutMetrics | None" = None) 
     )
 
 
-def list_layout_for(width: int, height: int, metrics: "LayoutMetrics | None" = None) -> ListLayout:
+def list_layout_for(width: int, height: int, metrics: "LayoutMetrics") -> ListLayout:
     """Compute the full selector-screen geometry for a *width* x *height*
     panel.
 
@@ -353,8 +346,6 @@ def list_layout_for(width: int, height: int, metrics: "LayoutMetrics | None" = N
     stretched up/down button, see dial_button_layout.list_header), so there
     is no bar.
     """
-    if metrics is None:
-        metrics = metrics_for(width, height)
     m = metrics.margin
     row_h = metrics.row_h
     rows_per_page = metrics.rows_per_page
@@ -379,7 +370,7 @@ def list_layout_for(width: int, height: int, metrics: "LayoutMetrics | None" = N
     )
 
 
-def repeat_layout_for(width: int, height: int, metrics: "LayoutMetrics | None" = None) -> RepeatLayout:
+def repeat_layout_for(width: int, height: int, metrics: "LayoutMetrics") -> RepeatLayout:
     """Compute the repeat-screen geometry for a *width* x *height* panel.
     `row` is a full-width strip of height 2*band_h (64px at the reference
     160x128 profile), centred vertically between the top and bottom bands
@@ -387,8 +378,6 @@ def repeat_layout_for(width: int, height: int, metrics: "LayoutMetrics | None" =
     and the replaying layout's position line always tile the panel with
     no gap against either band.
     """
-    if metrics is None:
-        metrics = metrics_for(width, height)
     layout = layout_for(width, height, metrics=metrics)
     m = metrics.margin
     band_h = metrics.band_h
@@ -444,14 +433,12 @@ class EqLayout:
     treble: EqBarLayout
 
 
-def eq_layout_for(width: int, height: int, metrics: "LayoutMetrics | None" = None) -> EqLayout:
+def eq_layout_for(width: int, height: int, metrics: "LayoutMetrics") -> EqLayout:
     """Compute the EQ page's geometry: the shared top band (reused from
     layout_for(), unchanged) over two equal bar rows tiling the rest of the
     panel (_split's own dead-zone gap falls between them). Each bar's own
     controls are a band-high square at each end; the space between them
     splits into an upper caption half and a lower track half."""
-    if metrics is None:
-        metrics = metrics_for(width, height)
     layout = layout_for(width, height, metrics=metrics)
     m, band_h, pad = metrics.margin, metrics.band_h, metrics.pad
     (a0, a1), (b0, b1) = _split(height - band_h, m, [1, 1])
@@ -481,15 +468,13 @@ def eq_layout_for(width: int, height: int, metrics: "LayoutMetrics | None" = Non
     )
 
 
-def idle_layout_for(width: int, height: int, metrics: "LayoutMetrics | None" = None) -> IdleLayout:
+def idle_layout_for(width: int, height: int, metrics: "LayoutMetrics") -> IdleLayout:
     """Compute the idle-screen geometry: replay is the whole panel below the top band — or, on the
     compact tier (which has no top band of its own to exclude), the whole
     panel; info is an 8mm-floor square in the top-right corner (the
     fingertip floor wherever density is known, else a band-high square),
     reachable on every idle dial regardless of tier or replay availability;
     wifi is the identical square mirrored into the top-left corner."""
-    if metrics is None:
-        metrics = metrics_for(width, height)
     layout = layout_for(width, height, metrics=metrics)
     m = metrics.margin
     side = metrics.touch_min_px if metrics.touch_min_px is not None else metrics.band_h

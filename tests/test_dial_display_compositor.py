@@ -94,6 +94,7 @@ from dial_compositor_support import (
     _repeat_state,
 )
 from dial_compositor_support import compositor  # noqa: F401
+from dial_test_support import metrics_at  # noqa: E402
 
 _CONFIRMED_MM_PER_PX = [0.2231, 0.2021, 0.0973, 0.1778]
 # Densities chosen to resolve to base at every panel size — proves the
@@ -116,7 +117,7 @@ class TestRotateOnly:
         img = _marked_image()
         result = compositor.compose(
             img, img.width, img.height,
-            rotate=True, bgr=False, is_artwork=False,
+            rotate=True, bgr=False, is_artwork=False, metrics=metrics_at(img.width, img.height, None),
         )
         expected = img.transpose(Image.ROTATE_180)
         assert list(result.getdata()) == list(expected.getdata())
@@ -125,7 +126,7 @@ class TestRotateOnly:
         img = _marked_image()
         result = compositor.compose(
             img, img.width, img.height,
-            rotate=False, bgr=False, is_artwork=False,
+            rotate=False, bgr=False, is_artwork=False, metrics=metrics_at(img.width, img.height, None),
         )
         assert list(result.getdata()) == list(img.getdata())
 
@@ -135,7 +136,7 @@ class TestBgrOnly:
         img = _marked_image()
         result = compositor.compose(
             img, img.width, img.height,
-            rotate=False, bgr=True, is_artwork=False,
+            rotate=False, bgr=True, is_artwork=False, metrics=metrics_at(img.width, img.height, None),
         )
         expected = Image.merge("RGB", img.split()[::-1])
         assert list(result.getdata()) == list(expected.getdata())
@@ -144,7 +145,7 @@ class TestBgrOnly:
         img = _marked_image()
         result = compositor.compose(
             img, img.width, img.height,
-            rotate=False, bgr=False, is_artwork=False,
+            rotate=False, bgr=False, is_artwork=False, metrics=metrics_at(img.width, img.height, None),
         )
         assert list(result.getdata()) == list(img.getdata())
 
@@ -154,7 +155,7 @@ class TestRotateAndBgrCombine:
         img = _marked_image()
         result = compositor.compose(
             img, img.width, img.height,
-            rotate=True, bgr=True, is_artwork=False,
+            rotate=True, bgr=True, is_artwork=False, metrics=metrics_at(img.width, img.height, None),
         )
         expected = img.transpose(Image.ROTATE_180)
         expected = Image.merge("RGB", expected.split()[::-1])
@@ -164,11 +165,11 @@ class TestRotateAndBgrCombine:
         img = _marked_image()
         first = compositor.compose(
             img, img.width, img.height,
-            rotate=True, bgr=True, is_artwork=False,
+            rotate=True, bgr=True, is_artwork=False, metrics=metrics_at(img.width, img.height, None),
         )
         second = compositor.compose(
             img, img.width, img.height,
-            rotate=True, bgr=True, is_artwork=False,
+            rotate=True, bgr=True, is_artwork=False, metrics=metrics_at(img.width, img.height, None),
         )
         assert list(first.getdata()) == list(second.getdata())
 
@@ -178,7 +179,7 @@ class TestNeitherIsIdentity:
         img = _marked_image(size=(160, 128))
         result = compositor.compose(
             img, 160, 128,
-            rotate=False, bgr=False, is_artwork=False,
+            rotate=False, bgr=False, is_artwork=False, metrics=metrics_at(160, 128, None),
         )
         assert result.size == (160, 128)
         assert list(result.getdata()) == list(img.getdata())
@@ -191,7 +192,7 @@ class TestArtworkPath:
         raw = Image.new("RGB", (300, 300), (10, 20, 30))
         result = compositor.compose(
             raw, 160, 128,
-            rotate=False, bgr=False, is_artwork=True,
+            rotate=False, bgr=False, is_artwork=True, metrics=metrics_at(160, 128, None),
         )
         assert result.size == (160, 128)
 
@@ -209,7 +210,7 @@ class TestArtworkPath:
         with patch("dial_display_compositor.transform_artwork_for_panel", fake_transform):
             result = compositor.compose(
                 raw, 160, 128,
-                rotate=False, bgr=False, is_artwork=True,
+                rotate=False, bgr=False, is_artwork=True, metrics=metrics_at(160, 128, None),
             )
         # blur_radius is metrics.blur_radius for a metrics-less call —
         # metrics_for(160, 128).blur_radius, the same number
@@ -226,7 +227,7 @@ class TestLogoPath:
         logo = _marked_image(size=(160, 128))
         result = compositor.compose(
             logo, 160, 128,
-            rotate=True, bgr=False, is_artwork=False,
+            rotate=True, bgr=False, is_artwork=False, metrics=metrics_at(160, 128, None),
         )
         expected = logo.transpose(Image.ROTATE_180)
         assert list(result.getdata()) == list(expected.getdata())
@@ -242,7 +243,7 @@ class TestLogoPath:
         with patch("dial_display_compositor.transform_artwork_for_panel", fake_transform):
             compositor.compose(
                 logo, 160, 128,
-                rotate=False, bgr=False, is_artwork=False,
+                rotate=False, bgr=False, is_artwork=False, metrics=metrics_at(160, 128, None),
             )
         assert calls == []
 
@@ -252,11 +253,11 @@ class TestStatelessness:
         img = _marked_image()
         first = compositor.compose(
             img, img.width, img.height,
-            rotate=True, bgr=False, is_artwork=False,
+            rotate=True, bgr=False, is_artwork=False, metrics=metrics_at(img.width, img.height, None),
         )
         second = compositor.compose(
             img, img.width, img.height,
-            rotate=True, bgr=False, is_artwork=False,
+            rotate=True, bgr=False, is_artwork=False, metrics=metrics_at(img.width, img.height, None),
         )
         assert list(first.getdata()) == list(second.getdata())
 
@@ -264,11 +265,11 @@ class TestStatelessness:
         before = dict(vars(compositor))
         compositor.compose(
             _marked_image(), 4, 4,
-            rotate=True, bgr=True, is_artwork=False,
+            rotate=True, bgr=True, is_artwork=False, metrics=metrics_at(4, 4, None),
         )
         compositor.compose(
             Image.new("RGB", (300, 300)), 160, 128,
-            rotate=False, bgr=False, is_artwork=True,
+            rotate=False, bgr=False, is_artwork=True, metrics=metrics_at(160, 128, None),
         )
         compositor.compose(
             Image.new("RGB", (_RICH_METRICS.width, _RICH_METRICS.height), (80, 80, 80)),
@@ -284,26 +285,26 @@ class TestStatelessness:
         img = _marked_image()
         a = DialDisplayCompositor()
         b = DialDisplayCompositor()
-        result_a = a.compose(img, img.width, img.height, rotate=True, bgr=True, is_artwork=False)
-        result_b = b.compose(img, img.width, img.height, rotate=True, bgr=True, is_artwork=False)
+        result_a = a.compose(img, img.width, img.height, rotate=True, bgr=True, is_artwork=False, metrics=metrics_at(img.width, img.height, None))
+        result_b = b.compose(img, img.width, img.height, rotate=True, bgr=True, is_artwork=False, metrics=metrics_at(img.width, img.height, None))
         assert list(result_a.getdata()) == list(result_b.getdata())
 
     def test_compose_list_same_inputs_produce_same_output(self, compositor):
         state = ListState(rows=(("CD Player", True), ("Kitchen", False)), has_prev=False, has_next=True)
-        first = compositor.compose_list(160, 128, state, rotate=False, bgr=False)
-        second = compositor.compose_list(160, 128, state, rotate=False, bgr=False)
+        first = compositor.compose_list(160, 128, state, rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
+        second = compositor.compose_list(160, 128, state, rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         assert list(first.getdata()) == list(second.getdata())
 
     def test_compose_list_holds_no_attributes_that_change_between_calls(self, compositor):
         before = dict(vars(compositor))
-        compositor.compose_list(160, 128, ListState(rows=(("A", False),)), rotate=False, bgr=False)
+        compositor.compose_list(160, 128, ListState(rows=(("A", False),)), rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         after = dict(vars(compositor))
         assert before == after == {}
 
     def test_compose_idle_holds_no_attributes_that_change_between_calls(self, compositor):
         before = dict(vars(compositor))
         base = Image.new("RGB", (160, 128), (32, 32, 32))
-        compositor.compose_idle(base, 160, 128, rotate=False, bgr=False)
+        compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         after = dict(vars(compositor))
         assert before == after == {}
 
@@ -314,31 +315,31 @@ class TestStatelessness:
         state = ListState(
             rows=(("Dial name", False, "Kitchen"),), title="Info", plain_background=True,
         )
-        compositor.compose_list(160, 128, state, rotate=False, bgr=False)
+        compositor.compose_list(160, 128, state, rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         after = dict(vars(compositor))
         assert before == after == {}
 
     def test_compose_info_value_holds_no_attributes_that_change_between_calls(self, compositor):
         before = dict(vars(compositor))
         view = InfoValueView(label="IPv4", value="10.0.0.5")
-        compositor.compose_info_value(240, 240, view, rotate=False, bgr=False)
+        compositor.compose_info_value(240, 240, view, rotate=False, bgr=False, metrics=metrics_at(240, 240, None))
         after = dict(vars(compositor))
         assert before == after == {}
 
     def test_compose_info_value_same_inputs_produce_same_output(self, compositor):
         view = InfoValueView(label="IPv4", value="10.0.0.5")
-        first = compositor.compose_info_value(240, 240, view, rotate=False, bgr=False)
-        second = compositor.compose_info_value(240, 240, view, rotate=False, bgr=False)
+        first = compositor.compose_info_value(240, 240, view, rotate=False, bgr=False, metrics=metrics_at(240, 240, None))
+        second = compositor.compose_info_value(240, 240, view, rotate=False, bgr=False, metrics=metrics_at(240, 240, None))
         assert list(first.getdata()) == list(second.getdata())
 
     def test_compose_restarting_and_idle_hold_no_attributes_that_change_between_calls(self, compositor):
         before = dict(vars(compositor))
         base = Image.new("RGB", (160, 128), (32, 32, 32))
-        compositor.compose_restarting(160, 128, rotate=False, bgr=False)
-        compositor.compose_starting(160, 128, rotate=False, bgr=False)
-        compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, wifi_bars=2, wifi_style=WIFI_RED)
-        compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, wifi_style=WIFI_OFF)
-        compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, bell=BellBadge("critical", 3))
+        compositor.compose_restarting(160, 128, rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
+        compositor.compose_starting(160, 128, rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
+        compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, wifi_bars=2, wifi_style=WIFI_RED, metrics=metrics_at(160, 128, None))
+        compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, wifi_style=WIFI_OFF, metrics=metrics_at(160, 128, None))
+        compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, bell=BellBadge("critical", 3), metrics=metrics_at(160, 128, None))
         after = dict(vars(compositor))
         assert before == after == {}
 
@@ -347,7 +348,7 @@ class TestStatelessness:
         compositor.compose_warning(
             160, 128,
             WarningView(title="One", buttons=("Close",)),
-            rotate=False, bgr=False,
+            rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         compositor.compose_warning(
             240, 240,
@@ -372,12 +373,12 @@ class TestOverlayInert:
         img = _marked_image()
         without = compositor.compose(
             img, img.width, img.height,
-            rotate=True, bgr=True, is_artwork=False,
+            rotate=True, bgr=True, is_artwork=False, metrics=metrics_at(img.width, img.height, None),
         )
         with_overlay = compositor.compose(
             img, img.width, img.height,
             rotate=True, bgr=True, is_artwork=False,
-            overlay=None,
+            overlay=None, metrics=metrics_at(img.width, img.height, None),
         )
         assert list(without.getdata()) == list(with_overlay.getdata())
 
@@ -385,12 +386,12 @@ class TestOverlayInert:
         img = _marked_image()
         without = compositor.compose(
             img, img.width, img.height,
-            rotate=True, bgr=True, is_artwork=False,
+            rotate=True, bgr=True, is_artwork=False, metrics=metrics_at(img.width, img.height, None),
         )
         with_overlay = compositor.compose(
             img, img.width, img.height,
             rotate=True, bgr=True, is_artwork=False,
-            overlay=OverlayState(visible=False),
+            overlay=OverlayState(visible=False), metrics=metrics_at(img.width, img.height, None),
         )
         assert list(without.getdata()) == list(with_overlay.getdata())
 
@@ -402,7 +403,7 @@ class TestOverlayInert:
         result = compositor.compose(
             raw, 160, 128,
             rotate=False, bgr=False, is_artwork=True,
-            overlay=OverlayState(visible=False),
+            overlay=OverlayState(visible=False), metrics=metrics_at(160, 128, None),
         )
         assert result.size == (160, 128)
 
@@ -414,21 +415,21 @@ class TestOverlayInert:
 class TestZoneRectHelper:
     @pytest.mark.parametrize("geometry", [GEOMETRY_MAIN, GEOMETRY_LIST, GEOMETRY_REPEAT])
     def test_returns_each_table_entrys_own_rect(self, geometry):
-        for entry in zone_rects_for(geometry, 160, 128):
-            assert _zone_rect(geometry, entry.zone, entry.index, 160, 128) == entry.rect
+        for entry in zone_rects_for(geometry, 160, 128, metrics=metrics_at(160, 128, None)):
+            assert _zone_rect(geometry, entry.zone, entry.index, 160, 128, metrics=metrics_at(160, 128, None)) == entry.rect
 
     def test_stale_list_row_index_returns_none(self):
-        assert _zone_rect(GEOMETRY_LIST, TouchZone.LIST_ROW, 99, 160, 128) is None
+        assert _zone_rect(GEOMETRY_LIST, TouchZone.LIST_ROW, 99, 160, 128, metrics=metrics_at(160, 128, None)) is None
 
     def test_none_index_for_list_row_returns_none(self):
-        assert _zone_rect(GEOMETRY_LIST, TouchZone.LIST_ROW, None, 160, 128) is None
+        assert _zone_rect(GEOMETRY_LIST, TouchZone.LIST_ROW, None, 160, 128, metrics=metrics_at(160, 128, None)) is None
 
     def test_zone_from_a_different_geometry_returns_none(self):
         # REPEAT_PLAY only ever appears in the repeat geometry's table.
-        assert _zone_rect(GEOMETRY_MAIN, TouchZone.REPEAT_PLAY, None, 160, 128) is None
+        assert _zone_rect(GEOMETRY_MAIN, TouchZone.REPEAT_PLAY, None, 160, 128, metrics=metrics_at(160, 128, None)) is None
 
     def test_none_zone_returns_none(self):
-        assert _zone_rect(GEOMETRY_MAIN, None, None, 160, 128) is None
+        assert _zone_rect(GEOMETRY_MAIN, None, None, 160, 128, metrics=metrics_at(160, 128, None)) is None
 
 
 # ---------------------------------------------------------------------------
@@ -451,7 +452,7 @@ class TestComposeFramePipeline:
     def test_default_frame_renders_the_base_unchanged(self):
         size = (160, 128)
         base = Image.new("RGB", size, (12, 34, 56))
-        result = _compose_frame(base, *size, Frame(BG_BASE), rotate=False, bgr=False)
+        result = _compose_frame(base, *size, Frame(BG_BASE), rotate=False, bgr=False, metrics=metrics_at(*size, None))
         assert list(result.getdata()) == list(base.getdata())
 
     def test_pressed_rects_wash_exactly_those_rects_and_nothing_else(self):
@@ -459,9 +460,9 @@ class TestComposeFramePipeline:
         base = Image.new("RGB", size, (200, 150, 100))
         rect_a = (10, 10, 30, 30)
         rect_b = (50, 60, 70, 90)
-        unpressed = _compose_frame(base, *size, Frame(BG_BASE), rotate=False, bgr=False)
+        unpressed = _compose_frame(base, *size, Frame(BG_BASE), rotate=False, bgr=False, metrics=metrics_at(*size, None))
         pressed = _compose_frame(
-            base, *size, Frame(BG_BASE, pressed=(rect_a, rect_b)), rotate=False, bgr=False,
+            base, *size, Frame(BG_BASE, pressed=(rect_a, rect_b)), rotate=False, bgr=False, metrics=metrics_at(*size, None),
         )
         assert list(unpressed.crop(rect_a).getdata()) != list(pressed.crop(rect_a).getdata())
         assert list(unpressed.crop(rect_b).getdata()) != list(pressed.crop(rect_b).getdata())
@@ -471,7 +472,7 @@ class TestComposeFramePipeline:
     def test_rotate_applied_before_bgr(self):
         size = (4, 4)
         base = _marked_image(size)
-        result = _compose_frame(base, *size, Frame(BG_BASE), rotate=True, bgr=True)
+        result = _compose_frame(base, *size, Frame(BG_BASE), rotate=True, bgr=True, metrics=metrics_at(*size, None))
         expected = base.transpose(Image.ROTATE_180)
         expected = Image.merge("RGB", expected.split()[::-1])
         assert list(result.getdata()) == list(expected.getdata())
@@ -483,14 +484,14 @@ class TestComposeFramePipeline:
         _compose_frame(
             base, *size,
             Frame(BG_BASE, dim_top=True, dim_bottom=True, pressed=((0, 0, 10, 10),)),
-            rotate=False, bgr=False,
+            rotate=False, bgr=False, metrics=metrics_at(*size, None),
         )
         assert base.tobytes() == before
 
     def test_new_frame_returns_a_distinct_object_from_the_base(self):
         size = (160, 128)
         base = Image.new("RGB", size, (1, 2, 3))
-        result = _compose_frame(base, *size, Frame(BG_BASE), rotate=False, bgr=False)
+        result = _compose_frame(base, *size, Frame(BG_BASE), rotate=False, bgr=False, metrics=metrics_at(*size, None))
         assert result is not base
 
     def test_highlights_wash_before_pressed_and_nowhere_else(self):
@@ -499,24 +500,24 @@ class TestComposeFramePipeline:
         rect = (10, 10, 30, 30)
         outside = (100, 100, 120, 120)
 
-        highlighted = _compose_frame(base, *size, Frame(BG_BASE, highlights=(rect,)), rotate=False, bgr=False)
+        highlighted = _compose_frame(base, *size, Frame(BG_BASE, highlights=(rect,)), rotate=False, bgr=False, metrics=metrics_at(*size, None))
         assert highlighted.getpixel((15, 15)) == (36, 36, 36)
         assert highlighted.getpixel(outside[:2]) == (16, 16, 16)
 
         both = _compose_frame(
-            base, *size, Frame(BG_BASE, highlights=(rect,), pressed=(rect,)), rotate=False, bgr=False,
+            base, *size, Frame(BG_BASE, highlights=(rect,), pressed=(rect,)), rotate=False, bgr=False, metrics=metrics_at(*size, None),
         )
         assert both.getpixel((15, 15)) == (96, 96, 96)
 
-        pressed_only = _compose_frame(base, *size, Frame(BG_BASE, pressed=(rect,)), rotate=False, bgr=False)
+        pressed_only = _compose_frame(base, *size, Frame(BG_BASE, pressed=(rect,)), rotate=False, bgr=False, metrics=metrics_at(*size, None))
         assert pressed_only.getpixel((15, 15)) == (82, 82, 82)
 
 
 # ---------------------------------------------------------------------------
 # Physical-size metrics: passing a LayoutMetrics (any density, including one
 # that resolves to compact or large) must never change a single output byte
-# in this stage — tier is reported, never consumed. metrics=None and a
-# metrics_for(w, h) built from an unrelated density must render identically.
+# in this stage — tier is reported, never consumed. A metrics_for(w, h) and one
+# built from an unrelated density must render identically.
 # ---------------------------------------------------------------------------
 
 class TestMetricsByteEquivalence:
@@ -528,7 +529,7 @@ class TestMetricsByteEquivalence:
             visible=True, muted=False, artist="Artist", title="Title", volume=42, name="Kitchen",
         )
         plain = compositor.compose(
-            base, width, height, rotate=False, bgr=False, is_artwork=False, overlay=overlay,
+            base, width, height, rotate=False, bgr=False, is_artwork=False, overlay=overlay, metrics=metrics_at(width, height, None),
         )
         with_metrics = compositor.compose(
             base, width, height, rotate=False, bgr=False, is_artwork=False, overlay=overlay,
@@ -540,7 +541,7 @@ class TestMetricsByteEquivalence:
     def test_compose_list_unaffected(self, compositor, size, mm):
         width, height = size
         state = ListState(rows=(("CD Player", True), ("Kitchen", False)), has_prev=True, has_next=True)
-        plain = compositor.compose_list(width, height, state, rotate=False, bgr=False)
+        plain = compositor.compose_list(width, height, state, rotate=False, bgr=False, metrics=metrics_at(width, height, None))
         with_metrics = compositor.compose_list(
             width, height, state, rotate=False, bgr=False, metrics=metrics_for(width, height, mm),
         )
@@ -553,7 +554,7 @@ class TestMetricsByteEquivalence:
             name="Kitchen", layout="enable", armed=True, line="",
             start_enabled=False, stop_enabled=False, stop_pressed=False,
         )
-        plain = compositor.compose_repeat(width, height, state, rotate=False, bgr=False)
+        plain = compositor.compose_repeat(width, height, state, rotate=False, bgr=False, metrics=metrics_at(width, height, None))
         with_metrics = compositor.compose_repeat(
             width, height, state, rotate=False, bgr=False, metrics=metrics_for(width, height, mm),
         )
@@ -567,7 +568,7 @@ class TestMetricsByteEquivalence:
             name="Kitchen", layout="replaying", armed=True, line="0:12 / 3:45",
             start_enabled=True, stop_enabled=True, stop_pressed=False,
         )
-        plain = compositor.compose_repeat(width, height, state, rotate=False, bgr=False, base=base)
+        plain = compositor.compose_repeat(width, height, state, rotate=False, bgr=False, base=base, metrics=metrics_at(width, height, None))
         with_metrics = compositor.compose_repeat(
             width, height, state, rotate=False, bgr=False, base=base,
             metrics=metrics_for(width, height, mm),
@@ -580,9 +581,9 @@ class TestMetricsByteEquivalence:
             start_enabled=True, stop_enabled=True, stop_pressed=False,
         )
         assert state.counter_second is None
-        a = compositor.compose_repeat(160, 128, state, rotate=False, bgr=False)
+        a = compositor.compose_repeat(160, 128, state, rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         b = compositor.compose_repeat(
-            160, 128, dataclasses.replace(state, counter_second=12), rotate=False, bgr=False,
+            160, 128, dataclasses.replace(state, counter_second=12), rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         assert a.tobytes() == b.tobytes()
 
@@ -595,11 +596,11 @@ class TestMetricsByteEquivalence:
         width, height = size
         base = _marked_image(size=(width, height))
         metrics = metrics_for(width, height, mm)
-        plain = compositor.compose_idle(base, width, height, rotate=False, bgr=False)
+        plain = compositor.compose_idle(base, width, height, rotate=False, bgr=False, metrics=metrics_at(width, height, None))
         with_metrics = compositor.compose_idle(
             base, width, height, rotate=False, bgr=False, metrics=metrics,
         )
-        idle_a = idle_layout_for(width, height)
+        idle_a = idle_layout_for(width, height, metrics=metrics_at(width, height, None))
         idle_b = idle_layout_for(width, height, metrics=metrics)
         boxes = (idle_a.info, idle_b.info, idle_a.wifi, idle_b.wifi)
         for y in range(height):
@@ -664,7 +665,7 @@ def _repeat_state_for_cache_tests(**overrides) -> RepeatViewState:
     return RepeatViewState(**base)
 
 
-def _render_cache_corpus(width, height, metrics=None):
+def _render_cache_corpus(width, height, metrics):
     """Every distinct screen/state combination the glyph-tile and halo-layer
     caches can be exercised by: the main overlay (with/without dots, a
     pressed zone, a muted state, empty/short/long text), the appliance-
@@ -673,10 +674,9 @@ def _render_cache_corpus(width, height, metrics=None):
     layouts, a pressed zone, the fade-out Stop wash) and the idle screen.
     Returns a list of
     (name, render(compositor) -> Image) pairs so the same corpus can be run
-    cold, warm and with the caches bypassed. *metrics*, when given, is
+    cold, warm and with the caches bypassed. *metrics* is
     threaded through every render call the same way the display manager
-    threads its own resolved LayoutMetrics through — None reproduces
-    today's density-unaware geometry."""
+    threads its own resolved LayoutMetrics through."""
     base = Image.new("RGB", (width, height), (200, 150, 100))
     logo = Image.new("RGB", (width, height), (32, 32, 32))
     long_text = "A Very Long Name Indeed Of Considerable Length" * 2
@@ -851,7 +851,7 @@ class TestRenderCacheEquivalence:
         )
 
         def render_all():
-            return [(name, fn(compositor)) for name, fn in _render_cache_corpus(width, height)]
+            return [(name, fn(compositor)) for name, fn in _render_cache_corpus(width, height, metrics_at(width, height, None))]
 
         try:
             with font_cm:
@@ -887,7 +887,7 @@ _CONTENT_TIER_CACHE_CASES = [
 class TestRenderCacheEquivalenceWithMetrics:
     """Same cold/warm/bypassed discipline as TestRenderCacheEquivalence,
     but with an explicit LayoutMetrics threaded through every render call
-    instead of relying on the metrics=None default."""
+    instead of a density-unaware default."""
 
     @pytest.mark.parametrize("size,metrics", _CONTENT_TIER_CACHE_CASES)
     def test_cold_warm_bypassed_are_byte_identical(self, size, metrics):
@@ -924,7 +924,7 @@ class TestPressedRectsFollowRenderedMetrics:
     def test_main_screen_down_press_washes_the_capped_rect(self, compositor):
         width, height = 320, 240
         metrics = metrics_for(width, height, 0.2778)
-        base_layout = layout_for(width, height)
+        base_layout = layout_for(width, height, metrics=metrics_at(width, height, None))
         capped_layout = layout_for(width, height, metrics=metrics)
         assert capped_layout.down != base_layout.down  # the cap actually moved it
 

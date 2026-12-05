@@ -20,6 +20,7 @@ _DIAL = str(REPO_ROOT / "dial")
 if _DIAL not in sys.path:
     sys.path.insert(0, _DIAL)
 
+from dial_test_support import metrics_at  # noqa: E402
 from dial_layout_metrics import (  # noqa: E402
     BAND_DIVISOR_RICH,
     BAND_MAX_MM,
@@ -120,7 +121,7 @@ class TestExactTiling:
         # tested against each entry's touch rect (zones_for gives the drawn
         # rects only).
         touch_rects = [
-            entry.touch_rect for entry in zone_rects_for(GEOMETRY_MAIN, width, height)
+            entry.touch_rect for entry in zone_rects_for(GEOMETRY_MAIN, width, height, metrics=metrics_at(width, height, None))
         ]
         for y in range(height):
             for x in range(width):
@@ -181,7 +182,7 @@ class TestZoneAt:
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_tap_in_name_area_hits_name_and_middle_hits_artwork(self, width, height):
-        layout = layout_for(width, height)
+        layout = layout_for(width, height, metrics=metrics_at(width, height, None))
 
         # The old artist-area rectangle is now the NAME zone.
         nx0, ny0, nx1, ny1 = layout.name
@@ -206,7 +207,7 @@ class TestZoneAt:
         dead zones. layout.divider_x (the two-way split's midpoint, kept for
         the repeat/detail screens) is no longer necessarily one of the main
         screen's dead zones now that the footer is three-way."""
-        layout = layout_for(width, height)
+        layout = layout_for(width, height, metrics=metrics_at(width, height, None))
         y0, y1 = layout.bottom_band[1], layout.bottom_band[3]
         for divider_x in layout.footer_dividers:
             for y in range(y0, y1):
@@ -221,7 +222,7 @@ class TestZonesForCompleteness:
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_zones_for_matches_layout_for(self, width, height):
         zones = zones_for(width, height)
-        layout = layout_for(width, height)
+        layout = layout_for(width, height, metrics=metrics_at(width, height, None))
         assert zones[TouchZone.DOTS] == layout.dots
         assert zones[TouchZone.NAME] == layout.name
         assert zones[TouchZone.OUTPUTS] == layout.volume_cluster
@@ -233,14 +234,14 @@ class TestZonesForCompleteness:
 class TestBandLayout:
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_band_rects_are_a_quarter_of_the_height(self, width, height):
-        layout = layout_for(width, height)
+        layout = layout_for(width, height, metrics=metrics_at(width, height, None))
         band_h = height // 4
         assert layout.top_band == (0, 0, width, band_h)
         assert layout.bottom_band == (0, height - band_h, width, height)
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_down_and_up_lie_inside_the_bottom_band(self, width, height):
-        layout = layout_for(width, height)
+        layout = layout_for(width, height, metrics=metrics_at(width, height, None))
         by0, by1 = layout.bottom_band[1], layout.bottom_band[3]
         for rect in (layout.down, layout.up):
             x0, y0, x1, y1 = rect
@@ -249,7 +250,7 @@ class TestBandLayout:
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_mute_and_name_lie_inside_the_top_band(self, width, height):
-        layout = layout_for(width, height)
+        layout = layout_for(width, height, metrics=metrics_at(width, height, None))
         ty0, ty1 = layout.top_band[1], layout.top_band[3]
         for rect in (layout.volume_cluster, layout.name):
             x0, y0, x1, y1 = rect
@@ -258,14 +259,14 @@ class TestBandLayout:
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_name_and_mute_are_separated_by_two_margins(self, width, height):
-        layout = layout_for(width, height)
+        layout = layout_for(width, height, metrics=metrics_at(width, height, None))
         margin = metrics_for(width, height).margin
         gap = layout.volume_cluster[0] - layout.name[2]
         assert gap == 2 * margin
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_artist_sits_above_bottom_band_and_never_overlaps_it(self, width, height):
-        layout = layout_for(width, height)
+        layout = layout_for(width, height, metrics=metrics_at(width, height, None))
         ax0, ay0, ax1, ay1 = layout.artist
         assert ay1 == layout.bottom_band[1]
         assert ay0 < ay1
@@ -277,9 +278,9 @@ class TestBandLayout:
         # bands) — it is not a dead zone at all — except where the top
         # band's controls reach down into it: there a tap takes the control
         # whose touch rect covers the point.
-        layout = layout_for(width, height)
+        layout = layout_for(width, height, metrics=metrics_at(width, height, None))
         reaching = [
-            entry for entry in zone_rects_for(GEOMETRY_MAIN, width, height)
+            entry for entry in zone_rects_for(GEOMETRY_MAIN, width, height, metrics=metrics_at(width, height, None))
             if entry.zone in (TouchZone.DOTS, TouchZone.NAME, TouchZone.OUTPUTS)
         ]
         for y in range(layout.top_band[3], layout.bottom_band[1]):
@@ -296,7 +297,7 @@ class TestBandLayout:
 def test_reference_geometry_exact():
     """Pin the 160x128 numbers so any future
     drift in the band-layout arithmetic is deliberate, not accidental."""
-    layout = layout_for(160, 128)
+    layout = layout_for(160, 128, metrics=metrics_at(160, 128, None))
     assert layout.volume_cluster == (99, 0, 160, 29)
     assert layout.dots == (3, 0, 35, 32)
     # DOTS (m=3, band_h=32 wide) plus the 2m gap pushes name's x0 from the
@@ -313,13 +314,13 @@ def test_reference_geometry_exact():
 class TestListLayout:
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_three_rows_per_page_on_every_profile(self, width, height):
-        layout = list_layout_for(width, height)
+        layout = list_layout_for(width, height, metrics=metrics_at(width, height, None))
         assert layout.rows_per_page == 3
         assert len(layout.rows) == 3
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_rows_tile_from_zero_to_bar_with_no_gap_or_overlap(self, width, height):
-        layout = list_layout_for(width, height)
+        layout = list_layout_for(width, height, metrics=metrics_at(width, height, None))
         bar_h = height // 4
         expected_top = 0
         for x0, y0, x1, y1 in layout.rows:
@@ -332,7 +333,7 @@ class TestListLayout:
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_bar_splits_into_three_with_dead_gaps(self, width, height):
-        layout = list_layout_for(width, height)
+        layout = list_layout_for(width, height, metrics=metrics_at(width, height, None))
         margin = metrics_for(width, height).margin
         # The first gap (back -> down) never absorbs the remainder, so it is
         # always exactly 2*margin; the last gap (down -> up) may be wider by
@@ -342,14 +343,14 @@ class TestListLayout:
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_row_centres_hit_list_row_with_index(self, width, height):
-        layout = list_layout_for(width, height)
+        layout = list_layout_for(width, height, metrics=metrics_at(width, height, None))
         for i, (x0, y0, x1, y1) in enumerate(layout.rows):
             cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
             assert list_zone_at(cx, cy, width, height) == (TouchZone.LIST_ROW, i)
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_bar_centres_hit_back_down_up(self, width, height):
-        layout = list_layout_for(width, height)
+        layout = list_layout_for(width, height, metrics=metrics_at(width, height, None))
         for zone, rect in (
             (TouchZone.LIST_BACK, layout.back),
             (TouchZone.LIST_DOWN, layout.down),
@@ -360,7 +361,7 @@ class TestListLayout:
             assert list_zone_at(cx, cy, width, height) == (zone, None)
 
     def test_gaps_between_bar_zones_return_none(self):
-        layout = list_layout_for(160, 128)
+        layout = list_layout_for(160, 128, metrics=metrics_at(160, 128, None))
         gap_x = (layout.back[2] + layout.down[0]) // 2
         gap_y = (layout.bar[1] + layout.bar[3]) // 2
         assert list_zone_at(gap_x, gap_y, 160, 128) is None
@@ -373,7 +374,7 @@ class TestListLayout:
 
     def test_reference_geometry_exact(self):
         """Pin the 160x128 numbers so any future drift is deliberate."""
-        layout = list_layout_for(160, 128)
+        layout = list_layout_for(160, 128, metrics=metrics_at(160, 128, None))
         assert layout.row_h == 32
         assert layout.rows == ((0, 0, 160, 32), (0, 32, 160, 64), (0, 64, 160, 96))
         assert layout.bar == (0, 96, 160, 128)
@@ -386,7 +387,7 @@ class TestListLayout:
 class TestDotsZone:
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_dots_is_square_with_the_band_height(self, width, height):
-        layout = layout_for(width, height)
+        layout = layout_for(width, height, metrics=metrics_at(width, height, None))
         x0, y0, x1, y1 = layout.dots
         band_h = height // 4
         assert (x1 - x0) == band_h
@@ -394,25 +395,25 @@ class TestDotsZone:
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_dots_sits_left_of_name_with_a_two_margin_gap(self, width, height):
-        layout = layout_for(width, height)
+        layout = layout_for(width, height, metrics=metrics_at(width, height, None))
         margin = metrics_for(width, height).margin
         gap = layout.name[0] - layout.dots[2]
         assert gap == 2 * margin
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_dots_starts_at_the_left_margin(self, width, height):
-        layout = layout_for(width, height)
+        layout = layout_for(width, height, metrics=metrics_at(width, height, None))
         margin = metrics_for(width, height).margin
         assert layout.dots[0] == margin
 
     def test_dots_centre_hits_dots_zone(self):
-        layout = layout_for(160, 128)
+        layout = layout_for(160, 128, metrics=metrics_at(160, 128, None))
         x0, y0, x1, y1 = layout.dots
         cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
         assert zone_at(cx, cy, 160, 128) == TouchZone.DOTS
 
     def test_dots_reference_geometry_exact(self):
-        layout = layout_for(160, 128)
+        layout = layout_for(160, 128, metrics=metrics_at(160, 128, None))
         assert layout.dots == (3, 0, 35, 32)
 
 
@@ -423,15 +424,15 @@ class TestDotsZone:
 class TestRepeatSurface:
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_dots_name_and_volume_cluster_match_the_main_surface(self, width, height):
-        main = layout_for(width, height)
-        repeat = repeat_layout_for(width, height)
+        main = layout_for(width, height, metrics=metrics_at(width, height, None))
+        repeat = repeat_layout_for(width, height, metrics=metrics_at(width, height, None))
         assert repeat.dots == main.dots
         assert repeat.name == main.name
         assert repeat.volume_cluster == main.volume_cluster
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_row_is_a_full_width_strip_of_two_band_heights(self, width, height):
-        repeat = repeat_layout_for(width, height)
+        repeat = repeat_layout_for(width, height, metrics=metrics_at(width, height, None))
         x0, y0, x1, y1 = repeat.row
         band_h = height // 4
         margin = metrics_for(width, height).margin
@@ -443,24 +444,24 @@ class TestRepeatSurface:
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_line_shares_the_rows_geometry(self, width, height):
-        repeat = repeat_layout_for(width, height)
+        repeat = repeat_layout_for(width, height, metrics=metrics_at(width, height, None))
         assert repeat.line == repeat.row
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_start_stop_reuse_down_up(self, width, height):
-        main = layout_for(width, height)
-        repeat = repeat_layout_for(width, height)
+        main = layout_for(width, height, metrics=metrics_at(width, height, None))
+        repeat = repeat_layout_for(width, height, metrics=metrics_at(width, height, None))
         assert repeat.start == main.down
         assert repeat.stop == main.up
 
     def test_repeat_zone_at_resolves_dots(self):
-        layout = repeat_layout_for(160, 128)
+        layout = repeat_layout_for(160, 128, metrics=metrics_at(160, 128, None))
         x0, y0, x1, y1 = layout.dots
         cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
         assert repeat_zone_at(cx, cy, 160, 128) == TouchZone.DOTS
 
     def test_repeat_zone_at_resolves_name(self):
-        layout = repeat_layout_for(160, 128)
+        layout = repeat_layout_for(160, 128, metrics=metrics_at(160, 128, None))
         x0, y0, x1, y1 = layout.name
         cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
         assert repeat_zone_at(cx, cy, 160, 128) == TouchZone.NAME
@@ -468,7 +469,7 @@ class TestRepeatSurface:
     def test_repeat_zone_at_resolves_the_switch_half_of_the_bottom_band(self):
         # The enable layout's "Repeat Play" switch: its half of the bottom
         # band toggles it, the label's half is dead
-        layout = repeat_layout_for(160, 128)
+        layout = repeat_layout_for(160, 128, metrics=metrics_at(160, 128, None))
         x0, y0, x1, y1 = layout.toggle
         assert layout.toggle == layout.stop
         assert repeat_zone_at((x0 + x1) // 2, (y0 + y1) // 2, 160, 128) == TouchZone.REPEAT_PLAY
@@ -490,22 +491,22 @@ class TestRepeatSurface:
         repeat screen too (same as the main screen), so a tap there
         resolves to OUTPUTS, not MUTE -- the repeat screen has no mute
         control of its own."""
-        layout = repeat_layout_for(160, 128)
+        layout = repeat_layout_for(160, 128, metrics=metrics_at(160, 128, None))
         x0, y0, x1, y1 = layout.volume_cluster
         cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
         assert repeat_zone_at(cx, cy, 160, 128) == TouchZone.OUTPUTS
 
     def test_replaying_resolves_start_and_stop(self):
-        layout = repeat_layout_for(160, 128)
+        layout = repeat_layout_for(160, 128, metrics=metrics_at(160, 128, None))
         sx0, sy0, sx1, sy1 = layout.start
-        hit = hit_test(GEOMETRY_REPEAT_REPLAY, (sx0 + sx1) // 2, (sy0 + sy1) // 2, 160, 128)
+        hit = hit_test(GEOMETRY_REPEAT_REPLAY, (sx0 + sx1) // 2, (sy0 + sy1) // 2, 160, 128, metrics=metrics_at(160, 128, None))
         assert hit is not None and hit.zone == TouchZone.REPEAT_START
         tx0, ty0, tx1, ty1 = layout.stop
-        hit = hit_test(GEOMETRY_REPEAT_REPLAY, (tx0 + tx1) // 2, (ty0 + ty1) // 2, 160, 128)
+        hit = hit_test(GEOMETRY_REPEAT_REPLAY, (tx0 + tx1) // 2, (ty0 + ty1) // 2, 160, 128, metrics=metrics_at(160, 128, None))
         assert hit is not None and hit.zone == TouchZone.REPEAT_STOP
 
     def test_repeat_zone_at_dead_zone_returns_none(self):
-        layout = repeat_layout_for(160, 128)
+        layout = repeat_layout_for(160, 128, metrics=metrics_at(160, 128, None))
         # The divider between start and stop is a dead zone, same geometry
         # as the main surface's DOWN/UP divider.
         assert repeat_zone_at(layout.divider_x, layout.start[1], 160, 128) is None
@@ -522,14 +523,14 @@ class TestRepeatSurface:
 class TestIdleSurface:
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_top_band_excluded(self, width, height):
-        layout = layout_for(width, height)
+        layout = layout_for(width, height, metrics=metrics_at(width, height, None))
         ty0, ty1 = layout.top_band[1], layout.top_band[3]
         for y in range(ty0, ty1):
             assert idle_zone_at(width // 2, y, width, height) is None
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_everything_below_top_band_is_idle_replay(self, width, height):
-        layout = layout_for(width, height)
+        layout = layout_for(width, height, metrics=metrics_at(width, height, None))
         for y in (layout.top_band[3], height - 1):
             assert idle_zone_at(width // 2, y, width, height) == TouchZone.IDLE_REPLAY
 
@@ -579,7 +580,7 @@ class TestIdleInfoZone:
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_density_unknown_uses_band_high_square(self, width, height):
-        # metrics=None (tests, a bare caller): side is band_h, not
+        # unknown density (tests, a bare caller): side is band_h, not
         # touch_min_px (which is None with no density).
         metrics = metrics_for(width, height)
         assert metrics.touch_min_px is None
@@ -612,7 +613,7 @@ class TestZoneRectsCompleteness:
     def test_union_of_geometries_covers_every_zone(self, width, height):
         covered = set()
         for geometry in GEOMETRIES:
-            covered.update(entry.zone for entry in zone_rects_for(geometry, width, height))
+            covered.update(entry.zone for entry in zone_rects_for(geometry, width, height, metrics=metrics_at(width, height, None)))
         # The compact playing screen's own table carries the dots quadrant's bell.
         covered.update(
             entry.zone for entry in zone_rects_for(GEOMETRY_MAIN, 240, 240, metrics=_COMPACT_240x240))
@@ -624,7 +625,7 @@ class TestZoneRectsOrder:
     the reference size."""
 
     def test_main_order(self):
-        entries = zone_rects_for(GEOMETRY_MAIN, 160, 128)
+        entries = zone_rects_for(GEOMETRY_MAIN, 160, 128, metrics=metrics_at(160, 128, None))
         assert [(e.zone, e.index) for e in entries] == [
             (TouchZone.BAND_BELL, None),
             (TouchZone.DOTS, None),
@@ -637,7 +638,7 @@ class TestZoneRectsOrder:
         ]
 
     def test_list_order(self):
-        entries = zone_rects_for(GEOMETRY_LIST, 160, 128)
+        entries = zone_rects_for(GEOMETRY_LIST, 160, 128, metrics=metrics_at(160, 128, None))
         assert [(e.zone, e.index) for e in entries] == [
             (TouchZone.LIST_ROW, 0),
             (TouchZone.LIST_ROW, 1),
@@ -648,7 +649,7 @@ class TestZoneRectsOrder:
         ]
 
     def test_repeat_order(self):
-        entries = zone_rects_for(GEOMETRY_REPEAT, 160, 128)
+        entries = zone_rects_for(GEOMETRY_REPEAT, 160, 128, metrics=metrics_at(160, 128, None))
         assert [(e.zone, e.index) for e in entries] == [
             (TouchZone.BAND_BELL, None),
             (TouchZone.DOTS, None),
@@ -659,7 +660,7 @@ class TestZoneRectsOrder:
         ]
 
     def test_repeat_replay_order(self):
-        entries = zone_rects_for(GEOMETRY_REPEAT_REPLAY, 160, 128)
+        entries = zone_rects_for(GEOMETRY_REPEAT_REPLAY, 160, 128, metrics=metrics_at(160, 128, None))
         assert [(e.zone, e.index) for e in entries] == [
             (TouchZone.BAND_BELL, None),
             (TouchZone.DOTS, None),
@@ -671,7 +672,7 @@ class TestZoneRectsOrder:
         ]
 
     def test_idle_order(self):
-        entries = zone_rects_for(GEOMETRY_IDLE, 160, 128)
+        entries = zone_rects_for(GEOMETRY_IDLE, 160, 128, metrics=metrics_at(160, 128, None))
         assert [(e.zone, e.index) for e in entries] == [
             (TouchZone.IDLE_SETTINGS, None),
             (TouchZone.IDLE_BELL, None),
@@ -679,7 +680,7 @@ class TestZoneRectsOrder:
         ]
 
     def test_output_order(self):
-        entries = zone_rects_for(GEOMETRY_OUTPUT, 160, 128)
+        entries = zone_rects_for(GEOMETRY_OUTPUT, 160, 128, metrics=metrics_at(160, 128, None))
         assert [(e.zone, e.index) for e in entries] == [
             (TouchZone.OUTPUT_BACK, None),
             (TouchZone.NAME, None),
@@ -695,8 +696,8 @@ class TestZoneRectsMatchLayoutFields:
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_main_rects_are_layout_fields(self, width, height):
-        layout = layout_for(width, height)
-        entries = {e.zone: e.rect for e in zone_rects_for(GEOMETRY_MAIN, width, height)}
+        layout = layout_for(width, height, metrics=metrics_at(width, height, None))
+        entries = {e.zone: e.rect for e in zone_rects_for(GEOMETRY_MAIN, width, height, metrics=metrics_at(width, height, None))}
         assert entries[TouchZone.DOTS] == layout.dots
         assert entries[TouchZone.NAME] == layout.name
         assert entries[TouchZone.OUTPUTS] == layout.volume_cluster
@@ -706,8 +707,8 @@ class TestZoneRectsMatchLayoutFields:
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_list_rects_are_layout_fields(self, width, height):
-        layout = list_layout_for(width, height)
-        entries = list(zone_rects_for(GEOMETRY_LIST, width, height))
+        layout = list_layout_for(width, height, metrics=metrics_at(width, height, None))
+        entries = list(zone_rects_for(GEOMETRY_LIST, width, height, metrics=metrics_at(width, height, None)))
         row_entries = [e for e in entries if e.zone == TouchZone.LIST_ROW]
         assert [e.rect for e in row_entries] == list(layout.rows)
         assert [e.index for e in row_entries] == list(range(len(layout.rows)))
@@ -718,30 +719,30 @@ class TestZoneRectsMatchLayoutFields:
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_repeat_rects_are_layout_fields(self, width, height):
-        layout = repeat_layout_for(width, height)
-        entries = {e.zone: e.rect for e in zone_rects_for(GEOMETRY_REPEAT, width, height)}
+        layout = repeat_layout_for(width, height, metrics=metrics_at(width, height, None))
+        entries = {e.zone: e.rect for e in zone_rects_for(GEOMETRY_REPEAT, width, height, metrics=metrics_at(width, height, None))}
         assert entries[TouchZone.DOTS] == layout.dots
         assert entries[TouchZone.NAME] == layout.name
         assert entries[TouchZone.OUTPUTS] == layout.volume_cluster
         assert entries[TouchZone.REPEAT_PLAY] == layout.toggle
-        assert entries[TouchZone.ARTWORK] == layout.artwork == layout_for(width, height).artwork
-        replay = {e.zone: e.rect for e in zone_rects_for(GEOMETRY_REPEAT_REPLAY, width, height)}
+        assert entries[TouchZone.ARTWORK] == layout.artwork == layout_for(width, height, metrics=metrics_at(width, height, None)).artwork
+        replay = {e.zone: e.rect for e in zone_rects_for(GEOMETRY_REPEAT_REPLAY, width, height, metrics=metrics_at(width, height, None))}
         assert replay[TouchZone.REPEAT_START] == layout.start
         assert replay[TouchZone.REPEAT_STOP] == layout.stop
         assert replay[TouchZone.ARTWORK] == layout.artwork
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_idle_rect_is_layout_field(self, width, height):
-        layout = idle_layout_for(width, height)
-        entries = {e.zone: e.rect for e in zone_rects_for(GEOMETRY_IDLE, width, height)}
+        layout = idle_layout_for(width, height, metrics=metrics_at(width, height, None))
+        entries = {e.zone: e.rect for e in zone_rects_for(GEOMETRY_IDLE, width, height, metrics=metrics_at(width, height, None))}
         assert entries[TouchZone.IDLE_SETTINGS] == layout.wifi
         assert entries[TouchZone.IDLE_BELL] == layout.info
         assert entries[TouchZone.IDLE_REPLAY] == layout.replay
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_output_rects_are_layout_fields(self, width, height):
-        layout = output_layout_for(width, height)
-        entries = {e.zone: e.rect for e in zone_rects_for(GEOMETRY_OUTPUT, width, height)}
+        layout = output_layout_for(width, height, metrics=metrics_at(width, height, None))
+        entries = {e.zone: e.rect for e in zone_rects_for(GEOMETRY_OUTPUT, width, height, metrics=metrics_at(width, height, None))}
         assert entries[TouchZone.OUTPUT_BACK] == layout.back
         assert entries[TouchZone.NAME] == layout.name
         assert entries[TouchZone.OUTPUT_TOGGLE] == layout.row
@@ -755,9 +756,9 @@ class TestOutputLayout:
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_fields_equal_the_layouts_they_alias(self, width, height):
-        main = layout_for(width, height)
-        repeat = repeat_layout_for(width, height)
-        output = output_layout_for(width, height)
+        main = layout_for(width, height, metrics=metrics_at(width, height, None))
+        repeat = repeat_layout_for(width, height, metrics=metrics_at(width, height, None))
+        output = output_layout_for(width, height, metrics=metrics_at(width, height, None))
         assert output.back == main.dots
         assert output.name == main.name
         assert output.volume_cluster == main.volume_cluster
@@ -788,7 +789,7 @@ class TestListZoneAtExhaustive:
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_every_pixel_matches_a_hand_written_reference(self, width, height):
-        layout = list_layout_for(width, height)
+        layout = list_layout_for(width, height, metrics=metrics_at(width, height, None))
 
         def reference(x, y):
             for i, (x0, y0, x1, y1) in enumerate(layout.rows):
@@ -817,8 +818,8 @@ class TestInfoGeometry:
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_equals_list_minus_rows_off_compact(self, width, height):
-        list_entries = zone_rects_for(GEOMETRY_LIST, width, height)
-        info_entries = zone_rects_for(GEOMETRY_INFO, width, height)
+        list_entries = zone_rects_for(GEOMETRY_LIST, width, height, metrics=metrics_at(width, height, None))
+        info_entries = zone_rects_for(GEOMETRY_INFO, width, height, metrics=metrics_at(width, height, None))
         assert info_entries == tuple(e for e in list_entries if e.zone != TouchZone.LIST_ROW)
         assert all(e.zone != TouchZone.LIST_ROW for e in info_entries)
 
@@ -829,10 +830,9 @@ class TestInfoGeometry:
         assert info_entries == list_entries
         assert any(e.zone == TouchZone.LIST_ROW for e in info_entries)
 
-    @pytest.mark.parametrize("metrics", [None, metrics_for(320, 240, 0.1778)])
+    @pytest.mark.parametrize("metrics", [metrics_at(160, 128, None), metrics_for(320, 240, 0.1778)])
     def test_no_pixel_ever_resolves_to_a_row_off_compact(self, metrics):
-        width = metrics.width if metrics is not None else 160
-        height = metrics.height if metrics is not None else 128
+        width, height = metrics.width, metrics.height
         for y in range(height):
             for x in range(width):
                 hit = hit_test(GEOMETRY_INFO, x, y, width, height, metrics=metrics)
@@ -848,7 +848,7 @@ class TestInfoGeometry:
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_controls_resolve_exactly_as_on_the_list(self, width, height):
-        list_layout = list_layout_for(width, height)
+        list_layout = list_layout_for(width, height, metrics=metrics_at(width, height, None))
         for zone, rect in (
             (TouchZone.LIST_BACK, list_layout.back),
             (TouchZone.LIST_DOWN, list_layout.down),
@@ -857,14 +857,14 @@ class TestInfoGeometry:
             if rect is None:
                 continue
             cx, cy = (rect[0] + rect[2]) // 2, (rect[1] + rect[3]) // 2
-            list_hit = hit_test(GEOMETRY_LIST, cx, cy, width, height)
-            info_hit = hit_test(GEOMETRY_INFO, cx, cy, width, height)
+            list_hit = hit_test(GEOMETRY_LIST, cx, cy, width, height, metrics=metrics_at(width, height, None))
+            info_hit = hit_test(GEOMETRY_INFO, cx, cy, width, height, metrics=metrics_at(width, height, None))
             assert info_hit is not None and (info_hit.zone, info_hit.index) == (list_hit.zone, list_hit.index)
 
     def test_is_pure(self):
         for width, height in PROFILE_SIZES:
-            a = zone_rects_for(GEOMETRY_INFO, width, height)
-            b = zone_rects_for(GEOMETRY_INFO, width, height)
+            a = zone_rects_for(GEOMETRY_INFO, width, height, metrics=metrics_at(width, height, None))
+            b = zone_rects_for(GEOMETRY_INFO, width, height, metrics=metrics_at(width, height, None))
             assert a == b
         for metrics in (metrics_for(240, 240, 0.0973), metrics_for(128, 128, 0.2021)):
             a = zone_rects_for(GEOMETRY_INFO, metrics.width, metrics.height, metrics=metrics)
@@ -882,7 +882,7 @@ class TestIdleZoneAtExhaustive:
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_matches_top_band_boundary_at_every_pixel_and_a_ring_outside(self, width, height):
         band_h = height // 4
-        idle = idle_layout_for(width, height)
+        idle = idle_layout_for(width, height, metrics=metrics_at(width, height, None))
         info = idle.info
         ix0, iy0, ix1, iy1 = info
         wx0, wy0, wx1, wy1 = idle.wifi
@@ -901,13 +901,13 @@ class TestIdleZoneAtExhaustive:
 class TestHitTestUnknownGeometry:
     def test_raises_key_error(self):
         with pytest.raises(KeyError):
-            hit_test("bogus", 0, 0, 160, 128)
+            hit_test("bogus", 0, 0, 160, 128, metrics=metrics_at(160, 128, None))
 
 
 class TestIdleLayoutReplayField:
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_replay_is_the_panel_below_the_top_band(self, width, height):
-        idle = idle_layout_for(width, height)
+        idle = idle_layout_for(width, height, metrics=metrics_at(width, height, None))
         assert idle.replay == (0, height // 4, width, height)
 
 
@@ -926,11 +926,11 @@ class TestIdleWifiZone:
         assert idle_layout_for(240, 240, metrics=metrics_for(240, 240, 0.0973)).wifi == (6, 6, 89, 89)
         assert idle_layout_for(128, 128, metrics=metrics_for(128, 128, 0.2021)).wifi == (3, 3, 43, 43)
         assert idle_layout_for(160, 128, metrics=metrics_for(160, 128, 0.2231)).wifi == (3, 3, 39, 39)
-        assert idle_layout_for(160, 128).wifi == (3, 3, 35, 35)
+        assert idle_layout_for(160, 128, metrics=metrics_at(160, 128, None)).wifi == (3, 3, 35, 35)
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_wifi_and_info_never_overlap(self, width, height):
-        idle = idle_layout_for(width, height)
+        idle = idle_layout_for(width, height, metrics=metrics_at(width, height, None))
         assert idle.wifi[2] <= idle.info[0]
 
 
@@ -947,7 +947,7 @@ class TestWarningLayout:
         assert w.source_band_h == 48
 
     def test_base_two_cells_pinned(self):
-        w = warning_layout_for(160, 128, buttons=2)
+        w = warning_layout_for(160, 128, buttons=2, metrics=metrics_at(160, 128, None))
         assert w.card == (0, 0, 160, 128)
         assert w.message == (0, 0, 160, 93)
         assert w.cells == ((0, 99, 77, 128), (83, 99, 160, 128))
@@ -955,12 +955,12 @@ class TestWarningLayout:
         assert w.source_band_h == 32
 
     def test_base_one_cell_spans_the_whole_row(self):
-        w = warning_layout_for(160, 128, buttons=1)
+        w = warning_layout_for(160, 128, buttons=1, metrics=metrics_at(160, 128, None))
         assert w.cells == ((0, 99, 160, 128),)
         assert w.divider_xs == ()
 
     def test_base_three_cells_pinned(self):
-        w = warning_layout_for(160, 128, buttons=3)
+        w = warning_layout_for(160, 128, buttons=3, metrics=metrics_at(160, 128, None))
         assert w.cells == ((0, 99, 49, 128), (55, 99, 104, 128), (111, 99, 160, 128))
         assert w.divider_xs == (52, 107)
 
@@ -991,7 +991,7 @@ class TestWarningLayout:
 
     def test_a_notice_has_no_band_height_on_any_tier(self):
         for width, height in PROFILE_SIZES:
-            assert warning_layout_for(width, height, buttons=0).source_band_h is None
+            assert warning_layout_for(width, height, buttons=0, metrics=metrics_at(width, height, None)).source_band_h is None
 
     def test_compact_two_cells_share_the_two_by_two_columns_with_a_shorter_button_row(self):
         for metrics in (_COMPACT_240x240, _COMPACT_128x128):
@@ -1014,12 +1014,12 @@ class TestWarningLayout:
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     @pytest.mark.parametrize("buttons", [0, 1, 2, 3])
     def test_card_is_the_whole_panel_on_every_tier(self, width, height, buttons):
-        assert warning_layout_for(width, height, buttons=buttons).card == (0, 0, width, height)
+        assert warning_layout_for(width, height, buttons=buttons, metrics=metrics_at(width, height, None)).card == (0, 0, width, height)
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     @pytest.mark.parametrize("buttons", [1, 2, 3])
     def test_cells_inside_card_with_dead_gaps(self, width, height, buttons):
-        w = warning_layout_for(width, height, buttons=buttons)
+        w = warning_layout_for(width, height, buttons=buttons, metrics=metrics_at(width, height, None))
         m = metrics_for(width, height).margin
         for r in (w.message, *w.cells):
             assert w.card[0] <= r[0] < r[2] <= w.card[2] and w.card[1] <= r[1] < r[3] <= w.card[3]
@@ -1031,14 +1031,14 @@ class TestWarningLayout:
 
     @pytest.mark.parametrize("width,height", [(160, 128), (128, 128), (240, 240), (320, 240)])
     def test_zero_buttons_is_the_whole_card_as_one_message_row(self, width, height):
-        w = warning_layout_for(width, height, buttons=0)
+        w = warning_layout_for(width, height, buttons=0, metrics=metrics_at(width, height, None))
         assert w.message == w.card
         assert w.cells == ()
         assert w.divider_xs == ()
         assert w.divider_y is None
 
     def test_negative_buttons_is_treated_as_none(self):
-        assert warning_layout_for(160, 128, buttons=-1) == warning_layout_for(160, 128, buttons=0)
+        assert warning_layout_for(160, 128, buttons=-1, metrics=metrics_at(160, 128, None)) == warning_layout_for(160, 128, buttons=0, metrics=metrics_at(160, 128, None))
 
     def test_three_buttons_are_ascending_non_overlapping_with_margin_gaps(self):
         metrics = metrics_for(320, 240, 0.1778)
@@ -1061,27 +1061,27 @@ class TestCardTables:
 
     @pytest.mark.parametrize("geometry,buttons", [(GEOMETRY_CARD1, 1), (GEOMETRY_CARD2, 2), (GEOMETRY_CARD3, 3)])
     def test_table_is_the_cells_in_order(self, geometry, buttons):
-        w = warning_layout_for(160, 128, buttons=buttons)
-        assert zone_rects_for(geometry, 160, 128) == tuple(
+        w = warning_layout_for(160, 128, buttons=buttons, metrics=metrics_at(160, 128, None))
+        assert zone_rects_for(geometry, 160, 128, metrics=metrics_at(160, 128, None)) == tuple(
             ZoneRect(zone, cell) for zone, cell in zip(CARD_BUTTON_ZONES, w.cells))
 
     def test_none_table_is_empty_everywhere(self):
         for width, height in PROFILE_SIZES:
-            assert zone_rects_for(GEOMETRY_NONE, width, height) == ()
-            assert hit_test(GEOMETRY_NONE, width // 2, height // 2, width, height) is None
+            assert zone_rects_for(GEOMETRY_NONE, width, height, metrics=metrics_at(width, height, None)) == ()
+            assert hit_test(GEOMETRY_NONE, width // 2, height // 2, width, height, metrics=metrics_at(width, height, None)) is None
 
     @pytest.mark.parametrize("geometry,buttons", [(GEOMETRY_CARD1, 1), (GEOMETRY_CARD2, 2), (GEOMETRY_CARD3, 3)])
     def test_message_row_is_dead(self, geometry, buttons):
-        w = warning_layout_for(160, 128, buttons=buttons)
+        w = warning_layout_for(160, 128, buttons=buttons, metrics=metrics_at(160, 128, None))
         cx, cy = (w.message[0] + w.message[2]) // 2, (w.message[1] + w.message[3]) // 2
-        assert hit_test(geometry, cx, cy, 160, 128) is None
+        assert hit_test(geometry, cx, cy, 160, 128, metrics=metrics_at(160, 128, None)) is None
 
     @pytest.mark.parametrize("geometry,buttons", [(GEOMETRY_CARD1, 1), (GEOMETRY_CARD2, 2), (GEOMETRY_CARD3, 3)])
     def test_each_cell_hits_its_own_zone(self, geometry, buttons):
-        w = warning_layout_for(160, 128, buttons=buttons)
+        w = warning_layout_for(160, 128, buttons=buttons, metrics=metrics_at(160, 128, None))
         for zone, cell in zip(CARD_BUTTON_ZONES, w.cells):
             cx, cy = (cell[0] + cell[2]) // 2, (cell[1] + cell[3]) // 2
-            entry = hit_test(geometry, cx, cy, 160, 128)
+            entry = hit_test(geometry, cx, cy, 160, 128, metrics=metrics_at(160, 128, None))
             assert entry is not None and entry.zone == zone
 
     def test_card_zones_are_the_three_card_buttons_in_order(self):
@@ -1166,21 +1166,21 @@ class TestDensityHasNoEffectOnGeometry:
     @pytest.mark.parametrize("size,mm", _BASE_RESOLVING_CASES)
     def test_layout_for_unaffected(self, size, mm):
         width, height = size
-        assert layout_for(width, height) == layout_for(
+        assert layout_for(width, height, metrics=metrics_at(width, height, None)) == layout_for(
             width, height, metrics=metrics_for(width, height, mm)
         )
 
     @pytest.mark.parametrize("size,mm", _BASE_RESOLVING_CASES)
     def test_list_layout_for_unaffected(self, size, mm):
         width, height = size
-        assert list_layout_for(width, height) == list_layout_for(
+        assert list_layout_for(width, height, metrics=metrics_at(width, height, None)) == list_layout_for(
             width, height, metrics=metrics_for(width, height, mm)
         )
 
     @pytest.mark.parametrize("size,mm", _BASE_RESOLVING_CASES)
     def test_repeat_layout_for_unaffected(self, size, mm):
         width, height = size
-        assert repeat_layout_for(width, height) == repeat_layout_for(
+        assert repeat_layout_for(width, height, metrics=metrics_at(width, height, None)) == repeat_layout_for(
             width, height, metrics=metrics_for(width, height, mm)
         )
 
@@ -1192,7 +1192,7 @@ class TestDensityHasNoEffectOnGeometry:
         # construction whenever density is known, which is exactly the
         # feature, not a regression this invariant should guard.
         width, height = size
-        base = idle_layout_for(width, height)
+        base = idle_layout_for(width, height, metrics=metrics_at(width, height, None))
         dense = idle_layout_for(width, height, metrics=metrics_for(width, height, mm))
         assert base.replay == dense.replay
 
@@ -1202,7 +1202,7 @@ class TestDensityHasNoEffectOnGeometry:
         # test_idle_layout_for_unaffected above. wifi mirrors info, so it is
         # density-dependent for the same reason.
         width, height = size
-        base = idle_layout_for(width, height)
+        base = idle_layout_for(width, height, metrics=metrics_at(width, height, None))
         dense = idle_layout_for(width, height, metrics=metrics_for(width, height, mm))
         assert base.info != dense.info
         assert base.wifi != dense.wifi
@@ -1217,7 +1217,7 @@ class TestDensityHasNoEffectOnGeometry:
         for geometry in GEOMETRIES:
             if geometry in (GEOMETRY_IDLE, GEOMETRY_ARTWORK_BELL):
                 continue
-            assert zone_rects_for(geometry, width, height) == zone_rects_for(
+            assert zone_rects_for(geometry, width, height, metrics=metrics_at(width, height, None)) == zone_rects_for(
                 geometry, width, height, metrics=metrics
             )
 
@@ -1232,21 +1232,21 @@ class TestDensityHasNoEffectOnGeometry:
     @pytest.mark.parametrize("size,mm", _COMPACT_RESOLVING_CASES)
     def test_layout_for_unaffected_even_when_compact_resolving(self, size, mm):
         width, height = size
-        assert layout_for(width, height) == layout_for(
+        assert layout_for(width, height, metrics=metrics_at(width, height, None)) == layout_for(
             width, height, metrics=metrics_for(width, height, mm)
         )
 
     @pytest.mark.parametrize("size,mm", _COMPACT_RESOLVING_CASES)
     def test_repeat_layout_for_unaffected_even_when_compact_resolving(self, size, mm):
         width, height = size
-        assert repeat_layout_for(width, height) == repeat_layout_for(
+        assert repeat_layout_for(width, height, metrics=metrics_at(width, height, None)) == repeat_layout_for(
             width, height, metrics=metrics_for(width, height, mm)
         )
 
     @pytest.mark.parametrize("size,mm", _COMPACT_RESOLVING_CASES)
     def test_list_layout_for_rows_per_page_drops_to_two_when_compact_resolving(self, size, mm):
         width, height = size
-        base_layout = list_layout_for(width, height)
+        base_layout = list_layout_for(width, height, metrics=metrics_at(width, height, None))
         compact_layout = list_layout_for(width, height, metrics=metrics_for(width, height, mm))
         assert base_layout.rows_per_page == 3
         assert compact_layout.rows_per_page == 2
@@ -1256,7 +1256,7 @@ class TestDensityHasNoEffectOnGeometry:
     def test_output_geometry_unaffected_even_when_compact_resolving(self, size, mm):
         width, height = size
         metrics = metrics_for(width, height, mm)
-        assert zone_rects_for(GEOMETRY_OUTPUT, width, height) == zone_rects_for(
+        assert zone_rects_for(GEOMETRY_OUTPUT, width, height, metrics=metrics_at(width, height, None)) == zone_rects_for(
             GEOMETRY_OUTPUT, width, height, metrics=metrics
         )
 
@@ -1276,7 +1276,7 @@ class TestDensityHasNoEffectOnGeometry:
     def test_mm_per_px_none_matches_the_bare_call(self, width, height):
         metrics = metrics_for(width, height)
         assert metrics.content_tier == CONTENT_BASE
-        assert list_layout_for(width, height, metrics=metrics) == list_layout_for(width, height)
+        assert list_layout_for(width, height, metrics=metrics) == list_layout_for(width, height, metrics=metrics_at(width, height, None))
 
 
 class TestScalePxConsolidation:
@@ -1448,7 +1448,7 @@ class TestTierReporting:
 # ---------------------------------------------------------------------------
 # The round list: geometry and its zone table on the rich/large tiers — the
 # counterpart to TestListLayout/TestListZoneAtExhaustive above, which stay on
-# the base tier (metrics=None) and are unaffected.
+# the base tier (unknown density) and are unaffected.
 # ---------------------------------------------------------------------------
 
 _RICH_320x240 = metrics_for(320, 240, 0.1778)
@@ -1588,7 +1588,7 @@ class TestAlbumLine:
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_base_tier_has_no_album_rect(self, width, height):
-        assert layout_for(width, height).album is None
+        assert layout_for(width, height, metrics=metrics_at(width, height, None)).album is None
 
     def test_rich_tier_has_no_album_rect_and_title_artist_follow_the_shorter_band(self):
         # The rich tier's own (shorter) band height moves title/artist up
@@ -1873,7 +1873,7 @@ class TestCompactZoneTables:
         # page is not reachable there at all.
         for metrics in (_COMPACT_240x240, _COMPACT_128x128):
             assert zone_rects_for(GEOMETRY_OUTPUT, metrics.width, metrics.height, metrics=metrics) == (
-                zone_rects_for(GEOMETRY_OUTPUT, metrics.width, metrics.height)
+                zone_rects_for(GEOMETRY_OUTPUT, metrics.width, metrics.height, metrics=metrics_at(metrics.width, metrics.height, None))
             )
 
     @pytest.mark.parametrize(
@@ -1969,8 +1969,8 @@ class TestCompactZoneTables:
 
     def test_repeat_replay_swaps_the_switch_for_restart_and_stop_off_compact(self):
         for width, height in PROFILE_SIZES:
-            play = {e.zone for e in zone_rects_for(GEOMETRY_REPEAT, width, height)}
-            replay = {e.zone for e in zone_rects_for(GEOMETRY_REPEAT_REPLAY, width, height)}
+            play = {e.zone for e in zone_rects_for(GEOMETRY_REPEAT, width, height, metrics=metrics_at(width, height, None))}
+            replay = {e.zone for e in zone_rects_for(GEOMETRY_REPEAT_REPLAY, width, height, metrics=metrics_at(width, height, None))}
             assert play - replay == {TouchZone.REPEAT_PLAY}
             assert replay - play == {TouchZone.REPEAT_START, TouchZone.REPEAT_STOP}
 
@@ -2035,7 +2035,7 @@ class TestInfoValueGeometry:
         # tier ever opens the screen that reads it, but the geometry itself
         # makes no tier check of its own.
         metrics = metrics_for(width, height)
-        layout = info_value_layout_for(width, height)
+        layout = info_value_layout_for(width, height, metrics=metrics_at(width, height, None))
         band_h = metrics.font_body + metrics.pad
         assert layout.label == (0, 0, width, band_h)
         assert layout.value == (metrics.pad, band_h, width - metrics.pad, height)
@@ -2144,8 +2144,8 @@ class TestEqLayout:
         never called off rich/large in the running dial (see
         the snapshot's eq_available), but the function itself does not raise
         or vary at a smaller size."""
-        a = eq_layout_for(240, 240)
-        b = eq_layout_for(240, 240)
+        a = eq_layout_for(240, 240, metrics=metrics_at(240, 240, None))
+        b = eq_layout_for(240, 240, metrics=metrics_at(240, 240, None))
         assert a == b
 
 
@@ -2280,15 +2280,15 @@ class TestBellRects:
         assert bell[2] == layout.name[2] and bell[1] == 0 and bell[3] == metrics.band_h
         assert layout.name[0] <= bell[0] < bell[2]
         for geometry in (GEOMETRY_MAIN, GEOMETRY_REPEAT, GEOMETRY_EQ):
-            assert zone_rects_for(geometry, width, height)[0].zone == TouchZone.BAND_BELL
+            assert zone_rects_for(geometry, width, height, metrics=metrics_at(width, height, None))[0].zone == TouchZone.BAND_BELL
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_the_bell_wins_the_name_it_overlaps_only_when_live(self, width, height):
         metrics = metrics_for(width, height)
         bell = band_bell_rect(layout_for(width, height, metrics=metrics).name, metrics.band_h)
         cx, cy = (bell[0] + bell[2]) // 2, (bell[1] + bell[3]) // 2
-        assert hit_test(GEOMETRY_MAIN, cx, cy, width, height).zone == TouchZone.BAND_BELL
-        assert hit_test(GEOMETRY_MAIN, cx, cy, width, height, skip=BELL_ZONES).zone == TouchZone.NAME
+        assert hit_test(GEOMETRY_MAIN, cx, cy, width, height, metrics=metrics_at(width, height, None)).zone == TouchZone.BAND_BELL
+        assert hit_test(GEOMETRY_MAIN, cx, cy, width, height, skip=BELL_ZONES, metrics=metrics_at(width, height, None)).zone == TouchZone.NAME
         assert zone_at(cx, cy, width, height) == TouchZone.NAME
 
     def test_zones_for_leaves_the_bells_out(self):
@@ -2296,8 +2296,8 @@ class TestBellRects:
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_the_artwork_bell_is_the_idle_corner_square(self, width, height):
-        (entry,) = zone_rects_for(GEOMETRY_ARTWORK_BELL, width, height)
-        assert (entry.zone, entry.rect) == (TouchZone.ARTWORK_BELL, idle_layout_for(width, height).info)
+        (entry,) = zone_rects_for(GEOMETRY_ARTWORK_BELL, width, height, metrics=metrics_at(width, height, None))
+        assert (entry.zone, entry.rect) == (TouchZone.ARTWORK_BELL, idle_layout_for(width, height, metrics=metrics_at(width, height, None)).info)
 
     def test_every_bell_zone_is_listed(self):
         assert BELL_ZONES == {

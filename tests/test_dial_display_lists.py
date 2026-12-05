@@ -60,6 +60,7 @@ from dial_display_test_support import (
     picker_with_row,
     selector_display,
 )
+from dial_test_support import metrics_at  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -258,7 +259,7 @@ class TestSelectorOpenCloseAndRepaint:
             display._repaint_current_locked()
         width, height = display._active_panel_dims()
         with display._lock:
-            list_state = display._build_row_list_state_locked("selector", width, height)
+            list_state = display._build_row_list_state_locked("selector", width, height, metrics=metrics_at(width, height, None))
         assert list_state.rows == (("No devices", False),)
         assert list_state.has_prev is False
         assert list_state.has_next is False
@@ -409,14 +410,14 @@ class TestSelectorPickAndPage:
         with display._lock:
             display._repaint_current_locked()
         width, height = display._active_panel_dims()
-        rows_per_page = list_layout_for(width, height).rows_per_page
+        rows_per_page = list_layout_for(width, height, metrics=metrics_at(width, height, None)).rows_per_page
         last_page_start = (len(targets) - 1) // rows_per_page * rows_per_page
         assert display._selector.first == last_page_start
 
     def test_pick_addresses_the_current_page_not_page_zero(self):
         display, fb, gt, targets = self._opened_display(count=5)
         width, height = display._active_panel_dims()
-        rows_per_page = list_layout_for(width, height).rows_per_page
+        rows_per_page = list_layout_for(width, height, metrics=metrics_at(width, height, None)).rows_per_page
         display.list_page(+1)
         with display._lock:
             display._repaint_current_locked()
@@ -733,7 +734,7 @@ class TestPressedChannelFeedsEachScreen:
         pressed = fb.displayed[-1]
 
         assert list(unpressed.getdata()) != list(pressed.getdata())
-        layout = list_layout_for(width, height)
+        layout = list_layout_for(width, height, metrics=metrics_at(width, height, None))
         for i, rect in enumerate(layout.rows):
             if i == 1:
                 continue
@@ -754,7 +755,7 @@ class TestPressedChannelFeedsEachScreen:
             display._repaint_current_locked()
         pressed = fb.displayed[-1]
 
-        layout = list_layout_for(width, height)
+        layout = list_layout_for(width, height, metrics=metrics_at(width, height, None))
         assert list(unpressed.crop(layout.back).getdata()) != list(pressed.crop(layout.back).getdata())
         assert list(unpressed.crop(layout.down).getdata()) == list(pressed.crop(layout.down).getdata())
         assert list(unpressed.crop(layout.up).getdata()) == list(pressed.crop(layout.up).getdata())
@@ -823,7 +824,7 @@ class TestPressedChannelFeedsEachScreen:
 
         width, height = display._active_panel_dims()
         from dial_touch_layout import repeat_layout_for
-        layout = repeat_layout_for(width, height)
+        layout = repeat_layout_for(width, height, metrics=metrics_at(width, height, None))
         assert list(unpressed.getdata()) != list(pressed.getdata())
         assert list(unpressed.crop(layout.dots).getdata()) == list(pressed.crop(layout.dots).getdata())
         assert list(unpressed.crop(layout.volume_cluster).getdata()) == list(
@@ -899,7 +900,7 @@ class TestReplayPickerRows:
             display._repaint_current_locked()
         width, height = display._active_panel_dims()
         with display._lock:
-            list_state = display._build_row_list_state_locked("picker", width, height)
+            list_state = display._build_row_list_state_locked("picker", width, height, metrics=metrics_at(width, height, None))
         assert list_state.rows == (("Nothing to replay", False),)
 
 

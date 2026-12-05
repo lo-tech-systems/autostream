@@ -361,7 +361,7 @@ class _PaintersMixin:
             return None
         return self._list_scroll.position(self._screen, state.first, time.monotonic())
 
-    def _build_row_list_state_locked(self, screen: str, width: int, height: int, metrics: "LayoutMetrics | None" = None) -> ListState:
+    def _build_row_list_state_locked(self, screen: str, width: int, height: int, metrics: "LayoutMetrics") -> ListState:
         """Build the compositor's ListState for the current page of the row-list screen *screen*
         ("selector" or "picker"). Caller holds self._lock; repaint thread only. The picker's rows
         carry the buffer length in their secondary slot, formatted "m:ss". The pressed zone comes
@@ -377,7 +377,7 @@ class _PaintersMixin:
         return dataclasses.replace(list_state, title=title,
                                    row_mark=ROW_MARK_PLAY if screen == "picker" else ROW_MARK_NONE)
 
-    def _build_info_list_state_locked(self, width: int, height: int, metrics: "LayoutMetrics | None" = None) -> ListState:
+    def _build_info_list_state_locked(self, width: int, height: int, metrics: "LayoutMetrics") -> ListState:
         """Build the compositor's ListState for the info page's current page: read-only rows, all
         pages held in self._info.rows as the selector's and the picker's are in ListScreenState.
         title and plain_background mark the read-only variant: the compact tier's title band reads
@@ -387,8 +387,6 @@ class _PaintersMixin:
         Row shape is tier-aware: the compact tier's rows are names only, (label, False), since a tap
         opens the field's value view (info_row_tap(), InfoValueState); every other tier draws the
         value inline, (label, False, value)."""
-        if metrics is None:
-            metrics = self._layout_metrics()
         compact = metrics.content_tier == CONTENT_COMPACT
         to_row = (lambda row: (row.label, False)) if compact else (lambda row: (row.label, False, row.value))
         list_state = list_state_for(
@@ -406,7 +404,7 @@ class _PaintersMixin:
             return dataclasses.replace(row, selected=override[1], volume=override[2])
         return row
 
-    def _build_outputs_list_state_locked(self, width: int, height: int, metrics: "LayoutMetrics | None" = None) -> ListState:
+    def _build_outputs_list_state_locked(self, width: int, height: int, metrics: "LayoutMetrics") -> ListState:
         """Build the compositor's ListState for the outputs list's current page. "Loading" until the
         first fetch has landed, "No outputs" once it has and there is nothing to show. The
         optimistic override is applied to the rows before they become row tuples, so the tap that

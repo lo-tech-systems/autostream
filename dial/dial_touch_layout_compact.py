@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from dial_layout_metrics import LayoutMetrics, metrics_for
+from dial_layout_metrics import LayoutMetrics
 from dial_touch_zones import Rect, _split
 
 
@@ -28,17 +28,14 @@ class InfoValueLayout:
 
 
 def info_value_layout_for(
-    width: int, height: int, metrics: "LayoutMetrics | None" = None,
+    width: int, height: int, metrics: "LayoutMetrics",
 ) -> InfoValueLayout:
     """Compute the compact info page's drill-in geometry for a *width* x
     *height* panel: the label band is exactly as tall as the picker's own
     title band; the value rect is everything below it, inset by pad on
     three sides (the label band already sits flush at the top). Pure and
     tier-agnostic, like every layout function here — only the compact tier
-    ever opens the screen that reads it. metrics=None means
-    metrics_for(width, height)."""
-    if metrics is None:
-        metrics = metrics_for(width, height)
+    ever opens the screen that reads it."""
     band_h = metrics.font_body + metrics.pad
     pad = metrics.pad
     return InfoValueLayout(label=(0, 0, width, band_h), value=(pad, band_h, width - pad, height))
@@ -64,14 +61,12 @@ class CompactLayout:
     divider_y: int
 
 
-def compact_layout_for(width: int, height: int, metrics: "LayoutMetrics | None" = None) -> CompactLayout:
+def compact_layout_for(width: int, height: int, metrics: "LayoutMetrics") -> CompactLayout:
     """Compute the compact-tier 2x2 grid for a *width* x *height* panel: both
     axes are split independently with the same _split(total, margin, [1, 1])
     two-way rule the base tier's own DOWN/UP footer uses, so the grid is
     built from the one existing split primitive rather than a new rule of
-    its own. metrics=None means metrics_for(width, height)."""
-    if metrics is None:
-        metrics = metrics_for(width, height)
+    its own."""
     m = metrics.margin
     (x0, x1), (x2, x3) = _split(width, m, [1, 1])
     (y0, y1), (y2, y3) = _split(height, m, [1, 1])
@@ -104,7 +99,7 @@ class CompactPickerLayout:
 
 
 def compact_picker_layout_for(
-    width: int, height: int, metrics: "LayoutMetrics | None" = None,
+    width: int, height: int, metrics: "LayoutMetrics",
 ) -> CompactPickerLayout:
     """Compute the compact-tier replay picker's geometry: a tight title
     band (the label's own line height plus half a pad above and below) over
@@ -112,10 +107,7 @@ def compact_picker_layout_for(
     the width with the usual 2*margin dead gap, and top/bottom with the same
     _split(total, margin, [1, 1]) rule the rest of the compact tier uses.
     The grid starts one dead margin below the title's own divider line, so a
-    tap on that line hits nothing. metrics=None means metrics_for(width,
-    height)."""
-    if metrics is None:
-        metrics = metrics_for(width, height)
+    tap on that line hits nothing."""
     m = metrics.margin
     title_h = metrics.font_body + metrics.pad
     grid_y0 = title_h + m

@@ -128,7 +128,7 @@ Copyright (c) 2025-2026 Lo-tech Systems Limited. All rights reserved.
 from __future__ import annotations
 
 
-from dial_layout_metrics import CONTENT_COMPACT, LayoutMetrics, metrics_for
+from dial_layout_metrics import CONTENT_COMPACT, LayoutMetrics
 from dial_button_layout import (
     band_bell_slot,
     card_buttons,
@@ -307,22 +307,19 @@ def _band_reach(rect: Rect, metrics: "LayoutMetrics") -> Rect:
 
 
 def zone_rects_for(
-    geometry: str, width: int, height: int, metrics: "LayoutMetrics | None" = None,
+    geometry: str, width: int, height: int, metrics: "LayoutMetrics",
 ) -> tuple[ZoneRect, ...]:
     """The ordered, tappable rectangles of *geometry* at this panel size —
     the single source both the hit-tests below and the compositor's
     pressed-zone wash read, so the two can never disagree about where a
     boundary sits. Order is hit-test order. Every rect here is a field of
     one of the *Layout dataclasses below; this function adds no geometry
-    arithmetic of its own, only a view over them. metrics=None means
-    metrics_for(width, height) — today's geometry. Raises KeyError for an
+    arithmetic of its own, only a view over them. Raises KeyError for an
     unknown geometry (a programming error, never a runtime input)."""
     return _GEOMETRY_BUILDERS[geometry](width, height, metrics)
 
 
-def _main_zone_rects(width: int, height: int, metrics: "LayoutMetrics | None" = None) -> tuple[ZoneRect, ...]:
-    if metrics is None:
-        metrics = metrics_for(width, height)
+def _main_zone_rects(width: int, height: int, metrics: "LayoutMetrics") -> tuple[ZoneRect, ...]:
     if metrics.content_tier == CONTENT_COMPACT:
         # The playing 2x2: pager dots top-left, mute top-right, minus/plus
         # along the bottom — no NAME (appliance selection is unreachable on
@@ -374,9 +371,7 @@ def _top_band_rects(layout, metrics: "LayoutMetrics") -> tuple[ZoneRect, ...]:
     )
 
 
-def _list_zone_rects(width: int, height: int, metrics: "LayoutMetrics | None" = None) -> tuple[ZoneRect, ...]:
-    if metrics is None:
-        metrics = metrics_for(width, height)
+def _list_zone_rects(width: int, height: int, metrics: "LayoutMetrics") -> tuple[ZoneRect, ...]:
     if metrics.content_tier == CONTENT_COMPACT:
         # The replay picker: a title band over a 35/65 split — cancel and
         # "more" (next page, wrapping — see the manager's paging) in the
@@ -408,9 +403,7 @@ def _list_zone_rects(width: int, height: int, metrics: "LayoutMetrics | None" = 
     )
 
 
-def _repeat_zone_rects(width: int, height: int, metrics: "LayoutMetrics | None" = None) -> tuple[ZoneRect, ...]:
-    if metrics is None:
-        metrics = metrics_for(width, height)
+def _repeat_zone_rects(width: int, height: int, metrics: "LayoutMetrics") -> tuple[ZoneRect, ...]:
     if metrics.content_tier == CONTENT_COMPACT:
         # The repeat screen's enable layout: the back control (the pager
         # dots, same as opening it) top-left, the "Repeat Play" row spanning
@@ -440,7 +433,7 @@ def _repeat_zone_rects(width: int, height: int, metrics: "LayoutMetrics | None" 
 
 
 def _repeat_replay_zone_rects(
-    width: int, height: int, metrics: "LayoutMetrics | None" = None,
+    width: int, height: int, metrics: "LayoutMetrics",
 ) -> tuple[ZoneRect, ...]:
     """GEOMETRY_REPEAT_REPLAY: the repeat screen's OWN replaying-layout
     table. Off the compact tier: the top band, Restart and Stop in the two
@@ -448,8 +441,6 @@ def _repeat_replay_zone_rects(
     the bands while a replay runs; the display decides). Compact has its
     own 2x2: back top-left, time top-right (display-only — absent from the
     table), Restart bottom-left, Stop bottom-right."""
-    if metrics is None:
-        metrics = metrics_for(width, height)
     if metrics.content_tier == CONTENT_COMPACT:
         c = compact_layout_for(width, height, metrics=metrics)
         return (
@@ -476,7 +467,7 @@ def _repeat_replay_zone_rects(
     )
 
 
-def _idle_zone_rects(width: int, height: int, metrics: "LayoutMetrics | None" = None) -> tuple[ZoneRect, ...]:
+def _idle_zone_rects(width: int, height: int, metrics: "LayoutMetrics") -> tuple[ZoneRect, ...]:
     # The two corner squares first: on rich they dip a few pixels below
     # the top band into IDLE_REPLAY's own rect, and on compact IDLE_REPLAY
     # is the whole panel — either way they overlap it, and hit_test's
@@ -498,7 +489,7 @@ def _idle_zone_rects(width: int, height: int, metrics: "LayoutMetrics | None" = 
     )
 
 
-def _info_zone_rects(width: int, height: int, metrics: "LayoutMetrics | None" = None) -> tuple[ZoneRect, ...]:
+def _info_zone_rects(width: int, height: int, metrics: "LayoutMetrics") -> tuple[ZoneRect, ...]:
     """GEOMETRY_INFO: on the compact tier, the list table unchanged — the
     same picker-shaped rows _list_zone_rects already returns there, now
     tappable (see info_row_tap()); off compact, the list table with every
@@ -506,30 +497,24 @@ def _info_zone_rects(width: int, height: int, metrics: "LayoutMetrics | None" = 
     level there, so a press anywhere on one lands in no entry at all (no
     arm, no flash, no dispatch). Either way the controls (the header's or
     the bar's, or cancel/more) resolve exactly as they do on the list."""
-    if metrics is None:
-        metrics = metrics_for(width, height)
     if metrics.content_tier == CONTENT_COMPACT:
         return _list_zone_rects(width, height, metrics=metrics)
     return tuple(e for e in _list_zone_rects(width, height, metrics=metrics) if e.zone != TouchZone.LIST_ROW)
 
 
 def _info_value_zone_rects(
-    width: int, height: int, metrics: "LayoutMetrics | None" = None,
+    width: int, height: int, metrics: "LayoutMetrics",
 ) -> tuple[ZoneRect, ...]:
     """GEOMETRY_INFO_VALUE: one entry, the whole panel, LIST_BACK — a tap
     anywhere on the compact info page's drill-in returns to the list.
     On the tiers with round buttons the screen is a hint, whose round close
     is what lights; a tap anywhere still closes it."""
-    if metrics is None:
-        metrics = metrics_for(width, height)
     if metrics.round_buttons:
         return (ZoneRect(TouchZone.LIST_BACK, list_header(width, metrics).close.rect, reach=(0, 0, width, height)),)
     return (ZoneRect(TouchZone.LIST_BACK, (0, 0, width, height)),)
 
 
-def _output_zone_rects(width: int, height: int, metrics: "LayoutMetrics | None" = None) -> tuple[ZoneRect, ...]:
-    if metrics is None:
-        metrics = metrics_for(width, height)
+def _output_zone_rects(width: int, height: int, metrics: "LayoutMetrics") -> tuple[ZoneRect, ...]:
     if metrics.round_buttons:
         # The list header's round close and title (the appliance's name,
         # which opens the selector), the switch row's card, and the round
@@ -552,13 +537,11 @@ def _output_zone_rects(width: int, height: int, metrics: "LayoutMetrics | None" 
     )
 
 
-def _eq_zone_rects(width: int, height: int, metrics: "LayoutMetrics | None" = None) -> tuple[ZoneRect, ...]:
+def _eq_zone_rects(width: int, height: int, metrics: "LayoutMetrics") -> tuple[ZoneRect, ...]:
     """GEOMETRY_EQ: the top band's DOTS/NAME/OUTPUTS (reused from the main
     surface, same rects layout_for() itself gives them) plus the bass and
     treble bars' own minus/plus steppers. The caption/track area between
     each bar's two controls is non-actuating -- there is no zone for it."""
-    if metrics is None:
-        metrics = metrics_for(width, height)
     layout = eq_layout_for(width, height, metrics=metrics)
     steppers = (
         (TouchZone.EQ_BASS_DOWN, layout.bass.down), (TouchZone.EQ_BASS_UP, layout.bass.up),
@@ -576,9 +559,7 @@ def _card_role_zone_rects(code: str):
     the roles in *code*: the round close top left, the round next top right
     and the one wide action along the bottom, each lighting only its shape
     and reaching a generous cell. The message is display-only."""
-    def build(width: int, height: int, metrics: "LayoutMetrics | None" = None) -> tuple[ZoneRect, ...]:
-        if metrics is None:
-            metrics = metrics_for(width, height)
+    def build(width: int, height: int, metrics: "LayoutMetrics") -> tuple[ZoneRect, ...]:
         cb = card_buttons(width, height, metrics, action="a" in code)
         placed = {"c": cb.close, "n": cb.next, "a": cb.action}
         return tuple(ZoneRect(CARD_ROLE_ZONES[r], placed[r].rect, reach=placed[r].reach) for r in code)
@@ -588,31 +569,29 @@ def _card_role_zone_rects(code: str):
 def _card_zone_rects(buttons: int):
     """The builder of a card's table for *buttons* cells: CARD_BUTTON_0..
     left to right. The message row is display-only."""
-    def build(width: int, height: int, metrics: "LayoutMetrics | None" = None) -> tuple[ZoneRect, ...]:
+    def build(width: int, height: int, metrics: "LayoutMetrics") -> tuple[ZoneRect, ...]:
         cells = warning_layout_for(width, height, buttons, metrics=metrics).cells
         return tuple(ZoneRect(zone, cell) for zone, cell in zip(CARD_BUTTON_ZONES, cells))
     return build
 
 
 def _artwork_bell_zone_rects(
-    width: int, height: int, metrics: "LayoutMetrics | None" = None,
+    width: int, height: int, metrics: "LayoutMetrics",
 ) -> tuple[ZoneRect, ...]:
     """GEOMETRY_ARTWORK_BELL: the idle screen's corner square."""
     return (ZoneRect(TouchZone.ARTWORK_BELL, idle_layout_for(width, height, metrics=metrics).info),)
 
 
-def _pin_zone_rects(width: int, height: int, metrics: "LayoutMetrics | None" = None) -> tuple[ZoneRect, ...]:
+def _pin_zone_rects(width: int, height: int, metrics: "LayoutMetrics") -> tuple[ZoneRect, ...]:
     """GEOMETRY_PIN: the keypad's round X, then its twelve keys, each
     lighting only its circle and reaching its whole cell of the grid (see
     keypad_buttons). The card on the left is display-only."""
-    if metrics is None:
-        metrics = metrics_for(width, height)
     keypad = keypad_buttons(width, height, metrics)
     return (ZoneRect(TouchZone.PIN_CLOSE, keypad.close.rect, reach=keypad.close.reach),) + tuple(
         ZoneRect(PIN_KEY_ZONES[key], placed.rect, reach=placed.reach) for key, placed in keypad.keys)
 
 
-def _none_zone_rects(width: int, height: int, metrics: "LayoutMetrics | None" = None) -> tuple[ZoneRect, ...]:
+def _none_zone_rects(width: int, height: int, metrics: "LayoutMetrics") -> tuple[ZoneRect, ...]:
     """GEOMETRY_NONE: nothing is tappable."""
     return ()
 
@@ -638,7 +617,7 @@ _GEOMETRY_BUILDERS = {
 
 
 def hit_test(
-    geometry: str, x: int, y: int, width: int, height: int, metrics: "LayoutMetrics | None" = None,
+    geometry: str, x: int, y: int, width: int, height: int, metrics: "LayoutMetrics",
     skip: "frozenset[TouchZone]" = frozenset(),
 ) -> "ZoneRect | None":
     """The first table entry of *geometry* whose touch rect (see

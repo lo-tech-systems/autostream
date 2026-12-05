@@ -838,6 +838,10 @@ class _TouchEntriesMixin:
         page slicing and the repaint thread's compose both read this, so they cannot disagree about
         rows per page."""
         width, height = self._logical_dims()
+        return self._layout_metrics_at(width, height)
+
+    def _layout_metrics_at(self, width: int, height: int) -> LayoutMetrics:
+        """LayoutMetrics for a *width* x *height* logical size at the panel's density."""
         return metrics_for(
             width, height, mm_per_px=self._mm_per_px, size_chosen=self._layout.size_chosen,
         )

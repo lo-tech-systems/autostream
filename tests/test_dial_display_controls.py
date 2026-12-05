@@ -44,6 +44,7 @@ from dial_display_test_support import (
     _poll_focused_with_repeat,
     _poll_with_artwork,
 )
+from dial_test_support import metrics_at  # noqa: E402
 
 
 class TestPersistentOverlayShown:
@@ -154,7 +155,7 @@ class TestHideControls:
 
         bare = display._compositor.compose(
             hidden_frame, hidden_frame.width, hidden_frame.height,
-            rotate=False, bgr=False, is_artwork=False, overlay=None,
+            rotate=False, bgr=False, is_artwork=False, overlay=None, metrics=metrics_at(hidden_frame.width, hidden_frame.height, None),
         )
         assert list(hidden_frame.getdata()) == list(bare.getdata())
         assert list(hidden_frame.getdata()) != list(held_frame.getdata())
@@ -207,7 +208,7 @@ def _repaint(display) -> None:
 def _bare_frame(display, fb):
     return display._compositor.compose(
         display._current_base_image, fb.width, fb.height,
-        rotate=False, bgr=False, is_artwork=False, overlay=None,
+        rotate=False, bgr=False, is_artwork=False, overlay=None, metrics=metrics_at(fb.width, fb.height, None),
     )
 
 
@@ -1225,7 +1226,7 @@ class TestHeldOverlay:
         # on top of the idle logo.
         expected = display._compositor.compose(
             logo_frame, logo_frame.width, logo_frame.height,
-            rotate=False, bgr=False, is_artwork=False, overlay=None,
+            rotate=False, bgr=False, is_artwork=False, overlay=None, metrics=metrics_at(logo_frame.width, logo_frame.height, None),
         )
         assert list(logo_frame.getdata()) == list(expected.getdata())
 
@@ -1245,7 +1246,7 @@ class TestHeldOverlay:
 
         bare = display._compositor.compose(
             display._current_base_image, logo_frame.width, logo_frame.height,
-            rotate=False, bgr=False, is_artwork=False, overlay=None,
+            rotate=False, bgr=False, is_artwork=False, overlay=None, metrics=metrics_at(logo_frame.width, logo_frame.height, None),
         )
         assert list(logo_frame.getdata()) != list(bare.getdata())
 
@@ -1257,7 +1258,7 @@ class TestHeldOverlay:
         frame = fb.displayed[-1]
         expected = display._compositor.compose(
             display._current_base_image, fb.width, fb.height,
-            rotate=False, bgr=False, is_artwork=False, overlay=OverlayState(visible=False),
+            rotate=False, bgr=False, is_artwork=False, overlay=OverlayState(visible=False), metrics=metrics_at(fb.width, fb.height, None),
         )
         assert list(frame.getdata()) == list(expected.getdata())
 

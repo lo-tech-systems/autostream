@@ -48,7 +48,7 @@ from dial_display_views import (
     RepeatViewState,
     WarningView,
 )
-from dial_layout_metrics import CONTENT_COMPACT, LayoutMetrics, metrics_for
+from dial_layout_metrics import CONTENT_COMPACT, LayoutMetrics
 from dial_touch_layout import (
     GEOMETRY_EQ,
     GEOMETRY_LIST,
@@ -73,7 +73,7 @@ def _alert_washes(cell: Rect, alpha: int) -> tuple:
 
 def _zone_rect(
     geometry: str, zone: "TouchZone | None", index: "int | None", width: int, height: int,
-    metrics: "LayoutMetrics | None" = None,
+    metrics: "LayoutMetrics",
 ) -> "Rect | None":
     """The rect the touch layer would report for (zone, index) on
     *geometry*, or None when no such entry exists (a zone from another
@@ -90,7 +90,7 @@ def _zone_rect(
 
 
 def _main_pressed_rects(
-    pressed: "TouchZone | None", width: int, height: int, metrics: "LayoutMetrics | None" = None,
+    pressed: "TouchZone | None", width: int, height: int, metrics: "LayoutMetrics",
 ) -> tuple[Rect, ...]:
     """The now-playing screen's pressed-rect lookup: a stale or unrecognised
     zone (e.g. one that belongs to a different geometry) washes nothing."""
@@ -138,15 +138,13 @@ def _now_playing_frame(overlay: OverlayState, width: int, height: int, metrics: 
 
 
 def _repeat_pressed_rects(
-    state: RepeatViewState, width: int, height: int, metrics: "LayoutMetrics | None" = None,
+    state: RepeatViewState, width: int, height: int, metrics: "LayoutMetrics",
 ) -> tuple[Rect, ...]:
     """The repeat screen's pressed-rect lookup: a genuine touch first, then
     the fade-out-in-flight Stop wash layered on top of it when replaying —
     same order the two highlights are drawn in today. Resolved against
     GEOMETRY_REPEAT_REPLAY, rather than GEOMETRY_REPEAT, exactly when the
     replaying layout is showing (see dial_touch_layout.zone_rects_for)."""
-    if metrics is None:
-        metrics = metrics_for(width, height)
     replaying = state.layout == "replaying"
     geometry = GEOMETRY_REPEAT_REPLAY if replaying else GEOMETRY_REPEAT
     rects = []
@@ -215,7 +213,7 @@ def _repeat_frame(state: RepeatViewState, width: int, height: int, metrics: Layo
 
 
 def _eq_pressed_rects(
-    pressed: "TouchZone | None", width: int, height: int, metrics: "LayoutMetrics | None" = None,
+    pressed: "TouchZone | None", width: int, height: int, metrics: "LayoutMetrics",
 ) -> tuple[Rect, ...]:
     """The EQ page's pressed-rect lookup: a stale or unrecognised zone (one
     that belongs to a different geometry) washes nothing — the same
@@ -260,7 +258,7 @@ def _warning_frame(view: WarningView, width: int, height: int, metrics: LayoutMe
 
 def _output_pressed_rects(
     pressed: "TouchZone | None", enabled: bool, width: int, height: int,
-    metrics: "LayoutMetrics | None" = None,
+    metrics: "LayoutMetrics",
 ) -> tuple[Rect, ...]:
     """The per-output detail page's pressed-rect lookup: a stale or
     unrecognised zone (e.g. one that belongs to a different geometry)
@@ -288,7 +286,7 @@ def _output_frame(state: "OutputViewState", width: int, height: int, metrics: La
 
 
 def _list_pressed_rects(
-    state: ListState, width: int, height: int, metrics: "LayoutMetrics | None" = None,
+    state: ListState, width: int, height: int, metrics: "LayoutMetrics",
 ) -> tuple[Rect, ...]:
     """The selector screen's pressed-rect lookup: a stale LIST_ROW index
     (the roster shrank between paint and tap) washes nothing rather than

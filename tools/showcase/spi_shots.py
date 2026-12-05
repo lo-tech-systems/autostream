@@ -90,7 +90,8 @@ class Panel:
     def artwork_base(self, track):
         """The cover fitted to the panel, as the manager caches it."""
         return self.compositor.compose(
-            render_cover(track), self.width, self.height, rotate=False, bgr=False, is_artwork=True)
+            render_cover(track), self.width, self.height, rotate=False, bgr=False, is_artwork=True,
+            metrics=self.metrics)
 
     def logo_base(self, replay=False):
         return load_logo(str(REPLAY_LOGO if replay else LOGO), self.width, self.height)

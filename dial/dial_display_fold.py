@@ -475,6 +475,7 @@ class _SnapshotFoldMixin:
         transformed = self._compositor.compose(
             image, width, height,
             rotate=False, bgr=False, is_artwork=True,
+            metrics=self._layout_metrics_at(width, height),
         )
 
         with self._lock:

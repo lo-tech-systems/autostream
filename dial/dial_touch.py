@@ -240,14 +240,13 @@ class TouchStateMachine:
     takes an explicit *now*, so tests drive it deterministically."""
 
     def __init__(
-        self, width: int, height: int, metrics: "LayoutMetrics | None" = None,
+        self, width: int, height: int, metrics: "LayoutMetrics",
         is_asleep=None,
     ) -> None:
         self._width = width
         self._height = height
         # Set at construction from the profile/layout size in force at
-        # startup (see dial_touch_wiring.build_touch_source) — None means
-        # metrics_for(width, height), today's density-unaware hit-testing.
+        # startup (see dial_touch_wiring.build_touch_source).
         # A live geometry change replaces all three together — see
         # set_geometry() below.
         self._metrics = metrics

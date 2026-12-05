@@ -228,7 +228,7 @@ class SettingsCardState:
 # card full.
 # ---------------------------------------------------------------------------
 
-def rows_per_page_for(width: int, height: int, metrics: "LayoutMetrics | None" = None) -> int:
+def rows_per_page_for(width: int, height: int, metrics: "LayoutMetrics") -> int:
     return list_layout_for(width, height, metrics=metrics).rows_per_page
 
 

@@ -58,6 +58,7 @@ from dial_display_palette import (  # noqa: E402
 from dial_touch_layout import layout_for  # noqa: E402
 from dial_compositor_support import _LARGE_METRICS, _RICH_METRICS
 from dial_compositor_support import compositor  # noqa: F401
+from dial_test_support import metrics_at  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # GLYPH_WIFI — the idle screen's Wi-Fi status glyph.
@@ -298,12 +299,12 @@ class TestGlyphTileCacheAccounting:
         compositor = DialDisplayCompositor()
         img = Image.new("RGB", (160, 128), (200, 150, 100))
         overlay = OverlayState(visible=True, dots=True)
-        compositor.compose(img, 160, 128, rotate=False, bgr=False, is_artwork=False, overlay=overlay)
+        compositor.compose(img, 160, 128, rotate=False, bgr=False, is_artwork=False, overlay=overlay, metrics=metrics_at(160, 128, None))
         info = _glyph_tile.cache_info()
         assert info.misses == 3
         assert info.hits == 0
 
-        compositor.compose(img, 160, 128, rotate=False, bgr=False, is_artwork=False, overlay=overlay)
+        compositor.compose(img, 160, 128, rotate=False, bgr=False, is_artwork=False, overlay=overlay, metrics=metrics_at(160, 128, None))
         info = _glyph_tile.cache_info()
         assert info.misses == 3
         assert info.hits == 3
@@ -320,10 +321,10 @@ class TestGlyphTileCacheAccounting:
         overlay = OverlayState(visible=True, dots=True)
         img_a = Image.new("RGB", (160, 128), (200, 150, 100))
         img_b = Image.new("RGB", (320, 240), (200, 150, 100))
-        compositor.compose(img_a, 160, 128, rotate=False, bgr=False, is_artwork=False, overlay=overlay)
+        compositor.compose(img_a, 160, 128, rotate=False, bgr=False, is_artwork=False, overlay=overlay, metrics=metrics_at(160, 128, None))
         assert _glyph_tile.cache_info().misses == 3
 
-        compositor.compose(img_b, 320, 240, rotate=False, bgr=False, is_artwork=False, overlay=overlay)
+        compositor.compose(img_b, 320, 240, rotate=False, bgr=False, is_artwork=False, overlay=overlay, metrics=metrics_at(320, 240, None))
         assert _glyph_tile.cache_info().misses == 6
 
     def test_list_compose_chevrons_plus_one_per_distinct_marker(self):
@@ -332,13 +333,13 @@ class TestGlyphTileCacheAccounting:
             rows=(("A", True), ("B", False, PLAY_GLYPH), ("C", True, PLAY_GLYPH)),
             has_prev=True, has_next=True,
         )
-        compositor.compose_list(160, 128, state, rotate=False, bgr=False)
+        compositor.compose_list(160, 128, state, rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         info = _glyph_tile.cache_info()
         # 3 chevrons (back/down/up) + 1 play tile; row C reuses row B's tile.
         assert info.misses == 4
         assert info.hits == 1
 
-        compositor.compose_list(160, 128, state, rotate=False, bgr=False)
+        compositor.compose_list(160, 128, state, rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         info = _glyph_tile.cache_info()
         assert info.misses == 4
         assert info.hits == 6
@@ -360,12 +361,12 @@ class TestHaloLayerCacheAccounting:
         compositor = DialDisplayCompositor()
         img = self._panel()
         overlay = OverlayState(visible=True, artist="Artist", title="Title")
-        compositor.compose(img, 160, 128, rotate=False, bgr=False, is_artwork=False, overlay=overlay)
+        compositor.compose(img, 160, 128, rotate=False, bgr=False, is_artwork=False, overlay=overlay, metrics=metrics_at(160, 128, None))
         info = _halo_layer.cache_info()
         assert info.misses == 2
         assert info.hits == 0
 
-        compositor.compose(img, 160, 128, rotate=False, bgr=False, is_artwork=False, overlay=overlay)
+        compositor.compose(img, 160, 128, rotate=False, bgr=False, is_artwork=False, overlay=overlay, metrics=metrics_at(160, 128, None))
         info = _halo_layer.cache_info()
         assert info.misses == 2
         assert info.hits == 2
@@ -375,13 +376,13 @@ class TestHaloLayerCacheAccounting:
         img = self._panel()
         compositor.compose(
             img, 160, 128, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, artist="Artist", title="Title"),
+            overlay=OverlayState(visible=True, artist="Artist", title="Title"), metrics=metrics_at(160, 128, None),
         )
         misses_before = _halo_layer.cache_info().misses
 
         compositor.compose(
             img, 160, 128, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, artist="Someone Else", title="Title"),
+            overlay=OverlayState(visible=True, artist="Someone Else", title="Title"), metrics=metrics_at(160, 128, None),
         )
         assert _halo_layer.cache_info().misses == misses_before + 1
 
@@ -389,10 +390,10 @@ class TestHaloLayerCacheAccounting:
         compositor = DialDisplayCompositor()
         img = self._panel()
         overlay = OverlayState(visible=True, artist="Artist", title="Title")
-        compositor.compose(img, 160, 128, rotate=False, bgr=False, is_artwork=False, overlay=overlay)
+        compositor.compose(img, 160, 128, rotate=False, bgr=False, is_artwork=False, overlay=overlay, metrics=metrics_at(160, 128, None))
 
         _reset_font_cache()
-        compositor.compose(img, 160, 128, rotate=False, bgr=False, is_artwork=False, overlay=overlay)
+        compositor.compose(img, 160, 128, rotate=False, bgr=False, is_artwork=False, overlay=overlay, metrics=metrics_at(160, 128, None))
         info = _halo_layer.cache_info()
         assert info.hits == 0
         assert info.misses == 2
@@ -408,15 +409,15 @@ class TestRenderCacheTileImmutability:
         compositor = DialDisplayCompositor()
         img = Image.new("RGB", (160, 128), (200, 150, 100))
         overlay = OverlayState(visible=True, dots=True)
-        layout = layout_for(160, 128)
+        layout = layout_for(160, 128, metrics=metrics_at(160, 128, None))
         w = layout.dots[2] - layout.dots[0]
         h = layout.dots[3] - layout.dots[1]
 
-        compositor.compose(img, 160, 128, rotate=False, bgr=False, is_artwork=False, overlay=overlay)
+        compositor.compose(img, 160, 128, rotate=False, bgr=False, is_artwork=False, overlay=overlay, metrics=metrics_at(160, 128, None))
         tile_before = _glyph_tile(GLYPH_TWO_DOTS, (0,), w, h, _GLYPH_SUPERSAMPLE).tobytes()
 
         for _ in range(10):
-            compositor.compose(img, 160, 128, rotate=False, bgr=False, is_artwork=False, overlay=overlay)
+            compositor.compose(img, 160, 128, rotate=False, bgr=False, is_artwork=False, overlay=overlay, metrics=metrics_at(160, 128, None))
 
         tile_after = _glyph_tile(GLYPH_TWO_DOTS, (0,), w, h, _GLYPH_SUPERSAMPLE).tobytes()
         assert tile_before == tile_after
@@ -427,12 +428,12 @@ class TestRenderCacheTileImmutability:
         img = Image.new("RGB", (160, 128), (200, 150, 100))
         overlay = OverlayState(visible=True, artist="Artist", title="Title")
 
-        compositor.compose(img, 160, 128, rotate=False, bgr=False, is_artwork=False, overlay=overlay)
+        compositor.compose(img, 160, 128, rotate=False, bgr=False, is_artwork=False, overlay=overlay, metrics=metrics_at(160, 128, None))
         info_before = _halo_layer.cache_info()
         assert info_before.currsize >= 1
 
         for _ in range(10):
-            compositor.compose(img, 160, 128, rotate=False, bgr=False, is_artwork=False, overlay=overlay)
+            compositor.compose(img, 160, 128, rotate=False, bgr=False, is_artwork=False, overlay=overlay, metrics=metrics_at(160, 128, None))
 
         # Ten more identical composes must be ten more hits, not ten more
         # misses — if the cached layer had been mutated in place, the key
@@ -463,7 +464,7 @@ class TestRenderCacheLruBound:
         for i in range(maxsize + 10):
             compositor.compose(
                 img, 160, 128, rotate=False, bgr=False, is_artwork=False,
-                overlay=OverlayState(visible=True, artist=f"Artist {i}"),
+                overlay=OverlayState(visible=True, artist=f"Artist {i}"), metrics=metrics_at(160, 128, None),
             )
         info = _halo_layer.cache_info()
         assert info.currsize == info.maxsize == 16

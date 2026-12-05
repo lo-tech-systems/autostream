@@ -128,7 +128,7 @@ from dial_display_views import (
     WIFI_SIGNAL,
     WarningView,
 )
-from dial_layout_metrics import CONTENT_COMPACT, LayoutMetrics, metrics_for
+from dial_layout_metrics import CONTENT_COMPACT, LayoutMetrics
 from dial_touch_layout import (
     Rect,
     idle_layout_for,
@@ -159,7 +159,7 @@ class DialDisplayCompositor:
         bgr: bool,
         is_artwork: bool,
         overlay=None,
-        metrics: LayoutMetrics | None = None,
+        metrics: LayoutMetrics,
         reveal_progress: float = 0.0,
         timer_text: str | None = None,
         timer_alpha: float = 1.0,
@@ -179,8 +179,7 @@ class DialDisplayCompositor:
         overlay: an OverlayState, or None. None or visible=False is a strict
             no-op (existing behaviour, byte-identical). When visible, drawn
             in compose-space before rotate/bgr — see module docstring.
-        metrics: a LayoutMetrics, or None meaning metrics_for(width, height)
-            — today's geometry, density-unaware. Feeds the artwork blur
+        metrics: the LayoutMetrics the frame is drawn with. Feeds the artwork blur
             radius and every overlay scale quantity.
         reveal_progress: how far the artwork-tap reveal has run, 0.0 (the
             bands in place: exactly the frame drawn before this parameter
@@ -215,8 +214,6 @@ class DialDisplayCompositor:
         if base is None:
             return base
 
-        if metrics is None:
-            metrics = metrics_for(width, height)
 
         image = base
         if is_artwork:
@@ -275,7 +272,7 @@ class DialDisplayCompositor:
 
     def compose_list(
         self, width: int, height: int, state: ListState, *, rotate: bool, bgr: bool,
-        metrics: LayoutMetrics | None = None, base=None, look: ListLook = DEFAULT_LIST_LOOK,
+        metrics: LayoutMetrics, base=None, look: ListLook = DEFAULT_LIST_LOOK,
     ):
         """Build one display-ready frame for the appliance-selector screen.
 
@@ -300,8 +297,6 @@ class DialDisplayCompositor:
         tier ignores it entirely and keeps its flat chassis background,
         byte-identical to before this parameter existed.
         """
-        if metrics is None:
-            metrics = metrics_for(width, height)
         if metrics.content_tier == CONTENT_COMPACT:
             return _compose_frame(
                 base, width, height, _compact_list_frame(state, width, height, metrics),
@@ -332,7 +327,7 @@ class DialDisplayCompositor:
 
     def compose_repeat(
         self, width: int, height: int, state: RepeatViewState, *, rotate: bool, bgr: bool, base=None,
-        metrics: LayoutMetrics | None = None, controls: bool = True, reveal_progress: float = 0.0,
+        metrics: LayoutMetrics, controls: bool = True, reveal_progress: float = 0.0,
         output_size: "tuple[int, int] | None" = None,
     ):
         """Build one display-ready frame for the repeat screen.
@@ -367,8 +362,6 @@ class DialDisplayCompositor:
 
         output_size: as compose()'s, for this screen's own reveal slide.
         """
-        if metrics is None:
-            metrics = metrics_for(width, height)
         if not controls:
             return _finish(_new_frame(base, width, height, BG_BASE), rotate, bgr)
         frame = _tier_repeat_frame(state, width, height, metrics)
@@ -392,7 +385,7 @@ class DialDisplayCompositor:
 
     def compose_output(
         self, width: int, height: int, state: OutputViewState, *, rotate: bool, bgr: bool,
-        metrics: LayoutMetrics | None = None, base=None, look: ListLook = DEFAULT_LIST_LOOK,
+        metrics: LayoutMetrics, base=None, look: ListLook = DEFAULT_LIST_LOOK,
     ):
         """Build one display-ready frame for the per-output detail page.
 
@@ -410,8 +403,6 @@ class DialDisplayCompositor:
         failure degrades to a plainer frame, matching every other screen's
         discipline. metrics: see compose().
         """
-        if metrics is None:
-            metrics = metrics_for(width, height)
         if metrics.round_buttons:
             # On the round tiers the page sits on the list's ground (the
             # artwork blurred and dimmed), as the speakers list does.
@@ -427,7 +418,7 @@ class DialDisplayCompositor:
 
     def compose_pin(
         self, width: int, height: int, state: PinViewState, *, rotate: bool, bgr: bool,
-        metrics: LayoutMetrics | None = None, base=None, look: ListLook = DEFAULT_LIST_LOOK,
+        metrics: LayoutMetrics, base=None, look: ListLook = DEFAULT_LIST_LOOK,
     ):
         """Build one display-ready frame for the PIN keypad (the tiers with
         round buttons only; see round_frames.pin_frame): its column and keys
@@ -435,8 +426,6 @@ class DialDisplayCompositor:
         dimmed), as the speaker page it opens over. rotate/bgr last, as
         always. Never raises beyond what every other screen may. metrics:
         see compose()."""
-        if metrics is None:
-            metrics = metrics_for(width, height)
         ground = round_frames.list_ground(base, width, height, metrics, look.ground_dim)
         return _compose_frame(
             ground, width, height, round_frames.pin_frame(state, width, height, metrics, ground, look.card_alpha),
@@ -445,7 +434,7 @@ class DialDisplayCompositor:
 
     def compose_eq(
         self, width: int, height: int, state: "EqViewState", *, rotate: bool, bgr: bool,
-        metrics: LayoutMetrics | None = None, base=None, look: ListLook = DEFAULT_LIST_LOOK,
+        metrics: LayoutMetrics, base=None, look: ListLook = DEFAULT_LIST_LOOK,
     ):
         """Build one display-ready frame for the EQ page: a dark chassis
         background (no artwork: the bars fill the panel below the top
@@ -460,8 +449,6 @@ class DialDisplayCompositor:
         (*base*, the current artwork, blurred and dimmed) as the speakers
         list does; the band tiers ignore *base*.
         """
-        if metrics is None:
-            metrics = metrics_for(width, height)
         if metrics.round_buttons:
             ground = round_frames.list_ground(base, width, height, metrics, look.ground_dim)
             frame = round_frames.eq_frame(
@@ -474,7 +461,7 @@ class DialDisplayCompositor:
 
     def compose_info_value(
         self, width: int, height: int, view: InfoValueView, *, rotate: bool, bgr: bool,
-        metrics: LayoutMetrics | None = None,
+        metrics: LayoutMetrics,
     ):
         """Build one display-ready frame for the compact info page's own
         drill-in: a flat chassis background (no artwork here either,
@@ -494,7 +481,7 @@ class DialDisplayCompositor:
 
     def compose_idle(
         self, base, width: int, height: int, *, rotate: bool, bgr: bool,
-        metrics: LayoutMetrics | None = None, wifi_bars: int = 0, wifi_style: str = WIFI_SIGNAL,
+        metrics: LayoutMetrics, wifi_bars: int = 0, wifi_style: str = WIFI_SIGNAL,
         bell: "BellBadge | None" = None, bell_level: float = 1.0, pressed: "TouchZone | None" = None,
     ):
         """Build one display-ready frame for the idle screen: *base* — the
@@ -523,8 +510,6 @@ class DialDisplayCompositor:
         changes between steps (see _pulse_frame)."""
         if base is None:
             return base
-        if metrics is None:
-            metrics = metrics_for(width, height)
         if idle_layout_for(width, height, metrics=metrics).corner is None:
             frame = Frame(BG_BASE, body=Body(BODY_IDLE_BADGE, wifi_bars=wifi_bars, wifi_style=wifi_style, bell=bell))
             return _compose_frame(base, width, height, frame, rotate=rotate, bgr=bgr, metrics=metrics)
@@ -537,7 +522,7 @@ class DialDisplayCompositor:
 
     def compose_warning(
         self, width: int, height: int, view: WarningView, *, rotate: bool, bgr: bool,
-        metrics: LayoutMetrics | None = None,
+        metrics: LayoutMetrics,
     ):
         """Build one display-ready frame for a warning or status card: a
         flat, opaque chassis fill on every tier whatever artwork was
@@ -556,7 +541,7 @@ class DialDisplayCompositor:
 
     def compose_restarting(
         self, width: int, height: int, *, rotate: bool, bgr: bool,
-        metrics: LayoutMetrics | None = None,
+        metrics: LayoutMetrics,
     ):
         """Build the "Restarting..." frame: a flat chassis fill with the
         one string centred, identical on every tier (see
@@ -569,7 +554,7 @@ class DialDisplayCompositor:
 
     def compose_starting(
         self, width: int, height: int, *, rotate: bool, bgr: bool,
-        metrics: LayoutMetrics | None = None,
+        metrics: LayoutMetrics,
     ):
         """Build the "Starting..." frame: the same flat chassis and centred
         string as compose_restarting(), with the boot splash's own text.
@@ -583,7 +568,7 @@ class DialDisplayCompositor:
 
     def _compose_centred_label(
         self, width: int, height: int, text: str, *, rotate: bool, bgr: bool,
-        metrics: LayoutMetrics | None,
+        metrics: LayoutMetrics,
     ):
         """One string centred on a flat chassis fill, identical on every
         tier — the shared body of compose_restarting()/compose_starting()
@@ -608,11 +593,8 @@ def _tier_repeat_frame(state: RepeatViewState, width: int, height: int, metrics:
 
 
 def _compose_screen(base, width: int, height: int, build, *, rotate: bool, bgr: bool, metrics):
-    """The shared body of the plain compose*() calls: the metrics default,
-    then the frame build(width, height, metrics) through the one pipeline,
+    """The shared body of the plain compose*() calls: the frame build(width, height, metrics) through the one pipeline,
     with rotate/bgr last."""
-    if metrics is None:
-        metrics = metrics_for(width, height)
     return _compose_frame(
         base, width, height, build(width, height, metrics), rotate=rotate, bgr=bgr, metrics=metrics,
     )
@@ -748,15 +730,14 @@ def _reveal_layers(
 
 def _compose_frame(
     base, width: int, height: int, frame: Frame, *, rotate: bool, bgr: bool,
-    metrics: LayoutMetrics | None = None,
+    metrics: LayoutMetrics,
 ) -> Image.Image:
     """The one pipeline every screen frame is built from: background, dims,
     then any row highlights, pressed wash, header, body, footer, then
     rotate/BGR. *frame* carries everything screen-specific; the geometry
     itself always comes from layout_for() (plus list_layout_for()/
     repeat_layout_for() inside the renderers that need them) — never
-    computed here. *metrics*=None means metrics_for(width, height) —
-    today's geometry, density-unaware.
+    computed here.
 
     Dimming happens before the pressed wash so a highlighted zone still
     reads brighter than its dimmed surroundings, matching the dimmed band
@@ -770,8 +751,6 @@ def _compose_frame(
     element), and an unrecognised body/footer kind is a programming error
     that should raise rather than be swallowed.
     """
-    if metrics is None:
-        metrics = metrics_for(width, height)
     img = _new_frame(base, width, height, frame.background)
     layout = layout_for(width, height, metrics=metrics)
     if frame.dim_top:

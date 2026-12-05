@@ -118,6 +118,7 @@ from dial_compositor_support import (
     _repeat_state,
 )
 from dial_compositor_support import compositor  # noqa: F401
+from dial_test_support import metrics_at  # noqa: E402
 
 
 def _default_profile_metrics():
@@ -149,22 +150,22 @@ class TestOverlayVisible:
         result = compositor.compose(
             img, img.width, img.height,
             rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True),
+            overlay=OverlayState(visible=True), metrics=metrics_at(img.width, img.height, None),
         )
         assert list(result.getdata()) != list(img.getdata())
 
     def test_title_line_draws_above_artist(self, compositor):
         img = self._panel_image()
-        layout = layout_for(img.width, img.height)
+        layout = layout_for(img.width, img.height, metrics=metrics_at(img.width, img.height, None))
         with_title = compositor.compose(
             img, img.width, img.height,
             rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, artist="Artist", title="A Track Title"),
+            overlay=OverlayState(visible=True, artist="Artist", title="A Track Title"), metrics=metrics_at(img.width, img.height, None),
         )
         without_title = compositor.compose(
             img, img.width, img.height,
             rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, artist="Artist"),
+            overlay=OverlayState(visible=True, artist="Artist"), metrics=metrics_at(img.width, img.height, None),
         )
         # The title line draws in the title rect (above the artist line).
         assert (
@@ -176,12 +177,12 @@ class TestOverlayVisible:
         img = self._panel_image()
         no_overlay = compositor.compose(
             img, img.width, img.height,
-            rotate=False, bgr=False, is_artwork=False,
+            rotate=False, bgr=False, is_artwork=False, metrics=metrics_at(img.width, img.height, None),
         )
         not_visible = compositor.compose(
             img, img.width, img.height,
             rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=False),
+            overlay=OverlayState(visible=False), metrics=metrics_at(img.width, img.height, None),
         )
         assert list(no_overlay.getdata()) == list(not_visible.getdata())
 
@@ -190,9 +191,9 @@ class TestOverlayVisible:
         result = compositor.compose(
             img, img.width, img.height,
             rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True),
+            overlay=OverlayState(visible=True), metrics=metrics_at(img.width, img.height, None),
         )
-        layout = layout_for(img.width, img.height)
+        layout = layout_for(img.width, img.height, metrics=metrics_at(img.width, img.height, None))
 
         def mean_brightness(im):
             data = list(im.getdata())
@@ -210,12 +211,12 @@ class TestOverlayVisible:
         muted = compositor.compose(
             img, img.width, img.height,
             rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, muted=True),
+            overlay=OverlayState(visible=True, muted=True), metrics=metrics_at(img.width, img.height, None),
         )
         unmuted = compositor.compose(
             img, img.width, img.height,
             rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, muted=False),
+            overlay=OverlayState(visible=True, muted=False), metrics=metrics_at(img.width, img.height, None),
         )
         x0, y0, x1, y1 = zones_for(img.width, img.height)[TouchZone.MUTE]
         muted_region = muted.crop((x0, y0, x1, y1))
@@ -227,12 +228,12 @@ class TestOverlayVisible:
         unpressed = compositor.compose(
             img, img.width, img.height,
             rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True),
+            overlay=OverlayState(visible=True), metrics=metrics_at(img.width, img.height, None),
         )
         pressed = compositor.compose(
             img, img.width, img.height,
             rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, pressed=TouchZone.DOWN),
+            overlay=OverlayState(visible=True, pressed=TouchZone.DOWN), metrics=metrics_at(img.width, img.height, None),
         )
         zones = zones_for(img.width, img.height)
         assert list(unpressed.getdata()) != list(pressed.getdata())
@@ -253,12 +254,12 @@ class TestOverlayVisible:
         composed_then_rotated = compositor.compose(
             img, img.width, img.height,
             rotate=True, bgr=False, is_artwork=False,
-            overlay=overlay,
+            overlay=overlay, metrics=metrics_at(img.width, img.height, None),
         )
         drawn_first = compositor.compose(
             img, img.width, img.height,
             rotate=False, bgr=False, is_artwork=False,
-            overlay=overlay,
+            overlay=overlay, metrics=metrics_at(img.width, img.height, None),
         )
         expected = drawn_first.transpose(Image.ROTATE_180)
         assert list(composed_then_rotated.getdata()) == list(expected.getdata())
@@ -269,12 +270,12 @@ class TestOverlayVisible:
         composed_then_swapped = compositor.compose(
             img, img.width, img.height,
             rotate=False, bgr=True, is_artwork=False,
-            overlay=overlay,
+            overlay=overlay, metrics=metrics_at(img.width, img.height, None),
         )
         drawn_first = compositor.compose(
             img, img.width, img.height,
             rotate=False, bgr=False, is_artwork=False,
-            overlay=overlay,
+            overlay=overlay, metrics=metrics_at(img.width, img.height, None),
         )
         expected = Image.merge("RGB", drawn_first.split()[::-1])
         assert list(composed_then_swapped.getdata()) == list(expected.getdata())
@@ -293,13 +294,13 @@ class TestBandDivider:
         img = self._panel_image(size)
         hidden = compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=False),
+            overlay=OverlayState(visible=False), metrics=metrics_at(*size, None),
         )
         visible = compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True),
+            overlay=OverlayState(visible=True), metrics=metrics_at(*size, None),
         )
-        layout = layout_for(*size)
+        layout = layout_for(*size, metrics=metrics_at(*size, None))
         y0, y1 = layout.bottom_band[1], layout.bottom_band[3]
         differing = any(
             hidden.getpixel((layout.divider_x, y)) != visible.getpixel((layout.divider_x, y))
@@ -313,7 +314,7 @@ class TestBandDivider:
         # DOWN and UP, so its column can never overlap either rectangle —
         # confirmed structurally here (the touch-layout test suite already
         # confirms zone_at(divider_x, ...) is None for every y).
-        layout = layout_for(*size)
+        layout = layout_for(*size, metrics=metrics_at(*size, None))
         dx = layout.divider_x
         assert not (layout.down[0] <= dx < layout.down[2])
         assert not (layout.up[0] <= dx < layout.up[2])
@@ -323,13 +324,13 @@ class TestBandDivider:
         img = self._panel_image(size)
         hidden = compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=False),
+            overlay=OverlayState(visible=False), metrics=metrics_at(*size, None),
         )
         visible = compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True),
+            overlay=OverlayState(visible=True), metrics=metrics_at(*size, None),
         )
-        layout = layout_for(*size)
+        layout = layout_for(*size, metrics=metrics_at(*size, None))
         middle_box = (0, layout.top_band[3], size[0], layout.bottom_band[1])
         assert list(hidden.crop(middle_box).getdata()) == list(visible.crop(middle_box).getdata())
 
@@ -351,14 +352,14 @@ class TestOverlayText:
     def test_artist_text_confined_to_artist_rect(self, compositor):
         size = (160, 128)
         img = self._panel_image(size)
-        layout = layout_for(*size)
+        layout = layout_for(*size, metrics=metrics_at(*size, None))
         with_artist = compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, artist="Test Artist"),
+            overlay=OverlayState(visible=True, artist="Test Artist"), metrics=metrics_at(*size, None),
         )
         without_artist = compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, artist=""),
+            overlay=OverlayState(visible=True, artist=""), metrics=metrics_at(*size, None),
         )
         assert list(with_artist.crop(layout.artist).getdata()) != list(without_artist.crop(layout.artist).getdata())
         assert list(with_artist.crop(layout.volume_cluster).getdata()) == list(
@@ -368,14 +369,14 @@ class TestOverlayText:
     def test_empty_artist_leaves_artist_rect_dimmed_only(self, compositor):
         size = (160, 128)
         img = self._panel_image(size)
-        layout = layout_for(*size)
+        layout = layout_for(*size, metrics=metrics_at(*size, None))
         no_text = compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, artist=""),
+            overlay=OverlayState(visible=True, artist=""), metrics=metrics_at(*size, None),
         )
         baseline = compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True),
+            overlay=OverlayState(visible=True), metrics=metrics_at(*size, None),
         )
         assert list(no_text.crop(layout.artist).getdata()) == list(baseline.crop(layout.artist).getdata())
 
@@ -386,14 +387,14 @@ class TestOverlayText:
         # than overflowing into the inset margin to its right.
         size = (160, 128)
         img = self._panel_image(size)
-        layout = layout_for(*size)
+        layout = layout_for(*size, metrics=metrics_at(*size, None))
         baseline = compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True),
+            overlay=OverlayState(visible=True), metrics=metrics_at(*size, None),
         )
         long_artist = compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, artist="A Very Long Artist Name Indeed" * 3),
+            overlay=OverlayState(visible=True, artist="A Very Long Artist Name Indeed" * 3), metrics=metrics_at(*size, None),
         )
         margin_box = (layout.artist[2], layout.artist[1], size[0], layout.artist[3])
         assert list(baseline.crop(margin_box).getdata()) == list(long_artist.crop(margin_box).getdata())
@@ -401,14 +402,14 @@ class TestOverlayText:
     def test_volume_digits_vs_none_differ(self, compositor):
         size = (160, 128)
         img = self._panel_image(size)
-        layout = layout_for(*size)
+        layout = layout_for(*size, metrics=metrics_at(*size, None))
         with_volume = compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, volume=68),
+            overlay=OverlayState(visible=True, volume=68), metrics=metrics_at(*size, None),
         )
         without_volume = compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, volume=None),
+            overlay=OverlayState(visible=True, volume=None), metrics=metrics_at(*size, None),
         )
         assert list(with_volume.crop(layout.volume_cluster).getdata()) != list(
             without_volume.crop(layout.volume_cluster).getdata()
@@ -417,10 +418,10 @@ class TestOverlayText:
     def test_volume_none_still_draws_glyph(self, compositor):
         size = (160, 128)
         img = self._panel_image(size)
-        layout = layout_for(*size)
+        layout = layout_for(*size, metrics=metrics_at(*size, None))
         result = compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, volume=None),
+            overlay=OverlayState(visible=True, volume=None), metrics=metrics_at(*size, None),
         )
         # A uniform dimmed rectangle (no glyph) would have exactly one
         # colour; the speaker glyph's white strokes add a second.
@@ -431,14 +432,14 @@ class TestOverlayText:
     def test_volume_boundary_values_render(self, compositor, volume):
         size = (160, 128)
         img = self._panel_image(size)
-        layout = layout_for(*size)
+        layout = layout_for(*size, metrics=metrics_at(*size, None))
         result = compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, volume=volume),
+            overlay=OverlayState(visible=True, volume=volume), metrics=metrics_at(*size, None),
         )
         none_result = compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, volume=None),
+            overlay=OverlayState(visible=True, volume=None), metrics=metrics_at(*size, None),
         )
         assert list(result.crop(layout.volume_cluster).getdata()) != list(
             none_result.crop(layout.volume_cluster).getdata()
@@ -449,22 +450,22 @@ class TestOverlayText:
         img = self._panel_image(size)
         none_result = compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, muted=None),
+            overlay=OverlayState(visible=True, muted=None), metrics=metrics_at(*size, None),
         )
         false_result = compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, muted=False),
+            overlay=OverlayState(visible=True, muted=False), metrics=metrics_at(*size, None),
         )
         assert list(none_result.getdata()) == list(false_result.getdata())
 
     def test_font_fallback_truetype_unavailable_still_composes(self, compositor):
         size = (160, 128)
         img = self._panel_image(size)
-        layout = layout_for(*size)
+        layout = layout_for(*size, metrics=metrics_at(*size, None))
         with patch("dial_display_text.ImageFont.truetype", side_effect=OSError("no font")):
             result = compositor.compose(
                 img, *size, rotate=False, bgr=False, is_artwork=False,
-                overlay=OverlayState(visible=True, artist="Artist", volume=42),
+                overlay=OverlayState(visible=True, artist="Artist", volume=42), metrics=metrics_at(*size, None),
             )
         assert result.size == size
         # The speaker glyph does not depend on the font and still draws.
@@ -474,16 +475,16 @@ class TestOverlayText:
     def test_font_fallback_default_font_also_unavailable_disables_text(self, compositor):
         size = (160, 128)
         img = self._panel_image(size)
-        layout = layout_for(*size)
+        layout = layout_for(*size, metrics=metrics_at(*size, None))
         with patch("dial_display_text.ImageFont.truetype", side_effect=OSError("no font")), \
              patch("dial_display_text.ImageFont.load_default", side_effect=OSError("no default")):
             result = compositor.compose(
                 img, *size, rotate=False, bgr=False, is_artwork=False,
-                overlay=OverlayState(visible=True, artist="Artist", volume=42),
+                overlay=OverlayState(visible=True, artist="Artist", volume=42), metrics=metrics_at(*size, None),
             )
         baseline = compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True),
+            overlay=OverlayState(visible=True), metrics=metrics_at(*size, None),
         )
         # Text disabled entirely: the artist rect matches the no-text
         # baseline exactly (dimmed background only).
@@ -498,7 +499,7 @@ class TestOverlayText:
         with patch("PIL.ImageDraw.ImageDraw.text", side_effect=RuntimeError("boom")):
             result = compositor.compose(
                 img, *size, rotate=False, bgr=False, is_artwork=False,
-                overlay=OverlayState(visible=True, artist="Artist", volume=42),
+                overlay=OverlayState(visible=True, artist="Artist", volume=42), metrics=metrics_at(*size, None),
             )
         assert result.size == size
 
@@ -556,28 +557,28 @@ class TestOverlayName:
     def test_empty_name_leaves_name_rect_dimmed_only(self, compositor):
         size = (160, 128)
         img = self._panel_image(size)
-        layout = layout_for(*size)
+        layout = layout_for(*size, metrics=metrics_at(*size, None))
         no_name = compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, name=""),
+            overlay=OverlayState(visible=True, name=""), metrics=metrics_at(*size, None),
         )
         baseline = compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True),
+            overlay=OverlayState(visible=True), metrics=metrics_at(*size, None),
         )
         assert list(no_name.crop(layout.name).getdata()) == list(baseline.crop(layout.name).getdata())
 
     def test_name_draws_pixels_in_name_rect_and_none_in_cluster(self, compositor):
         size = (160, 128)
         img = self._panel_image(size)
-        layout = layout_for(*size)
+        layout = layout_for(*size, metrics=metrics_at(*size, None))
         with_name = compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, name="CD Player"),
+            overlay=OverlayState(visible=True, name="CD Player"), metrics=metrics_at(*size, None),
         )
         without_name = compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, name=""),
+            overlay=OverlayState(visible=True, name=""), metrics=metrics_at(*size, None),
         )
         assert list(with_name.crop(layout.name).getdata()) != list(without_name.crop(layout.name).getdata())
         assert list(with_name.crop(layout.volume_cluster).getdata()) == list(
@@ -587,14 +588,14 @@ class TestOverlayName:
     def test_long_name_does_not_bleed_into_the_gap(self, compositor):
         size = (160, 128)
         img = self._panel_image(size)
-        layout = layout_for(*size)
+        layout = layout_for(*size, metrics=metrics_at(*size, None))
         baseline = compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True),
+            overlay=OverlayState(visible=True), metrics=metrics_at(*size, None),
         )
         long_name = compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, name="A Very Long Appliance Name Indeed" * 3),
+            overlay=OverlayState(visible=True, name="A Very Long Appliance Name Indeed" * 3), metrics=metrics_at(*size, None),
         )
         gap_box = (layout.name[2], layout.name[1], layout.volume_cluster[0], layout.name[3])
         assert list(baseline.crop(gap_box).getdata()) == list(long_name.crop(gap_box).getdata())
@@ -604,27 +605,27 @@ class TestOverlayName:
         img = self._panel_image(size)
         unpressed = compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, name="CD Player"),
+            overlay=OverlayState(visible=True, name="CD Player"), metrics=metrics_at(*size, None),
         )
         pressed = compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, name="CD Player", pressed=TouchZone.NAME),
+            overlay=OverlayState(visible=True, name="CD Player", pressed=TouchZone.NAME), metrics=metrics_at(*size, None),
         )
         assert list(unpressed.getdata()) != list(pressed.getdata())
 
     def test_font_fallback_unavailable_disables_name_text(self, compositor):
         size = (160, 128)
         img = self._panel_image(size)
-        layout = layout_for(*size)
+        layout = layout_for(*size, metrics=metrics_at(*size, None))
         with patch("dial_display_text.ImageFont.truetype", side_effect=OSError("no font")), \
              patch("dial_display_text.ImageFont.load_default", side_effect=OSError("no default")):
             result = compositor.compose(
                 img, *size, rotate=False, bgr=False, is_artwork=False,
-                overlay=OverlayState(visible=True, name="CD Player"),
+                overlay=OverlayState(visible=True, name="CD Player"), metrics=metrics_at(*size, None),
             )
         baseline = compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True),
+            overlay=OverlayState(visible=True), metrics=metrics_at(*size, None),
         )
         assert list(result.crop(layout.name).getdata()) == list(baseline.crop(layout.name).getdata())
 
@@ -633,15 +634,15 @@ class TestOverlayName:
         # still be drawn — the halo is cosmetic, never load-bearing.
         size = (160, 128)
         img = self._panel_image(size)
-        layout = layout_for(*size)
+        layout = layout_for(*size, metrics=metrics_at(*size, None))
         with patch("dial_display_text.ImageFilter.GaussianBlur", side_effect=RuntimeError("boom")):
             result = compositor.compose(
                 img, *size, rotate=False, bgr=False, is_artwork=False,
-                overlay=OverlayState(visible=True, name="CD Player"),
+                overlay=OverlayState(visible=True, name="CD Player"), metrics=metrics_at(*size, None),
             )
         baseline_blank = compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, name=""),
+            overlay=OverlayState(visible=True, name=""), metrics=metrics_at(*size, None),
         )
         assert list(result.crop(layout.name).getdata()) != list(baseline_blank.crop(layout.name).getdata())
 
@@ -658,24 +659,24 @@ class TestComposeList:
 
     def test_never_raises_and_returns_panel_sized_frame(self, compositor):
         state = ListState(rows=(("CD Player", True), ("Kitchen", False), ("Study", False)))
-        result = compositor.compose_list(160, 128, state, rotate=False, bgr=False)
+        result = compositor.compose_list(160, 128, state, rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         assert result.size == (160, 128)
 
     def test_a_row_without_a_mark_is_byte_identical_to_a_three_tuple_row(self, compositor):
         three = compositor.compose_list(
-            160, 128, ListState(rows=(("Bedroom", False, "40"),)), rotate=False, bgr=False)
+            160, 128, ListState(rows=(("Bedroom", False, "40"),)), rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         four = compositor.compose_list(
-            160, 128, ListState(rows=(("Bedroom", False, "40", ""),)), rotate=False, bgr=False)
+            160, 128, ListState(rows=(("Bedroom", False, "40", ""),)), rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         assert list(three.getdata()) == list(four.getdata())
 
     def test_a_marked_row_differs_only_within_its_row(self, compositor):
-        layout = list_layout_for(160, 128)
+        layout = list_layout_for(160, 128, metrics=metrics_at(160, 128, None))
         plain = compositor.compose_list(
             160, 128, ListState(rows=(("Bedroom", False, "40"), ("Study", False, ""))),
-            rotate=False, bgr=False)
+            rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         marked = compositor.compose_list(
             160, 128, ListState(rows=(("Bedroom", False, "40", DEFAULT_MARK), ("Study", False, ""))),
-            rotate=False, bgr=False)
+            rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         assert list(plain.crop(layout.rows[0]).getdata()) != list(marked.crop(layout.rows[0]).getdata())
         for rect in layout.rows[1:]:
             assert list(plain.crop(rect).getdata()) == list(marked.crop(rect).getdata())
@@ -684,18 +685,18 @@ class TestComposeList:
 
     def test_the_mark_survives_a_truncated_label(self, compositor):
         long_name = "A very long speaker name that cannot possibly fit in the row " * 2
-        layout = list_layout_for(160, 128)
+        layout = list_layout_for(160, 128, metrics=metrics_at(160, 128, None))
         x0, y0, x1, y1 = layout.rows[0]
         width, height = x1 - x0, y1 - y0
         pad = metrics_for(160, 128).pad
         blank = compositor.compose_list(
-            160, 128, ListState(rows=(("", False),)), rotate=False, bgr=False).crop(layout.rows[0])
+            160, 128, ListState(rows=(("", False),)), rotate=False, bgr=False, metrics=metrics_at(160, 128, None)).crop(layout.rows[0])
         marked = compositor.compose_list(
             160, 128, ListState(rows=((long_name, False, "", DEFAULT_MARK),)),
-            rotate=False, bgr=False).crop(layout.rows[0])
+            rotate=False, bgr=False, metrics=metrics_at(160, 128, None)).crop(layout.rows[0])
         plain = compositor.compose_list(
             160, 128, ListState(rows=((long_name, False, ""),)),
-            rotate=False, bgr=False).crop(layout.rows[0])
+            rotate=False, bgr=False, metrics=metrics_at(160, 128, None)).crop(layout.rows[0])
 
         def lit_in_centre_band(img):
             # The right-hand end of the label area at the row's vertical middle:
@@ -708,14 +709,14 @@ class TestComposeList:
         assert lit_in_centre_band(marked) > lit_in_centre_band(plain)
 
     def test_the_mark_is_placed_after_a_short_label(self, compositor):
-        layout = list_layout_for(160, 128)
+        layout = list_layout_for(160, 128, metrics=metrics_at(160, 128, None))
         x0, y0, x1, y1 = layout.rows[0]
         width, height = x1 - x0, y1 - y0
         blank = compositor.compose_list(
-            160, 128, ListState(rows=(("", False),)), rotate=False, bgr=False).crop(layout.rows[0])
+            160, 128, ListState(rows=(("", False),)), rotate=False, bgr=False, metrics=metrics_at(160, 128, None)).crop(layout.rows[0])
         img = compositor.compose_list(
             160, 128, ListState(rows=(("A", False, "", DEFAULT_MARK),)),
-            rotate=False, bgr=False).crop(layout.rows[0])
+            rotate=False, bgr=False, metrics=metrics_at(160, 128, None)).crop(layout.rows[0])
 
         def lit(x_from, x_to):
             return sum(
@@ -726,47 +727,47 @@ class TestComposeList:
         assert lit(2 * width // 3, width) == 0
 
     def test_checked_row_differs_from_unchecked_row(self, compositor):
-        layout = list_layout_for(160, 128)
+        layout = list_layout_for(160, 128, metrics=metrics_at(160, 128, None))
         checked = compositor.compose_list(
-            160, 128, ListState(rows=(("CD Player", True),)), rotate=False, bgr=False,
+            160, 128, ListState(rows=(("CD Player", True),)), rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         unchecked = compositor.compose_list(
-            160, 128, ListState(rows=(("CD Player", False),)), rotate=False, bgr=False,
+            160, 128, ListState(rows=(("CD Player", False),)), rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         assert list(checked.crop(layout.rows[0]).getdata()) != list(unchecked.crop(layout.rows[0]).getdata())
 
     def test_down_up_dimmed_when_no_prev_next(self, compositor):
-        layout = list_layout_for(160, 128)
+        layout = list_layout_for(160, 128, metrics=metrics_at(160, 128, None))
         lit = compositor.compose_list(
             160, 128, ListState(rows=(("A", False),), has_prev=True, has_next=True),
-            rotate=False, bgr=False,
+            rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         unlit = compositor.compose_list(
             160, 128, ListState(rows=(("A", False),), has_prev=False, has_next=False),
-            rotate=False, bgr=False,
+            rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         assert list(lit.crop(layout.down).getdata()) != list(unlit.crop(layout.down).getdata())
         assert list(lit.crop(layout.up).getdata()) != list(unlit.crop(layout.up).getdata())
 
     def test_back_is_always_lit_regardless_of_paging(self, compositor):
-        layout = list_layout_for(160, 128)
+        layout = list_layout_for(160, 128, metrics=metrics_at(160, 128, None))
         a = compositor.compose_list(
             160, 128, ListState(rows=(("A", False),), has_prev=False, has_next=False),
-            rotate=False, bgr=False,
+            rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         b = compositor.compose_list(
             160, 128, ListState(rows=(("A", False),), has_prev=True, has_next=True),
-            rotate=False, bgr=False,
+            rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         assert list(a.crop(layout.back).getdata()) == list(b.crop(layout.back).getdata())
 
     def test_pressed_row_wash_confined_to_its_rectangle(self, compositor):
-        layout = list_layout_for(160, 128)
+        layout = list_layout_for(160, 128, metrics=metrics_at(160, 128, None))
         state_rows = (("CD Player", True), ("Kitchen", False), ("Study", False))
-        unpressed = compositor.compose_list(160, 128, ListState(rows=state_rows), rotate=False, bgr=False)
+        unpressed = compositor.compose_list(160, 128, ListState(rows=state_rows), rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         pressed = compositor.compose_list(
             160, 128, ListState(rows=state_rows, pressed=(TouchZone.LIST_ROW, 1)),
-            rotate=False, bgr=False,
+            rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         assert list(unpressed.getdata()) != list(pressed.getdata())
         for i, rect in enumerate(layout.rows):
@@ -775,11 +776,11 @@ class TestComposeList:
             assert list(unpressed.crop(rect).getdata()) == list(pressed.crop(rect).getdata())
 
     def test_pressed_bar_zone_wash(self, compositor):
-        layout = list_layout_for(160, 128)
-        unpressed = compositor.compose_list(160, 128, ListState(rows=(("A", False),)), rotate=False, bgr=False)
+        layout = list_layout_for(160, 128, metrics=metrics_at(160, 128, None))
+        unpressed = compositor.compose_list(160, 128, ListState(rows=(("A", False),)), rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         pressed = compositor.compose_list(
             160, 128, ListState(rows=(("A", False),), pressed=(TouchZone.LIST_BACK, None)),
-            rotate=False, bgr=False,
+            rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         assert list(unpressed.crop(layout.back).getdata()) != list(pressed.crop(layout.back).getdata())
 
@@ -788,17 +789,17 @@ class TestComposeList:
         # between paint and tap) must never raise.
         result = compositor.compose_list(
             160, 128, ListState(rows=(("A", False),), pressed=(TouchZone.LIST_ROW, 5)),
-            rotate=False, bgr=False,
+            rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         assert result.size == (160, 128)
 
     def test_rotate_and_bgr_applied_like_compose(self, compositor):
         state = ListState(rows=(("CD Player", True),))
-        plain = compositor.compose_list(160, 128, state, rotate=False, bgr=False)
-        rotated = compositor.compose_list(160, 128, state, rotate=True, bgr=False)
+        plain = compositor.compose_list(160, 128, state, rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
+        rotated = compositor.compose_list(160, 128, state, rotate=True, bgr=False, metrics=metrics_at(160, 128, None))
         assert list(rotated.getdata()) == list(plain.transpose(Image.ROTATE_180).getdata())
 
-        swapped = compositor.compose_list(160, 128, state, rotate=False, bgr=True)
+        swapped = compositor.compose_list(160, 128, state, rotate=False, bgr=True, metrics=metrics_at(160, 128, None))
         assert list(swapped.getdata()) == list(Image.merge("RGB", plain.split()[::-1]).getdata())
 
     def test_more_rows_than_page_are_ignored_not_raised(self, compositor):
@@ -806,21 +807,21 @@ class TestComposeList:
         # responsible for paging state.rows down to one page before calling
         # this. Extra entries must be ignored, never raise or overflow.
         rows = tuple((f"Appliance {i}", False) for i in range(10))
-        result = compositor.compose_list(160, 128, ListState(rows=rows), rotate=False, bgr=False)
+        result = compositor.compose_list(160, 128, ListState(rows=rows), rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         assert result.size == (160, 128)
 
     def test_never_raises_with_font_cache_cleared_and_no_font_available(self, compositor):
         with patch("dial_display_text.ImageFont.truetype", side_effect=OSError("no font")), \
              patch("dial_display_text.ImageFont.load_default", side_effect=OSError("no default")):
             result = compositor.compose_list(
-                160, 128, ListState(rows=(("CD Player", True),)), rotate=False, bgr=False,
+                160, 128, ListState(rows=(("CD Player", True),)), rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
             )
         assert result.size == (160, 128)
 
     def test_secondary_text_drawn_right_aligned(self, compositor):
-        plain = compositor.compose_list(160, 128, ListState(rows=(("Kitchen", False),)), rotate=False, bgr=False)
+        plain = compositor.compose_list(160, 128, ListState(rows=(("Kitchen", False),)), rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         with_secondary = compositor.compose_list(
-            160, 128, ListState(rows=(("Kitchen", False, "42:10"),)), rotate=False, bgr=False,
+            160, 128, ListState(rows=(("Kitchen", False, "42:10"),)), rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         assert list(plain.getdata()) != list(with_secondary.getdata())
 
@@ -829,13 +830,13 @@ class TestComposeList:
         knows about the 3-tuple secondary slot — the regression guard for
         the PLAY_GLYPH/secondary-text feature."""
         state = ListState(rows=(("CD Player", True), ("Kitchen", False)), has_prev=True, has_next=True)
-        result = compositor.compose_list(160, 128, state, rotate=False, bgr=False)
+        result = compositor.compose_list(160, 128, state, rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         # Re-run with an explicitly empty secondary on each row: must be
         # pixel-identical to the plain 2-tuple form.
         state_explicit = ListState(
             rows=(("CD Player", True, ""), ("Kitchen", False, "")), has_prev=True, has_next=True,
         )
-        result_explicit = compositor.compose_list(160, 128, state_explicit, rotate=False, bgr=False)
+        result_explicit = compositor.compose_list(160, 128, state_explicit, rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         assert list(result.getdata()) == list(result_explicit.getdata())
 
 
@@ -996,7 +997,7 @@ class TestPlayMarker:
         with patch("dial_display_text.ImageFont.truetype", side_effect=OSError("no font")), \
              patch("dial_display_text.ImageFont.load_default", side_effect=OSError("no default")):
             result = compositor.compose_list(
-                160, 128, ListState(rows=(("Kitchen", True, PLAY_GLYPH),)), rotate=False, bgr=False,
+                160, 128, ListState(rows=(("Kitchen", True, PLAY_GLYPH),)), rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
             )
         assert result.size == (160, 128)
 
@@ -1017,7 +1018,7 @@ class TestRowWash:
         [(160, 128, 158, 31)],
     )
     def test_wash_pixels_match_the_documented_table(self, compositor, width, height, sample_col, sep_row):
-        metrics = _RICH_METRICS if width == 320 else None
+        metrics = _RICH_METRICS if width == 320 else metrics_at(width, height, None)
         cases = [
             (("A", False), None, (16, 16, 16)),
             (("A", False, PLAY_GLYPH), None, (16, 16, 16)),
@@ -1035,14 +1036,14 @@ class TestRowWash:
             assert result.getpixel((sample_col, sep_row)) == (48, 48, 48)
 
     def test_wash_confined_to_its_own_row(self, compositor):
-        layout = list_layout_for(160, 128)
+        layout = list_layout_for(160, 128, metrics=metrics_at(160, 128, None))
         unwashed = compositor.compose_list(
             160, 128, ListState(rows=(("A", False), ("B", False), ("C", False))),
-            rotate=False, bgr=False,
+            rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         washed = compositor.compose_list(
             160, 128, ListState(rows=(("A", True), ("B", False), ("C", False))),
-            rotate=False, bgr=False,
+            rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         for i in (1, 2):
             assert list(unwashed.crop(layout.rows[i]).getdata()) == list(washed.crop(layout.rows[i]).getdata())
@@ -1050,10 +1051,10 @@ class TestRowWash:
     def test_current_and_playing_marker_matches_playing_only_marker(self, compositor):
         marker_rect, _row_rect, _row_h, _pad = _marker_rect_for(160, 128, metrics_for(160, 128))
         playing_only = compositor.compose_list(
-            160, 128, ListState(rows=(("Kitchen", False, PLAY_GLYPH),)), rotate=False, bgr=False,
+            160, 128, ListState(rows=(("Kitchen", False, PLAY_GLYPH),)), rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         current_and_playing = compositor.compose_list(
-            160, 128, ListState(rows=(("Kitchen", True, PLAY_GLYPH),)), rotate=False, bgr=False,
+            160, 128, ListState(rows=(("Kitchen", True, PLAY_GLYPH),)), rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         bright = lambda img: {
             (x, y)
@@ -1092,60 +1093,60 @@ class TestComposeRepeatEnableLayout:
         _reset_font_cache()
 
     def test_never_raises_and_returns_panel_sized_frame(self, compositor):
-        result = compositor.compose_repeat(160, 128, _repeat_state(), rotate=False, bgr=False)
+        result = compositor.compose_repeat(160, 128, _repeat_state(), rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         assert result.size == (160, 128)
 
     def test_switch_off_shows_the_band_inside_its_track(self, compositor):
-        layout = repeat_layout_for(160, 128)
+        layout = repeat_layout_for(160, 128, metrics=metrics_at(160, 128, None))
         probe = _switch_knob_probe(layout.bottom_band)
-        result = compositor.compose_repeat(160, 128, _repeat_state(armed=False), rotate=False, bgr=False)
+        result = compositor.compose_repeat(160, 128, _repeat_state(armed=False), rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         # The outline track is hollow: the dark band shows through
         assert max(result.getpixel(probe)) < 100
 
     def test_switch_on_has_its_white_knob_at_the_right(self, compositor):
-        layout = repeat_layout_for(160, 128)
+        layout = repeat_layout_for(160, 128, metrics=metrics_at(160, 128, None))
         probe = _switch_knob_probe(layout.bottom_band)
-        result = compositor.compose_repeat(160, 128, _repeat_state(armed=True), rotate=False, bgr=False)
+        result = compositor.compose_repeat(160, 128, _repeat_state(armed=True), rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         assert result.getpixel(probe) == (255, 255, 255)
 
     def test_the_switch_is_in_the_bottom_band_and_the_middle_is_artwork(self, compositor):
-        layout = repeat_layout_for(160, 128)
+        layout = repeat_layout_for(160, 128, metrics=metrics_at(160, 128, None))
         base = Image.new("RGB", (160, 128), (200, 50, 50))
-        on = compositor.compose_repeat(160, 128, _repeat_state(armed=True), base=base, rotate=False, bgr=False)
-        off = compositor.compose_repeat(160, 128, _repeat_state(armed=False), base=base, rotate=False, bgr=False)
+        on = compositor.compose_repeat(160, 128, _repeat_state(armed=True), base=base, rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
+        off = compositor.compose_repeat(160, 128, _repeat_state(armed=False), base=base, rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         assert list(on.crop(layout.toggle).getdata()) != list(off.crop(layout.toggle).getdata())
         assert list(on.crop(layout.row).getdata()) == list(off.crop(layout.row).getdata())
         assert on.getpixel((layout.row[0] + 2, (layout.row[1] + layout.row[3]) // 2)) == (200, 50, 50)
 
     def test_row_content_differs_between_layouts(self, compositor):
-        layout = repeat_layout_for(160, 128)
-        enable = compositor.compose_repeat(160, 128, _repeat_state(layout="enable"), rotate=False, bgr=False)
+        layout = repeat_layout_for(160, 128, metrics=metrics_at(160, 128, None))
+        enable = compositor.compose_repeat(160, 128, _repeat_state(layout="enable"), rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         replaying = compositor.compose_repeat(
             160, 128,
             _repeat_state(layout="replaying", line="0:00 / 1:00", start_enabled=True, stop_enabled=False),
-            rotate=False, bgr=False,
+            rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         assert list(enable.crop(layout.row).getdata()) != list(replaying.crop(layout.row).getdata())
 
     def test_name_drawn(self, compositor):
-        layout = repeat_layout_for(160, 128)
-        blank = compositor.compose_repeat(160, 128, _repeat_state(name=""), rotate=False, bgr=False)
-        named = compositor.compose_repeat(160, 128, _repeat_state(name="Kitchen"), rotate=False, bgr=False)
+        layout = repeat_layout_for(160, 128, metrics=metrics_at(160, 128, None))
+        blank = compositor.compose_repeat(160, 128, _repeat_state(name=""), rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
+        named = compositor.compose_repeat(160, 128, _repeat_state(name="Kitchen"), rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         assert list(blank.crop(layout.name).getdata()) != list(named.crop(layout.name).getdata())
 
     def test_dots_drawn_right_filled(self, compositor):
         """The repeat screen's dots draw the RIGHT dot filled (screen 2 of
         2) — the mirror image of the main overlay's left-filled dots."""
-        layout = repeat_layout_for(160, 128)
-        result = compositor.compose_repeat(160, 128, _repeat_state(), rotate=False, bgr=False)
+        layout = repeat_layout_for(160, 128, metrics=metrics_at(160, 128, None))
+        result = compositor.compose_repeat(160, 128, _repeat_state(), rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         blank = Image.new("RGB", (160, 128), (16, 16, 16))
         assert list(result.crop(layout.dots).getdata()) != list(blank.crop(layout.dots).getdata())
 
     def test_pressed_switch_highlights_its_half_of_the_band(self, compositor):
-        layout = repeat_layout_for(160, 128)
-        unpressed = compositor.compose_repeat(160, 128, _repeat_state(), rotate=False, bgr=False)
+        layout = repeat_layout_for(160, 128, metrics=metrics_at(160, 128, None))
+        unpressed = compositor.compose_repeat(160, 128, _repeat_state(), rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         pressed = compositor.compose_repeat(
-            160, 128, _repeat_state(pressed=TouchZone.REPEAT_PLAY), rotate=False, bgr=False,
+            160, 128, _repeat_state(pressed=TouchZone.REPEAT_PLAY), rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         assert list(unpressed.crop(layout.toggle).getdata()) != list(pressed.crop(layout.toggle).getdata())
         assert list(unpressed.crop(layout.row).getdata()) == list(pressed.crop(layout.row).getdata())
@@ -1153,7 +1154,7 @@ class TestComposeRepeatEnableLayout:
     def test_never_raises_with_no_font(self, compositor):
         with patch("dial_display_text.ImageFont.truetype", side_effect=OSError("no font")), \
              patch("dial_display_text.ImageFont.load_default", side_effect=OSError("no default")):
-            result = compositor.compose_repeat(160, 128, _repeat_state(armed=True), rotate=False, bgr=False)
+            result = compositor.compose_repeat(160, 128, _repeat_state(armed=True), rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         assert result.size == (160, 128)
 
 
@@ -1172,13 +1173,13 @@ class TestComposeRepeatControlsFalse:
         base = Image.new("RGB", (160, 128), (100, 120, 140))
         result = compositor.compose_repeat(
             160, 128, _repeat_state(name="Kitchen", armed=True), base=base,
-            rotate=False, bgr=False, controls=False,
+            rotate=False, bgr=False, controls=False, metrics=metrics_at(160, 128, None),
         )
         assert list(result.getdata()) == list(base.getdata())
 
     def test_no_base_falls_back_to_the_flat_chassis(self, compositor):
         result = compositor.compose_repeat(
-            160, 128, _repeat_state(), base=None, rotate=False, bgr=False, controls=False,
+            160, 128, _repeat_state(), base=None, rotate=False, bgr=False, controls=False, metrics=metrics_at(160, 128, None),
         )
         assert result.size == (160, 128)
         assert result.getpixel((0, 0)) == (16, 16, 16)
@@ -1186,10 +1187,10 @@ class TestComposeRepeatControlsFalse:
     def test_defaults_to_true_existing_callers_unaffected(self, compositor):
         base = Image.new("RGB", (160, 128), (100, 120, 140))
         with_controls = compositor.compose_repeat(
-            160, 128, _repeat_state(name="Kitchen"), base=base, rotate=False, bgr=False,
+            160, 128, _repeat_state(name="Kitchen"), base=base, rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         explicit_true = compositor.compose_repeat(
-            160, 128, _repeat_state(name="Kitchen"), base=base, rotate=False, bgr=False, controls=True,
+            160, 128, _repeat_state(name="Kitchen"), base=base, rotate=False, bgr=False, controls=True, metrics=metrics_at(160, 128, None),
         )
         assert list(with_controls.getdata()) == list(explicit_true.getdata())
 
@@ -1197,7 +1198,7 @@ class TestComposeRepeatControlsFalse:
         base = Image.new("RGB", (160, 128), (10, 20, 30))
         base.putpixel((0, 0), (200, 0, 0))
         result = compositor.compose_repeat(
-            160, 128, _repeat_state(), base=base, rotate=True, bgr=True, controls=False,
+            160, 128, _repeat_state(), base=base, rotate=True, bgr=True, controls=False, metrics=metrics_at(160, 128, None),
         )
         # rotate 180 puts (0,0) at (159,127); bgr swaps the R/B channels.
         assert result.getpixel((159, 127)) == (0, 0, 200)
@@ -1216,18 +1217,18 @@ class TestComposeRepeatTopBand:
         _reset_font_cache()
 
     def test_volume_number_drawn_when_present(self, compositor):
-        layout = repeat_layout_for(160, 128)
-        blank = compositor.compose_repeat(160, 128, _repeat_state(volume=None), rotate=False, bgr=False)
-        with_volume = compositor.compose_repeat(160, 128, _repeat_state(volume=42), rotate=False, bgr=False)
+        layout = repeat_layout_for(160, 128, metrics=metrics_at(160, 128, None))
+        blank = compositor.compose_repeat(160, 128, _repeat_state(volume=None), rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
+        with_volume = compositor.compose_repeat(160, 128, _repeat_state(volume=42), rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         assert list(blank.crop(layout.volume_cluster).getdata()) != list(
             with_volume.crop(layout.volume_cluster).getdata()
         )
 
     def test_name_pressed_highlight(self, compositor):
-        layout = repeat_layout_for(160, 128)
-        unpressed = compositor.compose_repeat(160, 128, _repeat_state(), rotate=False, bgr=False)
+        layout = repeat_layout_for(160, 128, metrics=metrics_at(160, 128, None))
+        unpressed = compositor.compose_repeat(160, 128, _repeat_state(), rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         pressed = compositor.compose_repeat(
-            160, 128, _repeat_state(pressed=TouchZone.NAME), rotate=False, bgr=False,
+            160, 128, _repeat_state(pressed=TouchZone.NAME), rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         assert list(unpressed.crop(layout.name).getdata()) != list(pressed.crop(layout.name).getdata())
 
@@ -1245,75 +1246,75 @@ class TestComposeRepeatReplayingLayout:
         return _repeat_state(**base)
 
     def test_line_text_drawn(self, compositor):
-        layout = repeat_layout_for(160, 128)
+        layout = repeat_layout_for(160, 128, metrics=metrics_at(160, 128, None))
         blank_line = self._state(line="")
         with_line = self._state(line="1:23 / 4:56")
-        blank_result = compositor.compose_repeat(160, 128, blank_line, rotate=False, bgr=False)
-        line_result = compositor.compose_repeat(160, 128, with_line, rotate=False, bgr=False)
+        blank_result = compositor.compose_repeat(160, 128, blank_line, rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
+        line_result = compositor.compose_repeat(160, 128, with_line, rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         assert list(blank_result.crop(layout.line).getdata()) != list(line_result.crop(layout.line).getdata())
 
     def test_start_and_stop_labels_drawn(self, compositor):
-        layout = repeat_layout_for(160, 128)
+        layout = repeat_layout_for(160, 128, metrics=metrics_at(160, 128, None))
         empty = Image.new("RGB", (160, 128), (16, 16, 16))
-        result = compositor.compose_repeat(160, 128, self._state(), rotate=False, bgr=False)
+        result = compositor.compose_repeat(160, 128, self._state(), rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         # Both button rects differ from an untouched flat-background crop —
         # something (dimmed band plus label) is drawn in each.
         assert list(result.crop(layout.start).getdata()) != list(empty.crop(layout.start).getdata())
         assert list(result.crop(layout.stop).getdata()) != list(empty.crop(layout.stop).getdata())
 
     def test_disabled_start_dimmer_than_enabled(self, compositor):
-        layout = repeat_layout_for(160, 128)
+        layout = repeat_layout_for(160, 128, metrics=metrics_at(160, 128, None))
         enabled = compositor.compose_repeat(
-            160, 128, self._state(start_enabled=True), rotate=False, bgr=False,
+            160, 128, self._state(start_enabled=True), rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         disabled = compositor.compose_repeat(
-            160, 128, self._state(start_enabled=False), rotate=False, bgr=False,
+            160, 128, self._state(start_enabled=False), rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         assert list(enabled.crop(layout.start).getdata()) != list(disabled.crop(layout.start).getdata())
 
     def test_disabled_stop_dimmer_than_enabled(self, compositor):
-        layout = repeat_layout_for(160, 128)
+        layout = repeat_layout_for(160, 128, metrics=metrics_at(160, 128, None))
         enabled = compositor.compose_repeat(
-            160, 128, self._state(stop_enabled=True), rotate=False, bgr=False,
+            160, 128, self._state(stop_enabled=True), rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         disabled = compositor.compose_repeat(
-            160, 128, self._state(stop_enabled=False), rotate=False, bgr=False,
+            160, 128, self._state(stop_enabled=False), rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         assert list(enabled.crop(layout.stop).getdata()) != list(disabled.crop(layout.stop).getdata())
 
     def test_stop_pressed_wash_confined_to_stop(self, compositor):
-        layout = repeat_layout_for(160, 128)
-        unpressed = compositor.compose_repeat(160, 128, self._state(stop_pressed=False), rotate=False, bgr=False)
-        pressed = compositor.compose_repeat(160, 128, self._state(stop_pressed=True), rotate=False, bgr=False)
+        layout = repeat_layout_for(160, 128, metrics=metrics_at(160, 128, None))
+        unpressed = compositor.compose_repeat(160, 128, self._state(stop_pressed=False), rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
+        pressed = compositor.compose_repeat(160, 128, self._state(stop_pressed=True), rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         assert list(unpressed.crop(layout.stop).getdata()) != list(pressed.crop(layout.stop).getdata())
         assert list(unpressed.crop(layout.start).getdata()) == list(pressed.crop(layout.start).getdata())
 
     def test_divider_drawn_between_start_and_stop(self, compositor):
-        layout = repeat_layout_for(160, 128)
+        layout = repeat_layout_for(160, 128, metrics=metrics_at(160, 128, None))
         blank_bg = Image.new("RGB", (160, 128), (16, 16, 16))
-        result = compositor.compose_repeat(160, 128, self._state(), rotate=False, bgr=False)
+        result = compositor.compose_repeat(160, 128, self._state(), rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         divider_col = [(layout.divider_x, y) for y in range(layout.bottom_band[1], layout.bottom_band[3])]
         assert any(result.getpixel(p) != blank_bg.getpixel(p) for p in divider_col)
 
     def test_rotate_and_bgr_applied_like_compose(self, compositor):
         state = self._state()
-        plain = compositor.compose_repeat(160, 128, state, rotate=False, bgr=False)
-        rotated = compositor.compose_repeat(160, 128, state, rotate=True, bgr=False)
+        plain = compositor.compose_repeat(160, 128, state, rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
+        rotated = compositor.compose_repeat(160, 128, state, rotate=True, bgr=False, metrics=metrics_at(160, 128, None))
         assert list(rotated.getdata()) == list(plain.transpose(Image.ROTATE_180).getdata())
-        swapped = compositor.compose_repeat(160, 128, state, rotate=False, bgr=True)
+        swapped = compositor.compose_repeat(160, 128, state, rotate=False, bgr=True, metrics=metrics_at(160, 128, None))
         assert list(swapped.getdata()) == list(Image.merge("RGB", plain.split()[::-1]).getdata())
 
     def test_start_label_reads_restart_not_start(self, compositor):
         with patch("dial_display_render._draw_label_centered") as mock_label_centered:
-            compositor.compose_repeat(160, 128, self._state(), rotate=False, bgr=False)
+            compositor.compose_repeat(160, 128, self._state(), rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         texts = [call.args[2] for call in mock_label_centered.call_args_list]
         assert "Restart" in texts
         assert "Start" not in texts
 
     def test_base_image_drawn_behind_the_position_line(self, compositor):
-        layout = repeat_layout_for(160, 128)
+        layout = repeat_layout_for(160, 128, metrics=metrics_at(160, 128, None))
         base = Image.new("RGB", (160, 128), (200, 50, 50))
-        result = compositor.compose_repeat(160, 128, self._state(), base=base, rotate=False, bgr=False)
+        result = compositor.compose_repeat(160, 128, self._state(), base=base, rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         # A point inside the row rect but well clear of the centred text —
         # neither band is dimmed there, so the base colour must survive
         # untouched.
@@ -1321,18 +1322,18 @@ class TestComposeRepeatReplayingLayout:
         assert result.getpixel(probe) == (200, 50, 50)
 
     def test_base_image_drawn_in_enable_layout_too(self, compositor):
-        layout = repeat_layout_for(160, 128)
+        layout = repeat_layout_for(160, 128, metrics=metrics_at(160, 128, None))
         base = Image.new("RGB", (160, 128), (200, 50, 50))
         state = _repeat_state(layout="enable")
-        result = compositor.compose_repeat(160, 128, state, base=base, rotate=False, bgr=False)
+        result = compositor.compose_repeat(160, 128, state, base=base, rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         probe = (layout.row[0] + 2, (layout.row[1] + layout.row[3]) // 2)
         assert result.getpixel(probe) == (200, 50, 50)
 
     def test_top_and_bottom_bands_dim_the_base_image(self, compositor):
-        layout = repeat_layout_for(160, 128)
+        layout = repeat_layout_for(160, 128, metrics=metrics_at(160, 128, None))
         raw = (200, 50, 50)
         base = Image.new("RGB", (160, 128), raw)
-        result = compositor.compose_repeat(160, 128, self._state(), base=base, rotate=False, bgr=False)
+        result = compositor.compose_repeat(160, 128, self._state(), base=base, rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         gap_x = (layout.name[2] + layout.volume_cluster[0]) // 2
         gap_y = (layout.top_band[1] + layout.top_band[3]) // 2
         pixel = result.getpixel((gap_x, gap_y))
@@ -1343,19 +1344,19 @@ class TestComposeRepeatReplayingLayout:
         assert all(c <= r for c, r in zip(pixel, raw))
 
     def test_no_base_image_falls_back_to_flat_background(self, compositor):
-        result = compositor.compose_repeat(160, 128, self._state(), base=None, rotate=False, bgr=False)
+        result = compositor.compose_repeat(160, 128, self._state(), base=None, rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         assert result.size == (160, 128)
 
     def test_never_raises_with_unusable_base_image(self, compositor):
         result = compositor.compose_repeat(
-            160, 128, self._state(), base=object(), rotate=False, bgr=False,
+            160, 128, self._state(), base=object(), rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         assert result.size == (160, 128)
 
     def test_never_raises_with_no_font(self, compositor):
         with patch("dial_display_text.ImageFont.truetype", side_effect=OSError("no font")), \
              patch("dial_display_text.ImageFont.load_default", side_effect=OSError("no default")):
-            result = compositor.compose_repeat(160, 128, self._state(), rotate=False, bgr=False)
+            result = compositor.compose_repeat(160, 128, self._state(), rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         assert result.size == (160, 128)
 
 
@@ -1375,10 +1376,10 @@ class TestRepeatOutputsWash:
         _reset_font_cache()
 
     def test_pressed_outputs_washes_the_volume_cluster_and_nothing_else(self, compositor):
-        layout = repeat_layout_for(160, 128)
-        unpressed = compositor.compose_repeat(160, 128, _repeat_state(), rotate=False, bgr=False)
+        layout = repeat_layout_for(160, 128, metrics=metrics_at(160, 128, None))
+        unpressed = compositor.compose_repeat(160, 128, _repeat_state(), rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         pressed = compositor.compose_repeat(
-            160, 128, _repeat_state(pressed=TouchZone.OUTPUTS), rotate=False, bgr=False,
+            160, 128, _repeat_state(pressed=TouchZone.OUTPUTS), rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         assert list(unpressed.crop(layout.volume_cluster).getdata()) != list(
             pressed.crop(layout.volume_cluster).getdata()
@@ -1387,9 +1388,9 @@ class TestRepeatOutputsWash:
             assert list(unpressed.crop(rect).getdata()) == list(pressed.crop(rect).getdata())
 
     def test_stale_mute_press_washes_nothing_on_the_repeat_surface(self, compositor):
-        unpressed = compositor.compose_repeat(160, 128, _repeat_state(), rotate=False, bgr=False)
+        unpressed = compositor.compose_repeat(160, 128, _repeat_state(), rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         pressed = compositor.compose_repeat(
-            160, 128, _repeat_state(pressed=TouchZone.MUTE), rotate=False, bgr=False,
+            160, 128, _repeat_state(pressed=TouchZone.MUTE), rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         assert list(unpressed.getdata()) == list(pressed.getdata())
 
@@ -1415,8 +1416,8 @@ class TestComposeIdle:
         # bell, so the only pixels that ever differ from the plain base are
         # the ones inside one of their two boxes.
         base = self._logo()
-        result = compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, bell=BellBadge("warning", 2))
-        idle = idle_layout_for(160, 128)
+        result = compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, bell=BellBadge("warning", 2), metrics=metrics_at(160, 128, None))
+        idle = idle_layout_for(160, 128, metrics=metrics_at(160, 128, None))
         info, wifi = idle.info, idle.wifi
         for y in range(128):
             for x in range(160):
@@ -1428,16 +1429,16 @@ class TestComposeIdle:
 
     def test_the_bell_is_drawn_inside_its_own_box_only_when_given(self, compositor):
         base = self._logo()
-        info = idle_layout_for(160, 128).info
-        plain = compositor.compose_idle(base, 160, 128, rotate=False, bgr=False)
-        belled = compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, bell=BellBadge("warning", 2))
+        info = idle_layout_for(160, 128, metrics=metrics_at(160, 128, None)).info
+        plain = compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
+        belled = compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, bell=BellBadge("warning", 2), metrics=metrics_at(160, 128, None))
         assert list(plain.crop(info).getdata()) == list(base.crop(info).getdata())
         assert list(belled.crop(info).getdata()) != list(base.crop(info).getdata())
 
     def test_no_bell_is_byte_identical_to_the_frame_without_the_argument(self, compositor):
         base = self._logo()
-        a = compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, bell=None)
-        b = compositor.compose_idle(base, 160, 128, rotate=False, bgr=False)
+        a = compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, bell=None, metrics=metrics_at(160, 128, None))
+        b = compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         assert a.tobytes() == b.tobytes()
 
     @pytest.mark.parametrize("severity", sorted(_BELL_RGB))
@@ -1466,25 +1467,25 @@ class TestComposeIdle:
 
     def test_wifi_glyph_drawn_inside_its_own_box(self, compositor):
         base = self._logo()
-        result = compositor.compose_idle(base, 160, 128, rotate=False, bgr=False)
-        wifi = idle_layout_for(160, 128).wifi
+        result = compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
+        wifi = idle_layout_for(160, 128, metrics=metrics_at(160, 128, None)).wifi
         assert list(result.crop(wifi).getdata()) != list(base.crop(wifi).getdata())
 
     def test_none_base_returns_none(self, compositor):
-        assert compositor.compose_idle(None, 160, 128, rotate=False, bgr=False) is None
+        assert compositor.compose_idle(None, 160, 128, rotate=False, bgr=False, metrics=metrics_at(160, 128, None)) is None
 
     def test_never_raises_with_a_failing_painter(self, compositor):
         base = self._logo()
         with patch("dial_display_draw._glyph_tile", side_effect=RuntimeError("boom")):
-            result = compositor.compose_idle(base, 160, 128, rotate=False, bgr=False)
+            result = compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         assert result.size == (160, 128)
 
     def test_rotate_and_bgr_applied(self, compositor):
         base = self._logo()
-        plain = compositor.compose_idle(base, 160, 128, rotate=False, bgr=False)
-        rotated = compositor.compose_idle(base, 160, 128, rotate=True, bgr=False)
+        plain = compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
+        rotated = compositor.compose_idle(base, 160, 128, rotate=True, bgr=False, metrics=metrics_at(160, 128, None))
         assert list(rotated.getdata()) == list(plain.transpose(Image.ROTATE_180).getdata())
-        swapped = compositor.compose_idle(base, 160, 128, rotate=False, bgr=True)
+        swapped = compositor.compose_idle(base, 160, 128, rotate=False, bgr=True, metrics=metrics_at(160, 128, None))
         assert list(swapped.getdata()) == list(Image.merge("RGB", plain.split()[::-1]).getdata())
 
 
@@ -1498,9 +1499,9 @@ class TestComposeIdleWifi:
 
     def test_bars_change_only_the_wifi_box(self, compositor):
         base = self._logo()
-        a = compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, wifi_bars=1)
-        b = compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, wifi_bars=3)
-        wifi = idle_layout_for(160, 128).wifi
+        a = compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, wifi_bars=1, metrics=metrics_at(160, 128, None))
+        b = compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, wifi_bars=3, metrics=metrics_at(160, 128, None))
+        wifi = idle_layout_for(160, 128, metrics=metrics_at(160, 128, None)).wifi
         assert list(a.crop(wifi).getdata()) != list(b.crop(wifi).getdata())
         for y in range(128):
             for x in range(160):
@@ -1510,25 +1511,25 @@ class TestComposeIdleWifi:
 
     def test_alarm_paints_red_in_the_wifi_box(self, compositor):
         base = self._logo()
-        frame = compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, wifi_style=WIFI_RED)
-        wifi = idle_layout_for(160, 128).wifi
+        frame = compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, wifi_style=WIFI_RED, metrics=metrics_at(160, 128, None))
+        wifi = idle_layout_for(160, 128, metrics=metrics_at(160, 128, None)).wifi
         reds = [p for p in frame.crop(wifi).getdata() if p[0] > 150 and p[1] < 130 and p[2] < 130]
         assert reds
-        grey_frame = compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, wifi_bars=0)
+        grey_frame = compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, wifi_bars=0, metrics=metrics_at(160, 128, None))
         assert not [p for p in grey_frame.crop(wifi).getdata() if p[0] > 150 and p[1] < 130]
 
     def test_bars_clamped_to_zero_three(self, compositor):
         base = self._logo()
-        assert list(compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, wifi_bars=9).getdata()) == \
-            list(compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, wifi_bars=3).getdata())
-        assert list(compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, wifi_bars=-1).getdata()) == \
-            list(compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, wifi_bars=0).getdata())
+        assert list(compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, wifi_bars=9, metrics=metrics_at(160, 128, None)).getdata()) == \
+            list(compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, wifi_bars=3, metrics=metrics_at(160, 128, None)).getdata())
+        assert list(compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, wifi_bars=-1, metrics=metrics_at(160, 128, None)).getdata()) == \
+            list(compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, wifi_bars=0, metrics=metrics_at(160, 128, None)).getdata())
 
     def test_off_style_draws_no_wifi_glyph_at_all(self, compositor):
         base = self._logo()
-        off = compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, wifi_style=WIFI_OFF)
-        grey = compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, wifi_style=WIFI_GREY)
-        wifi = idle_layout_for(160, 128).wifi
+        off = compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, wifi_style=WIFI_OFF, metrics=metrics_at(160, 128, None))
+        grey = compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, wifi_style=WIFI_GREY, metrics=metrics_at(160, 128, None))
+        wifi = idle_layout_for(160, 128, metrics=metrics_at(160, 128, None)).wifi
         # Nothing at all in the wifi box: the base shows through untouched.
         assert list(off.crop(wifi).getdata()) == list(base.crop(wifi).getdata())
         assert list(grey.crop(wifi).getdata()) != list(base.crop(wifi).getdata())
@@ -1541,24 +1542,24 @@ class TestComposeIdleWifi:
 
     def test_grey_style_is_byte_identical_to_signal_with_zero_bars(self, compositor):
         base = self._logo()
-        grey = compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, wifi_style=WIFI_GREY)
-        zero = compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, wifi_bars=0)
+        grey = compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, wifi_style=WIFI_GREY, metrics=metrics_at(160, 128, None))
+        zero = compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, wifi_bars=0, metrics=metrics_at(160, 128, None))
         assert list(grey.getdata()) == list(zero.getdata())
 
     def test_red_style_ignores_bars(self, compositor):
         base = self._logo()
-        a = compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, wifi_style=WIFI_RED, wifi_bars=0)
-        b = compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, wifi_style=WIFI_RED, wifi_bars=3)
+        a = compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, wifi_style=WIFI_RED, wifi_bars=0, metrics=metrics_at(160, 128, None))
+        b = compositor.compose_idle(base, 160, 128, rotate=False, bgr=False, wifi_style=WIFI_RED, wifi_bars=3, metrics=metrics_at(160, 128, None))
         assert list(a.getdata()) == list(b.getdata())
 
     def test_off_style_builds_no_wifi_tile(self, compositor):
         # Off means the painter is never invoked: with no bell either no tile
         # is built at all, and with one only the bell's (one lru miss).
         _reset_render_caches()
-        compositor.compose_idle(self._logo(), 160, 128, rotate=False, bgr=False, wifi_style=WIFI_OFF)
+        compositor.compose_idle(self._logo(), 160, 128, rotate=False, bgr=False, wifi_style=WIFI_OFF, metrics=metrics_at(160, 128, None))
         assert _glyph_tile.cache_info().misses == 0
         compositor.compose_idle(
-            self._logo(), 160, 128, rotate=False, bgr=False, wifi_style=WIFI_OFF, bell=BellBadge("info", 1))
+            self._logo(), 160, 128, rotate=False, bgr=False, wifi_style=WIFI_OFF, bell=BellBadge("info", 1), metrics=metrics_at(160, 128, None))
         assert _glyph_tile.cache_info().misses == 1
 
     def test_the_bell_fills_most_of_its_zone_and_stays_inside_it(self, compositor):
@@ -1596,7 +1597,7 @@ class TestComposeCard:
         return WarningView(title="No WiFi", buttons=("Restart", "Close"), **kw)
 
     def _frame(self, compositor, size, view, mm=None, **kw):
-        metrics = metrics_for(*size, mm) if mm is not None else None
+        metrics = metrics_at(*size, mm)
         return compositor.compose_warning(
             size[0], size[1], view,
             rotate=kw.get("rotate", False), bgr=kw.get("bgr", False), metrics=metrics)
@@ -1617,7 +1618,7 @@ class TestComposeCard:
         w, h = size
         for xy in ((1, 1), (w - 2, 1), (1, h - 2), (6, h // 3)):
             assert frame.getpixel(xy) == LIST_BG_RGB
-        layout = warning_layout_for(w, h, buttons=2, metrics=metrics_for(w, h, mm) if mm else None)
+        layout = warning_layout_for(w, h, buttons=2, metrics=metrics_at(w, h, mm or None))
         assert layout.card == (0, 0, w, h)
 
     def test_crosshair_horizontal_full_width_vertical_bottom_row_only(self, compositor):
@@ -1713,7 +1714,7 @@ class TestComposeWarning:
             frame = compositor.compose_warning(
                 160, 128,
                 WarningView(title="Hi", buttons=("Close",)),
-                rotate=False, bgr=False,
+                rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
             )
         assert frame.size == (160, 128)
 
@@ -1784,7 +1785,7 @@ class TestBellInTheBand:
 
     @pytest.mark.parametrize("size,mm", [((160, 128), None), ((320, 240), 0.1778)])
     def test_the_bell_shows_on_the_repeat_and_eq_screens_too(self, compositor, size, mm):
-        metrics = metrics_for(*size, mm) if mm else None
+        metrics = metrics_at(*size, mm or None)
         for compose, state in (
             (compositor.compose_repeat, RepeatViewState(
                 name="Turntable", layout="enable", armed=False, line="", start_enabled=False,
@@ -1861,7 +1862,7 @@ class TestBellOnRestingArtwork:
     def test_the_input_image_is_never_drawn_on(self, compositor):
         base = Image.new("RGB", (160, 128), (90, 120, 140))
         before = base.tobytes()
-        compositor.compose(base, 160, 128, rotate=False, bgr=False, is_artwork=False, overlay=OverlayState(bell=_BELL))
+        compositor.compose(base, 160, 128, rotate=False, bgr=False, is_artwork=False, overlay=OverlayState(bell=_BELL), metrics=metrics_at(160, 128, None))
         assert base.tobytes() == before
 
 
@@ -1878,7 +1879,7 @@ class TestComposeRestarting:
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_flat_chassis_with_centred_text(self, compositor, width, height):
-        frame = compositor.compose_restarting(width, height, rotate=False, bgr=False)
+        frame = compositor.compose_restarting(width, height, rotate=False, bgr=False, metrics=metrics_at(width, height, None))
         for xy in ((0, 0), (width - 1, 0), (0, height - 1), (width - 1, height - 1)):
             assert frame.getpixel(xy) == LIST_BG_RGB
         row = [frame.getpixel((x, height // 2)) for x in range(width)]
@@ -1893,7 +1894,7 @@ class TestComposeRestarting:
 
     def test_font_failure_leaves_the_flat_fill(self, compositor):
         with patch("dial_display_render_cards._load_font", return_value=None):
-            frame = compositor.compose_restarting(160, 128, rotate=False, bgr=False)
+            frame = compositor.compose_restarting(160, 128, rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         assert set(frame.getdata()) == {LIST_BG_RGB}
 
 
@@ -1911,7 +1912,7 @@ class TestComposeStarting:
 
     @pytest.mark.parametrize("width,height", PROFILE_SIZES)
     def test_flat_chassis_with_centred_text(self, compositor, width, height):
-        frame = compositor.compose_starting(width, height, rotate=False, bgr=False)
+        frame = compositor.compose_starting(width, height, rotate=False, bgr=False, metrics=metrics_at(width, height, None))
         for xy in ((0, 0), (width - 1, 0), (0, height - 1), (width - 1, height - 1)):
             assert frame.getpixel(xy) == LIST_BG_RGB
         row = [frame.getpixel((x, height // 2)) for x in range(width)]
@@ -1922,12 +1923,12 @@ class TestComposeStarting:
 
     def test_font_failure_leaves_the_flat_fill(self, compositor):
         with patch("dial_display_render_cards._load_font", return_value=None):
-            frame = compositor.compose_starting(160, 128, rotate=False, bgr=False)
+            frame = compositor.compose_starting(160, 128, rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         assert set(frame.getdata()) == {LIST_BG_RGB}
 
     def test_differs_from_restarting_only_by_its_text(self, compositor):
-        starting = compositor.compose_starting(160, 128, rotate=False, bgr=False)
-        restarting = compositor.compose_restarting(160, 128, rotate=False, bgr=False)
+        starting = compositor.compose_starting(160, 128, rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
+        restarting = compositor.compose_restarting(160, 128, rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         assert list(starting.getdata()) != list(restarting.getdata())
         assert STARTING_TEXT != RESTARTING_TEXT
 
@@ -1935,18 +1936,18 @@ class TestComposeStarting:
         # The refactor onto one shared helper must not move a pixel of the
         # restart screen.
         via_helper = compositor._compose_centred_label(
-            160, 128, RESTARTING_TEXT, rotate=False, bgr=False, metrics=None,
+            160, 128, RESTARTING_TEXT, rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         assert list(via_helper.getdata()) == \
-            list(compositor.compose_restarting(160, 128, rotate=False, bgr=False).getdata())
+            list(compositor.compose_restarting(160, 128, rotate=False, bgr=False, metrics=metrics_at(160, 128, None)).getdata())
 
     def test_rotate_and_bgr_apply_like_every_other_screen(self, compositor):
         # Same convention the compose() rotate/bgr tests near lines 211-252
         # pin: rotate is a 180-degree transpose, bgr a channel reversal.
-        plain = compositor.compose_starting(160, 128, rotate=False, bgr=False)
-        rotated = compositor.compose_starting(160, 128, rotate=True, bgr=False)
+        plain = compositor.compose_starting(160, 128, rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
+        rotated = compositor.compose_starting(160, 128, rotate=True, bgr=False, metrics=metrics_at(160, 128, None))
         assert list(rotated.getdata()) == list(plain.transpose(Image.ROTATE_180).getdata())
-        swapped = compositor.compose_starting(160, 128, rotate=False, bgr=True)
+        swapped = compositor.compose_starting(160, 128, rotate=False, bgr=True, metrics=metrics_at(160, 128, None))
         assert list(swapped.getdata()) == list(Image.merge("RGB", plain.split()[::-1]).getdata())
 
 
@@ -1965,18 +1966,18 @@ class TestOverlayDots:
         assert OverlayState().dots is False
         base = _marked_image(size=(160, 128))
         without = compositor.compose(base, 160, 128, rotate=False, bgr=False, is_artwork=False,
-                                      overlay=OverlayState(visible=True, dots=False))
+                                      overlay=OverlayState(visible=True, dots=False), metrics=metrics_at(160, 128, None))
         plain = compositor.compose(base, 160, 128, rotate=False, bgr=False, is_artwork=False,
-                                    overlay=OverlayState(visible=True))
+                                    overlay=OverlayState(visible=True), metrics=metrics_at(160, 128, None))
         assert list(without.getdata()) == list(plain.getdata())
 
     def test_dots_true_draws_in_dots_rect_only(self, compositor):
-        layout = layout_for(160, 128)
+        layout = layout_for(160, 128, metrics=metrics_at(160, 128, None))
         base = _marked_image(size=(160, 128))
         without = compositor.compose(base, 160, 128, rotate=False, bgr=False, is_artwork=False,
-                                      overlay=OverlayState(visible=True, dots=False))
+                                      overlay=OverlayState(visible=True, dots=False), metrics=metrics_at(160, 128, None))
         with_dots = compositor.compose(base, 160, 128, rotate=False, bgr=False, is_artwork=False,
-                                        overlay=OverlayState(visible=True, dots=True))
+                                        overlay=OverlayState(visible=True, dots=True), metrics=metrics_at(160, 128, None))
         assert list(without.crop(layout.dots).getdata()) != list(with_dots.crop(layout.dots).getdata())
         # The name rect (immediately to the right) is untouched by the dots
         # flag alone.
@@ -1985,7 +1986,7 @@ class TestOverlayDots:
     def test_dots_not_drawn_when_overlay_invisible(self, compositor):
         base = _marked_image(size=(160, 128))
         result = compositor.compose(base, 160, 128, rotate=False, bgr=False, is_artwork=False,
-                                     overlay=OverlayState(visible=False, dots=True))
+                                     overlay=OverlayState(visible=False, dots=True), metrics=metrics_at(160, 128, None))
         assert list(result.getdata()) == list(base.getdata())
 
 
@@ -2207,7 +2208,7 @@ class TestLargeNeverRaises:
 class TestFooterVolumeMute:
     @pytest.mark.parametrize(
         "size,metrics",
-        [((160, 128), None), ((320, 240), _RICH_METRICS), ((640, 480), _LARGE_METRICS)],
+        [((160, 128), metrics_at(160, 128, None)), ((320, 240), _RICH_METRICS), ((640, 480), _LARGE_METRICS)],
     )
     def test_three_thirds_each_carry_glyph_content(self, compositor, size, metrics):
         img = Image.new("RGB", size, (60, 60, 60))
@@ -2223,7 +2224,7 @@ class TestFooterVolumeMute:
         frame = _now_playing_frame(OverlayState(visible=True), 160, 128, metrics_for(160, 128))
         assert frame.footer.kind == FOOTER_VOLUME_MUTE
 
-    @pytest.mark.parametrize("size,metrics", [((160, 128), None)])
+    @pytest.mark.parametrize("size,metrics", [((160, 128), metrics_at(160, 128, None))])
     def test_dividers_drawn_between_the_three_thirds(self, compositor, size, metrics):
         from dial_display_palette import DIVIDER_RGB
         img = Image.new("RGB", size, (60, 60, 60))
@@ -2260,14 +2261,14 @@ class TestPersistentMuteWash:
     def test_muted_true_washes_the_right_third_brighter_than_dimmed(self, compositor):
         size = (160, 128)
         img = Image.new("RGB", size, (60, 60, 60))
-        layout = layout_for(*size)
+        layout = layout_for(*size, metrics=metrics_at(*size, None))
         unmuted = compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, muted=False),
+            overlay=OverlayState(visible=True, muted=False), metrics=metrics_at(*size, None),
         )
         muted = compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, muted=True),
+            overlay=OverlayState(visible=True, muted=True), metrics=metrics_at(*size, None),
         )
         # Sample a corner of the mute cell, away from the glyph itself, so
         # the comparison isolates the wash rather than the glyph stroke.
@@ -2278,10 +2279,10 @@ class TestPersistentMuteWash:
     def test_unmuted_mute_cell_corner_matches_the_plain_dimmed_band(self, compositor):
         size = (160, 128)
         img = Image.new("RGB", size, (60, 60, 60))
-        layout = layout_for(*size)
+        layout = layout_for(*size, metrics=metrics_at(*size, None))
         unmuted = compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, muted=False),
+            overlay=OverlayState(visible=True, muted=False), metrics=metrics_at(*size, None),
         )
         mute_corner = (layout.footer_mute[0] + 1, layout.footer_mute[3] - 2)
         down_corner = (layout.footer_down[0] + 1, layout.footer_down[3] - 2)
@@ -2290,14 +2291,14 @@ class TestPersistentMuteWash:
     def test_pressed_mute_adds_a_wash_on_top_of_the_persistent_one(self, compositor):
         size = (160, 128)
         img = Image.new("RGB", size, (60, 60, 60))
-        layout = layout_for(*size)
+        layout = layout_for(*size, metrics=metrics_at(*size, None))
         muted_unpressed = compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, muted=True),
+            overlay=OverlayState(visible=True, muted=True), metrics=metrics_at(*size, None),
         )
         muted_pressed = compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, muted=True, pressed=TouchZone.MUTE),
+            overlay=OverlayState(visible=True, muted=True, pressed=TouchZone.MUTE), metrics=metrics_at(*size, None),
         )
         corner = (layout.footer_mute[0] + 1, layout.footer_mute[3] - 2)
         assert sum(muted_pressed.getpixel(corner)) > sum(muted_unpressed.getpixel(corner))
@@ -2305,14 +2306,14 @@ class TestPersistentMuteWash:
     def test_wash_confined_to_the_mute_third(self, compositor):
         size = (160, 128)
         img = Image.new("RGB", size, (60, 60, 60))
-        layout = layout_for(*size)
+        layout = layout_for(*size, metrics=metrics_at(*size, None))
         unmuted = compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, muted=False),
+            overlay=OverlayState(visible=True, muted=False), metrics=metrics_at(*size, None),
         )
         muted = compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, muted=True),
+            overlay=OverlayState(visible=True, muted=True), metrics=metrics_at(*size, None),
         )
         for rect in (layout.footer_down, layout.footer_up):
             assert list(unmuted.crop(rect).getdata()) == list(muted.crop(rect).getdata())
@@ -2323,13 +2324,13 @@ class TestPersistentMuteWash:
         the dimmed band, and at its solid end it is the alert red itself."""
         size = (160, 128)
         img = Image.new("RGB", size, (150, 150, 150))
-        layout = layout_for(*size)
+        layout = layout_for(*size, metrics=metrics_at(*size, None))
         corner = (layout.footer_mute[0] + 1, layout.footer_mute[3] - 2)
 
         def frame(**fields):
             return compositor.compose(
                 img, *size, rotate=False, bgr=False, is_artwork=False,
-                overlay=OverlayState(visible=True, **fields),
+                overlay=OverlayState(visible=True, **fields), metrics=metrics_at(*size, None),
             )
 
         plain = frame(muted=False).getpixel(corner)
@@ -2449,14 +2450,14 @@ class TestHeaderNeverSlashedRegardlessOfMuted:
     def test_main_screen_header_unaffected_by_muted(self, compositor):
         size = (160, 128)
         img = Image.new("RGB", size, (60, 60, 60))
-        layout = layout_for(*size)
+        layout = layout_for(*size, metrics=metrics_at(*size, None))
         unmuted = compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, volume=42, muted=False),
+            overlay=OverlayState(visible=True, volume=42, muted=False), metrics=metrics_at(*size, None),
         )
         muted = compositor.compose(
             img, *size, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, volume=42, muted=True),
+            overlay=OverlayState(visible=True, volume=42, muted=True), metrics=metrics_at(*size, None),
         )
         assert list(unmuted.crop(layout.volume_cluster).getdata()) == list(
             muted.crop(layout.volume_cluster).getdata()
@@ -2482,7 +2483,7 @@ class TestComposeOutput:
 
     @pytest.mark.parametrize(
         "size,metrics",
-        [((160, 128), None), ((320, 240), _RICH_METRICS), ((640, 480), _LARGE_METRICS)],
+        [((160, 128), metrics_at(160, 128, None)), ((320, 240), _RICH_METRICS), ((640, 480), _LARGE_METRICS)],
     )
     def test_returns_panel_sized_frame(self, compositor, size, metrics):
         result = compositor.compose_output(
@@ -2491,55 +2492,55 @@ class TestComposeOutput:
         assert result.size == size
 
     def test_back_chevron_drawn_where_the_dots_would_be(self, compositor):
-        layout = layout_for(160, 128)
-        with_back = compositor.compose_output(160, 128, _output_state(), rotate=False, bgr=False)
+        layout = layout_for(160, 128, metrics=metrics_at(160, 128, None))
+        with_back = compositor.compose_output(160, 128, _output_state(), rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         no_dots = compositor.compose(
             Image.new("RGB", (160, 128), (60, 60, 60)), 160, 128,
             rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, dots=False),
+            overlay=OverlayState(visible=True, dots=False), metrics=metrics_at(160, 128, None),
         )
         assert list(with_back.crop(layout.dots).getdata()) != list(no_dots.crop(layout.dots).getdata())
 
     def test_output_name_drawn_in_the_toggle_row(self, compositor):
-        layout = repeat_layout_for(160, 128)
+        layout = repeat_layout_for(160, 128, metrics=metrics_at(160, 128, None))
         named = compositor.compose_output(
-            160, 128, _output_state(output_name="Living Room"), rotate=False, bgr=False,
+            160, 128, _output_state(output_name="Living Room"), rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         blank = compositor.compose_output(
-            160, 128, _output_state(output_name=""), rotate=False, bgr=False,
+            160, 128, _output_state(output_name=""), rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         assert list(named.crop(layout.row).getdata()) != list(blank.crop(layout.row).getdata())
 
     def test_dot_filled_iff_selected(self, compositor):
-        layout = repeat_layout_for(160, 128)
+        layout = repeat_layout_for(160, 128, metrics=metrics_at(160, 128, None))
         pad = metrics_for(160, 128).pad
         row = layout.row
         dot_box = row[3] - row[1]
         dot_rect = (row[2] - pad - dot_box, row[1], row[2] - pad, row[3])
         selected = compositor.compose_output(
-            160, 128, _output_state(selected=True), rotate=False, bgr=False,
+            160, 128, _output_state(selected=True), rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         disabled = compositor.compose_output(
-            160, 128, _output_state(selected=False), rotate=False, bgr=False,
+            160, 128, _output_state(selected=False), rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         assert list(selected.crop(dot_rect).getdata()) != list(disabled.crop(dot_rect).getdata())
 
     def test_minus_plus_footer_present_and_two_way(self, compositor):
-        layout = layout_for(160, 128)
-        unpressed = compositor.compose_output(160, 128, _output_state(), rotate=False, bgr=False)
+        layout = layout_for(160, 128, metrics=metrics_at(160, 128, None))
+        unpressed = compositor.compose_output(160, 128, _output_state(), rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         pressed_down = compositor.compose_output(
-            160, 128, _output_state(pressed=TouchZone.OUTPUT_DOWN), rotate=False, bgr=False,
+            160, 128, _output_state(pressed=TouchZone.OUTPUT_DOWN), rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         assert list(unpressed.crop(layout.down).getdata()) != list(pressed_down.crop(layout.down).getdata())
         assert list(unpressed.crop(layout.up).getdata()) == list(pressed_down.crop(layout.up).getdata())
 
     def test_readout_digits_present_for_a_level_and_absent_for_none(self, compositor):
-        layout = layout_for(160, 128)
+        layout = layout_for(160, 128, metrics=metrics_at(160, 128, None))
         with_level = compositor.compose_output(
-            160, 128, _output_state(level=55), rotate=False, bgr=False,
+            160, 128, _output_state(level=55), rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         no_level = compositor.compose_output(
-            160, 128, _output_state(level=None), rotate=False, bgr=False,
+            160, 128, _output_state(level=None), rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         assert list(with_level.crop(layout.volume_cluster).getdata()) != list(
             no_level.crop(layout.volume_cluster).getdata()
@@ -2552,26 +2553,26 @@ class TestComposeOutput:
         falling back to a geometry with no such entry (which would wash
         nothing at all — see _zone_rect degrading gracefully for an
         unrecognised zone)."""
-        layout = repeat_layout_for(160, 128)
-        unpressed = compositor.compose_output(160, 128, _output_state(), rotate=False, bgr=False)
+        layout = repeat_layout_for(160, 128, metrics=metrics_at(160, 128, None))
+        unpressed = compositor.compose_output(160, 128, _output_state(), rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         pressed = compositor.compose_output(
-            160, 128, _output_state(pressed=TouchZone.OUTPUT_TOGGLE), rotate=False, bgr=False,
+            160, 128, _output_state(pressed=TouchZone.OUTPUT_TOGGLE), rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         assert list(unpressed.crop(layout.row).getdata()) != list(pressed.crop(layout.row).getdata())
 
     def test_never_raises_with_no_font(self, compositor):
         with patch("dial_display_text.ImageFont.truetype", side_effect=OSError("no font")), \
              patch("dial_display_text.ImageFont.load_default", side_effect=OSError("no default")):
-            result = compositor.compose_output(160, 128, _output_state(), rotate=False, bgr=False)
+            result = compositor.compose_output(160, 128, _output_state(), rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         assert result.size == (160, 128)
 
     def test_disabled_steppers_are_dimmed_not_white(self, compositor):
         """When the output is not selected, the minus/plus glyphs dim to
         the same shade the disabled Restart/Stop labels use, instead of
         staying full white."""
-        layout = layout_for(160, 128)
-        enabled = compositor.compose_output(160, 128, _output_state(selected=True), rotate=False, bgr=False)
-        disabled = compositor.compose_output(160, 128, _output_state(selected=False), rotate=False, bgr=False)
+        layout = layout_for(160, 128, metrics=metrics_at(160, 128, None))
+        enabled = compositor.compose_output(160, 128, _output_state(selected=True), rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
+        disabled = compositor.compose_output(160, 128, _output_state(selected=False), rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         assert list(enabled.crop(layout.down).getdata()) != list(disabled.crop(layout.down).getdata())
         assert list(enabled.crop(layout.up).getdata()) != list(disabled.crop(layout.up).getdata())
         assert _has_near_white_pixel(enabled.crop(layout.down))
@@ -2583,12 +2584,12 @@ class TestComposeOutput:
         """A tap on a disabled stepper neither lights nor acts -- the zone
         table still carries OUTPUT_UP/OUTPUT_DOWN (they exist, they just do
         nothing and show nothing while disabled)."""
-        unpressed = compositor.compose_output(160, 128, _output_state(selected=False), rotate=False, bgr=False)
+        unpressed = compositor.compose_output(160, 128, _output_state(selected=False), rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         pressed_up = compositor.compose_output(
-            160, 128, _output_state(selected=False, pressed=TouchZone.OUTPUT_UP), rotate=False, bgr=False,
+            160, 128, _output_state(selected=False, pressed=TouchZone.OUTPUT_UP), rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         pressed_down = compositor.compose_output(
-            160, 128, _output_state(selected=False, pressed=TouchZone.OUTPUT_DOWN), rotate=False, bgr=False,
+            160, 128, _output_state(selected=False, pressed=TouchZone.OUTPUT_DOWN), rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         assert list(unpressed.getdata()) == list(pressed_up.getdata())
         assert list(unpressed.getdata()) == list(pressed_down.getdata())
@@ -2597,10 +2598,10 @@ class TestComposeOutput:
         # Same press, but the output is selected -- the press wash still
         # applies, proving the previous test's absence is about the
         # disabled state and not a blanket loss of the press wash.
-        layout = layout_for(160, 128)
-        unpressed = compositor.compose_output(160, 128, _output_state(selected=True), rotate=False, bgr=False)
+        layout = layout_for(160, 128, metrics=metrics_at(160, 128, None))
+        unpressed = compositor.compose_output(160, 128, _output_state(selected=True), rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         pressed_up = compositor.compose_output(
-            160, 128, _output_state(selected=True, pressed=TouchZone.OUTPUT_UP), rotate=False, bgr=False,
+            160, 128, _output_state(selected=True, pressed=TouchZone.OUTPUT_UP), rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
         )
         assert list(unpressed.crop(layout.up).getdata()) != list(pressed_up.crop(layout.up).getdata())
 
@@ -2616,7 +2617,7 @@ class TestComposeOutput:
         box = _centred_box(layout.dots, metrics.icon)
         corner = (layout.dots[0], layout.dots[1])
         assert corner[0] < box[0] and corner[1] < box[1]
-        with_back = compositor.compose_output(160, 128, _output_state(), rotate=False, bgr=False)
+        with_back = compositor.compose_output(160, 128, _output_state(), rotate=False, bgr=False, metrics=metrics_at(160, 128, None))
         # compose_output's own chassis background, dimmed the same way the
         # top band always is — the plain, glyph-free corner colour.
         expected = tuple(round(c * OVERLAY_DIM_FACTOR) for c in LIST_BG_RGB)
@@ -2634,14 +2635,14 @@ class TestHeaderDotsCount:
         assert Header().dots_count == 2
 
     def test_now_playing_frame_draws_two_dots_when_eq_pages_false(self, compositor):
-        layout = layout_for(160, 128)
+        layout = layout_for(160, 128, metrics=metrics_at(160, 128, None))
         two = compositor.compose(
             _marked_image(size=(160, 128)), 160, 128, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, dots=True, eq_pages=False),
+            overlay=OverlayState(visible=True, dots=True, eq_pages=False), metrics=metrics_at(160, 128, None),
         )
         three = compositor.compose(
             _marked_image(size=(160, 128)), 160, 128, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, dots=True, eq_pages=True),
+            overlay=OverlayState(visible=True, dots=True, eq_pages=True), metrics=metrics_at(160, 128, None),
         )
         assert list(two.crop(layout.dots).getdata()) != list(three.crop(layout.dots).getdata())
 
@@ -2651,11 +2652,11 @@ class TestHeaderDotsCount:
         base = _marked_image(size=(160, 128))
         default = compositor.compose(
             base, 160, 128, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, dots=True, artist="X", volume=40),
+            overlay=OverlayState(visible=True, dots=True, artist="X", volume=40), metrics=metrics_at(160, 128, None),
         )
         explicit_false = compositor.compose(
             base, 160, 128, rotate=False, bgr=False, is_artwork=False,
-            overlay=OverlayState(visible=True, dots=True, artist="X", volume=40, eq_pages=False),
+            overlay=OverlayState(visible=True, dots=True, artist="X", volume=40, eq_pages=False), metrics=metrics_at(160, 128, None),
         )
         assert list(default.getdata()) == list(explicit_false.getdata())
 
@@ -3075,7 +3076,7 @@ class TestWarningGenericBody:
         _reset_font_cache()
 
     def _compose(self, compositor, width, height, view, mm_per_px=None):
-        metrics = metrics_for(width, height, mm_per_px) if mm_per_px is not None else None
+        metrics = metrics_at(width, height, mm_per_px)
         return compositor.compose_warning(width, height, view, rotate=False, bgr=False, metrics=metrics)
 
     @pytest.mark.parametrize("width,height", sorted(_WARNING_MM_PER_PX))
@@ -3084,7 +3085,7 @@ class TestWarningGenericBody:
         import dial_display_views
         from dial_display import WARNING_DESCRIPTORS
         mm = _WARNING_MM_PER_PX[(width, height)]
-        metrics = metrics_for(width, height, mm) if mm is not None else None
+        metrics = metrics_at(width, height, mm)
         for desc in (d for d in WARNING_DESCRIPTORS if d.id in ("nowifi", "sdhealth")):
             # Every shipped row leaves the generic fields at their defaults.
             assert desc.title_for is None and desc.progress_for is None
@@ -3493,7 +3494,7 @@ class TestApplianceWarningText:
         with patch("dial_display_render_cards._load_font", return_value=None):
             frame = compositor.compose_warning(
                 160, 128, WarningView(title="Hi", buttons=("Close",), source="Lounge"),
-                rotate=False, bgr=False,
+                rotate=False, bgr=False, metrics=metrics_at(160, 128, None),
             )
         assert frame.size == (160, 128)
 

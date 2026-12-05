@@ -47,6 +47,7 @@ from dial_warnings import (
     ACTION_BACK, ACTION_CHECK, ACTION_RESTART, ACTION_UPDATE, ACTION_UPDATE_NOW, ACTION_WIFI_SETUP,
     ACTION_WIFI_SETUP_CANCEL,
 )
+from dial_test_support import metrics_at  # noqa: E402
 
 RICH = metrics_for(320, 240, 0.1778)
 CHECKED = UpdateCheck(UPDATE_CHECK_UP_TO_DATE, "0.8.0", "0.8.0", "stable", 100.0)
@@ -237,8 +238,8 @@ class TestInfo:
     def test_the_other_tiers_draw_their_lists_as_before(self, tier):
         display = _display(tier)
         with display._lock:
-            picker = display._build_row_list_state_locked("picker", 320, 240)
-            info = display._build_info_list_state_locked(320, 240)
+            picker = display._build_row_list_state_locked("picker", 320, 240, metrics=metrics_at(320, 240, None))
+            info = display._build_info_list_state_locked(320, 240, metrics=metrics_at(320, 240, None))
         assert picker.row_mark == ROW_MARK_PLAY and info.row_mark == ROW_MARK_NONE
 
 

@@ -25,9 +25,37 @@ import dial_network
 import dial_peer_view
 from dial_config import DialDisplayConfig
 from dial_display import WARNING_DESCRIPTORS, DialDisplay
-from dial_display_profiles import DEFAULT_PROFILE_KEY
+from dial_display_profiles import DEFAULT_PROFILE_KEY, get_profile, mm_per_px_for_size
+from dial_layout_metrics import ROUND_PROPORTIONS, metrics_for
 from dial_mdns import PlayingTarget
 from dial_warnings import WarningManager
+
+def metrics_at(*args):
+    """The LayoutMetrics a test draws or hit-tests with, in two forms.
+
+    metrics_at(profile_key, layout=None): the profile's native size and the
+    density its default diagonal gives it.
+    metrics_at(width, height, mm_per_px, layout=None): a panel the test
+    builds itself; mm_per_px None is a panel of unknown density.
+
+    *layout* is None or a round layout's key ("small", "medium", "large"),
+    which sets the round tier's proportions. None and "medium" are the same
+    and give exactly what metrics_for(width, height, mm_per_px) always gave:
+    the round tier at medium proportions where the panel is round-capable,
+    the compact or base tier otherwise (the proportions are ignored there).
+    Any other layout raises ValueError."""
+    if isinstance(args[0], str):
+        profile = get_profile(args[0])
+        width, height = profile.width, profile.height
+        mm_per_px = mm_per_px_for_size(profile.default_diagonal_inches, width, height)
+        layout = args[1] if len(args) > 1 else None
+    else:
+        width, height, mm_per_px, *rest = args
+        layout = rest[0] if rest else None
+    if layout is not None and layout not in ROUND_PROPORTIONS:
+        raise ValueError(f"unknown layout {layout!r}")
+    return metrics_for(width, height, mm_per_px, proportions=layout)
+
 
 # The built-in warning descriptors by id.
 WARNING_BY_ID = {d.id: d for d in WARNING_DESCRIPTORS}
