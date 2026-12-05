@@ -716,3 +716,20 @@ class TestDialPinCloses:
         _fold(display)
         assert display._screen == "settings" and display._pin is None
         assert saved == [] and holder["cfg"].pin == "1357"
+
+
+class TestFocusClear:
+    """A cleared focus closes a speaker's keypad (its PIN belongs to the
+    focused appliance) but never the dial's own PIN keypad."""
+
+    @pytest.mark.parametrize("purpose,closes", [
+        (dpin.PIN_SPEAKER, True), (dpin.PIN_DIAL_CHANGE, False), (dpin.PIN_DIAL_SET, False),
+    ])
+    def test_the_purpose_decides(self, purpose, closes):
+        display, _fb, _gt = make_display(targets=[])
+        display._pin = dds.PinScreenState(purpose=purpose, step="pin", digits="", key="", opened_at=0.0)
+        assert display._closes_on_focus_clear_of("pin") is closes
+
+    def test_other_screens_keep_their_policy(self):
+        display, _fb, _gt = make_display(targets=[])
+        assert display._closes_on_focus_clear_of("repeat") is display._policy_of("repeat").closes_on_focus_clear

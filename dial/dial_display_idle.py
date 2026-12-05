@@ -176,7 +176,7 @@ class _IdleMixin:
         if self._display_sleeping:
             return True
         screen = self._screen
-        if focus_cleared and self._policy_of(screen).closes_on_focus_clear:
+        if focus_cleared and self._closes_on_focus_clear_of(screen):
             screen = "main"
         if self._defers_sleep_of(screen, self._screen_request):
             return True

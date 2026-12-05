@@ -98,13 +98,16 @@ class PinPurpose(NamedTuple):
     PinReading for the keypad's state at a time, or None once there is
     nothing left to answer (the keypad then closes); submit acts on OK with
     the state and the digits and returns a PinNext; dismiss acts on X;
-    back_to is the screen the keypad closes to."""
+    back_to is the screen the keypad closes to; follows_focus says a cleared
+    focus closes it (a speaker's PIN belongs to the focused appliance, the
+    dial's own does not)."""
     steps: dict
     opens: Callable
     read: Callable
     submit: Callable
     dismiss: Callable
     back_to: str
+    follows_focus: bool = True
 
 
 def keys_live(reading: PinReading) -> bool:
@@ -303,12 +306,12 @@ _PIN_PURPOSES = {
     PIN_DIAL_CHANGE: PinPurpose(
         steps=_DIAL_PIN_INSTRUCTIONS,
         opens=_dial_opens, read=_dial_reader(DIAL_PIN_CHANGE_TITLE, DIAL_PIN_CHANGED_TEXT),
-        submit=_dial_submit, dismiss=_dial_dismiss, back_to="settings",
+        submit=_dial_submit, dismiss=_dial_dismiss, back_to="settings", follows_focus=False,
     ),
     PIN_DIAL_SET: PinPurpose(
         steps={step: text for step, text in _DIAL_PIN_INSTRUCTIONS.items() if step != _CURRENT},
         opens=_dial_opens, read=_dial_reader(DIAL_PIN_SET_TITLE, DIAL_PIN_SET_DONE_TEXT),
-        submit=_dial_submit, dismiss=_dial_dismiss, back_to="settings",
+        submit=_dial_submit, dismiss=_dial_dismiss, back_to="settings", follows_focus=False,
     ),
 }
 
@@ -326,6 +329,15 @@ class _PinKeypadMixin:
     # record is still the keypad's. The repaint thread writes it when the keypad opens and drops it
     # when another screen replaces it (ScreenPolicy.transient).
     # ---------------------------------------------------------------------------
+
+    def _closes_on_focus_clear_of(self, screen: str) -> bool:
+        """Whether a cleared focus closes *screen*: its policy's word, and
+        for the keypad its purpose's (see PinPurpose.follows_focus). Plain
+        reads."""
+        purpose = _PIN_PURPOSES.get(getattr(self._pin, "purpose", None)) if screen == "pin" else None
+        if purpose is not None:
+            return purpose.follows_focus
+        return self._policy_of(screen).closes_on_focus_clear
 
     def set_pin_service(self, service) -> None:
         """Main thread, once at startup: the dial PIN service the keypad's

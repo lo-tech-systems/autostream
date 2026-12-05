@@ -285,7 +285,7 @@ class _SnapshotFoldMixin:
     def _close_screens_for_cleared_focus(self) -> None:
         """Close the screen showing when its policy says a cleared focus
         should pop it (the repeat screen was opened for that focus)."""
-        if self._policy_of(self._screen).closes_on_focus_clear:
+        if self._closes_on_focus_clear_of(self._screen):
             with self._lock:
                 self._close_secondary_locked()
 
