@@ -14,6 +14,11 @@ callback is called with no lock held. Nothing here ever raises out of the
 loop: a failed read yields an UNKNOWN view rather than a down one, so a
 single missed poll can never flash the icon or raise the prompt.
 
+While the watcher is in setup mode (its hotspot is up) the view also carries a
+SetupView: the hotspot's name, whether a network is saved and why the hotspot
+is up. request_fast_poll() asks the worker to poll every few seconds for a
+while, so a change the person has just asked for shows promptly.
+
 request_reboot() asks the local offline-recovery CGI for a full OS reboot,
 fire-and-forget on its own short-lived thread, rate-gated so a double tap
 cannot queue two reboots. request_shutdown() asks the privileged helper for
@@ -54,6 +59,10 @@ WATCHER_STATUS_PATH = "/network_status"
 WATCHER_TOKEN_PATH = "/run/autostream/wifi-control.token"
 WATCHER_TOKEN_HEADER = "X-Autostream-Wifi-Control"
 
+# After a request that changes the watcher's mode, the worker polls this
+# often until the window the request named has passed.
+FAST_POLL_INTERVAL_S = 2.0
+
 # The offline recovery page's reboot action, served by the dial's own
 # nginx on port 80 and performed by the privileged helper. Same-origin
 # guard: the CGI accepts a POST with this header and no Origin header.
@@ -80,12 +89,31 @@ LINK_DOWN = "down"             # offline, recovering
 LINK_IGNORED = "ignored"       # setup_mode, reboot_pending: neither flash nor prompt
 LINK_UNKNOWN = "unknown"       # no snapshot yet, a failed read, or an unexpected value
 
+# The watcher's device.state while its setup hotspot is up.
+SETUP_STATE = "setup_mode"
+
 _CONNECTED_STATES = frozenset(("online", "degraded"))
 _DOWN_STATES = frozenset(("offline", "recovering"))
 _IGNORED_STATES = frozenset(("setup_mode", "reboot_pending"))
 
 # Signal category -> number of lit arcs on the idle screen's wifi glyph.
 _BARS_FOR_CATEGORY = {SIGNAL_WEAK: 1, SIGNAL_NORMAL: 2, SIGNAL_STRONG: 3}
+
+
+@dataclass(frozen=True)
+class SetupView:
+    """The watcher's setup hotspot, as one poll saw it.
+
+    ssid: the hotspot's name ("" when it is not known yet).
+    configured: whether a Wi-Fi network is saved on the dial.
+    reason: why the hotspot is up, the watcher's own word for its purpose
+      (first_run, explicit_reconfigure, manual, boot_recovery,
+      usb_loss_recovery), "" when it is not given.
+    """
+
+    ssid: str = ""
+    configured: bool = False
+    reason: str = ""
 
 
 @dataclass(frozen=True)
@@ -96,6 +124,8 @@ class NetworkView:
     bars: lit arcs for the idle icon, 0..3 — 0 unless link is connected.
     ssid: the joined SSID as the dial's own probe sees it ("" if none).
     signal: the dial's own coarse category label ("" if none).
+    setup: the setup hotspot's details while the watcher is in setup mode,
+      else None.
     updated_at: time.monotonic() when this view was built.
     """
 
@@ -104,6 +134,7 @@ class NetworkView:
     ssid: str = ""
     signal: str = ""
     updated_at: float = 0.0
+    setup: "SetupView | None" = None
 
 
 UNKNOWN_VIEW = NetworkView()
@@ -112,6 +143,9 @@ _latest: NetworkView = UNKNOWN_VIEW
 _on_view = None
 _on_tick = None
 _stop_event = threading.Event()
+# Set to cut the worker's wait short (a fast-poll request, or a stop).
+_wake_event = threading.Event()
+_fast_poll_until = 0.0
 
 _reboot_lock = threading.Lock()
 _last_reboot_monotonic: "float | None" = None
@@ -133,6 +167,22 @@ def classify_device_state(state) -> str:
     if state in _IGNORED_STATES:
         return LINK_IGNORED
     return LINK_UNKNOWN
+
+
+def _setup_from_snapshot(snapshot: dict) -> SetupView:
+    """The setup hotspot's details from a snapshot in setup mode. Pure;
+    missing or mistyped fields give the empty values."""
+    device = snapshot.get("device")
+    hotspot = snapshot.get("hotspot")
+    device = device if isinstance(device, dict) else {}
+    hotspot = hotspot if isinstance(hotspot, dict) else {}
+    ssid = hotspot.get("ssid")
+    reason = hotspot.get("reason")
+    return SetupView(
+        ssid=ssid if isinstance(ssid, str) else "",
+        configured=device.get("wifi_configured") is True,
+        reason=reason if isinstance(reason, str) else "",
+    )
 
 
 def bars_for_category(category: str) -> int:
@@ -157,12 +207,37 @@ def start_network_worker(*, on_view=None, on_tick=None) -> None:
     _on_view = on_view
     _on_tick = on_tick
     _stop_event.clear()
+    _wake_event.clear()
     threading.Thread(target=_worker, daemon=True, name="network-worker").start()
 
 
 def stop_network_worker() -> None:
     """Test hook: end the loop at its next wake."""
     _stop_event.set()
+    _wake_event.set()
+
+
+def request_fast_poll(seconds: float, now: "float | None" = None) -> None:
+    """Poll every FAST_POLL_INTERVAL_S for the next *seconds* (a window
+    already running is only ever extended), starting with an immediate poll.
+    Sets an event and writes a number: safe from the touch thread."""
+    global _fast_poll_until
+    if now is None:
+        now = time.monotonic()
+    _fast_poll_until = max(_fast_poll_until, now + seconds)
+    _wake_event.set()
+
+
+def _poll_interval(now: float) -> float:
+    """How long the worker waits before its next poll."""
+    return FAST_POLL_INTERVAL_S if now < _fast_poll_until else NETWORK_POLL_INTERVAL_S
+
+
+def _wait_for_next_poll() -> None:
+    """Sleep to the next poll: the normal interval, the fast one inside a
+    fast-poll window, or less when a request wakes the worker."""
+    _wake_event.wait(_poll_interval(time.monotonic()))
+    _wake_event.clear()
 
 
 def _read_token() -> str:
@@ -230,8 +305,9 @@ def _view_from_snapshot(snapshot: "dict | None", now: float) -> NetworkView:
             ssid = probed_ssid
         bars = bars_for_category(category)
         signal = category if bars else ""
+    setup = _setup_from_snapshot(snapshot) if state == SETUP_STATE and link == LINK_IGNORED else None
     return NetworkView(
-        link=link, bars=bars, ssid=ssid, signal=signal, updated_at=now,
+        link=link, bars=bars, ssid=ssid, signal=signal, updated_at=now, setup=setup,
     )
 
 
@@ -261,7 +337,7 @@ def _worker() -> None:
                 _on_tick(time.monotonic())
             except Exception:
                 logging.debug("dial network: on_tick callback raised", exc_info=True)
-        _stop_event.wait(NETWORK_POLL_INTERVAL_S)
+        _wait_for_next_poll()
 
 
 def _reboot_allowed(now: float) -> bool:

@@ -60,10 +60,14 @@ def _reset_module_state():
     dn._latest = dn.UNKNOWN_VIEW
     dn._last_reboot_monotonic = None
     dn._shutdown_pending = False
+    dn._fast_poll_until = 0.0
+    dn._wake_event.clear()
     yield
     dn._latest = dn.UNKNOWN_VIEW
     dn._last_reboot_monotonic = None
     dn._shutdown_pending = False
+    dn._fast_poll_until = 0.0
+    dn._wake_event.clear()
 
 
 class TestClassify:
@@ -119,6 +123,40 @@ class TestPollOnce:
     @pytest.mark.parametrize("state", ["setup_mode", "reboot_pending"])
     def test_ignored_states(self, state):
         assert self._poll(body=_snapshot(state)).link == dn.LINK_IGNORED
+
+    @staticmethod
+    def _setup_body(reason="explicit_reconfigure", ssid="autostream-dial_1A2B", configured=True) -> bytes:
+        import json
+        return json.dumps({
+            "ok": True,
+            "device": {"state": "setup_mode", "wifi_configured": configured},
+            "hotspot": {"active": True, "reason": reason, "ssid": ssid},
+        }).encode()
+
+    def test_setup_mode_carries_the_hotspot_name_purpose_and_whether_a_network_is_saved(self):
+        view = self._poll(body=self._setup_body())
+        assert view.link == dn.LINK_IGNORED
+        assert view.setup == dn.SetupView(ssid="autostream-dial_1A2B", configured=True, reason="explicit_reconfigure")
+
+    def test_setup_mode_with_nothing_saved(self):
+        view = self._poll(body=self._setup_body(reason="first_run", configured=False))
+        assert view.setup == dn.SetupView(ssid="autostream-dial_1A2B", configured=False, reason="first_run")
+
+    @pytest.mark.parametrize("snapshot", [
+        b'{"ok": true, "device": {"state": "setup_mode"}}',
+        b'{"ok": true, "device": {"state": "setup_mode", "wifi_configured": "yes"}, "hotspot": []}',
+        b'{"ok": true, "device": {"state": "setup_mode"}, "hotspot": {"ssid": 5, "reason": null}}',
+    ])
+    def test_a_setup_snapshot_without_the_new_fields_still_says_setup(self, snapshot):
+        view = self._poll(body=snapshot)
+        assert view.setup == dn.SetupView(ssid="", configured=False, reason="")
+
+    @pytest.mark.parametrize("state", ["online", "degraded", "offline", "recovering", "reboot_pending", "unknown"])
+    def test_only_setup_mode_carries_a_setup_view(self, state):
+        assert self._poll(body=_snapshot(state)).setup is None
+
+    def test_a_failed_read_carries_no_setup_view(self):
+        assert self._poll(status=500, body=b"x").setup is None
 
     def test_pre_publish_placeholder_is_unknown(self):
         body = b'{"ok": true, "schema_version": 1, "device": {"state": "unknown"}, "stale": true}'
@@ -216,6 +254,56 @@ class TestWorker:
                     break
                 deadline.wait(0.01)
         assert calls["n"] == 2
+
+
+class TestFastPoll:
+    def test_the_interval_is_normal_until_a_fast_poll_is_asked_for(self):
+        assert dn._poll_interval(50.0) == dn.NETWORK_POLL_INTERVAL_S
+
+    def test_a_fast_poll_shortens_the_interval_for_its_window_only(self):
+        dn.request_fast_poll(60.0, now=100.0)
+        assert dn._poll_interval(100.0) == dn.FAST_POLL_INTERVAL_S
+        assert dn._poll_interval(159.9) == dn.FAST_POLL_INTERVAL_S
+        assert dn._poll_interval(160.0) == dn.NETWORK_POLL_INTERVAL_S
+
+    def test_a_window_is_extended_never_shortened(self):
+        dn.request_fast_poll(90.0, now=100.0)
+        dn.request_fast_poll(10.0, now=100.0)
+        assert dn._poll_interval(180.0) == dn.FAST_POLL_INTERVAL_S
+        dn.request_fast_poll(90.0, now=150.0)
+        assert dn._poll_interval(230.0) == dn.FAST_POLL_INTERVAL_S
+
+    def test_a_request_wakes_the_worker_at_once(self):
+        polled = threading.Event()
+        second = threading.Event()
+        count = {"n": 0}
+
+        def on_view(view):
+            count["n"] += 1
+            (polled if count["n"] == 1 else second).set()
+
+        with patch("dial_network.poll_once", return_value=dn.UNKNOWN_VIEW), \
+             patch("dial_network.NETWORK_POLL_INTERVAL_S", 60.0):
+            dn.start_network_worker(on_view=on_view)
+            try:
+                assert polled.wait(2.0)
+                assert not second.wait(0.1)      # a normal interval: waiting
+                dn.request_fast_poll(30.0)
+                assert second.wait(2.0)          # woken straight away
+            finally:
+                dn.stop_network_worker()
+
+    def test_stopping_wakes_the_worker(self):
+        polled = threading.Event()
+        with patch("dial_network.poll_once", return_value=dn.UNKNOWN_VIEW), \
+             patch("dial_network.NETWORK_POLL_INTERVAL_S", 60.0):
+            dn.start_network_worker(on_view=lambda v: polled.set())
+            assert polled.wait(2.0)
+            dn.stop_network_worker()
+            threads = [t for t in threading.enumerate() if t.name == "network-worker"]
+            for t in threads:
+                t.join(2.0)
+                assert not t.is_alive()
 
 
 def _run_thread_body(thread_cls) -> None:

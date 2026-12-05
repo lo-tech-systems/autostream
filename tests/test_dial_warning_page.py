@@ -19,9 +19,9 @@ if _DIAL not in sys.path:
 
 from dial_appliance_warnings import SEVERITY_WARNING  # noqa: E402
 from dial_warning_bell import Bell, BellEntry  # noqa: E402
-from dial_warning_page import WarningsPageState, status_card  # noqa: E402
+from dial_warning_page import WarningsPageState, card_roles, status_card  # noqa: E402
 from dial_test_support import WARNING_BY_ID  # noqa: E402
-from dial_warnings import ACTION_CLOSE, ACTION_NEXT, ACTION_RESTART  # noqa: E402
+from dial_warnings import ACTION_CLOSE, ACTION_NEXT, ACTION_RESTART, ACTION_WIFI_SETUP_CANCEL  # noqa: E402
 
 
 def _entry(key, source="Turntable", actions=(), title=None, message="msg", detail=""):
@@ -197,3 +197,67 @@ class TestStatusCard:
     @pytest.mark.parametrize("wid", ["update", "update_result"])
     def test_a_status_card_carries_the_info_severity(self, wid):
         assert status_card(WARNING_BY_ID[wid], None).severity == "info"
+
+    def test_a_status_card_carries_its_detail(self):
+        card = status_card(WARNING_BY_ID["wifi_setup_recovery"], "autostream-dial_1A2B")
+        assert card.detail == "Looking for the saved network. Restart if stuck."
+        assert status_card(WARNING_BY_ID["update"], None).detail == ""
+
+    @pytest.mark.parametrize("wid,buttons", [
+        ("wifi_setup", (("Cancel", ACTION_WIFI_SETUP_CANCEL),)),
+        ("wifi_setup_recovery", (("Restart", ACTION_RESTART),)),
+        ("wifi_setup_first_run", ()),
+    ])
+    def test_the_wifi_setup_cards_by_descriptor(self, wid, buttons):
+        card = status_card(WARNING_BY_ID[wid], "autostream-dial_1A2B")
+        assert card.buttons == buttons
+        assert card.title == "Wi-Fi setup" and card.message == "Connect to autostream-dial_1A2B"
+        assert card.status_id == wid and card.percent is None
+        assert card_roles(card.buttons) == ("a" if buttons else "")
+
+
+# The longest realistic hotspot name: the prefix and four MAC digits.
+_LONGEST_SSID = "autostream-dial_FFFF"
+_SIZES = [
+    ("128x128 compact", 128, 128, 25.9 / 128),
+    ("160x128 compact", 160, 128, 25.9 / 128),
+    ("240x240 compact", 240, 240, 23.4 / 240),
+    ("320x240 rich", 320, 240, 0.1778),
+    ("480x480 large", 480, 480, 0.15),
+    ("800x480 large", 800, 480, 0.15),
+]
+
+
+@pytest.mark.parametrize("name,width,height,mm_per_px", _SIZES, ids=[s[0] for s in _SIZES])
+@pytest.mark.parametrize("wid", ["wifi_setup", "wifi_setup_recovery", "wifi_setup_first_run"])
+def test_the_wifi_setup_text_is_never_cut_short(wid, name, width, height, mm_per_px):
+    """The title and message show whole on every panel size, and the round
+    tiers (which cut a third line) show the detail whole too."""
+    pytest.importorskip("PIL.Image", reason="Pillow not installed")
+    from PIL import Image, ImageDraw
+    import dial_button_layout as bl
+    import dial_display_render_cards as cards
+    import dial_display_render_round as rounds
+    from dial_display_views import BODY_CARD, Body
+    from dial_layout_metrics import metrics_for
+    from dial_touch_layout import warning_layout_for
+
+    card = status_card(WARNING_BY_ID[wid], _LONGEST_SSID)
+    metrics = metrics_for(width, height, mm_per_px)
+    draw = ImageDraw.Draw(Image.new("RGB", (width, height)))
+    if metrics.round_buttons:
+        cb = bl.card_buttons(width, height, metrics, action=bool(card.buttons))
+        inner = cb.card[2] - cb.card[0] - 2 * bl.px(metrics, rounds._ROW_INSET)
+        body_font = rounds._load_font(metrics.font_body)
+        small_font = rounds._load_font(round(metrics.font_body * rounds._DETAIL_SCALE))
+        title_font = rounds._load_font(round(metrics.font_body * rounds._TITLE_SCALE))
+        assert len(rounds._wrap_words(draw, card.title, title_font, inner)) == 1
+        assert len(rounds._wrap_words(draw, card.message, body_font, inner)) <= 2
+        assert len(rounds._wrap_words(draw, card.detail, small_font, inner)) <= 2
+        return
+    layout = warning_layout_for(width, height, buttons=len(card.buttons), metrics=metrics)
+    body = Body(BODY_CARD, title=card.title, line=card.message, detail=card.detail)
+    shown = " ".join(text for text, *_ in cards._plan_warning_text(draw, layout.message, body, metrics) if text)
+    assert "…" not in shown
+    assert shown.startswith("Wi-Fi setup Connect to autostream-dial_")
+    assert "FFF" in shown

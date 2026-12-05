@@ -17,11 +17,15 @@ from dial_appliance_warnings import (
     APPLIANCE_WARNING_DETAIL_MAX, APPLIANCE_WARNING_MESSAGE_MAX, ApplianceWarning, DIAL_WARNING_ID, SEVERITY_CRITICAL,
     SEVERITY_INFO, SEVERITY_WARNING, clean_text,
 )
+from dial_settings_text import (
+    WIFI_SETUP_DETAIL, WIFI_SETUP_RECOVERY_DETAIL, WIFI_SETUP_TITLE, wifi_setup_message,
+)
 from dial_update_watch import STATUS_SUCCESS, UpdateView
 from dial_warnings import (
     ACTION_CLOSE,
     ACTION_NEXT,
     ACTION_RESTART,
+    ACTION_WIFI_SETUP_CANCEL,
     APPLIANCE_WARNING_PREFIX,
     KIND_STATUS,
     KIND_WARNING,
@@ -33,6 +37,7 @@ from dial_warnings import (
 CLOSE_TEXT = "Close"
 NEXT_TEXT = "Next"
 RESTART_TEXT = "Restart"
+CANCEL_TEXT = "Cancel"
 BUTTON_TEXT = {ACTION_CLOSE: CLOSE_TEXT, ACTION_NEXT: NEXT_TEXT, ACTION_RESTART: RESTART_TEXT}
 
 # The ids of the warnings and statuses the dial itself raises.
@@ -40,6 +45,17 @@ NOWIFI_WARNING_ID = "nowifi"
 SDHEALTH_WARNING_ID = "sdhealth"
 UPDATE_WARNING_ID = "update"
 UPDATE_RESULT_WARNING_ID = "update_result"
+# The Wi-Fi setup statuses, one per way the screen can be offered (see
+# wifi_setup_status_id()).
+WIFI_SETUP_ID = "wifi_setup"
+WIFI_SETUP_RECOVERY_ID = "wifi_setup_recovery"
+WIFI_SETUP_FIRST_RUN_ID = "wifi_setup_first_run"
+WIFI_SETUP_STATUS_IDS = (WIFI_SETUP_ID, WIFI_SETUP_RECOVERY_ID, WIFI_SETUP_FIRST_RUN_ID)
+
+# The hotspot purposes (the watcher's words) that are the dial looking for a
+# network it already has.
+_RECOVERY_REASONS = frozenset(("boot_recovery", "usb_loss_recovery"))
+_FIRST_RUN_REASON = "first_run"
 
 # The No-WiFi warning's fixed title.
 NOWIFI_MESSAGE_TEXT = "No WiFi"
@@ -113,6 +129,31 @@ def _update_result_message_for(view) -> str:
     if view.rolled_back:
         return f"Restored {view.previous_tag}" if view.previous_tag else "Restored previous"
     return f"{view.previous_tag} kept" if view.previous_tag else "Previous kept"
+
+
+def wifi_setup_status_id(setup) -> str:
+    """Which setup status shows for *setup* (a dial_network.SetupView): the
+    recovery one while the dial is looking for a saved network it cannot
+    reach, the first-run one when there is no saved network to go back to,
+    else the one a person opened (Cancel rejoins the saved network). Pure."""
+    if setup.reason in _RECOVERY_REASONS:
+        return WIFI_SETUP_RECOVERY_ID
+    if setup.reason == _FIRST_RUN_REASON or not setup.configured:
+        return WIFI_SETUP_FIRST_RUN_ID
+    return WIFI_SETUP_ID
+
+
+# The setup statuses' reading is the hotspot's name.
+def _wifi_setup_message_for(ssid) -> str:
+    return wifi_setup_message(ssid if isinstance(ssid, str) else "")
+
+
+def _wifi_setup_detail_for(_ssid) -> str:
+    return WIFI_SETUP_DETAIL
+
+
+def _wifi_setup_recovery_detail_for(_ssid) -> str:
+    return WIFI_SETUP_RECOVERY_DETAIL
 
 
 def _warning_severity(_reading) -> str:
@@ -203,6 +244,31 @@ WARNING_DESCRIPTORS: tuple[WarningDescriptor, ...] = (
         buttons=(WarningButton(CLOSE_TEXT, ACTION_CLOSE),),
         title_for=_update_result_title_for,
         interrupting=True, auto_clear_after_s=UPDATE_RESULT_SECONDS,
+    ),
+    # The setup hotspot is up. Three rows because a status's buttons are fixed:
+    # one a person opened (Cancel rejoins the saved network), one where the
+    # dial is still looking for its saved network (Restart, for a radio that
+    # seems stuck) and one with nothing saved to go back to (no button). Above
+    # the update result, below an update running, so an update is never hidden.
+    WarningDescriptor(
+        id=WIFI_SETUP_ID, kind=KIND_STATUS, priority=180, screen=WIFI_SETUP_ID,
+        title=WIFI_SETUP_TITLE, message_for=_wifi_setup_message_for,
+        detail_for=_wifi_setup_detail_for, severity_for=_info_severity,
+        buttons=(WarningButton(CANCEL_TEXT, ACTION_WIFI_SETUP_CANCEL),),
+        interrupting=True,
+    ),
+    WarningDescriptor(
+        id=WIFI_SETUP_RECOVERY_ID, kind=KIND_STATUS, priority=180, screen=WIFI_SETUP_RECOVERY_ID,
+        title=WIFI_SETUP_TITLE, message_for=_wifi_setup_message_for,
+        detail_for=_wifi_setup_recovery_detail_for, severity_for=_info_severity,
+        buttons=(WarningButton(RESTART_TEXT, ACTION_RESTART),),
+        interrupting=True,
+    ),
+    WarningDescriptor(
+        id=WIFI_SETUP_FIRST_RUN_ID, kind=KIND_STATUS, priority=180, screen=WIFI_SETUP_FIRST_RUN_ID,
+        title=WIFI_SETUP_TITLE, message_for=_wifi_setup_message_for,
+        detail_for=_wifi_setup_detail_for, severity_for=_info_severity,
+        buttons=(), interrupting=True,
     ),
 )
 

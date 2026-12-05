@@ -141,6 +141,132 @@ class TestNoWarningOpensByItself:
         assert display._screen == "update" and display._warnings_page is None
 
 
+# ---------------------------------------------------------------------------
+# The Wi-Fi setup statuses
+# ---------------------------------------------------------------------------
+
+def _setup_view(reason="explicit_reconfigure", configured=True, ssid="autostream-dial_1A2B"):
+    from dial_network import LINK_IGNORED, NetworkView, SetupView
+    return NetworkView(link=LINK_IGNORED, updated_at=1.0,
+                       setup=SetupView(ssid=ssid, configured=configured, reason=reason))
+
+
+class TestWifiSetupStatus:
+    def test_setup_mode_opens_the_screen_over_idle_with_cancel(self):
+        display = _rig()
+        on_network_view(display, _setup_view())
+        _fold(display)
+        assert display._screen == "wifi_setup"
+        view = _painted(display)
+        assert (view.title, view.message) == ("Wi-Fi setup", "Connect to autostream-dial_1A2B")
+        assert view.buttons == ("Cancel",) and view.actions == ("wifi_setup_cancel",)
+
+    def test_the_recovery_screen_offers_restart_and_says_it_is_still_looking(self):
+        display = _rig()
+        on_network_view(display, _setup_view("boot_recovery"))
+        _fold(display)
+        assert display._screen == "wifi_setup_recovery"
+        view = _painted(display)
+        assert view.buttons == ("Restart",) and view.actions == ("restart",)
+        assert "saved network" in view.detail
+
+    def test_the_first_run_screen_has_no_button_and_an_inert_touch_surface(self):
+        from dial_touch import _GEOMETRY_FOR_SURFACE
+        from dial_touch_layout import GEOMETRY_NONE
+        display = _rig()
+        on_network_view(display, _setup_view("first_run", configured=False))
+        _fold(display)
+        assert display._screen == "wifi_setup_first_run"
+        assert _painted(display).buttons == ()
+        surface = display.touch_surface().surface
+        assert surface == "wifi_setup_first_run" and _GEOMETRY_FOR_SURFACE[surface] == GEOMETRY_NONE
+
+    def test_a_tap_on_the_first_run_screen_does_nothing(self):
+        display = _rig()
+        on_network_view(display, _setup_view("first_run", configured=False))
+        _fold(display)
+        for cell in range(len(CARD_BUTTON_ZONES)):
+            tap_card(display, cell)
+        _fold(display)
+        assert display._screen == "wifi_setup_first_run" and display._screen_request is None
+
+    def test_it_opens_over_a_secondary_screen_and_wakes_a_sleeping_panel(self):
+        display = _rig()
+        display.open_selector()
+        _fold(display)
+        with display._lock:
+            display._sleep_locked()
+        on_network_view(display, _setup_view())
+        _fold(display)
+        assert display._screen == "wifi_setup" and not display._display_sleeping
+        assert display._selector is None
+
+    def test_the_panel_may_sleep_over_it_and_it_returns_on_wake(self):
+        display = _rig()
+        on_network_view(display, _setup_view())
+        _fold(display)
+        assert dd.SCREEN_POLICIES["wifi_setup"].defers_sleep is False
+        with display._lock:
+            display._sleep_locked()
+        assert display._display_sleeping
+        display.notify_touch_activity()
+        _fold(display)
+        assert display._screen == "wifi_setup"
+
+    def test_it_ends_when_the_watcher_leaves_setup(self):
+        display = _rig()
+        on_network_view(display, _setup_view())
+        _fold(display)
+        on_network_view(display, _view(LINK_CONNECTED, bars=3))
+        _fold(display)
+        assert display._screen == "main" and not display.core.warnings.is_active("wifi_setup")
+
+    def test_the_no_wifi_warning_is_cleared_while_it_shows(self):
+        display = _rig()
+        _lose_wifi(display)
+        assert display.core.warnings.is_active("nowifi")
+        on_network_view(display, _setup_view())
+        assert not display.core.warnings.is_active("nowifi")
+        assert display._bell().count == 0
+
+    def test_a_running_update_stays_above_it(self):
+        from dial_update_watch import UpdateView
+        display = _rig()
+        on_network_view(display, _setup_view())
+        _fold(display)
+        apply_update_view(display, UpdateView(status="in_progress", percent=10, phase="files", tag="1"))
+        _fold(display)
+        assert display._screen == "update"
+        on_network_view(display, _setup_view())
+        _fold(display)
+        assert display._screen == "update"
+
+    def test_it_replaces_an_update_result_card(self):
+        display = _rig()
+        warning_active(display, "update_result")
+        _fold(display)
+        assert display._screen == "update_result"
+        on_network_view(display, _setup_view())
+        _fold(display)
+        assert display._screen == "wifi_setup"
+
+    def test_the_hotspot_name_arriving_late_refreshes_the_text(self):
+        display = _rig()
+        on_network_view(display, _setup_view(ssid=""))
+        _fold(display)
+        assert _painted(display).message == "Connect to the dial's hotspot"
+        on_network_view(display, _setup_view(ssid="autostream-dial_1A2B"))
+        assert _painted(display).message == "Connect to autostream-dial_1A2B"
+
+    def test_a_purpose_change_moves_to_the_other_screen(self):
+        display = _rig()
+        on_network_view(display, _setup_view("explicit_reconfigure"))
+        _fold(display)
+        on_network_view(display, _setup_view("usb_loss_recovery"))
+        _fold(display)
+        assert display._screen == "wifi_setup_recovery"
+
+
 class TestTheBell:
     def test_the_idle_surface_reports_the_bell_only_with_entries(self):
         display = _rig()

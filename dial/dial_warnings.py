@@ -24,6 +24,9 @@ from dataclasses import dataclass
 ACTION_CLOSE = "close"
 ACTION_NEXT = "next"
 ACTION_RESTART = "restart"
+# Cancel on the Wi-Fi setup status: leave the setup hotspot and rejoin the
+# saved network.
+ACTION_WIFI_SETUP_CANCEL = "wifi_setup_cancel"
 # The settings menu's cards (the tiers with round buttons). Back steps the
 # card back (a confirmation to the card it asked from, a card to the menu)
 # and is drawn as the round X; Check asks the core for an update check;

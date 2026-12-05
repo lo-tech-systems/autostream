@@ -84,7 +84,7 @@ from dial_core_state import (
     reopen_for_pin, start_failure_action, update_check_due, update_check_of,
 )
 from dial_mdns import PROTOCOL
-from dial_network import LINK_CONNECTED, LINK_DOWN, LINK_IGNORED
+from dial_network import LINK_CONNECTED, LINK_DOWN, LINK_IGNORED, LINK_UNKNOWN
 from dial_network import request_reboot as _default_reboot
 from dial_network import request_shutdown as _default_shutdown
 from dial_sdhealth import wear_level
@@ -100,7 +100,7 @@ from dial_volume import (
 )
 from dial_warning_text import (
     NOWIFI_WARNING_ID, SDHEALTH_WARNING_ID, UPDATE_RESULT_WARNING_ID, UPDATE_WARNING_ID, WARNING_DESCRIPTORS,
-    appliance_warning_descriptor, appliance_warning_key,
+    WIFI_SETUP_STATUS_IDS, appliance_warning_descriptor, appliance_warning_key, wifi_setup_status_id,
 )
 from dial_warnings import KIND_STATUS, WarningManager
 
@@ -826,8 +826,11 @@ class DialCore:
         set and the No-WiFi warning clears. Down: the streak grows, and at
         NOWIFI_PROMPT_STREAK the warning goes active unless the link has
         never been connected. Ignored (setup, reboot pending): the streak
-        resets, the warning and latch stay. What it did to the warnings is
-        queued for a view and returned."""
+        resets, the warning and latch stay. A view in setup mode raises the
+        Wi-Fi setup status for its purpose (and clears the others, and the
+        No-WiFi warning, which setup explains); one without clears them all
+        (a failed read, unknown, leaves them as they are).
+        What it did to the warnings is queued for a view and returned."""
         changes = []
 
         def mutate(state: CoreState) -> "bool | None":
@@ -846,11 +849,34 @@ class DialCore:
                     changes.append(WarningChange(NOWIFI_WARNING_ID, True, began))
             elif view.link == LINK_IGNORED:
                 state.wifi_down_streak = 0
+            if view.link != LINK_UNKNOWN:
+                # A failed read says nothing about setup: leave the status as it is.
+                self._fold_setup_locked(view.setup, changes)
             if self._sync_warnings_locked(state):
                 changed = True
             return None if changed else False
         self._publish(mutate)
         return self._queue_effects(SourceEffects(tuple(changes)))
+
+    def _fold_setup_locked(self, setup, changes: list) -> None:
+        """Make the Wi-Fi setup statuses match *setup* (a SetupView, or None
+        outside setup mode): the one for its purpose active, carrying the
+        hotspot's name, and the others cleared. While one is active the
+        No-WiFi warning is cleared (its latch stays, so it returns if the
+        dial is still offline once setup ends). Appends what it did to
+        *changes*. Caller holds the core's condition."""
+        want = wifi_setup_status_id(setup) if setup is not None else None
+        for status_id in WIFI_SETUP_STATUS_IDS:
+            if status_id != want and self.warnings.is_active(status_id):
+                self.warnings.clear(status_id)
+                changes.append(WarningChange(status_id, False))
+        if want is None:
+            return
+        began = self.warnings.set_active(want, setup.ssid)
+        changes.append(WarningChange(want, True, began))
+        if self.warnings.is_active(NOWIFI_WARNING_ID):
+            self.warnings.clear(NOWIFI_WARNING_ID)
+            changes.append(WarningChange(NOWIFI_WARNING_ID, False))
 
     def on_sd_health_view(self, view) -> SourceEffects:
         """Fold an SD health reading: low or failing (with hysteresis) starts or

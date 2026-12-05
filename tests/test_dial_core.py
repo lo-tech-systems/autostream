@@ -458,7 +458,7 @@ _ROWS = (("1", "Bedroom", True, 40, False, ""), ("2", "Study", False, 0, False, 
 # ---------------------------------------------------------------------------
 
 from dial_core_state import POWER_IDLE, NOWIFI_PROMPT_STREAK, PowerState  # noqa: E402
-from dial_network import LINK_CONNECTED, LINK_DOWN, LINK_IGNORED, LINK_UNKNOWN, NetworkView  # noqa: E402
+from dial_network import LINK_CONNECTED, LINK_DOWN, LINK_IGNORED, LINK_UNKNOWN, NetworkView, SetupView  # noqa: E402
 from dial_sdhealth import STATUS_VALID, SdHealthView  # noqa: E402
 from dial_update_watch import UpdateView, UpdateWatcher  # noqa: E402
 from dial_warning_text import WARNING_DESCRIPTORS
@@ -707,6 +707,120 @@ class TestNetworkSource:
         assert manager.is_active("nowifi")
         core.on_network_view(_net(LINK_CONNECTED))
         assert not manager.is_active("nowifi")
+
+
+def _setup_net(reason="explicit_reconfigure", ssid="autostream-dial_1A2B", configured=True):
+    return NetworkView(link=LINK_IGNORED, setup=SetupView(ssid=ssid, configured=configured, reason=reason))
+
+
+SETUP_IDS = ("wifi_setup", "wifi_setup_recovery", "wifi_setup_first_run")
+
+
+def _active_setup_ids(manager):
+    return [wid for wid in SETUP_IDS if manager.is_active(wid)]
+
+
+class TestWifiSetupFold:
+    @pytest.mark.parametrize("reason,configured,status", [
+        ("explicit_reconfigure", True, "wifi_setup"),
+        ("manual", True, "wifi_setup"),
+        ("boot_recovery", True, "wifi_setup_recovery"),
+        ("usb_loss_recovery", True, "wifi_setup_recovery"),
+        ("first_run", False, "wifi_setup_first_run"),
+        # Nothing saved means nothing to go back to, whatever the purpose says.
+        ("manual", False, "wifi_setup_first_run"),
+        ("", False, "wifi_setup_first_run"),
+        # A saved network and a purpose the dial does not know: the one with Cancel.
+        ("", True, "wifi_setup"),
+    ])
+    def test_setup_mode_raises_the_status_for_its_purpose(self, reason, configured, status):
+        core, manager, _ = _warning_core()
+        effects = core.on_network_view(_setup_net(reason, configured=configured))
+        assert _active_setup_ids(manager) == [status]
+        assert core.snapshot().due_status_id == status
+        (change,) = [c for c in effects.changes if c.warning_id == status]
+        assert (change.active, change.began) == (True, True)
+
+    def test_the_reading_is_the_hotspot_name_and_a_repeat_refreshes_it(self):
+        core, manager, _ = _warning_core()
+        core.on_network_view(_setup_net(ssid=""))
+        assert _row(core, "wifi_setup").reading == ""
+        effects = core.on_network_view(_setup_net(ssid="autostream-dial_1A2B"))
+        assert _row(core, "wifi_setup").reading == "autostream-dial_1A2B"
+        (change,) = effects.changes
+        assert change.began is False
+
+    def test_leaving_setup_clears_every_setup_status(self):
+        core, manager, _ = _warning_core()
+        core.on_network_view(_setup_net("first_run", configured=False))
+        effects = core.on_network_view(_net(LINK_CONNECTED))
+        assert _active_setup_ids(manager) == []
+        assert ("wifi_setup_first_run", False) in [(c.warning_id, c.active) for c in effects.changes]
+        assert core.snapshot().due_status_id is None
+
+    @pytest.mark.parametrize("link", [LINK_DOWN, LINK_IGNORED])
+    def test_a_view_without_setup_clears_the_status(self, link):
+        core, manager, _ = _warning_core()
+        core.on_network_view(_setup_net())
+        core.on_network_view(_net(link))
+        assert _active_setup_ids(manager) == []
+
+    def test_a_purpose_that_changes_swaps_the_status(self):
+        core, manager, _ = _warning_core()
+        core.on_network_view(_setup_net("explicit_reconfigure"))
+        effects = core.on_network_view(_setup_net("usb_loss_recovery"))
+        assert _active_setup_ids(manager) == ["wifi_setup_recovery"]
+        changes = {(c.warning_id, c.active) for c in effects.changes}
+        assert {("wifi_setup", False), ("wifi_setup_recovery", True)} <= changes
+
+    def test_a_failed_read_leaves_the_status_alone(self):
+        core, manager, _ = _warning_core()
+        core.on_network_view(_setup_net())
+        effects = core.on_network_view(_net(LINK_UNKNOWN))
+        assert _active_setup_ids(manager) == ["wifi_setup"]
+        assert effects.changes == ()
+
+    def test_setup_clears_the_no_wifi_warning_and_resets_the_streak(self):
+        core, manager, _ = _warning_core()
+        core.on_network_view(_net(LINK_CONNECTED))
+        for _ in range(NOWIFI_PROMPT_STREAK):
+            core.on_network_view(_net(LINK_DOWN))
+        assert manager.is_active("nowifi")
+        effects = core.on_network_view(_setup_net())
+        assert not manager.is_active("nowifi")
+        assert ("nowifi", False) in [(c.warning_id, c.active) for c in effects.changes]
+        assert core._state.wifi_down_streak == 0
+        assert core.snapshot().wifi_ever_connected is True
+
+    def test_no_wifi_comes_back_when_setup_ends_with_the_link_still_down(self):
+        core, manager, _ = _warning_core()
+        core.on_network_view(_net(LINK_CONNECTED))
+        core.on_network_view(_setup_net())
+        for _ in range(NOWIFI_PROMPT_STREAK):
+            core.on_network_view(_net(LINK_DOWN))
+        assert manager.is_active("nowifi")
+        assert _active_setup_ids(manager) == []
+
+    def test_a_dial_that_never_connected_still_never_raises_no_wifi_after_setup(self):
+        core, manager, _ = _warning_core()
+        core.on_network_view(_setup_net("first_run", configured=False))
+        for _ in range(NOWIFI_PROMPT_STREAK + 2):
+            core.on_network_view(_net(LINK_DOWN))
+        assert not manager.is_active("nowifi")
+
+    def test_an_update_in_progress_stays_the_due_status_over_setup(self):
+        core, manager, _ = _warning_core()
+        core.on_network_view(_setup_net())
+        core.warning_active("update", _progress())
+        assert core.snapshot().due_status_id == "update"
+        core.warning_cleared("update")
+        assert core.snapshot().due_status_id == "wifi_setup"
+
+    def test_setup_outranks_a_finished_updates_result(self):
+        core, manager, _ = _warning_core()
+        core.warning_active("update_result", _finished())
+        core.on_network_view(_setup_net())
+        assert core.snapshot().due_status_id == "wifi_setup"
 
 
 class TestSdHealthSource:

@@ -40,12 +40,28 @@ UPDATE_CONFIRM_BUTTON_TEXT = "Update"
 # The restart's confirmation card; its button is the warning cards' Restart.
 RESTART_CONFIRM_TITLE = "Restart this dial?"
 
+# The Wi-Fi setup status, shown whenever the dial's setup hotspot is up. The
+# message names the hotspot and the line under it says what to do; the
+# recovery variant says instead that the dial is still looking for its saved
+# network. Kept short: the round tiers allow two lines for each.
+WIFI_SETUP_TITLE = "Wi-Fi setup"
+WIFI_SETUP_MESSAGE = "Connect to {ssid}"
+WIFI_SETUP_MESSAGE_NO_NAME = "Connect to the dial's hotspot"
+WIFI_SETUP_DETAIL = "Use your phone to choose a network."
+WIFI_SETUP_RECOVERY_DETAIL = "Looking for the saved network. Restart if stuck."
+
 # What a refused update start says on the card, by the core's reason.
 UPDATE_REFUSED_TEXT = {
     "in_progress": "An update is already running",
     "cooldown": "Try again in a moment",
 }
 UPDATE_REFUSED_OTHER = "Could not start the update"
+
+
+def wifi_setup_message(ssid: str) -> str:
+    """The setup status's message: connect to the hotspot *ssid* names, or
+    the same without a name while the hotspot's is not known."""
+    return WIFI_SETUP_MESSAGE.format(ssid=ssid) if ssid else WIFI_SETUP_MESSAGE_NO_NAME
 
 
 def update_version_line(installed: str, channel: str) -> str:

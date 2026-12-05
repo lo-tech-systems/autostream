@@ -9,6 +9,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).parent.parent
 _DIAL = str(REPO_ROOT / "dial")
 if _DIAL not in sys.path:
@@ -19,6 +21,7 @@ from dial_warning_text import WARNING_DESCRIPTORS
 from dial_warnings import (
     ACTION_CLOSE,
     ACTION_RESTART,
+    ACTION_WIFI_SETUP_CANCEL,
     KIND_STATUS,
     KIND_WARNING,
     WarningButton,
@@ -261,10 +264,42 @@ class TestTheTable:
     def test_a_warning_never_interrupts(self):
         assert [d.id for d in WARNING_DESCRIPTORS if d.kind == KIND_WARNING and d.interrupting] == []
 
-    def test_a_status_with_buttons_closes_with_close(self):
+    def test_a_status_with_buttons_closes_with_close_or_has_its_own_action(self):
+        own = {"wifi_setup": [ACTION_WIFI_SETUP_CANCEL], "wifi_setup_recovery": [ACTION_RESTART]}
         for desc in WARNING_DESCRIPTORS:
             if desc.kind == KIND_STATUS:
-                assert [b.action for b in desc.buttons] in ([], [ACTION_CLOSE])
+                assert [b.action for b in desc.buttons] in ([], [ACTION_CLOSE], own.get(desc.id))
+
+    def test_the_wifi_setup_statuses_sit_between_the_update_and_its_result(self):
+        by_id = {d.id: d for d in WARNING_DESCRIPTORS}
+        for wid in ("wifi_setup", "wifi_setup_recovery", "wifi_setup_first_run"):
+            desc = by_id[wid]
+            assert desc.kind == KIND_STATUS and desc.interrupting is True and desc.screen == wid
+            assert by_id["update_result"].priority < desc.priority < by_id["update"].priority
+            assert desc.priority == 180
+            assert desc.auto_clear_after_s is None
+
+    def test_the_wifi_setup_buttons_by_descriptor(self):
+        by_id = {d.id: d for d in WARNING_DESCRIPTORS}
+        assert [(b.label, b.action) for b in by_id["wifi_setup"].buttons] == [("Cancel", ACTION_WIFI_SETUP_CANCEL)]
+        assert [(b.label, b.action) for b in by_id["wifi_setup_recovery"].buttons] == [("Restart", ACTION_RESTART)]
+        assert by_id["wifi_setup_first_run"].buttons == ()
+
+    def test_the_wifi_setup_text_names_the_hotspot(self):
+        for wid in ("wifi_setup", "wifi_setup_recovery", "wifi_setup_first_run"):
+            desc = WARNING_BY_ID[wid]
+            assert desc.title_text("autostream-dial_1A2B") == "Wi-Fi setup"
+            assert desc.message_text("autostream-dial_1A2B") == "Connect to autostream-dial_1A2B"
+            assert desc.severity("x") == "info"
+
+    @pytest.mark.parametrize("reading", ["", None, 5])
+    def test_the_wifi_setup_message_without_a_usable_name_says_the_dials_hotspot(self, reading):
+        assert WARNING_BY_ID["wifi_setup"].message_text(reading) == "Connect to the dial's hotspot"
+
+    def test_only_the_recovery_status_says_it_is_still_looking(self):
+        assert "saved network" in WARNING_BY_ID["wifi_setup_recovery"].detail_text("x")
+        assert "phone" in WARNING_BY_ID["wifi_setup"].detail_text("x")
+        assert "phone" in WARNING_BY_ID["wifi_setup_first_run"].detail_text("x")
 
     def test_every_descriptor_gives_one_of_the_three_severities(self):
         for desc in WARNING_DESCRIPTORS:

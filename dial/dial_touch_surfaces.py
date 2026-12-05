@@ -70,6 +70,9 @@ SURFACE_PIN = "pin"
 # The software update progress card has no buttons (empty geometry, so
 # touch does nothing); the result card is a one-button card.
 SURFACE_UPDATE = "update"
+# The Wi-Fi setup status for a dial with nothing saved: no buttons, so the
+# same empty geometry.
+SURFACE_WIFI_SETUP_FIRST_RUN = "wifi_setup_first_run"
 
 
 class SurfaceState(NamedTuple):

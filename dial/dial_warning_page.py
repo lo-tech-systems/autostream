@@ -164,4 +164,5 @@ def status_card(desc: WarningDescriptor, reading) -> Card:
         buttons=tuple((b.label, b.action) for b in desc.buttons),
         status_id=desc.id,
         severity=desc.severity(reading),
+        detail=desc.detail_text(reading),
     )
