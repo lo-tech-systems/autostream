@@ -37964,7 +37964,7 @@
       "selector": {
         "opened_at": 1917.0,
         "page": 0,
-        "rows": 0
+        "rows": 3
       },
       "showing": "logo",
       "source_artwork_url": "",
@@ -38017,7 +38017,7 @@
       "selector": {
         "opened_at": 1917.0,
         "page": 0,
-        "rows": 0
+        "rows": 3
       },
       "showing": "logo",
       "source_artwork_url": "",
@@ -42051,7 +42051,7 @@
       "selector": {
         "opened_at": 2835.0,
         "page": 0,
-        "rows": 0
+        "rows": 2
       },
       "showing": "logo",
       "source_artwork_url": "",
@@ -42104,7 +42104,7 @@
       "selector": {
         "opened_at": 2835.0,
         "page": 0,
-        "rows": 0
+        "rows": 2
       },
       "showing": "logo",
       "source_artwork_url": "",
@@ -42160,7 +42160,7 @@
       "selector": {
         "opened_at": 2835.0,
         "page": 0,
-        "rows": 0
+        "rows": 2
       },
       "showing": "logo",
       "source_artwork_url": "",
@@ -49164,7 +49164,7 @@
       "selector": {
         "opened_at": 4708.0,
         "page": 0,
-        "rows": 0
+        "rows": 3
       },
       "showing": "noop",
       "source_artwork_url": "",
@@ -64168,7 +64168,7 @@
       "selector": {
         "opened_at": 7520.0,
         "page": 0,
-        "rows": 0
+        "rows": 1
       },
       "showing": "noop",
       "source_artwork_url": "",
@@ -64221,7 +64221,7 @@
       "selector": {
         "opened_at": 7520.0,
         "page": 0,
-        "rows": 0
+        "rows": 1
       },
       "showing": "noop",
       "source_artwork_url": "",
@@ -64274,7 +64274,7 @@
       "selector": {
         "opened_at": 7520.0,
         "page": 0,
-        "rows": 0
+        "rows": 1
       },
       "showing": "noop",
       "source_artwork_url": "",
@@ -64330,7 +64330,7 @@
       "selector": {
         "opened_at": 7520.0,
         "page": 0,
-        "rows": 0
+        "rows": 1
       },
       "showing": "noop",
       "source_artwork_url": "",
@@ -64386,7 +64386,7 @@
       "selector": {
         "opened_at": 7520.0,
         "page": 0,
-        "rows": 0
+        "rows": 1
       },
       "showing": "noop",
       "source_artwork_url": "",
@@ -64442,7 +64442,7 @@
       "selector": {
         "opened_at": 7520.0,
         "page": 0,
-        "rows": 0
+        "rows": 1
       },
       "showing": "noop",
       "source_artwork_url": "",
@@ -64498,7 +64498,7 @@
       "selector": {
         "opened_at": 7520.0,
         "page": 0,
-        "rows": 0
+        "rows": 1
       },
       "showing": "noop",
       "source_artwork_url": "",
@@ -64554,7 +64554,7 @@
       "selector": {
         "opened_at": 7520.0,
         "page": 0,
-        "rows": 0
+        "rows": 1
       },
       "showing": "noop",
       "source_artwork_url": "",
@@ -64610,7 +64610,7 @@
       "selector": {
         "opened_at": 7520.0,
         "page": 0,
-        "rows": 0
+        "rows": 1
       },
       "showing": "noop",
       "source_artwork_url": "",
@@ -64666,7 +64666,7 @@
       "selector": {
         "opened_at": 7520.0,
         "page": 0,
-        "rows": 0
+        "rows": 1
       },
       "showing": "noop",
       "source_artwork_url": "",
@@ -64722,7 +64722,7 @@
       "selector": {
         "opened_at": 7520.0,
         "page": 0,
-        "rows": 0
+        "rows": 1
       },
       "showing": "noop",
       "source_artwork_url": "",
@@ -64778,7 +64778,7 @@
       "selector": {
         "opened_at": 7520.0,
         "page": 0,
-        "rows": 0
+        "rows": 1
       },
       "showing": "noop",
       "source_artwork_url": "",
@@ -64834,7 +64834,7 @@
       "selector": {
         "opened_at": 7520.0,
         "page": 0,
-        "rows": 0
+        "rows": 1
       },
       "showing": "noop",
       "source_artwork_url": "",
@@ -64890,7 +64890,7 @@
       "selector": {
         "opened_at": 7520.0,
         "page": 0,
-        "rows": 0
+        "rows": 1
       },
       "showing": "noop",
       "source_artwork_url": "",
@@ -64946,7 +64946,7 @@
       "selector": {
         "opened_at": 7520.0,
         "page": 0,
-        "rows": 0
+        "rows": 1
       },
       "showing": "noop",
       "source_artwork_url": "",
@@ -65002,7 +65002,7 @@
       "selector": {
         "opened_at": 7520.0,
         "page": 0,
-        "rows": 0
+        "rows": 1
       },
       "showing": "noop",
       "source_artwork_url": "",
@@ -65058,7 +65058,7 @@
       "selector": {
         "opened_at": 7520.0,
         "page": 0,
-        "rows": 0
+        "rows": 1
       },
       "showing": "noop",
       "source_artwork_url": "",
@@ -65114,7 +65114,7 @@
       "selector": {
         "opened_at": 7520.0,
         "page": 0,
-        "rows": 0
+        "rows": 1
       },
       "showing": "noop",
       "source_artwork_url": "",
@@ -65170,7 +65170,7 @@
       "selector": {
         "opened_at": 7520.0,
         "page": 0,
-        "rows": 0
+        "rows": 1
       },
       "showing": "noop",
       "source_artwork_url": "",
@@ -65226,7 +65226,7 @@
       "selector": {
         "opened_at": 7520.0,
         "page": 0,
-        "rows": 0
+        "rows": 1
       },
       "showing": "noop",
       "source_artwork_url": "",
@@ -65282,7 +65282,7 @@
       "selector": {
         "opened_at": 7520.0,
         "page": 0,
-        "rows": 0
+        "rows": 1
       },
       "showing": "noop",
       "source_artwork_url": "",
@@ -65338,7 +65338,7 @@
       "selector": {
         "opened_at": 7520.0,
         "page": 0,
-        "rows": 0
+        "rows": 1
       },
       "showing": "noop",
       "source_artwork_url": "",
@@ -65394,7 +65394,7 @@
       "selector": {
         "opened_at": 7520.0,
         "page": 0,
-        "rows": 0
+        "rows": 1
       },
       "showing": "noop",
       "source_artwork_url": "",
@@ -65450,7 +65450,7 @@
       "selector": {
         "opened_at": 7520.0,
         "page": 0,
-        "rows": 0
+        "rows": 1
       },
       "showing": "noop",
       "source_artwork_url": "",
@@ -74436,7 +74436,7 @@
       "selector": {
         "opened_at": 4654.0,
         "page": 0,
-        "rows": 0
+        "rows": 4
       },
       "showing": "sleeping",
       "source_artwork_url": "",
@@ -74489,7 +74489,7 @@
       "selector": {
         "opened_at": 4654.0,
         "page": 0,
-        "rows": 0
+        "rows": 4
       },
       "showing": "sleeping",
       "source_artwork_url": "",
@@ -74542,7 +74542,7 @@
       "selector": {
         "opened_at": 4654.0,
         "page": 0,
-        "rows": 0
+        "rows": 4
       },
       "showing": "sleeping",
       "source_artwork_url": "",
@@ -74595,7 +74595,7 @@
       "selector": {
         "opened_at": 4654.0,
         "page": 0,
-        "rows": 0
+        "rows": 4
       },
       "showing": "sleeping",
       "source_artwork_url": "",
@@ -74648,7 +74648,7 @@
       "selector": {
         "opened_at": 4654.0,
         "page": 0,
-        "rows": 0
+        "rows": 4
       },
       "showing": "sleeping",
       "source_artwork_url": "",
@@ -74701,7 +74701,7 @@
       "selector": {
         "opened_at": 4654.0,
         "page": 0,
-        "rows": 0
+        "rows": 4
       },
       "showing": "sleeping",
       "source_artwork_url": "",
@@ -74754,7 +74754,7 @@
       "selector": {
         "opened_at": 4654.0,
         "page": 0,
-        "rows": 0
+        "rows": 4
       },
       "showing": "sleeping",
       "source_artwork_url": "",
@@ -74807,7 +74807,7 @@
       "selector": {
         "opened_at": 4654.0,
         "page": 0,
-        "rows": 0
+        "rows": 4
       },
       "showing": "sleeping",
       "source_artwork_url": "",
@@ -74860,7 +74860,7 @@
       "selector": {
         "opened_at": 4654.0,
         "page": 0,
-        "rows": 0
+        "rows": 4
       },
       "showing": "sleeping",
       "source_artwork_url": "",
@@ -74913,7 +74913,7 @@
       "selector": {
         "opened_at": 4654.0,
         "page": 0,
-        "rows": 0
+        "rows": 4
       },
       "showing": "sleeping",
       "source_artwork_url": "",
@@ -74966,7 +74966,7 @@
       "selector": {
         "opened_at": 4654.0,
         "page": 0,
-        "rows": 0
+        "rows": 4
       },
       "showing": "sleeping",
       "source_artwork_url": "",
@@ -80552,7 +80552,7 @@
       "selector": {
         "opened_at": 7443.0,
         "page": 0,
-        "rows": 0
+        "rows": 4
       },
       "showing": "logo",
       "source_artwork_url": "",
@@ -80605,7 +80605,7 @@
       "selector": {
         "opened_at": 7443.0,
         "page": 0,
-        "rows": 0
+        "rows": 4
       },
       "showing": "logo",
       "source_artwork_url": "",
@@ -80658,7 +80658,7 @@
       "selector": {
         "opened_at": 7443.0,
         "page": 0,
-        "rows": 0
+        "rows": 4
       },
       "showing": "logo",
       "source_artwork_url": "",
@@ -80711,7 +80711,7 @@
       "selector": {
         "opened_at": 7443.0,
         "page": 0,
-        "rows": 0
+        "rows": 4
       },
       "showing": "logo",
       "source_artwork_url": "",

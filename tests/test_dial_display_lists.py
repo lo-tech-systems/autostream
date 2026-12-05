@@ -95,6 +95,37 @@ class TestSelectorRows:
         assert display._selector.page == 0
 
 
+class TestListsOpenWithTheCurrentRows:
+    """Returning to the main screen clears the lists' state, and with nothing
+    changing a tick rebuilds the rows only every few seconds: a list opened in
+    between takes its rows from the core's snapshot, not the placeholder."""
+
+    def test_the_selector_reopened_before_a_tick_shows_its_rows(self):
+        display, fb, gt = make_display(targets=[])
+        display.enable()
+        set_roster(display, [_roster_entry(name="A", appliance_id="a" * 20, auth="authorized"),
+                             _roster_entry(name="B", appliance_id="b" * 20, auth="authorized")])
+        with display._lock:
+            display._close_secondary_locked()
+        assert display._selector is None
+        display.open_selector()
+        with display._lock:
+            display._repaint_current_locked()
+        assert display._screen == "selector"
+        assert [r.appliance_id for r in display._selector.rows] == ["a" * 20, "b" * 20]
+
+    def test_the_picker_reopened_before_a_tick_shows_its_rows(self):
+        display, fb, gt = picker_with_row()
+        with display._lock:
+            display._close_secondary_locked()
+        assert display._picker is None
+        display.open_picker()
+        with display._lock:
+            display._repaint_current_locked()
+        assert display._screen == "picker"
+        assert [r.appliance_id for r in display._picker.rows] == ["a" * 20]
+
+
 class TestSelectorAndPickerRowsSignalRepaint:
     """A row rebuild that changes what would be painted must repaint even
     with nothing else moving on screen — see _refresh_list_rows."""

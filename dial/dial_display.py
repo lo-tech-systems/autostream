@@ -376,6 +376,13 @@ _ROW_LISTS = {
     "picker": ("Nothing to replay", picker_list_row),
 }
 
+# Where each row-list screen's rows come from in a core snapshot (the filters
+# are in dial_core_state).
+_ROW_SOURCES = {
+    "selector": lambda snapshot: snapshot.selector_rows(),
+    "picker": lambda snapshot: snapshot.picker_rows(),
+}
+
 
 # ---------------------------------------------------------------------------
 # Display manager
@@ -1915,13 +1922,16 @@ class DialDisplay:
 
     def _open_list_locked(self, screen: str, keep_page_on_return: bool = False) -> bool:
         """The opener of the row-list screen *screen* ("selector" or "picker"): open, or re-open, at
-        page 0 with a restarted inactivity clock, carrying over the rows last built. It does not
-        clear another screen's state on a direct switch; _close_secondary_locked is the one place
-        that does. With *keep_page_on_return*, a return from the unauthorised-row hint keeps the
-        page the row was tapped on."""
+        page 0 with a restarted inactivity clock, with the rows of the core's current snapshot.
+        Returning to the main screen clears every screen's state, and a tick rebuilds the rows only
+        every few seconds when nothing changes, so the rows are not carried over: a list opened
+        straight after a return would show its placeholder until the next tick. It does not clear
+        another screen's state on a direct switch; _close_secondary_locked is the one place that
+        does. With *keep_page_on_return*, a return from the unauthorised-row hint keeps the page the
+        row was tapped on."""
         attr = _policy(screen).state_attr
         prev = getattr(self, attr)
-        rows = prev.rows if prev is not None else ()
+        rows = _ROW_SOURCES[screen](self._core.snapshot())
         page = prev.page if (keep_page_on_return and self._screen == "info_value" and prev is not None) else 0
         setattr(self, attr, ListScreenState(rows=rows, page=page, opened_at=time.monotonic()))
         self._screen = screen
@@ -3223,7 +3233,8 @@ class DialDisplay:
 
         The page is preserved (clamped to the new row count) across each rebuild; only a fresh open
         resets it to 0 (_apply_screen_requests_locked)."""
-        for screen, rows in (("selector", snapshot.selector_rows()), ("picker", snapshot.picker_rows())):
+        for screen, source in _ROW_SOURCES.items():
+            rows = source(snapshot)
             attr = _policy(screen).state_attr
             with self._lock:
                 prev = getattr(self, attr)
