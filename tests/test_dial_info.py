@@ -228,9 +228,9 @@ class TestSignalCategories:
     def test_percent_thresholds(self, percent, expected):
         assert signal_category_from_percent(percent) == expected
 
-    @pytest.mark.parametrize("dbm,expected", [(-90, SIGNAL_WEAK), (-76, SIGNAL_WEAK),
-                                               (-75, SIGNAL_NORMAL), (-61, SIGNAL_NORMAL),
-                                               (-60, SIGNAL_STRONG), (-30, SIGNAL_STRONG)])
+    @pytest.mark.parametrize("dbm,expected", [(-90, SIGNAL_WEAK), (-80, SIGNAL_WEAK),
+                                               (-79, SIGNAL_NORMAL), (-62, SIGNAL_NORMAL),
+                                               (-61, SIGNAL_STRONG), (-30, SIGNAL_STRONG)])
     def test_dbm_thresholds(self, dbm, expected):
         assert signal_category_from_dbm(dbm) == expected
 

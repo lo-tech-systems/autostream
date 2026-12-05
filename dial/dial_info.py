@@ -29,13 +29,19 @@ import socket
 import subprocess
 
 from autostream_wifi_network import split_nmcli_terse
+from autostream_wifi_signal import (
+    NORMAL_MIN_DBM,
+    SIGNAL_NORMAL,
+    SIGNAL_STRONG,
+    SIGNAL_WEAK,
+    STRONG_MIN_DBM,
+    grade_from_dbm,
+    word_for_grade,
+)
 from dial_values import read_text_or
 
 INFO_LABELS = ("WiFi", "Signal", "IPv4", "Dial name", "Firmware", "Disk free", "SD health")
 
-SIGNAL_WEAK = "Weak"
-SIGNAL_NORMAL = "Normal"
-SIGNAL_STRONG = "Strong"
 # The Signal field while the dial is not joined to any network: an explicit
 # word rather than the "-" every failed probe also shows.
 SIGNAL_DISCONNECTED = "Disconnected"
@@ -52,9 +58,9 @@ SIGNAL_PERCENT_NORMAL_MIN = 35
 SIGNAL_PERCENT_STRONG_MIN = 65
 
 # /proc/net/wireless's own dBm level, used only when nmcli is unavailable
-# (see signal_category_from_dbm()).
-SIGNAL_DBM_NORMAL_MIN = -75
-SIGNAL_DBM_STRONG_MIN = -60
+# (see signal_category_from_dbm()), graded by the shared Wi-Fi signal module.
+SIGNAL_DBM_NORMAL_MIN = NORMAL_MIN_DBM
+SIGNAL_DBM_STRONG_MIN = STRONG_MIN_DBM
 
 # Every subprocess call this module makes is bounded by this timeout — a
 # hung network tool must never leave the gather thread running forever.
@@ -74,11 +80,7 @@ def signal_category_from_percent(percent: int) -> str:
 
 def signal_category_from_dbm(dbm: float) -> str:
     """/proc/net/wireless's own dBm level -> a coarse category. Pure."""
-    if dbm >= SIGNAL_DBM_STRONG_MIN:
-        return SIGNAL_STRONG
-    if dbm >= SIGNAL_DBM_NORMAL_MIN:
-        return SIGNAL_NORMAL
-    return SIGNAL_WEAK
+    return word_for_grade(grade_from_dbm(dbm))
 
 
 def _run(argv: list) -> "subprocess.CompletedProcess | None":

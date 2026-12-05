@@ -1785,7 +1785,7 @@ install_code_tree() {
     for name in autostream_system_stats autostream_appliance_identity \
                 autostream_licensing autostream_dial_gpio autostream_sysutils \
                 autostream_mdns autostream_artwork autostream_wifi_network \
-                autostream_logging autostream_protocol autostream_peer_http \
+                autostream_wifi_signal autostream_logging autostream_protocol autostream_peer_http \
                 autostream_peer_registry autostream_peer_client autostream_eq_bands; do
         install -m 0644 ${own[@]+"${own[@]}"} "$DEPLOY/core/${name}.py" "${dest}/${name}.py"
     done
