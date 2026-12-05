@@ -14,7 +14,7 @@ for _p in (REPO_ROOT / "platform",):
     if _s not in sys.path:
         sys.path.insert(0, _s)
 
-import bluetooth_service as svc  # noqa: E402
+import bluetooth_state as state_mod  # noqa: E402
 from _bluetooth_ring import FakeClock  # noqa: E402
 
 MAC_A = "AA:BB:CC:DD:EE:01"
@@ -268,7 +268,7 @@ def _make_machine(tmp_path, ops=None, clock=None, paired=None, pump=None):
     clock = clock or FakeClock(start=1000.0)
     if paired:
         _write_paired(tmp_path, paired)
-    machine = svc.BluetoothStateMachine(
+    machine = state_mod.BluetoothStateMachine(
         ops=ops, state_path=str(tmp_path / "bluetooth.json"), clock=clock,
         hostname=lambda: "test-appliance",
     )
