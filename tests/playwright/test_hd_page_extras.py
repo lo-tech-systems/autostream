@@ -1035,7 +1035,7 @@ class TestPullDown:
         page.mouse.up()
         expect(page.locator("#sheet")).to_be_visible()
         expect(page.locator("#handle")).to_have_attribute("aria-expanded", "true")
-        page.mouse.move(417, 150)           # the sheet's own background, between its columns
+        page.mouse.move(417, 200)           # the sheet's own background, between its columns
         page.mouse.down()
         page.mouse.move(417, 20, steps=6)
         page.mouse.up()
@@ -1066,7 +1066,7 @@ class TestPullDown:
         cancel_after(240)
         page.mouse.up()
         expect(page.locator("#sheet")).to_be_visible()
-        page.mouse.move(417, 150)
+        page.mouse.move(417, 200)
         page.mouse.down()
         page.mouse.move(417, 20, steps=6)
         cancel_after(20)
