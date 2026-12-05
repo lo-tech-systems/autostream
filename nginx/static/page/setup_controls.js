@@ -416,6 +416,25 @@
           if (valueEl) valueEl.textContent = value + ' dB';
           if (liveEnabled) settingsSaveFieldDebounced('audio' + inputIndex + '.eq_' + band + '_db', Number(value), 120);
         }
+        // Mirrors hiss_strength_text() in cards_inputs.py.
+        function hissStrengthText(value){
+          const v = Number(value);
+          const word = v <= 33 ? 'Light' : (v <= 66 ? 'Medium' : 'Strong');
+          return word + ' (' + v + ')';
+        }
+        function syncHissEnabled(inputIndex, enabled){
+          const prefix = 'audio' + inputIndex;
+          const wrap = document.getElementById(prefix + '_hiss_strength_wrap');
+          const slider = document.getElementById(prefix + '_hiss_strength');
+          if (wrap) wrap.style.opacity = enabled ? '1' : '0.45';
+          if (slider) slider.disabled = !enabled;
+        }
+        function syncHissStrength(inputIndex, value){
+          const prefix = 'audio' + inputIndex;
+          const valueEl = document.getElementById(prefix + '_hiss_strength_val');
+          if (valueEl) valueEl.textContent = hissStrengthText(value);
+          if (liveEnabled) settingsSaveFieldDebounced(prefix + '.hiss_strength', Number(value), 120);
+        }
         function silSecondsFromPos(pos){
           // Mirrors _silence_pos_to_seconds() in autostream_webui_page_setup.py --
           // exponential position->seconds curve, snapped to coarser steps as

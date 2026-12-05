@@ -166,6 +166,64 @@ class TestAudioControlsCardHtml:
         assert "/api/input_eq" not in html
 
 
+class TestHissReductionControls:
+    """The Hiss reduction switch and Strength slider in the gain and
+    equaliser card, on every input."""
+
+    def _card(self, input_index: int = 1, **kw) -> str:
+        from webui.browser.setup.cards_inputs import _audio_controls_card_html
+        return _audio_controls_card_html(
+            input_index=input_index, gain_db=0.0, eq_40hz_db=0.0,
+            eq_100hz_db=0.0, eq_8khz_db=0.0, **kw)
+
+    @pytest.mark.parametrize("index", [1, 2, 3])
+    def test_every_input_has_the_switch_and_slider(self, index):
+        html = self._card(index)
+        assert f'id="audio{index}_hiss_reduction"' in html
+        assert f"settingsSaveField('audio{index}.hiss_reduction', this.checked)" in html
+        assert f"syncHissEnabled({index}, this.checked)" in html
+        assert f'id="audio{index}_hiss_strength"' in html
+        assert f"syncHissStrength({index}, this.value)" in html
+
+    def test_the_slider_runs_zero_to_a_hundred_in_fives(self):
+        html = self._card(1)
+        slider = html.split('id="audio1_hiss_strength"', 1)[0].rsplit("<input", 1)[1]
+        assert 'min="0"' in slider and 'max="100"' in slider and 'step="5"' in slider
+
+    def test_off_by_default_with_the_slider_disabled(self):
+        html = self._card(1)
+        switch = html.split('id="audio1_hiss_reduction"', 1)[1].split("onchange", 1)[0]
+        assert "checked" not in switch
+        slider = html.split('id="audio1_hiss_strength"', 1)[1].split(">", 1)[0]
+        assert "disabled" in slider
+        assert "Medium (50)" in html
+
+    def test_on_enables_the_slider_and_shows_the_saved_values(self):
+        html = self._card(2, hiss_reduction=True, hiss_strength=85)
+        switch = html.split('id="audio2_hiss_reduction"', 1)[1].split("onchange", 1)[0]
+        assert "checked" in switch
+        slider = html.split('id="audio2_hiss_strength"', 1)[1].split(">", 1)[0]
+        assert "disabled" not in slider and 'value="85"' in slider
+        assert "Strong (85)" in html
+
+    @pytest.mark.parametrize("value,text", [
+        (0, "Light (0)"), (33, "Light (33)"), (34, "Medium (34)"),
+        (66, "Medium (66)"), (67, "Strong (67)"), (100, "Strong (100)"),
+    ])
+    def test_the_value_is_a_word_and_a_number(self, value, text):
+        from webui.browser.setup.cards_inputs import hiss_strength_text
+        assert hiss_strength_text(value) == text
+
+    def test_the_ends_are_named_and_the_help_text_advises_both_ways(self):
+        html = self._card(1)
+        assert "<span>Light</span><span>Strong</span>" in html
+        assert "If hiss still comes through in quiet passages, move Strength towards Strong" in html
+        assert "if voices or cymbals sound dull, move it towards Light" in html
+
+    def test_the_markup_is_plain_ascii(self):
+        assert self._card(3, hiss_reduction=True).isascii()
+
+
 # ---------------------------------------------------------------------------
 # Full page — JS sync function bodies have autosave calls
 # ---------------------------------------------------------------------------
@@ -186,6 +244,16 @@ class TestSetupPageJsSync:
 
     def test_sync_eq_debounce_120ms(self, html):
         assert "'.eq_' + band + '_db', Number(value), 120" in html
+
+    def test_sync_hiss_strength_calls_debounced(self, html):
+        assert "settingsSaveFieldDebounced(prefix + '.hiss_strength', Number(value), 120)" in html
+
+    def test_sync_hiss_enabled_toggles_the_slider(self, html):
+        assert "function syncHissEnabled(inputIndex, enabled)" in html
+        assert "slider.disabled = !enabled" in html
+
+    def test_js_strength_words_match_the_server_ones(self, html):
+        assert "v <= 33 ? 'Light' : (v <= 66 ? 'Medium' : 'Strong')" in html
 
     def test_sync_vol_calls_debounced(self, html):
         assert "settingsSaveFieldDebounced('owntone.volume_percent'" in html
