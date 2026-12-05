@@ -550,6 +550,80 @@ static void test_replay_session_ended()
 }
 
 // ---------------------------------------------------------------------------
+// A failed replay: retry after 1, 2 and 4 s, then disarm
+// ---------------------------------------------------------------------------
+
+static void test_replay_failure_back_off()
+{
+    for (RepeatState s : {RepeatState::Replaying, RepeatState::FadingOut})
+    {
+        RepeatEventCtx ctx;
+        ctx.has_hold_bytes = true;
+        ctx.replay_failed  = true;
+
+        for (int failures = 1; failures <= kReplayRetries; ++failures)
+        {
+            ctx.replay_failures = failures;
+            RepeatDecision d = decide_repeat_transition(
+                s, /*armed=*/true, /*enabled_cfg=*/true, PendingAction::None, false,
+                RepeatEvent::ReplaySessionEnded, ctx);
+            CHECK(d.change_state && d.next_state == RepeatState::Hold, "back-off: holds");
+            CHECK(d.do_schedule_replay_retry, "back-off: a retry is scheduled");
+            CHECK(!d.do_begin_replay && !d.do_disarm, "back-off: not at once, not given up");
+            CHECK(d.log_tag == RepeatLogTag::ReplayRetryScheduled, "back-off: logged");
+        }
+
+        ctx.replay_failures = kReplayRetries + 1;
+        RepeatDecision give_up = decide_repeat_transition(
+            s, true, true, PendingAction::None, false, RepeatEvent::ReplaySessionEnded, ctx);
+        CHECK(give_up.do_disarm, "back-off: the next failure disarms");
+        CHECK(!give_up.do_schedule_replay_retry && !give_up.do_begin_replay,
+              "back-off: and nothing more is tried");
+        CHECK(give_up.log_tag == RepeatLogTag::ReplayGivenUp, "back-off: given up, logged");
+
+        // Disarmed already: no retry, no give-up.
+        ctx.replay_failures = 1;
+        RepeatDecision unarmed = decide_repeat_transition(
+            s, false, true, PendingAction::None, false, RepeatEvent::ReplaySessionEnded, ctx);
+        CHECK(!unarmed.do_schedule_replay_retry && !unarmed.do_disarm, "back-off: not armed");
+
+        // A discard still wins over a failure.
+        RepeatDecision discard = decide_repeat_transition(
+            s, true, true, PendingAction::Discard, false, RepeatEvent::ReplaySessionEnded, ctx);
+        CHECK(discard.do_free_recording && !discard.do_schedule_replay_retry,
+              "back-off: a pending discard wins");
+    }
+
+    CHECK(replay_retry_delay_seconds(1) == 1.0 && replay_retry_delay_seconds(2) == 2.0
+          && replay_retry_delay_seconds(3) == 4.0, "back-off: 1, 2, 4 s");
+
+    // ReplayRetryDue: only Hold, armed, enabled, with bytes starts again.
+    RepeatEventCtx bytes;
+    bytes.has_hold_bytes = true;
+    RepeatDecision due = decide_repeat_transition(
+        RepeatState::Hold, true, true, PendingAction::None, false, RepeatEvent::ReplayRetryDue, bytes);
+    CHECK(due.kind == RepeatDecision::Kind::Apply && due.do_begin_replay, "retry due: replays");
+    for (RepeatState s : kAllStates)
+    {
+        if (s == RepeatState::Hold)
+            continue;
+        RepeatDecision d = decide_repeat_transition(
+            s, true, true, PendingAction::None, false, RepeatEvent::ReplayRetryDue, bytes);
+        CHECK(d.kind == RepeatDecision::Kind::NoOp, state_name(s));
+    }
+    RepeatDecision disarmed = decide_repeat_transition(
+        RepeatState::Hold, false, true, PendingAction::None, false, RepeatEvent::ReplayRetryDue, bytes);
+    CHECK(disarmed.kind == RepeatDecision::Kind::NoOp, "retry due: disarmed meanwhile");
+    RepeatDecision disabled = decide_repeat_transition(
+        RepeatState::Hold, true, false, PendingAction::None, false, RepeatEvent::ReplayRetryDue, bytes);
+    CHECK(disabled.kind == RepeatDecision::Kind::NoOp, "retry due: disabled meanwhile");
+    RepeatDecision empty = decide_repeat_transition(
+        RepeatState::Hold, true, true, PendingAction::None, false, RepeatEvent::ReplayRetryDue,
+        RepeatEventCtx{});
+    CHECK(empty.kind == RepeatDecision::Kind::NoOp, "retry due: nothing held");
+}
+
+// ---------------------------------------------------------------------------
 // PendingStartSucceeded / PendingStartFailed
 // ---------------------------------------------------------------------------
 
@@ -749,13 +823,14 @@ static_assert(kTakeoverCrossfadeSeconds == 1.5, "expected takeover crossfade of 
 
 static void test_full_matrix_smoke()
 {
-    static const std::array<RepeatEvent, 14> kAllEvents = {
+    static const std::array<RepeatEvent, 15> kAllEvents = {
         RepeatEvent::EnabledOn, RepeatEvent::EnabledOff, RepeatEvent::CaptureStarted,
         RepeatEvent::CaptureStopped, RepeatEvent::Armed, RepeatEvent::Disarmed,
         RepeatEvent::InputStopped, RepeatEvent::ReplaySessionEnded,
         RepeatEvent::PendingStartSucceeded, RepeatEvent::PendingStartFailed,
         RepeatEvent::ProbationConfirmed, RepeatEvent::ProbationTimedOut,
         RepeatEvent::StopRequested, RepeatEvent::SeekRequested,
+        RepeatEvent::ReplayRetryDue,
     };
 
     for (RepeatState s : kAllStates)
@@ -812,6 +887,7 @@ int main()
     test_armed_disarmed();
     test_input_stopped();
     test_replay_session_ended();
+    test_replay_failure_back_off();
     test_pending_start_outcomes();
     test_stop_requested();
     test_seek_requested();

@@ -1387,6 +1387,7 @@ private:
     // step, and returns why it ended. thread_func() is the sole caller of
     // RepeatController::on_replay_session_ended().
     ReplayEnd run_one_session();
+    bool      _session_played = false;   // the last session pushed audio (run_one_session())
 
     // The Init action: init_session(), the snapshot fields, and a start
     // partway through the buffer. False when the decoder could not start.
@@ -1705,6 +1706,7 @@ enum class RepeatEvent
     ProbationTimedOut,        // notify_probation_block(): unconfirmed within the window
     StopRequested,            // request_stop()
     SeekRequested,            // request_seek(position)
+    ReplayRetryDue,           // maybe_retry_replay(): a scheduled replay retry's time has come
 };
 
 // Read-only, event-specific extra data decide_repeat_transition() needs
@@ -1742,6 +1744,11 @@ struct RepeatEventCtx
     // (request_seek()) under _repeat_mutex before this event is raised.
     // Armed/ReplaySessionEnded: 0 (unused).
     double seek_position_seconds = 0.0;
+
+    // ReplaySessionEnded: the session failed (replay_end_is_failure()), and
+    // the consecutive failures so far, this one included.
+    bool replay_failed   = false;
+    int  replay_failures = 0;
 };
 
 // Which specific LOG_* call (if any) a decision corresponds to. Chosen by
@@ -1775,6 +1782,8 @@ enum class RepeatLogTag
     StopDuringReplayFadingOut,            // StopRequested, Replaying -> FadingOut
     SeekDuringReplay,                     // SeekRequested, Replaying -> RequestSeek
     SeekInHoldBeginReplay,                // SeekRequested, Hold -> BeginReplay at position
+    ReplayRetryScheduled,                 // ReplaySessionEnded, None, failed, retries left
+    ReplayGivenUp,                        // ReplaySessionEnded, None, failed, no retries left: disarmed
 };
 
 // Pure decision returned by decide_repeat_transition(): describes what
@@ -1834,6 +1843,8 @@ struct RepeatDecision
     bool do_free_recording        = false;   // discard_recording_locked() (arena persists -- see its own comment)
     bool do_begin_replay          = false;   // begin_replay_locked()
     bool do_request_seek          = false;   // ReplayEngine::request_seek(ctx.seek_position_seconds)
+    bool do_schedule_replay_retry = false;   // retry after replay_retry_delay_seconds(ctx.replay_failures)
+    bool do_disarm                = false;   // _armed = false
 
     RepeatLogTag log_tag = RepeatLogTag::None;
 };
@@ -1996,7 +2007,17 @@ struct RepeatDecision
 // │ (identical)│   also origin=interrupting_input, state->Pending,           │
 // │            │   RequestPendingStart                                       │
 // │            │ pending==None         -> Apply: state->Hold; if armed &&    │
-// │            │   enabled_cfg && has_hold_bytes also BeginReplay            │
+// │            │   enabled_cfg && has_hold_bytes: BeginReplay, or after a    │
+// │            │   failed session ScheduleReplayRetry (failures 1-3) or      │
+// │            │   Disarm (the fourth)                                       │
+// └────────────┴────────────────────────────────────────────────────────────┘
+//
+// ┌────────────┬────────────────────────────────────────────────────────────┐
+// │ state      │ ReplayRetryDue (has_hold_bytes from ctx)                    │
+// ├────────────┼────────────────────────────────────────────────────────────┤
+// │ Hold       │ armed && enabled_cfg && has_hold_bytes -> Apply:            │
+// │            │   BeginReplay; otherwise NoOp                               │
+// │ (other 5)  │ NoOp (a re-arm, a new recording or a disable overtook it)   │
 // └────────────┴────────────────────────────────────────────────────────────┘
 //
 // ┌────────────┬───────────────────────────────┬────────────────────────────┐
@@ -2012,9 +2033,9 @@ struct RepeatDecision
 // any (state, event) cell: each RepeatEvent maps 1:1 to exactly one of the
 // original six functions (plus perform_pending_start(), folded in above --
 // see RepeatEvent's declaration comment), so no two functions ever compete
-// to define the same cell. The two later-added events, StopRequested and
-// SeekRequested, map 1:1 the same way to RepeatController::request_stop()/
-// request_seek() -- the wrapper-level validation those two functions do
+// to define the same cell. The later-added events, StopRequested,
+// SeekRequested and ReplayRetryDue, map 1:1 the same way to
+// RepeatController::request_stop()/request_seek()/maybe_retry_replay() -- the wrapper-level validation those two functions do
 // under _repeat_mutex, before either event is ever raised, is what keeps
 // every "wrapper answers X first" cell above unreachable in practice.
 // =============================================================================
@@ -2306,7 +2327,20 @@ inline RepeatDecision decide_repeat_transition(RepeatState state, bool armed, bo
                 d.next_state = RepeatState::Hold;
                 d.log_tag = RepeatLogTag::ReplaySessionEndedRetainedHold;
                 if (armed && enabled_cfg && ctx.has_hold_bytes)
-                    d.do_begin_replay = true;
+                {
+                    if (!ctx.replay_failed)
+                        d.do_begin_replay = true;            // loop again (a disarm-fade re-arm)
+                    else if (ctx.replay_failures <= kReplayRetries)
+                    {
+                        d.do_schedule_replay_retry = true;   // back off, then ReplayRetryDue
+                        d.log_tag = RepeatLogTag::ReplayRetryScheduled;
+                    }
+                    else
+                    {
+                        d.do_disarm = true;                  // give up
+                        d.log_tag = RepeatLogTag::ReplayGivenUp;
+                    }
+                }
             }
             return d;
         }
@@ -2483,6 +2517,23 @@ inline RepeatDecision decide_repeat_transition(RepeatState state, bool armed, bo
             else if (state == RepeatState::FadingOut)
             {
                 d.kind = RepeatDecision::Kind::Ignored;
+            }
+            else
+            {
+                d.kind = RepeatDecision::Kind::NoOp;
+            }
+            return d;
+        }
+
+        case RepeatEvent::ReplayRetryDue:
+        {
+            // Still waiting in Hold, armed, with something to play: try
+            // again. Anything else (disarmed, a new recording, replay
+            // already restarted by a re-arm) has overtaken the retry.
+            if (state == RepeatState::Hold && armed && enabled_cfg && ctx.has_hold_bytes)
+            {
+                d.kind = RepeatDecision::Kind::Apply;
+                d.do_begin_replay = true;
             }
             else
             {
@@ -2757,7 +2808,13 @@ public:
     // Called by the replay thread when a session has ended, for any reason.
     // Takes _repeat_mutex itself. A session other than _replay_seq is stale
     // and ignored.
-    void on_replay_session_ended(uint32_t session, ReplayEnd end);
+    // `played`: the session pushed some audio (a failure after that does
+    // not count towards giving up).
+    void on_replay_session_ended(uint32_t session, ReplayEnd end, bool played);
+
+    // Recorder worker tick: raises ReplayRetryDue once a retry scheduled
+    // by a failed replay is due. One relaxed load when none is.
+    void maybe_retry_replay();
 
 #ifdef AUTOSTREAM_REPEAT_TEST_HOOKS
     // Test-only: writes the current recording buffer's raw encoded bytes to
@@ -2986,6 +3043,13 @@ private:
     mutable std::mutex _repeat_mutex;
     bool         _enabled_cfg = false;
     bool         _armed       = false;
+
+    // Failed replays in a row (reset by a session that played, a new
+    // recording, or arming), and when the scheduled retry is due (0 for
+    // none; mirrored for the worker's lock-free check).
+    int                 _replay_failures = 0;
+    double              _replay_retry_at = 0.0;
+    std::atomic<bool>   _replay_retry_pending{false};
 
     // Single pending post-fade action for ReplayEngine's terminal handler
     // (on_replay_session_ended()). A single enum instead of a

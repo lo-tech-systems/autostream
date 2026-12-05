@@ -527,6 +527,7 @@ void RepeatRecorder::worker_thread_func()
         // strictly after the build step; a no-op unless a pass is due or an
         // extension is committing chunks. See maybe_replan_arena().
         _owner.maybe_replan_arena();
+        _owner.maybe_retry_replay();
 
         // Handle a deferred session start BEFORE draining the ring
         // below -- any blocks the audio thread buffered while _state was
@@ -877,6 +878,17 @@ void RepeatController::handle_event_locked(RepeatEvent event, const RepeatEventC
         _replay.request_seek(_replay_seq, ctx.seek_position_seconds);
     if (d.do_begin_replay)
         begin_replay_locked(ctx.seek_position_seconds);
+    if (d.do_schedule_replay_retry)
+    {
+        _replay_retry_at = get_monotonic_time() + replay_retry_delay_seconds(ctx.replay_failures);
+        _replay_retry_pending.store(true, std::memory_order_relaxed);
+    }
+    if (d.do_disarm)
+    {
+        _armed = false;
+        _replay_retry_at = 0.0;
+        _replay_retry_pending.store(false, std::memory_order_relaxed);
+    }
     if (d.do_request_pending_start)
         _recorder.request_pending_start();
 
@@ -970,6 +982,15 @@ void RepeatController::handle_event_locked(RepeatEvent event, const RepeatEventC
         case RepeatLogTag::ReplaySessionEndedRetainedHold:
             LOG_INFO("[repeat] Replay session ended (input %d); buffer retained as HOLD",
                      origin_before);
+            break;
+        case RepeatLogTag::ReplayRetryScheduled:
+            LOG_WARN("[repeat] Replay failed (input %d, failure %d of %d); retrying in %.0f s",
+                     origin_before, ctx.replay_failures, kReplayRetries + 1,
+                     replay_retry_delay_seconds(ctx.replay_failures));
+            break;
+        case RepeatLogTag::ReplayGivenUp:
+            LOG_WARN("[repeat] Replay failed %d times in a row (input %d); giving up and disarming",
+                     ctx.replay_failures, origin_before);
             break;
         case RepeatLogTag::PendingStartFailedRevertedToHold:
             LOG_INFO("[repeat] New session admission refused; reverted to HOLD (input %d), "
@@ -2108,6 +2129,8 @@ RepeatController::TransportAck RepeatController::set_armed(bool armed)
 
     bool was_armed = _armed;
     _armed = armed;
+    if (armed && !was_armed)
+        _replay_failures = 0;   // arming again after giving up starts afresh
 
     // The state-decision logic (arm-while-Hold -> begin_replay_locked();
     // disarm-while-Replaying -> FadingOut + fade-out; every other (state,
@@ -2219,7 +2242,7 @@ bool RepeatController::is_replay_sourcing_input(int input_index) const
         && _origin_input == input_index;
 }
 
-void RepeatController::on_replay_session_ended(uint32_t session, ReplayEnd end)
+void RepeatController::on_replay_session_ended(uint32_t session, ReplayEnd end, bool played)
 {
     // Called by ReplayEngine's OWN thread once it has stopped pushing, for
     // any reason. Takes _repeat_mutex itself, unlike the *_locked() helpers
@@ -2232,7 +2255,6 @@ void RepeatController::on_replay_session_ended(uint32_t session, ReplayEnd end)
                   session, _replay_seq);
         return;
     }
-    (void)end;   // the reason reaches the decision table with the back-off change
     _replay_live = false;
     finish_deferred_teardown_locked();
 
@@ -2250,10 +2272,35 @@ void RepeatController::on_replay_session_ended(uint32_t session, ReplayEnd end)
 
     release_replay_output_locked();
 
+    // Consecutive failures: a session that played anything starts the count
+    // again, so a long replay that finally hits an error gets its retries.
+    const bool failed = replay_end_is_failure(end);
+    if (played)
+        _replay_failures = 0;
+    if (failed)
+        ++_replay_failures;
+
     RepeatEventCtx ctx;
     ctx.interrupting_input = _pending_interrupt_input;
     ctx.has_hold_bytes     = (_buffer.total_bytes() > 0);
+    ctx.replay_failed      = failed;
+    ctx.replay_failures    = _replay_failures;
     handle_event_locked(RepeatEvent::ReplaySessionEnded, ctx);
+}
+
+void RepeatController::maybe_retry_replay()
+{
+    if (!_replay_retry_pending.load(std::memory_order_relaxed))
+        return;
+    std::lock_guard<std::mutex> lock(_repeat_mutex);
+    if (_replay_retry_at <= 0.0 || get_monotonic_time() < _replay_retry_at)
+        return;
+    _replay_retry_at = 0.0;
+    _replay_retry_pending.store(false, std::memory_order_relaxed);
+
+    RepeatEventCtx ctx;
+    ctx.has_hold_bytes = (_buffer.total_bytes() > 0);
+    handle_event_locked(RepeatEvent::ReplayRetryDue, ctx);
 }
 
 void RepeatController::finish_deferred_teardown_locked()
@@ -2772,7 +2819,7 @@ void ReplayEngine::thread_func()
         _session = session;
         const ReplayEnd end = run_one_session();
         _done_seq = session;
-        _owner.on_replay_session_ended(session, end);
+        _owner.on_replay_session_ended(session, end, _session_played);
 
         if (_stop_requested.load(std::memory_order_acquire))
             break;
@@ -3133,6 +3180,7 @@ ReplayEnd ReplayEngine::run_one_session()
 
             case ReplayDo::ReportEnded:
                 _active.store(false, std::memory_order_relaxed);
+                _session_played = ctx.frames_played > 0.0;
                 LOG_INFO("[repeat] Replay session ended (input %d) [%s]", _session_origin_input,
                          step.end == ReplayEnd::FadeComplete ? "fade complete"
                          : step.end == ReplayEnd::Aborted    ? "aborted"
@@ -3145,6 +3193,7 @@ ReplayEnd ReplayEngine::run_one_session()
                 // Not reached: a session never returns to Idle except
                 // through ReportEnded.
                 _active.store(false, std::memory_order_relaxed);
+                _session_played = ctx.frames_played > 0.0;
                 return ReplayEnd::Aborted;
         }
     }

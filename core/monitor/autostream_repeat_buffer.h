@@ -1617,6 +1617,17 @@ inline constexpr double kImmediateInterruptSustainSeconds = 0.25;
 // plain disarm fades replay alone, with no live counterpart ramping up).
 inline constexpr double kTakeoverCrossfadeSeconds = 1.5;
 
+// A replay that fails (the decoder will not start, a decode error, the
+// output source lost) while armed is retried after 1, 2 and 4 s; the next
+// failure disarms. Counted per run of consecutive failures: a session that
+// plays any audio clears the count.
+inline constexpr int kReplayRetries = 3;
+
+inline double replay_retry_delay_seconds(int failures)
+{
+    return failures <= 1 ? 1.0 : failures == 2 ? 2.0 : 4.0;
+}
+
 class PreRollRing
 {
 public:
