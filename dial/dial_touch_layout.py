@@ -128,7 +128,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from dial_layout_metrics import CONTENT_COMPACT, LayoutMetrics, metrics_for
-from dial_button_layout import band_bell_slot, playing_buttons
+from dial_button_layout import band_bell_slot, eq_bass_drop, eq_button, playing_buttons
 from dial_touch_zones import (
     TouchZone,
     Rect,
@@ -480,12 +480,15 @@ def _eq_zone_rects(width: int, height: int, metrics: "LayoutMetrics | None" = No
     if metrics is None:
         metrics = metrics_for(width, height)
     layout = eq_layout_for(width, height, metrics=metrics)
-    return _top_band_rects(layout, metrics) + (
-        ZoneRect(TouchZone.EQ_BASS_DOWN, layout.bass.down),
-        ZoneRect(TouchZone.EQ_BASS_UP, layout.bass.up),
-        ZoneRect(TouchZone.EQ_TREBLE_DOWN, layout.treble.down),
-        ZoneRect(TouchZone.EQ_TREBLE_UP, layout.treble.up),
+    steppers = (
+        (TouchZone.EQ_BASS_DOWN, layout.bass.down), (TouchZone.EQ_BASS_UP, layout.bass.up),
+        (TouchZone.EQ_TREBLE_DOWN, layout.treble.down), (TouchZone.EQ_TREBLE_UP, layout.treble.up),
     )
+    if metrics.round_buttons:
+        # Each round stepper lights only its circle and reaches its square.
+        return _top_band_rects(layout, metrics) + tuple(
+            ZoneRect(zone, eq_button(square, metrics), reach=square) for zone, square in steppers)
+    return _top_band_rects(layout, metrics) + tuple(ZoneRect(zone, square) for zone, square in steppers)
 
 
 def _card_zone_rects(buttons: int):
@@ -990,6 +993,11 @@ def eq_layout_for(width: int, height: int, metrics: "LayoutMetrics | None" = Non
     layout = layout_for(width, height, metrics=metrics)
     m, band_h, pad = metrics.margin, metrics.band_h, metrics.pad
     (a0, a1), (b0, b1) = _split(height - band_h, m, [1, 1])
+    # On the round tiers each bar's track runs level with the centres of its
+    # round minus and plus, and the bass row sits a little lower than an
+    # even split, to balance the space under the top band.
+    level = metrics.round_buttons
+    bass_drop = eq_bass_drop(metrics) if level else 0
 
     def bar(y0: int, y1: int) -> EqBarLayout:
         ctrl = band_h
@@ -1000,14 +1008,14 @@ def eq_layout_for(width: int, height: int, metrics: "LayoutMetrics | None" = Non
         return EqBarLayout(
             row=(m, y0, width - m, y1), down=down, up=up,
             caption=(inner_x0, y0, inner_x1, mid), track=(inner_x0, mid, inner_x1, y1),
-            track_x0=inner_x0 + pad, track_x1=inner_x1 - pad, track_y=(mid + y1) // 2,
+            track_x0=inner_x0 + pad, track_x1=inner_x1 - pad, track_y=mid if level else (mid + y1) // 2,
             centre_x=(inner_x0 + inner_x1) // 2,
         )
 
     return EqLayout(
         dots=layout.dots, name=layout.name, volume_cluster=layout.volume_cluster,
         top_band=layout.top_band,
-        bass=bar(band_h + a0, band_h + a1), treble=bar(band_h + b0, band_h + b1),
+        bass=bar(band_h + a0 + bass_drop, band_h + a1 + bass_drop), treble=bar(band_h + b0, band_h + b1),
     )
 
 

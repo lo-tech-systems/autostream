@@ -22,8 +22,11 @@ import dial_button_layout as bl
 from dial_display_buttons import ButtonSpec, buttons_for, draw_button
 from dial_display_draw import GLYPH_MINUS, GLYPH_MUTE, GLYPH_PAUSE, GLYPH_PLUS, _load_font, _text_size
 from dial_display_palette import ALERT_ALPHA_LOW
+from dial_display_render import eq_steps_open
 from dial_display_views import (
     BG_BASE,
+    BG_CHASSIS,
+    BODY_EQ_TRACKS,
     BODY_NOW_PLAYING,
     SHAPE_CAPSULE,
     SHAPE_CIRCLE,
@@ -31,10 +34,12 @@ from dial_display_views import (
     Button,
     ButtonFace,
     Frame,
+    EqViewState,
     Header,
     OverlayState,
 )
 from dial_layout_metrics import LayoutMetrics
+from dial_touch_layout import eq_layout_for
 from dial_touch_zones import Rect, TouchZone
 
 # The alert's see-through end, as a fraction of the solid red glass: the
@@ -76,6 +81,33 @@ def playing_frame(overlay: OverlayState, width: int, height: int, metrics: Layou
         ),
         body=Body(BODY_NOW_PLAYING, title=overlay.title, artist=overlay.artist, album=overlay.album),
         buttons=buttons_for(playing_specs(overlay, width, height, metrics), pressed_zone),
+    )
+
+
+_EQ_ZONES = (TouchZone.EQ_BASS_DOWN, TouchZone.EQ_BASS_UP, TouchZone.EQ_TREBLE_DOWN, TouchZone.EQ_TREBLE_UP)
+
+
+def eq_frame(state: EqViewState, width: int, height: int, metrics: LayoutMetrics, top_pressed) -> Frame:
+    """The bass and treble page: the shared top band, each bar's caption
+    and track level with its round minus and plus, which fade while the
+    value has not loaded or at the range's limit."""
+    layout = eq_layout_for(width, height, metrics=metrics)
+    specs = []
+    for bar, value, (down_zone, up_zone) in (
+        (layout.bass, state.bass_db, _EQ_ZONES[:2]), (layout.treble, state.treble_db, _EQ_ZONES[2:]),
+    ):
+        can_down, can_up = eq_steps_open(value)
+        specs.append(ButtonSpec(Button(SHAPE_CIRCLE, bl.eq_button(bar.down, metrics),
+                                       faces=(ButtonFace(glyph=GLYPH_MINUS, lit=can_down),)), down_zone))
+        specs.append(ButtonSpec(Button(SHAPE_CIRCLE, bl.eq_button(bar.up, metrics),
+                                       faces=(ButtonFace(glyph=GLYPH_PLUS, lit=can_up),)), up_zone))
+    return Frame(
+        background=BG_CHASSIS,
+        dim_top=True,
+        pressed=() if state.pressed in _EQ_ZONES else top_pressed,
+        header=Header(name=state.name, volume=state.volume, dots_filled=2, dots_count=3, bell=state.bell),
+        body=Body(BODY_EQ_TRACKS, bass_db=state.bass_db, treble_db=state.treble_db),
+        buttons=buttons_for(specs, state.pressed),
     )
 
 

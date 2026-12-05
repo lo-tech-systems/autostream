@@ -388,6 +388,7 @@ BODY_COMPACT_TOGGLE = "compact_toggle"      # the repeat screen's "Repeat Play" 
 BODY_COMPACT_REPLAY = "compact_replay"      # the repeat screen's time line + Restart/Stop
 BODY_INFO_VALUE = "info_value"              # the compact info page's own drill-in: label + wrapped value
 BODY_EQ_BARS = "eq_bars"                    # the EQ page's own bass/treble bar rows
+BODY_EQ_TRACKS = "eq_tracks"                # the round tiers' EQ page: captions and tracks, the steppers being buttons
 BODY_WARNING = "warning"                    # a warning page: title (+ message) row over one or more button cells, crosshair dividers
 BODY_CENTRED_LABEL = "centred_label"        # one string centred on the whole panel (the "Restarting..." screen)
 

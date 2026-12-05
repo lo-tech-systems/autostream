@@ -101,6 +101,7 @@ DISPLAY_LAYER_IMPORTS = {
     },
     "dial_display_round_frames": {
         "dial_display_palette", "dial_display_views", "dial_display_draw", "dial_display_buttons",
+        "dial_display_render",
     },
 }
 

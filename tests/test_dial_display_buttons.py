@@ -227,3 +227,19 @@ class TestTouchAndDrawingAgree:
         entries = {e.zone: e for e in zone_rects_for(GEOMETRY_MAIN, w, h, metrics=metrics)}
         for zone, placed in zip((TouchZone.MUTE, TouchZone.DOWN, TouchZone.UP), bl.playing_buttons(w, h, metrics)):
             assert entries[zone].rect == placed.rect and entries[zone].reach == placed.reach
+
+    @pytest.mark.parametrize("metrics", [RICH, LARGE])
+    def test_the_eq_steppers_are_the_drawn_buttons_and_light_alone(self, metrics):
+        from dial_display_round_frames import eq_frame
+        from dial_display_views import EqViewState
+        from dial_touch_layout import GEOMETRY_EQ, TouchZone, zone_rects_for
+        w, h = metrics.width, metrics.height
+        state = EqViewState(name="Turntable", bass_db=2, treble_db=-6, loaded=True, volume=30,
+                            pressed=TouchZone.EQ_BASS_UP)
+        frame = eq_frame(state, w, h, metrics, ())
+        zones = [e for e in zone_rects_for(GEOMETRY_EQ, w, h, metrics=metrics) if e.zone.name.startswith("EQ_")]
+        assert [b.rect for b in frame.buttons] == [e.rect for e in zones]
+        assert [b.pressed for b in frame.buttons] == [False, True, False, False]
+        assert frame.pressed == ()
+        # Treble sits at its lower limit: its minus fades, its plus does not.
+        assert [f.lit for b in frame.buttons for f in b.faces] == [True, True, False, True]

@@ -2214,46 +2214,51 @@ class TestInfoValueGeometry:
 # is a pure geometry computation reachable at any size.
 # ---------------------------------------------------------------------------
 
+from dial_button_layout import eq_button  # noqa: E402
+
+
 class TestEqLayout:
     def test_pinned_geometry_at_320x240_rich(self):
         metrics = _RICH_320x240
         layout = eq_layout_for(320, 240, metrics=metrics)
         assert layout.top_band == (0, 0, 320, 48)
         assert layout.dots == (6, 0, 54, 48)
-        assert layout.bass.row == (6, 48, 314, 138)
+        # The round tiers drop the bass row 8 px and run each track level
+        # with the centres of its round steppers.
+        assert layout.bass.row == (6, 56, 314, 146)
         assert layout.treble.row == (6, 150, 314, 240)
-        assert layout.bass.down == (6, 48, 54, 138)
-        assert layout.bass.up == (266, 48, 314, 138)
-        assert layout.bass.caption == (66, 48, 254, 93)
-        assert layout.bass.track == (66, 93, 254, 138)
+        assert layout.bass.down == (6, 56, 54, 146)
+        assert layout.bass.up == (266, 56, 314, 146)
+        assert layout.bass.caption == (66, 56, 254, 101)
+        assert layout.bass.track == (66, 101, 254, 146)
         assert (layout.bass.track_x0, layout.bass.track_x1) == (74, 246)
-        assert layout.bass.track_y == 115
+        assert layout.bass.track_y == 101
         assert layout.bass.centre_x == 160
         assert layout.treble.down == (6, 150, 54, 240)
         assert layout.treble.up == (266, 150, 314, 240)
         assert layout.treble.caption == (66, 150, 254, 195)
         assert layout.treble.track == (66, 195, 254, 240)
-        assert layout.treble.track_y == 217
+        assert layout.treble.track_y == 195
 
     def test_pinned_geometry_at_640x480_large(self):
         metrics = _LARGE_640x480
         layout = eq_layout_for(640, 480, metrics=metrics)
         assert layout.top_band == (0, 0, 640, 95)
         assert layout.dots == (11, 0, 106, 95)
-        assert layout.bass.row == (11, 95, 629, 276)
+        assert layout.bass.row == (11, 111, 629, 292)
         assert layout.treble.row == (11, 299, 629, 480)
-        assert layout.bass.down == (11, 95, 106, 276)
-        assert layout.bass.up == (534, 95, 629, 276)
-        assert layout.bass.caption == (128, 95, 512, 185)
-        assert layout.bass.track == (128, 185, 512, 276)
+        assert layout.bass.down == (11, 111, 106, 292)
+        assert layout.bass.up == (534, 111, 629, 292)
+        assert layout.bass.caption == (128, 111, 512, 201)
+        assert layout.bass.track == (128, 201, 512, 292)
         assert (layout.bass.track_x0, layout.bass.track_x1) == (143, 497)
-        assert layout.bass.track_y == 230
+        assert layout.bass.track_y == 201
         assert layout.bass.centre_x == 320
         assert layout.treble.down == (11, 299, 106, 480)
         assert layout.treble.up == (534, 299, 629, 480)
         assert layout.treble.caption == (128, 299, 512, 389)
         assert layout.treble.track == (128, 389, 512, 480)
-        assert layout.treble.track_y == 434
+        assert layout.treble.track_y == 389
 
     def test_top_band_fields_equal_layout_for(self):
         for metrics in (_RICH_320x240, _LARGE_640x480):
@@ -2303,10 +2308,13 @@ class TestEqZoneTable:
         assert by_zone[TouchZone.DOTS] == layout.dots
         assert by_zone[TouchZone.NAME] == layout.name
         assert by_zone[TouchZone.OUTPUTS] == layout.volume_cluster
-        assert by_zone[TouchZone.EQ_BASS_DOWN] == layout.bass.down
-        assert by_zone[TouchZone.EQ_BASS_UP] == layout.bass.up
-        assert by_zone[TouchZone.EQ_TREBLE_DOWN] == layout.treble.down
-        assert by_zone[TouchZone.EQ_TREBLE_UP] == layout.treble.up
+        # The round steppers: each lights its circle and reaches its square.
+        reach = {e.zone: e.reach for e in zone_rects_for(GEOMETRY_EQ, 320, 240, metrics=_RICH_320x240)}
+        for zone, square in ((TouchZone.EQ_BASS_DOWN, layout.bass.down), (TouchZone.EQ_BASS_UP, layout.bass.up),
+                             (TouchZone.EQ_TREBLE_DOWN, layout.treble.down),
+                             (TouchZone.EQ_TREBLE_UP, layout.treble.up)):
+            assert reach[zone] == square
+            assert by_zone[zone] == eq_button(square, _RICH_320x240)
 
     def test_union_of_geometries_still_covers_every_eq_zone(self):
         covered = set()

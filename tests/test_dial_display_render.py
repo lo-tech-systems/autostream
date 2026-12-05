@@ -24,7 +24,7 @@ import dial_display_draw  # noqa: E402
 import dial_display_render  # noqa: E402
 import dial_display_render_cards  # noqa: E402
 import dial_display_round_frames  # noqa: E402
-from dial_button_layout import band_bell_slot, playing_buttons, timer_readout  # noqa: E402
+from dial_button_layout import band_bell_slot, eq_button, playing_buttons, timer_readout  # noqa: E402
 from dial_display_draw import GLYPH_MINUS, GLYPH_MUTE, GLYPH_PLUS  # noqa: E402
 from dial_display_views import FOOTER_NONE  # noqa: E402
 import dial_eq_model  # noqa: E402
@@ -2981,7 +2981,8 @@ class TestComposeEq:
 
     def test_eq_pressed_rects_resolve_against_geometry_eq(self):
         layout = eq_layout_for(320, 240, metrics=_RICH_METRICS)
-        assert _eq_pressed_rects(TouchZone.EQ_TREBLE_DOWN, 320, 240, _RICH_METRICS) == (layout.treble.down,)
+        circle = eq_button(layout.treble.down, _RICH_METRICS)
+        assert _eq_pressed_rects(TouchZone.EQ_TREBLE_DOWN, 320, 240, _RICH_METRICS) == (circle,)
         assert _eq_pressed_rects(None, 320, 240, _RICH_METRICS) == ()
         assert _eq_pressed_rects(TouchZone.OUTPUT_UP, 320, 240, _RICH_METRICS) == ()
 

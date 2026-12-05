@@ -91,6 +91,20 @@ def timer_readout(width: int, metrics: LayoutMetrics) -> Rect:
     return (x1 - px(metrics, 132), y0, x1, y0 + px(metrics, 34))
 
 
+# ---- bass and treble -------------------------------------------------------
+
+def eq_button(square: Rect, metrics: LayoutMetrics) -> Rect:
+    """A bar's round minus or plus, centred in the band-high square that is
+    its reach."""
+    return circle((square[0] + square[2]) / 2, (square[1] + square[3]) / 2, button_d(metrics))
+
+
+def eq_bass_drop(metrics: LayoutMetrics) -> int:
+    """How much lower than an even split the bass row sits on the round
+    tiers (8 px at 320x240)."""
+    return px(metrics, 8)
+
+
 # ---- idle screen ------------------------------------------------------------
 
 # The compact panels' idle button diameter by panel short side (1.44in

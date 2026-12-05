@@ -67,6 +67,7 @@ from dial_display_views import (
     BODY_COMPACT_REPLAY,
     BODY_COMPACT_TOGGLE,
     BODY_EQ_BARS,
+    BODY_EQ_TRACKS,
     BODY_IDLE_BADGE,
     BODY_INFO_VALUE,
     BODY_LIST_ROWS,
@@ -763,12 +764,10 @@ def _eq_caption_text(value: "int | None") -> str:
     return f"{value:+d} dB" if value != 0 else "0 dB"
 
 
-def _draw_eq_bar(img: Image.Image, bar, label: str, value: "int | None", metrics: LayoutMetrics) -> None:
-    """One EQ bar row (bass or treble): the caption (label left, dB right),
-    the dimmed track line with a white centre tick, a white fill from
-    centre to the marker when the value is known, the marker disc itself,
-    and the minus/plus controls — dimmed at the range's own limit or while
-    the value has not yet loaded."""
+def _draw_eq_track(img: Image.Image, bar, label: str, value: "int | None", metrics: LayoutMetrics) -> None:
+    """One EQ bar row's caption (label left, dB right) and track: the
+    dimmed line with a white centre tick, a white fill from centre to the
+    marker when the value is known, and the marker disc itself."""
     draw = ImageDraw.Draw(img)
     font = _load_font(metrics.font_body)
     pad = metrics.pad
@@ -787,6 +786,21 @@ def _draw_eq_bar(img: Image.Image, bar, label: str, value: "int | None", metrics
         r = max(3, pad // 2)
         draw.ellipse([marker_x - r, bar.track_y - r, marker_x + r, bar.track_y + r], fill=GLYPH_RGB)
 
+
+def eq_steps_open(value: "int | None") -> tuple[bool, bool]:
+    """Whether a bar's minus and plus can step: not while the value has not
+    loaded, and not past the range's own limit."""
+    if value is None:
+        return False, False
+    return value > -EQ_BASS_TREBLE_LIMIT_DB, value < EQ_BASS_TREBLE_LIMIT_DB
+
+
+def _draw_eq_bar(img: Image.Image, bar, label: str, value: "int | None", metrics: LayoutMetrics) -> None:
+    """One EQ bar row on the band tiers: the caption and track (see
+    _draw_eq_track) and the minus/plus controls, dimmed at the range's own
+    limit or while the value has not yet loaded."""
+    _draw_eq_track(img, bar, label, value, metrics)
+    draw = ImageDraw.Draw(img)
     at_min = value is not None and value <= -EQ_BASS_TREBLE_LIMIT_DB
     at_max = value is not None and value >= EQ_BASS_TREBLE_LIMIT_DB
     minus_color = _tone(value is not None and not at_min)
@@ -809,8 +823,17 @@ def _body_eq_bars(img: Image.Image, metrics: LayoutMetrics, body: Body) -> None:
     )
 
 
+def _body_eq_tracks(img: Image.Image, metrics: LayoutMetrics, body: Body) -> None:
+    """The round tiers' EQ body: the bass and treble captions and tracks
+    alone, with no divider; the steppers are the frame's round buttons."""
+    layout = eq_layout_for(metrics.width, metrics.height, metrics=metrics)
+    _draw_eq_track(img, layout.bass, "Bass", body.bass_db, metrics)
+    _draw_eq_track(img, layout.treble, "Treble", body.treble_db, metrics)
+
+
 _BODY_RENDERERS = {
     BODY_NONE: _body_none,
+    BODY_EQ_TRACKS: _body_eq_tracks,
     BODY_NOW_PLAYING: _body_now_playing,
     BODY_TOGGLE_ROW: _body_toggle_row,
     BODY_REPEAT_LINE: _body_repeat_line,

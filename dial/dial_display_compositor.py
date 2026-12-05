@@ -423,7 +423,9 @@ class DialDisplayCompositor:
         compose().
         """
         return _compose_screen(
-            None, width, height, lambda w, h, m: _eq_frame(state, w, h, m),
+            None, width, height,
+            lambda w, h, m: (round_frames.eq_frame(state, w, h, m, _eq_pressed_rects(state.pressed, w, h, m))
+                             if m.round_buttons else _eq_frame(state, w, h, m)),
             rotate=rotate, bgr=bgr, metrics=metrics,
         )
 
