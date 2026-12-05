@@ -561,7 +561,6 @@ enum class LogKey : std::uint8_t
     FifoWriteError,
     RateWindowDiscarded,
     RateClassCandidate,
-    WatchdogStopped,
     WatchdogRestarted,
     WatchdogRestartFailed,
     WatchdogQuickDeath,

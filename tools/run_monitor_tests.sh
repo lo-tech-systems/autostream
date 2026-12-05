@@ -61,6 +61,7 @@ SUITES=(
     "test_control_protocol|||no|root"
     "test_control_validation|||no|"
     "test_input_lifecycle|||no|"
+    "test_input_lifecycle_threads||-lpthread|yes|"
     "test_control_thread_reap||-pthread|yes|"
     "test_monitor_utils|autostream_monitor_utils.cpp|-lpthread|yes|"
     "test_monitor_memory|autostream_monitor_utils.cpp|-lpthread|no|"

@@ -892,6 +892,7 @@ AudioMonitor::AudioMonitor(const std::string& socket_path, bool test_hooks_enabl
         // stays independent of AudioMonitor's existence (e.g. constructible
         // directly by a test).
         _inputs[i]->set_session_end_hook([this]() { log_memory_line("capture session ended"); });
+        _lifecycle[i].set_timing(kWatchdogQuickDeathSeconds, RESTART_BACKOFF_SECONDS);
     }
 
     // Memory-usage log line cadence (see log_memory_line()/run()): start
@@ -1040,73 +1041,45 @@ void AudioMonitor::run()
                 log_memory_line(nullptr);
         }
 
-        // Auto-recover any input whose capture thread self-stopped after an
-        // unrecoverable ALSA error (is_started=true, is_running=false).
-        // A 5-second back-off is applied after each failed restart attempt to
-        // avoid a tight retry loop while a USB device is absent.
-        //
-        // Note: api_start_input() and api_stop_input() also mutate channel
-        // state from the control-server thread.  The atomic _started flag in
-        // InputChannel::stop()/_started.exchange(false)) prevents double-stop,
-        // and the is_started() guard in api_start_input() prevents double-start.
-        // The residual TOCTOU window between the watchdog's stop() and start()
-        // calls is acceptable for this trusted single-client deployment.
-        double now = get_monotonic_time();
+        // Restart any wanted input whose capture thread gave up after an
+        // unrecoverable ALSA error, through its lifecycle (see drive_input()):
+        // a failed restart is retried after RESTART_BACKOFF_SECONDS for as
+        // long as the input is wanted, and a stop_input always wins. The
+        // try-lock keeps this thread from queuing behind a client mid-stop;
+        // the next pass, 100 ms on, tries again.
         for (int i = 0; i < NUM_INPUTS; ++i)
         {
             if (!_inputs[i])
-            {
-                _quick_death_noted[i] = false;
                 continue;
-            }
-            if (!_inputs[i]->is_started() || _inputs[i]->is_running())
-                continue;
-            if (now < _restart_after[i])
+            std::string err;
+            const InputLifecycle::Result r =
+                drive_input(i, InputLifeEvent::Tick, &err, /*try_only=*/true);
+            if (r.skipped)
                 continue;
 
-            const double not_before = watchdog_restart_not_before(
-                now, _restarted_at[i], kWatchdogQuickDeathSeconds, RESTART_BACKOFF_SECONDS);
-            if (not_before > now)
+            if (r.waiting_until > 0.0)
             {
-                if (!_quick_death_noted[i])
+                if (r.quick_death && !_quick_death_noted[i])
                 {
                     LOG_WARN_EVERY(log_key(LogKey::WatchdogQuickDeath, i + 1), 60.0,
                                    "[monitor] Input %d stopped within %.0f s of a restart; next attempt in %.0f s",
-                                   i + 1, kWatchdogQuickDeathSeconds, not_before - now);
+                                   i + 1, kWatchdogQuickDeathSeconds,
+                                   r.waiting_until - get_monotonic_time());
                     _quick_death_noted[i] = true;
                 }
                 continue;
             }
+            if (r.action != InputLifeAction::StopThenStart)
+                continue;
+
             _quick_death_noted[i] = false;
-
-            LOG_WARN_EVERY(log_key(LogKey::WatchdogStopped, i + 1), 60.0,
-                           "[monitor] Input %d stopped unexpectedly; attempting auto-restart",
-                           i + 1);
-            // stop_input_with_teardown() calls notify_input_stopped(), which
-            // can block up to kDrainTimeoutMs (250 ms) if the repeat
-            // controller is in the Recording state on this input,
-            // waiting for a bounded drain. Blocking here is acceptable: run()
-            // is the main thread (not audio/process/control), self-stopped ALSA
-            // errors are rare, and the back-off applies after a failed attempt
-            // or when an input dies within kWatchdogQuickDeathSeconds of a
-            // restart. Teardown must complete before the start()
-            // retry below, exactly as it does on the api_stop_input() path.
-            stop_input_with_teardown(i);
-
-            std::string err;
-            if (_inputs[i]->start(&err))
-            {
-                _restarted_at[i] = get_monotonic_time();
+            if (r.action_ok)
                 LOG_INFO_EVERY(log_key(LogKey::WatchdogRestarted, i + 1), 60.0,
-                               "[monitor] Input %d restarted successfully", i + 1);
-            }
+                               "[monitor] Input %d stopped unexpectedly; restarted", i + 1);
             else
-            {
                 LOG_WARN_EVERY(log_key(LogKey::WatchdogRestartFailed, i + 1), 60.0,
-                               "[monitor] Input %d restart failed: %s; will retry in %.0f s",
+                               "[monitor] Input %d stopped unexpectedly; restart failed: %s; will retry in %.0f s",
                                i + 1, err.c_str(), RESTART_BACKOFF_SECONDS);
-                _restart_after[i] = get_monotonic_time() + RESTART_BACKOFF_SECONDS;
-            }
         }
     }
 
@@ -1123,11 +1096,12 @@ void AudioMonitor::stop()
 
     LOG_INFO("[monitor] Shutting down");
 
-    // Stop all input channels.
+    // Stop all input channels, through their lifecycles so a stop cannot
+    // race a watchdog restart or a client's start.
     for (int i = 0; i < NUM_INPUTS; ++i)
     {
         if (_inputs[i])
-            _inputs[i]->stop();
+            drive_input(i, InputLifeEvent::Shutdown, nullptr);
     }
 
     // Stop any active engineering output dump.  Inputs are already stopped so
@@ -1198,6 +1172,24 @@ bool AudioMonitor::stop_input_with_teardown(int i)
         _output_processor.reset_auto_trim();
 
     return was_active;
+}
+
+
+// ── drive_input ──────────────────────────────────────────────────────────────
+//
+// The input's lifecycle decides; this supplies the three operations it runs.
+// The lifecycle lock is held while they run, so the 250 ms the repeat
+// feature can take in stop_input_with_teardown() is spent on a control or
+// main thread, never on an audio thread (none of them takes this lock).
+InputLifecycle::Result AudioMonitor::drive_input(int i, InputLifeEvent ev, std::string* err,
+                                                 bool try_only)
+{
+    InputChannel* ch = _inputs[i].get();
+    InputLifecycle::Ops ops;
+    ops.start = [ch](std::string* e) { return ch->start(e); };
+    ops.stop  = [this, i]() { return stop_input_with_teardown(i); };
+    ops.alive = [ch]() { return ch->is_running(); };
+    return _lifecycle[i].drive(ev, get_monotonic_time(), ops, err, try_only);
 }
 
 
@@ -1618,28 +1610,24 @@ std::string AudioMonitor::api_start_input(int input_index)
         return invalid_input_ack("start_input");
     }
 
-    // Guard against both the normal "already running" case and the
-    // "crashed but not yet cleaned up" case where the capture thread has
-    // self-stopped (_running = false) but stop() has not been called, leaving
-    // joinable thread objects and live SRC state.  Assigning a new std::thread
-    // to a joinable thread would call std::terminate, so we must reject start
-    // in both cases and require the caller to issue stop_input first.
-    if (ch->is_started())
+    std::string start_error;
+    const InputLifecycle::Result r =
+        drive_input(input_index - 1, InputLifeEvent::CmdStart, &start_error);
+    if (r.ack == InputLifeAck::AlreadyRunning || r.ack == InputLifeAck::NeedsStop)
     {
         LOG_WARN("[monitor] start_input(%d) rejected: input already started", input_index);
         std::ostringstream oss;
         oss << "{\"type\":\"ack\",\"command\":\"start_input\","
             << "\"input\":" << input_index << ","
             << "\"ok\":false,\"error\":"
-            << (ch->is_running()
+            << (r.ack == InputLifeAck::AlreadyRunning
                     ? "\"input is already running\""
                     : "\"input stopped unexpectedly; call stop_input first\"")
             << "}";
         return oss.str();
     }
 
-    std::string start_error;
-    bool started = ch->start(&start_error);
+    const bool started = r.action == InputLifeAction::Start && r.action_ok;
     if (started)
         LOG_INFO("[monitor] start_input(%d) succeeded", input_index);
     else
@@ -1667,7 +1655,8 @@ std::string AudioMonitor::api_stop_input(int input_index)
         return invalid_input_ack("stop_input");
     }
 
-    const bool was_active = stop_input_with_teardown(input_index - 1);
+    const bool was_active =
+        drive_input(input_index - 1, InputLifeEvent::CmdStop, nullptr).stop_was_active;
 
     LOG_INFO("[monitor] stop_input(%d) completed (was_active=%s)",
              input_index, was_active ? "true" : "false");

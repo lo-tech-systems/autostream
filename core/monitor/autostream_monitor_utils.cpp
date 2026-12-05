@@ -507,7 +507,6 @@ namespace
         "fifo write error",
         "rate window discarded",
         "rate class candidate",
-        "input stopped unexpectedly",
         "input restarted",
         "input restart failed",
         "input stopped soon after a restart",

@@ -776,9 +776,12 @@ void InputChannel::set_gain(float gain_db)
 
 bool InputChannel::start(std::string* error_out)
 {
-    if (_running.load())
+    // The lifecycle (AudioMonitor::drive_input) never starts a started input;
+    // this is the last line of defence, on the flag that says the threads
+    // exist (a dead capture thread clears _running but leaves them joinable).
+    if (_started.load())
     {
-        LOG_WARN("[input%d] start() called while already running", _index);
+        LOG_WARN("[input%d] start() called while already started", _index);
         if (error_out)
             *error_out = "input is already running";
         return false;

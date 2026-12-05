@@ -24,12 +24,17 @@
 // "wanted" is what the control plane last asked for. The watchdog restarts
 // a failed input only while it is wanted, so a stop_input always wins.
 //
-// No dependencies; included by autostream_monitor.h and by unit tests.
+// Standard library only; included by autostream_monitor.h and by unit tests.
 // =============================================================================
 
 #pragma once
 
+#include <algorithm>
+#include <atomic>
 #include <cstdint>
+#include <functional>
+#include <mutex>
+#include <string>
 
 enum class InputLife : uint8_t { Stopped, Starting, Running, Failed, Stopping };
 enum class InputLifeEvent : uint8_t { CmdStart, CmdStop, Tick, Shutdown };
@@ -148,3 +153,163 @@ inline InputLife input_life_after(InputLife state, InputLifeAction action, bool 
     }
     return state;
 }
+
+// =============================================================================
+// InputLifecycle -- the lock and the state around the table for one input.
+//
+// drive() is the only way an input is started or stopped. It takes the lock
+// (or, for the watchdog, tries to: the main thread must not queue behind a
+// control client that is mid-stop), decides, runs the action through the
+// operations it is given, and records the outcome. The operations are
+// InputChannel::start(), the monitor's full teardown and
+// InputChannel::is_running() in the daemon, and fakes in the tests.
+//
+// Two back-offs feed a restart: after a failed restart, backoff_s; and an
+// input that dies within quick_death_s of a restart is not restarted again
+// until backoff_s after that restart.
+// =============================================================================
+
+class InputLifecycle
+{
+public:
+    struct Ops
+    {
+        std::function<bool(std::string*)> start;   // true when the input started
+        std::function<bool()>             stop;    // full teardown; true when it was feeding the output
+        std::function<bool()>             alive;   // its threads are running
+    };
+
+    struct Result
+    {
+        InputLifeAck    ack             = InputLifeAck::Ok;
+        InputLifeAction action          = InputLifeAction::None;
+        bool            action_ok       = true;    // the action (if any) succeeded
+        bool            became_failed   = false;   // this call found the threads dead
+        bool            stop_was_active = false;
+        double          waiting_until   = 0.0;     // a wanted failed input held by a back-off
+        bool            quick_death     = false;   // ...the quick-death one
+        bool            skipped         = false;   // try_only found the lock busy
+    };
+
+    void set_timing(double quick_death_s, double backoff_s)
+    {
+        _quick_death_s = quick_death_s;
+        _backoff_s     = backoff_s;
+    }
+
+    Result drive(InputLifeEvent ev, double now, const Ops& ops, std::string* err,
+                 bool try_only = false)
+    {
+        Result r;
+        std::unique_lock<std::mutex> lock(_mutex, std::defer_lock);
+        if (try_only)
+        {
+            if (!lock.try_lock())
+            {
+                r.skipped = true;
+                r.ack     = InputLifeAck::NotApplicable;
+                return r;
+            }
+        }
+        else
+        {
+            lock.lock();
+        }
+
+        InputLifeCtx ctx;
+        ctx.wanted           = _wanted;
+        ctx.threads_alive    = ops.alive();
+        ctx.now              = now;
+        ctx.retry_not_before = _retry_not_before;
+        double quick_not_before = 0.0;
+        if (ev == InputLifeEvent::Tick && _restarted_at > 0.0 && now - _restarted_at < _quick_death_s)
+        {
+            quick_not_before     = std::max(now, _restarted_at + _backoff_s);
+            ctx.retry_not_before = std::max(ctx.retry_not_before, quick_not_before);
+        }
+
+        const InputLifeDecision d = decide_input_lifecycle(_state, ev, ctx);
+        if (d.impossible)
+        {
+            r.ack = InputLifeAck::NotApplicable;
+            return r;
+        }
+        if (d.set_wanted)
+            set_wanted(d.wanted);
+
+        InputLife from = _state;
+        if (d.mark_failed)
+        {
+            from            = InputLife::Failed;
+            r.became_failed = true;
+            publish(InputLife::Failed);
+        }
+
+        r.ack    = d.ack;
+        r.action = d.action;
+        switch (d.action)
+        {
+            case InputLifeAction::None:
+                if (ev == InputLifeEvent::Tick && from == InputLife::Failed && _wanted
+                    && now < ctx.retry_not_before)
+                {
+                    r.waiting_until = ctx.retry_not_before;
+                    r.quick_death   = quick_not_before >= ctx.retry_not_before;
+                }
+                break;
+            case InputLifeAction::Start:
+                publish(InputLife::Starting);
+                r.action_ok = ops.start(err);
+                break;
+            case InputLifeAction::Stop:
+                publish(InputLife::Stopping);
+                r.stop_was_active = ops.stop();
+                break;
+            case InputLifeAction::StopThenStart:
+                publish(InputLife::Stopping);
+                r.stop_was_active = ops.stop();
+                publish(InputLife::Starting);
+                r.action_ok = ops.start(err);
+                break;
+        }
+
+        if (d.action == InputLifeAction::Start && !r.action_ok)
+            set_wanted(false);
+        if (d.action == InputLifeAction::StopThenStart)
+        {
+            if (r.action_ok)
+                _restarted_at = now;
+            else
+                _retry_not_before = now + _backoff_s;
+        }
+        publish(input_life_after(from, d.action, r.action_ok));
+        return r;
+    }
+
+    // Lock-free mirrors for get_status.
+    InputLife state() const { return static_cast<InputLife>(_state_fast.load(std::memory_order_acquire)); }
+    bool      wanted() const { return _wanted_fast.load(std::memory_order_acquire); }
+
+private:
+    void publish(InputLife state)
+    {
+        _state = state;
+        _state_fast.store(static_cast<uint8_t>(state), std::memory_order_release);
+    }
+
+    void set_wanted(bool wanted)
+    {
+        _wanted = wanted;
+        _wanted_fast.store(wanted, std::memory_order_release);
+    }
+
+    std::mutex           _mutex;   // control clients and the main thread only
+    InputLife            _state            = InputLife::Stopped;
+    bool                 _wanted           = false;
+    double               _retry_not_before = 0.0;
+    double               _restarted_at     = 0.0;
+    double               _quick_death_s    = 5.0;
+    double               _backoff_s        = 5.0;
+    std::atomic<uint8_t> _state_fast{static_cast<uint8_t>(InputLife::Stopped)};
+    std::atomic<bool>    _wanted_fast{false};
+};

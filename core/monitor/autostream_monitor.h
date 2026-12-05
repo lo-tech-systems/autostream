@@ -44,6 +44,7 @@
 #include "autostream_id_tap.h"
 #include "autostream_spsc_ring.h"
 #include "autostream_output_stage.h"
+#include "autostream_input_lifecycle.h"
 
 #include <algorithm>
 #include <string>
@@ -4233,13 +4234,20 @@ private:
     // or nullptr if the index is out of range.
     InputChannel* get_input(int input_index);
 
-    // Shared teardown sequence for stopping an input, used by both
-    // api_stop_input() (control-server thread) and the watchdog auto-restart
-    // loop in run() (main thread). `i` is the 0-based _inputs[] index.
+    // The full stop of one input: the repeat feature's notice, the channel's
+    // stop and the auto-trim reset. `i` is the 0-based _inputs[] index.
     // Caller must have already verified _inputs[i] is non-null. Returns
     // was_active (whether this input was the active FIFO writer before
-    // stop()), so callers that need it for logging don't have to re-read it.
+    // stop()), for the caller's log line. Reached only through drive_input().
     bool stop_input_with_teardown(int i);
+
+    // The one way an input is started or stopped: start_input, stop_input,
+    // the watchdog and shutdown all go through its lifecycle (see
+    // autostream_input_lifecycle.h). `i` is 0-based. try_only: give up rather
+    // than wait when another thread holds the input's lifecycle (the
+    // watchdog, which must not queue behind a client mid-stop).
+    InputLifecycle::Result drive_input(int i, InputLifeEvent ev, std::string* err,
+                                       bool try_only = false);
 
     // Builds the wire ack shape shared by set_repeat_armed/repeat_stop/
     // repeat_seek: {"type":"ack","command":"<command>","ok":...,
@@ -4314,16 +4322,14 @@ private:
 
     ControlServer _control_server;
 
-    // Per-input monotonic timestamp after which an automatic restart may be
-    // attempted.  Zero-initialised so the first crash triggers an immediate
-    // restart attempt; set to now + RESTART_BACKOFF_SECONDS after each
-    // failed attempt to prevent a tight retry loop.
-    std::array<double, NUM_INPUTS> _restart_after{};
+    // Each input's lifecycle: its state, whether the control plane wants it
+    // running, and the watchdog's back-offs, under one lock per input. See
+    // drive_input().
+    std::array<InputLifecycle, NUM_INPUTS> _lifecycle;
 
-    // Per-input monotonic time of the watchdog's last successful restart (0 =
-    // none), and whether the current deferral has been logged.
-    std::array<double, NUM_INPUTS> _restarted_at{};
-    std::array<bool, NUM_INPUTS>   _quick_death_noted{};
+    // Whether the current quick-death deferral has been logged, per input
+    // (main thread only).
+    std::array<bool, NUM_INPUTS> _quick_death_noted{};
 
     std::atomic<bool> _running{false};
 
