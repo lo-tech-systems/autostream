@@ -966,6 +966,16 @@ After that the player gives up and the appliance takes over: an Auto-Start speak
 
 What to check: the speaker's Wi-Fi (move it or the access point; a HomePod pair should sit near each other), the appliance's own Wi-Fi, and whether only one speaker is affected (its link) or all of them at once (the appliance's). When it is the appliance's link and the appliance is far from the router, **Setup -> System -> Network -> Wi-Fi transmit power** set to High (20 dBm) can help; it applies to the built-in Wi-Fi only. A longer start buffer (Setup, Playback, More Owntone Settings) gives a weak link more room before it counts as lost, at the cost of a later start.
 
+#### Is it the appliance's Wi-Fi?
+
+These point at the appliance's own Wi-Fi link rather than the speakers:
+
+* Speakers drop out of the group, or several drop together.
+* A speaker will not rejoin until you stop and start playback.
+* All the speakers stutter at the same moment.
+
+The more speakers you play to, the likelier this is, because the appliance sends each one its own stream over the same radio. A built-in radio on a Pi 3 B or Pi Zero 2 W is 2.4 GHz and single-stream, so it has the least room. The simplest test is to connect the appliance by Ethernet for a day. If the problems stop, the Wi-Fi link was the cause, and you can either keep the cable or try moving the appliance closer to the router, using 5 GHz, or raising the transmit power. This is a likely cause, not a certain one, so if a cable changes nothing, look at the speakers' own Wi-Fi next.
+
 In the player's log (`journalctl -u owntone` or `/var/log/owntone.log`) the loss reads `AirPlay buffered send backlog to '<speaker>' is ... bytes, over its cap of ...; receiver not draining, failing session`, each retry `Retrying the ... device '<speaker>' in ... ms (1/2)` (with `cohort level` when several speakers failed together), and the give-up `Retries spent for '<speaker>', waiting for the supervisor`. autostream's own line is `Output '<speaker>' lost its link and the player gave up on it; trying again in 10 s`.
 
 If the player itself stops answering for 20 seconds during a session while its process is still running, autostream restarts it, at most once every 10 minutes; the autostream log says `OwnTone API watchdog: the player has not answered for ... s while its process is alive; requesting a supervised restart.` A player that has crashed is restarted by the system on its own.
