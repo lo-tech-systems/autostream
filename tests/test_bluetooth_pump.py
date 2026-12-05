@@ -370,12 +370,13 @@ class TestStop:
             release.set()
 
 
-STATUS_KEYS = {
+STATUS_KEY_ORDER = [
     "feed", "level_ms", "target_ms", "backlog_ms", "stalls", "underruns", "open_xruns",
     "capture_overruns", "backlog_skips", "late_drops", "late_dropped_ms", "stalled_for_ms",
     "servo", "servo_ppm", "source_ppm", "servo_drain_ms", "rate_shift", "servo_disabled_reason",
     "pump_error",
-}
+]
+STATUS_KEYS = set(STATUS_KEY_ORDER)
 
 
 class TestStatus:
@@ -387,11 +388,49 @@ class TestStatus:
         assert st["target_ms"] == 200 and st["pump_error"] is None
         assert 188 <= st["level_ms"] <= 200
 
-    def test_snapshot_is_replaced_not_mutated(self):
+    def test_keys_keep_their_order(self):
         pump, fake, clock = _make_pump()
-        before = pump.status()
-        pump._step()
-        assert pump.status() is not before
+        _run(pump, clock, 0.1)
+        assert list(pump.status()) == STATUS_KEY_ORDER
+        idle = pump_mod.LoopbackPump(alsaaudio_module=FakeAlsa(FakeClock()))
+        assert list(idle.status()) == STATUS_KEY_ORDER
+
+    def test_status_is_the_last_wake_not_live_values(self):
+        pump, fake, clock = _make_pump()
+        _run(pump, clock, 0.1)
+        before = pump.status()["stalls"]
+        pump._feed.stalls += 5
+        assert pump.status()["stalls"] == before
+        pump._publish()
+        assert pump.status()["stalls"] == before + 5
+
+    def test_each_call_returns_its_own_dict(self):
+        pump, fake, clock = _make_pump()
+        _run(pump, clock, 0.1)
+        a = pump.status()
+        a["stalls"] = 99
+        assert pump.status()["stalls"] != 99
+
+    def test_values_and_rounding_match_the_feed_and_servo(self):
+        pump, fake, clock, rs = _servo_pump()
+        fake.sources[DEV_A] = _source_at(200)
+        pump.set_active_source(DEV_A)
+        _run(pump, clock, 60.0)
+        st = pump.status()
+        assert {k: st[k] for k in STATUS_KEY_ORDER[:12]} == pump._feed.status()
+        assert st["servo"] == pump._servo.state
+        assert st["servo_ppm"] == round(pump._servo.ppm, 1)
+        assert st["source_ppm"] == (None if pump._servo.source_ppm is None
+                                    else round(pump._servo.source_ppm, 1))
+        assert st["servo_drain_ms"] == round(pump._servo.drain_ms)
+        assert st["rate_shift"] == pump._rate_shift_written
+
+    def test_idle_target_follows_the_buffer_at_the_next_publish(self):
+        pump = pump_mod.LoopbackPump(alsaaudio_module=FakeAlsa(FakeClock()), buffer_ms=200)
+        pump.set_buffer_ms(400)
+        assert pump.status()["target_ms"] == 200
+        pump._publish()
+        assert pump.status()["target_ms"] == 400
 
     def test_status_before_start(self):
         pump = pump_mod.LoopbackPump(alsaaudio_module=FakeAlsa(FakeClock()))

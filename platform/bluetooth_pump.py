@@ -261,7 +261,9 @@ class LoopbackPump:
         self._feed: Optional[feed_mod.FeedMachine] = None
         self._next_sleep = period_frames / float(rate or DEFAULT_RATE)
         self._pump_error: Optional[str] = None
-        self._status: dict = {}
+        # What status() reports, as raw values from the end of the last wake
+        # (see _publish); status() builds the dictionary from them.
+        self._status_values: tuple = ()
 
         # The rate servo and the control it turns. ``rate_shift_factory``
         # builds the control for the playback device (injectable for tests).
@@ -343,10 +345,33 @@ class LoopbackPump:
             return self._active_capture_device is not None
 
     def status(self) -> dict:
-        """The snapshot the pump thread published at the end of its last
-        wake (thread-safe; a reference, never mutated after publishing)."""
+        """The status as of the end of the pump thread's last wake
+        (thread-safe). Built on each call from the values that wake kept,
+        so every caller gets its own dictionary."""
         with self._lock:
-            return self._status
+            values = self._status_values
+        (feed_snapshot, buffer_ms, playback_open, servo_state, servo_ppm,
+         source_ppm, drain_ms, rate_shift, disabled_reason, pump_error) = values
+        if feed_snapshot is not None:
+            status = feed_mod.status_from_snapshot(feed_snapshot)
+        else:
+            status = {
+                "feed": feed_mod.FEED_IDLE, "level_ms": None,
+                "target_ms": buffer_ms, "backlog_ms": 0, "stalls": 0,
+                "underruns": 0, "open_xruns": 0, "capture_overruns": 0,
+                "backlog_skips": 0, "late_drops": 0, "late_dropped_ms": 0,
+                "stalled_for_ms": None,
+            }
+        if not playback_open:
+            status["level_ms"] = None
+        status["servo"] = servo_state
+        status["servo_ppm"] = round(servo_ppm, 1)
+        status["source_ppm"] = None if source_ppm is None else round(source_ppm, 1)
+        status["servo_drain_ms"] = round(drain_ms)
+        status["rate_shift"] = rate_shift
+        status["servo_disabled_reason"] = disabled_reason
+        status["pump_error"] = pump_error
+        return status
 
     # ---- lifecycle ----
 
@@ -908,34 +933,25 @@ class LoopbackPump:
     # ---- status ----
 
     def _publish(self) -> None:
-        if self._feed is not None:
-            snapshot = self._feed.status()
-        else:
-            snapshot = {
-                "feed": feed_mod.FEED_IDLE, "level_ms": None,
-                "target_ms": self._buffer_ms, "backlog_ms": 0, "stalls": 0,
-                "underruns": 0, "open_xruns": 0, "capture_overruns": 0,
-                "backlog_skips": 0, "late_drops": 0, "late_dropped_ms": 0,
-                "stalled_for_ms": None,
-            }
-        if self._playback_state is not PlaybackState.OPEN:
-            snapshot["level_ms"] = None
-        snapshot.update(self._servo_status())
-        snapshot["pump_error"] = self._pump_error
-        with self._lock:
-            self._status = snapshot
-
-    def _servo_status(self) -> dict:
+        """Keep the raw values status() reports. This runs on every wake and
+        the status is asked for far less often, so nothing is built or
+        rounded here. The order is the one status() unpacks."""
+        feed = self._feed
         servo = self._servo
-        source_ppm = servo.source_ppm
-        return {
-            "servo": servo.state,
-            "servo_ppm": round(servo.ppm, 1),
-            "source_ppm": None if source_ppm is None else round(source_ppm, 1),
-            "servo_drain_ms": round(servo.drain_ms),
-            "rate_shift": self._rate_shift_written,
-            "servo_disabled_reason": servo.disabled_reason,
-        }
+        values = (
+            None if feed is None else feed.snapshot(),
+            self._buffer_ms,
+            self._playback_state is PlaybackState.OPEN,
+            servo.state,
+            servo.ppm,
+            servo.source_ppm,
+            servo.drain_ms,
+            self._rate_shift_written,
+            servo.disabled_reason,
+            self._pump_error,
+        )
+        with self._lock:
+            self._status_values = values
 
 
 _SERVO_ACTIONS = {

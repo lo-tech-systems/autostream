@@ -273,6 +273,29 @@ def _to_bytes(a: array) -> bytes:
     return a.tobytes()
 
 
+def status_from_snapshot(snapshot: tuple) -> dict:
+    """The feed's status from a ``FeedMachine.snapshot()``."""
+    (state, level, g, pending_frames, stalls, underruns, open_xruns,
+     capture_overruns, backlog_skips, late_drops, late_dropped_frames,
+     stalled_since, now) = snapshot
+    return {
+        "feed": state,
+        "level_ms": None if level is None else g.ms(level),
+        "target_ms": g.ms(g.target_frames),
+        "backlog_ms": g.ms(pending_frames),
+        "stalls": stalls,
+        "underruns": underruns,
+        "open_xruns": open_xruns,
+        "capture_overruns": capture_overruns,
+        "backlog_skips": backlog_skips,
+        "late_drops": late_drops,
+        "late_dropped_ms": g.ms(late_dropped_frames),
+        "stalled_for_ms": (round((now - stalled_since) * 1000)
+                           if state == FEED_STALLED and stalled_since is not None
+                           else None),
+    }
+
+
 class FeedMachine:
     """See the module docstring. ``step(obs)`` returns a Plan; after the
     write the pump calls ``written(frames, is_pending)``."""
@@ -370,24 +393,17 @@ class FeedMachine:
         if is_pending:
             del self._pending[:len(accepted)]
 
+    def snapshot(self) -> tuple:
+        """The raw values the status reports, as they are now. Cheap enough
+        for every wake: no dictionary, no rounding. The order is the one
+        status_from_snapshot() unpacks."""
+        return (self.state, self._level, self.g, self.pending_frames,
+                self.stalls, self.underruns, self.open_xruns,
+                self.capture_overruns, self.backlog_skips, self.late_drops,
+                self.late_dropped_frames, self.stalled_since, self._now)
+
     def status(self) -> dict:
-        g = self.g
-        return {
-            "feed": self.state,
-            "level_ms": None if self._level is None else g.ms(self._level),
-            "target_ms": g.ms(g.target_frames),
-            "backlog_ms": g.ms(self.pending_frames),
-            "stalls": self.stalls,
-            "underruns": self.underruns,
-            "open_xruns": self.open_xruns,
-            "capture_overruns": self.capture_overruns,
-            "backlog_skips": self.backlog_skips,
-            "late_drops": self.late_drops,
-            "late_dropped_ms": g.ms(self.late_dropped_frames),
-            "stalled_for_ms": (round((self._now - self.stalled_since) * 1000)
-                               if self.state == FEED_STALLED and self.stalled_since is not None
-                               else None),
-        }
+        return status_from_snapshot(self.snapshot())
 
     # ---- classification ----
 

@@ -519,3 +519,10 @@ class TestStatus:
                            "late_dropped_ms", "stalled_for_ms"}
         assert st["feed"] == "stalled" and st["target_ms"] == 200 and st["stalls"] == 1
         assert st["stalled_for_ms"] == 0
+
+    def test_status_is_built_from_the_snapshot_taken_then(self):
+        m = stalled()
+        snap = m.snapshot()
+        m.stalls += 1
+        assert fm.status_from_snapshot(snap)["stalls"] == 1
+        assert m.status()["stalls"] == 2
