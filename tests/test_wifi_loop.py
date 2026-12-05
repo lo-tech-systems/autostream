@@ -976,6 +976,31 @@ class TestPerTickFactsSnapshot:
         assert m["wired_ok"].call_count == 1
         assert m["resolve_active"].call_count == 1
 
+    # Subprocesses one healthy single-adapter pass may cost, by command.  A
+    # later change may lower a ceiling, never raise it.
+    HEALTHY_PASS_CEILING = {
+        "nmcli device status": 1,
+        "nmcli mode": 4,
+        "nmcli device show detail": 2,
+        "nmcli device show state": 0,
+        "nmcli wifi list": 1,
+        "ip addr": 1,
+        "ip route": 5,
+        "ip neigh": 3,
+    }
+
+    def test_subprocess_ceiling_per_command(self, watcher):
+        from _wifi_world import FakeNetWorld, world_patches
+        world = FakeNetWorld()
+        with ExitStack() as stack:
+            world_patches(watcher, world, stack)
+            watcher.network_monitor_loop(run_once=True)
+        snap = watcher.SNAPSHOT_STATE.network_status_snapshot
+        assert snap["device"]["state"] == "online"
+        assert snap["device"]["primary_ifname"] == "wlan0"
+        expected = {k: v for k, v in self.HEALTHY_PASS_CEILING.items() if v}
+        assert dict(world.calls) == expected
+
     def test_two_decisions_observe_identical_adapter_facts(self, watcher):
         capture: dict = {}
         m = self._run_online_idle_pass(watcher, capture=capture)

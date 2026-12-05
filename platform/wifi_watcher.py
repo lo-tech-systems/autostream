@@ -1896,23 +1896,27 @@ def network_monitor_loop(run_once: bool = False):
                 return
             continue
 
-        # Single immutable per-tick snapshot: one discover_adapters /
-        # wired probe / address enumeration per pass; playback via the per-pass memo.
-        fctx = wifi_loop.FactsContext(pre, gather_facts(), _make_playing_status_memo())
-        if run_steps(phase_b_early, fctx) is Verdict.OWN_PASS:
-            if _sleep_or_finish_monitor_pass(run_once):
-                return
-            continue
-
-        # Named phase boundary between B-early and B-late (never owns the pass).
-        hctx = wifi_loop.finalize_active_client_and_health(LOOP_CTX, fctx)
-        # Final phase: run_steps still short-circuits internally on the first
-        # OWN_PASS (so the trailing CONTINUE handlers do not run after an owning
-        # handler); the driver omits only the outer branch because the next line
-        # sleeps regardless.
-        run_steps(phase_b_late, hctx)
+        # The facts and phase B run inside the per-pass read cache: a repeated
+        # read in the pass is answered once, and any write disables it.
+        with wifi_net.pass_cache():
+            _run_phase_b(pre, phase_b_early, phase_b_late)
         if _sleep_or_finish_monitor_pass(run_once):
             return
+
+
+def _run_phase_b(pre, phase_b_early, phase_b_late) -> None:
+    """Gather the pass's facts and run phase B (B-early, health, B-late)."""
+    # Single immutable per-tick snapshot: one discover_adapters /
+    # wired probe / address enumeration per pass; playback via the per-pass memo.
+    fctx = wifi_loop.FactsContext(pre, gather_facts(), _make_playing_status_memo())
+    if run_steps(phase_b_early, fctx) is Verdict.OWN_PASS:
+        return
+    # Named phase boundary between B-early and B-late (never owns the pass).
+    hctx = wifi_loop.finalize_active_client_and_health(LOOP_CTX, fctx)
+    # Final phase: run_steps still short-circuits internally on the first
+    # OWN_PASS (so the trailing CONTINUE handlers do not run after an owning
+    # handler).
+    run_steps(phase_b_late, hctx)
 
 # ** MULTI-ADAPTER FAILURE, FALLBACK, AND RUNTIME USB ADOPTION **
 #

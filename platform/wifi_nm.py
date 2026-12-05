@@ -27,6 +27,18 @@ import autostream_wifi_network as wifi_net
 logger = logging.getLogger(__name__)
 
 
+def _write(cmd: list, **kwargs):
+    """Run one NetworkManager write.
+
+    Whatever it changed, the monitor loop's per-pass read cache serves
+    nothing more this pass, so every later read sees the new state.
+    """
+    try:
+        return run_cmd(cmd, **kwargs)
+    finally:
+        wifi_net.disable_pass_cache()
+
+
 def _run_teardown(cmd: list, benign_substring: str, timeout: float):
     """Run an idempotent nmcli teardown command (delete/disconnect).
 
@@ -34,7 +46,7 @@ def _run_teardown(cmd: list, benign_substring: str, timeout: float):
     state already holds (connection absent / device inactive) — logged at
     DEBUG, not as a failure.  Any other nonzero exit keeps the usual WARNING.
     """
-    r = run_cmd(cmd, timeout=timeout, warn_on_failure=False)
+    r = _write(cmd, timeout=timeout, warn_on_failure=False)
     if r.returncode != 0:
         stderr = (r.stderr or "").strip()
         if benign_substring in stderr:
@@ -59,19 +71,19 @@ class NMClient:
 
     def activate(self, uuid: str, name: str = "", ifname: str = ""):
         """`nmcli connection up` (uuid preferred, else name), optional ifname pin."""
-        return run_cmd(wifi_net.activate_connection_cmd(uuid, name, ifname),
-                       timeout=self._activate_timeout)
+        return _write(wifi_net.activate_connection_cmd(uuid, name, ifname),
+                      timeout=self._activate_timeout)
 
     def activate_ident(self, ident: list, timeout: Optional[float] = None):
         """`nmcli connection up <ident...>` for a pre-built identifier list
         (e.g. ``["uuid", uuid]`` or ``["id", name]``)."""
-        return run_cmd(["nmcli", "connection", "up", *ident],
-                       timeout=self._activate_timeout if timeout is None else timeout)
+        return _write(["nmcli", "connection", "up", *ident],
+                      timeout=self._activate_timeout if timeout is None else timeout)
 
     def activate_ap(self, con_name: str, ifname: str):
         """Bring up the AP connection on *ifname*."""
-        return run_cmd(["nmcli", "connection", "up", con_name, "ifname", ifname],
-                       timeout=self._activate_timeout)
+        return _write(["nmcli", "connection", "up", con_name, "ifname", ifname],
+                      timeout=self._activate_timeout)
 
     # ---- restriction clearing ----
 
@@ -99,7 +111,7 @@ class NMClient:
             return subprocess.CompletedProcess(
                 args=wifi_net.connection_fields_cmd(["uuid", uuid], tuple(wanted)),
                 returncode=0, stdout="", stderr="")
-        return run_cmd(build_cmd(tuple(differing)), timeout=self._quick_timeout)
+        return _write(build_cmd(tuple(differing)), timeout=self._quick_timeout)
 
     # ---- BSSID pin ----
 
@@ -137,7 +149,7 @@ class NMClient:
 
     def run_candidate_setup(self, cmd: list, log_cmd: Optional[list] = None):
         """Run one add/modify step of the rollback-safe candidate sequence."""
-        return run_cmd(cmd, log_cmd=log_cmd, timeout=self._quick_timeout)
+        return _write(cmd, log_cmd=log_cmd, timeout=self._quick_timeout)
 
     # ---- device disconnect ----
 
@@ -153,7 +165,7 @@ class NMClient:
     def add_ap_connection(self, ifname: str, ssid: str, con_name: str,
                           address: str = "192.168.4.1/24"):
         """Create the AP-mode connection on *ifname* broadcasting *ssid*."""
-        return run_cmd([
+        return _write([
             "nmcli", "connection", "add",
             "type", "wifi",
             "ifname", ifname,
@@ -184,5 +196,5 @@ class NMClient:
 
     def set_autoconnect_no(self, uuid: str, name: str = ""):
         """Disable NM autoconnect on a profile (uuid preferred, else name)."""
-        return run_cmd(wifi_net.set_autoconnect_no_cmd(uuid, name),
-                       timeout=self._quick_timeout)
+        return _write(wifi_net.set_autoconnect_no_cmd(uuid, name),
+                      timeout=self._quick_timeout)

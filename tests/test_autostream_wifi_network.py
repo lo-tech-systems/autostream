@@ -334,13 +334,15 @@ def test_legacy_file_left_unchanged_by_migration(paths):
 
 
 # ---------------------------------------------------------------------------
-# 10. The helper imports no Flask, threading, or systemd-management code
+# 10. The helper imports no Flask or systemd-management code and starts no
+#     thread or timer (it may use a lock and the thread identity, which the
+#     per-pass read cache needs to serve only the thread that opened it)
 # ---------------------------------------------------------------------------
 
 def test_helper_has_no_forbidden_imports():
     src = HELPER_PATH.read_text(encoding="utf-8")
-    for forbidden in ("import flask", "from flask", "import threading",
-                      "Flask(", "systemctl"):
+    for forbidden in ("import flask", "from flask", "threading.Thread",
+                      "threading.Timer", "Flask(", "systemctl"):
         assert forbidden not in src, f"helper must not contain {forbidden!r}"
 
 

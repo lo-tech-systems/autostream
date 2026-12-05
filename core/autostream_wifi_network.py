@@ -30,9 +30,11 @@ import json
 import logging
 import os
 import tempfile
-from dataclasses import dataclass, replace
+import threading
+from contextlib import contextmanager
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 from autostream_sysutils import run_cmd
 
@@ -60,6 +62,100 @@ _RFC1918_NETS = (
 )
 _LINK_LOCAL_NET = ipaddress.ip_network("169.254.0.0/16")
 _THIS_HOST_NET = ipaddress.ip_network("0.0.0.0/8")  # "this host on this network" (RFC 1122)
+
+
+# ---------------------------------------------------------------------------
+# Per-pass read cache
+# ---------------------------------------------------------------------------
+#
+# One monitor pass asks the same questions several times (the Wi-Fi device
+# list, the address table, an interface's gateway verdict).  Inside
+# ``pass_cache()`` the read primitives below answer a repeated question from
+# the first answer instead of spawning ``nmcli``/``ip`` again.
+#
+# Two rules keep it from serving a stale answer:
+#   * it serves only the thread that opened it, so the activation worker (and
+#     anything else off the loop thread) always reads fresh;
+#   * any NetworkManager write or sysfs reset, from any thread, calls
+#     ``disable_pass_cache()``, and from then until the next ``pass_cache()``
+#     entry every read is fresh.  Validators that poll after a write (waiting
+#     for an address, for a reset adapter to reappear) therefore see each
+#     change as it happens.
+
+@dataclass
+class PassCache:
+    """The memo for one monitor pass, owned by the thread that opened it."""
+    owner: int
+    values: dict = field(default_factory=dict)
+    hits: int = 0
+    # Fresh reads per kind ("nmcli", "ip", ...), for the per-pass debug line.
+    spawns: dict = field(default_factory=dict)
+
+
+_pass_lock = threading.Lock()
+_active_pass: Optional[PassCache] = None
+_pass_disabled = False
+
+
+@contextmanager
+def pass_cache():
+    """Open the per-pass read cache for the calling thread for one pass."""
+    global _active_pass, _pass_disabled
+    cache = PassCache(owner=threading.get_ident())
+    with _pass_lock:
+        _active_pass = cache
+        _pass_disabled = False
+    try:
+        yield cache
+    finally:
+        with _pass_lock:
+            if _active_pass is cache:
+                _active_pass = None
+
+
+def disable_pass_cache() -> None:
+    """Serve no cached read for the rest of the current pass (any thread)."""
+    global _pass_disabled
+    with _pass_lock:
+        _pass_disabled = True
+
+
+def _current_pass() -> Optional[PassCache]:
+    """The open pass cache when it serves this thread, else None."""
+    with _pass_lock:
+        cache = _active_pass
+        if cache is None or _pass_disabled or cache.owner != threading.get_ident():
+            return None
+        return cache
+
+
+def pass_cache_serving() -> bool:
+    """True when reads on this thread are being answered from the pass cache."""
+    return _current_pass() is not None
+
+
+def _pass_memo(key: tuple, kind: str, compute: Callable):
+    """``compute()`` once per pass for *key*; fresh whenever no cache serves.
+
+    *kind* names what a fresh read costs ("nmcli", "ip", ...) for the pass
+    statistics.  A value computed while a write lands is not kept.
+    """
+    cache = _current_pass()
+    if cache is None:
+        return compute()
+    if key in cache.values:
+        cache.hits += 1
+        return cache.values[key]
+    value = compute()
+    cache.spawns[kind] = cache.spawns.get(kind, 0) + 1
+    if _current_pass() is cache:
+        cache.values[key] = value
+    return value
+
+
+def pass_memo(key: tuple, kind: str, compute: Callable):
+    """Public form of the per-pass memo for watcher-side reads."""
+    return _pass_memo(key, kind, compute)
 
 
 # ---------------------------------------------------------------------------
@@ -455,14 +551,34 @@ def _sys_read_mac(ifname: str, sys_root: str = "/sys/class/net") -> str:
         return ""
 
 
+_DEVICE_STATUS_CMD = ("nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device", "status")
+
+
+def _device_status_result():
+    """The ``nmcli device status`` result, read once per pass."""
+    return _pass_memo(("device_status",), "nmcli",
+                      lambda: run_cmd(list(_DEVICE_STATUS_CMD), timeout=NMCLI_TIMEOUT))
+
+
+def _wifi_device_row(ifname: str) -> Optional[tuple[str, str]]:
+    """(state, connection) of *ifname*'s Wi-Fi row in ``device status``, or None
+    when the query failed or lists no such Wi-Fi device."""
+    r = _device_status_result()
+    if r.returncode != 0:
+        return None
+    for line in r.stdout.splitlines():
+        parts = split_nmcli_terse(line, maxsplit=3)
+        if len(parts) == 4 and parts[0] == ifname and parts[1] == "wifi":
+            return parts[2], parts[3]
+    return None
+
+
 def _nmcli_wifi_devices() -> list[dict]:
     """Return one dict per NetworkManager-reported Wi-Fi device.
 
     Keys: ifname, state, managed (bool), conn.
     """
-    r = run_cmd([
-        "nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device", "status",
-    ], timeout=NMCLI_TIMEOUT)
+    r = _device_status_result()
     devs: list[dict] = []
     if r.returncode != 0:
         return devs
@@ -789,6 +905,8 @@ def reset_usb_adapter_rebind(
             "USB rebind reset failed for %s (%s): %s", ifname, interface_id, e
         )
         return False
+    finally:
+        disable_pass_cache()
     return True
 
 
@@ -817,6 +935,8 @@ def reset_usb_adapter_reenumerate(
     except OSError as e:
         logger.warning("USB re-enumerate reset failed for %s: %s", ifname, e)
         return False
+    finally:
+        disable_pass_cache()
     return True
 
 
@@ -878,8 +998,47 @@ def _nmcli_dev_show_fields(ifname: str, fields: list[str]) -> dict[str, list[str
     return out
 
 
+def _has_local_ipv4(values) -> bool:
+    """True when any of *values* (address or address/prefix text) is a
+    non-link-local RFC1918 IPv4 address."""
+    for a in values:
+        try:
+            ip = ipaddress.ip_interface(a).ip
+        except ValueError:
+            continue
+        if not isinstance(ip, ipaddress.IPv4Address):
+            continue
+        if ip in _LINK_LOCAL_NET:
+            continue
+        if _is_rfc1918_ipv4(ip):
+            return True
+    return False
+
+
+def _local_ipv4_ready_from_pass(ifname: str) -> bool:
+    """The pass-cached form of ``is_local_ipv4_ready``: NetworkManager's
+    ``device status`` row says connected (the activated state the nmcli form
+    checks for) and the kernel holds a local address on the interface."""
+    row = _wifi_device_row(ifname)
+    if row is None or row[0] not in ("connected", "activated"):
+        return False
+    addrs = list_interface_addresses(ifname).get(ifname, [])
+    return _has_local_ipv4(a.get("address", "") for a in addrs if a.get("family") == "ipv4")
+
+
 def is_local_ipv4_ready(ifname: str) -> bool:
-    """True when *ifname* is NM-connected and has a non-link-local RFC1918 IPv4."""
+    """True when *ifname* is NM-connected and has a non-link-local RFC1918 IPv4.
+
+    Inside a pass cache that serves this thread the answer comes from the
+    pass's ``device status`` and address table; otherwise (validators, the
+    worker, any read after a write) NetworkManager is asked directly.
+    """
+    if pass_cache_serving():
+        try:
+            return _local_ipv4_ready_from_pass(ifname)
+        except Exception as e:
+            logger.warning("Local IPv4 readiness check failed on %s: %s", ifname, e)
+            return False
     try:
         info = _nmcli_dev_show_fields(ifname, ["GENERAL.STATE", "IP4.ADDRESS"])
         if not info:
@@ -893,18 +1052,7 @@ def is_local_ipv4_ready(ifname: str) -> bool:
             state_code = -1
         if state_code != 100:
             return False
-        for a in info.get("IP4.ADDRESS", []):
-            try:
-                ip = ipaddress.ip_interface(a).ip
-            except ValueError:
-                continue
-            if not isinstance(ip, ipaddress.IPv4Address):
-                continue
-            if ip in _LINK_LOCAL_NET:
-                continue
-            if _is_rfc1918_ipv4(ip):
-                return True
-        return False
+        return _has_local_ipv4(info.get("IP4.ADDRESS", []))
     except Exception as e:
         logger.warning("Local IPv4 readiness check failed on %s: %s", ifname, e)
         return False
@@ -986,8 +1134,7 @@ def is_gateway_reachable(ifname: str, prime_fn=None) -> bool:
 
 def get_active_wifi_connection_name(ifname: str) -> str:
     """Active connection profile name on *ifname*, or "" if unknown."""
-    r = run_cmd(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device", "status"],
-                timeout=NMCLI_TIMEOUT)
+    r = _device_status_result()
     if r.returncode != 0:
         return ""
     for line in r.stdout.splitlines():
@@ -1040,8 +1187,7 @@ def get_connection_ssid(name_or_uuid: str) -> str:
 
 def is_wifi_connected(ifname: str) -> bool:
     """True if *ifname* is connected to a non-AP Wi-Fi network."""
-    result = run_cmd(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device", "status"],
-                     timeout=NMCLI_TIMEOUT)
+    result = _device_status_result()
     if result.returncode != 0:
         logger.warning("Error while checking WiFi connection state: %s", result.stderr.strip())
         return False
@@ -1546,7 +1692,21 @@ def list_interface_addresses(ifname: Optional[str] = None) -> dict:
     Maps ``{ifname: [{family, address, prefixlen, scope}, ...]}`` where family
     is "ipv4"/"ipv6".  Returns {} on failure.  Facts only -- no policy about
     which address is "primary" or whether the interface is "online".
+
+    Inside a pass cache the whole table is read once and every call, for one
+    interface or all, is answered from it.
     """
+    if pass_cache_serving():
+        table = _pass_memo(("ip_addr",), "ip", lambda: _read_interface_addresses(None))
+        if ifname:
+            return {ifname: list(table[ifname])} if ifname in table else {}
+        return {name: list(addrs) for name, addrs in table.items()}
+    return _read_interface_addresses(ifname)
+
+
+def _read_interface_addresses(ifname: Optional[str]) -> dict:
+    """One ``ip -j addr show [dev <ifname>]`` read, parsed as
+    ``list_interface_addresses`` describes."""
     args = ["addr", "show"]
     if ifname:
         args += ["dev", ifname]
