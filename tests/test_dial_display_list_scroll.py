@@ -39,6 +39,7 @@ class TestTheSlidesClock:
         scroll = ListScroll()
         scroll.start("selector", 0.0, 100.0)
         assert scroll.position("selector", 1, 100.0) == 0.0
+        scroll.sent(100.0)
         assert scroll.position("selector", 1, 100.0 + LIST_SCROLL_S / 2) == pytest.approx(0.5)
         assert scroll.position("selector", 1, 100.0 + LIST_SCROLL_S + 0.001) is None  # settled
 
@@ -50,6 +51,7 @@ class TestTheSlidesClock:
     def test_a_new_target_bends_the_slide(self):
         scroll = ListScroll()
         scroll.start("selector", 0.0, 100.0)
+        scroll.sent(100.0)
         half = 100.0 + LIST_SCROLL_S / 2
         assert scroll.position("selector", 2, half) == pytest.approx(1.0)
 
@@ -69,6 +71,21 @@ class TestTheSlidesClock:
         assert scroll.started_at == 100.2
         scroll.clear_if(100.2)
         assert scroll.started_at == 0.0
+
+
+    def test_the_clock_starts_at_the_first_frame_sent_not_at_the_tap(self):
+        # A slow first frame (building the strip) must not eat the slide.
+        scroll = ListScroll()
+        scroll.start("selector", 0.0, 100.0)
+        assert scroll.position("selector", 1, 100.5) == 0.0  # nothing sent yet: still at the start
+        scroll.sent(100.5)
+        assert scroll.position("selector", 1, 100.5 + LIST_SCROLL_S / 2) == pytest.approx(0.5)
+        assert scroll.position("selector", 1, 100.5 + LIST_SCROLL_S + 0.001) is None
+
+    def test_a_slow_first_frame_is_not_cleared_before_it_is_sent(self):
+        scroll = ListScroll()
+        scroll.start("selector", 0.0, 100.0)
+        assert not scroll.over(scroll.started_at, 100.0 + LIST_SCROLL_S + 1.0)
 
 
 class TestTheSlidingFrame:

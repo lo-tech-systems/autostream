@@ -6,8 +6,11 @@ LIST_SCROLL_S instead of jumping. ListScroll is the slide's clock: which
 list it belongs to, where it started and when. Its target is always the
 list's own first row, read at each frame, so a second tap mid-slide, or a
 row rebuild that clamps the list, bends the slide toward the new target
-rather than starting it over. The frames themselves are composed by
-dial_display_list_strip.
+rather than starting it over. The slide's clock starts when its first frame
+is sent, not at the tap: the first frame builds the strip and the static
+screen and can take longer than the slide itself on a small board, and a
+clock started at the tap would then be over before anything moved. The
+frames themselves are composed by dial_display_list_strip.
 
 Pure state: no Pillow, no threads. The repaint thread starts, reads and
 clears it under the display's lock, and the timer row reads it lock-free
@@ -40,6 +43,7 @@ class ListScroll:
         self.from_pos = 0.0
         self.started_at = 0.0
         self.frame_at = 0.0
+        self.moving = False
 
     def start(self, screen: str, from_pos: float, now: float) -> None:
         """Start a slide of *screen*'s list from *from_pos* (in rows)."""
@@ -47,6 +51,7 @@ class ListScroll:
         self.from_pos = from_pos
         self.started_at = now
         self.frame_at = 0.0
+        self.moving = False
 
     def stop(self) -> None:
         """Drop any slide (the list closed, or another screen opened)."""
@@ -60,13 +65,18 @@ class ListScroll:
         started = self.started_at
         if not started or self.screen != screen:
             return None
+        if not self.moving:
+            return self.from_pos
         t = (now - started) / LIST_SCROLL_S
         if t >= 1.0:
             return None
         return self.from_pos + (target - self.from_pos) * _ease(max(0.0, t))
 
     def sent(self, now: float) -> None:
-        """A slide frame has just been sent."""
+        """A slide frame has just been sent. The first one starts the clock."""
+        if not self.moving:
+            self.moving = True
+            self.started_at = now
         self.frame_at = now
 
     def deadline(self, now: float) -> "float | None":
@@ -82,8 +92,9 @@ class ListScroll:
         return next_frame if next_frame < end else max(now, end + DEADLINE_PAD_S)
 
     def over(self, started: float, now: float) -> bool:
-        """Whether the slide that started at *started* has run its time."""
-        return now >= started + LIST_SCROLL_S
+        """Whether the slide that started at *started* has run its time;
+        never before its first frame has been sent."""
+        return self.moving and now >= started + LIST_SCROLL_S
 
     def clear_if(self, started: float) -> None:
         """Clear the slide if it is still the one that started at *started*
