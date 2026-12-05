@@ -630,7 +630,7 @@ void OutputDumpWriter::submit_block(const int32_t* samples, int out_frames)
     _ring.write(samples, n_samples);
 
     // Wake the writer thread.  notify_one() is safe without holding _cv_mutex
-    // (same pattern as InputChannel::capture_thread_func → _ring_cv.notify_one()).
+    // (the capture thread wakes the process thread the same way).
     _cv.notify_one();
 }
 
@@ -1036,9 +1036,9 @@ void InputChannel::stop()
     // cleared this after an ALSA error, but a redundant store is harmless).
     _running.store(false);
 
-    // Wake the process thread immediately so it does not wait out its condvar
-    // timeout after _running is cleared.
-    _ring_cv.notify_all();
+    // Wake the process thread immediately so it does not wait out its
+    // backstop timeout after _running is cleared.
+    _ring_wake.notify();
 
     // Join before closing: the capture thread sees _running clear within one
     // bounded read (AlsaCapture::kReadWaitMs plus a non-blocking read), so
@@ -1331,6 +1331,7 @@ void InputChannel::capture_thread_func()
             // Unrecoverable ALSA error; stop the capture session.
             LOG_WARN("[input%d] ALSA read error; stopping capture thread", _index);
             _running.store(false);
+            _ring_wake.notify();   // the process thread exits now, not at its backstop
             break;
         }
 
@@ -1377,11 +1378,9 @@ void InputChannel::capture_thread_func()
 
         _ring_buf.write(period_buf.data(), samples_to_write);
 
-        // Wake the process thread if it is waiting for data.  notify_one() is
-        // called without holding _ring_cv_mutex; this is safe — if the process
-        // thread is between its availability check and its wait_for call, the
-        // predicate will find enough data on the next evaluation.
-        _ring_cv.notify_one();
+        // Wake the process thread if it is waiting for data (a system call
+        // only when it is asleep; see _ring_wake).
+        _ring_wake.notify();
     }
 }
 
@@ -1610,7 +1609,7 @@ void InputChannel::close_elapsed_vu_bins()
 
 // ── InputChannel::drain_capture_ring ──────────────────────────────────────────
 //
-// Waits (bounded, 5 ms) for at least MIN_SAMPLES to become available in
+// Waits (bounded, kProcessWakeBackstop) for at least MIN_SAMPLES to become available in
 // _ring_buf and, once available, reads one block into _pcm_in. Returns false
 // (having already performed the bounded wait) when the caller should
 // `continue` its loop without processing a block this iteration; true with
@@ -1619,20 +1618,15 @@ void InputChannel::close_elapsed_vu_bins()
 bool InputChannel::drain_capture_ring(int& frames_in)
 {
     // ── Wait for data ────────────────────────────────────────────────────
+    // The sequence is read before the ring: a write after this point moves
+    // it, so the sleep below returns at once instead of missing that write.
+    const uint32_t seen = _ring_wake.seq();
     size_t available = _ring_buf.read_available();
 
     if (available < MIN_SAMPLES)
     {
-        // Sleep until the capture thread signals new data or up to 5 ms
-        // (the timeout handles the case where notify_one() was called just
-        // before we entered wait_for — at most one missed notification).
-        std::unique_lock<std::mutex> lk(_ring_cv_mutex);
-        _ring_cv.wait_for(lk, std::chrono::milliseconds(5),
-            [this]()
-            {
-                return !_running.load(std::memory_order_relaxed) ||
-                       _ring_buf.read_available() >= MIN_SAMPLES;
-            });
+        if (_running.load(std::memory_order_relaxed))
+            _ring_wake.wait_until(seen, std::chrono::steady_clock::now() + kProcessWakeBackstop);
         return false;
     }
 

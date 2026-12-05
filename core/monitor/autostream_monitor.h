@@ -46,6 +46,7 @@
 #include "autostream_recorder_queue.h"
 #include "autostream_published.h"
 #include "autostream_id_ring.h"
+#include "autostream_wake.h"
 #include "autostream_output_stage.h"
 #include "autostream_input_lifecycle.h"
 #include "autostream_replay_session.h"
@@ -3977,13 +3978,14 @@ private:
 
     SpscRing<int32_t> _ring_buf;
 
-    // Condition variable used by the process thread to sleep until data is
-    // available without busy-waiting.  The capture thread calls notify_one()
-    // after each ring-buffer write.  notify_one() is safe to call without
-    // holding _ring_cv_mutex; the process thread uses a wait_for with a
-    // predicate so any missed notification is recovered within the timeout.
-    std::mutex               _ring_cv_mutex;
-    std::condition_variable  _ring_cv;
+    // Wakes the process thread when the capture thread has written to the
+    // ring (or stop() wants it to exit). The process thread reads the
+    // sequence before it checks the ring and sleeps against that value, so
+    // no notify can be missed: it wakes once per capture period, and the
+    // kProcessWakeBackstop timeout only paces the idle duties (VU bins, the
+    // exit check) while no data comes.
+    WakeWord _ring_wake;
+    static constexpr std::chrono::milliseconds kProcessWakeBackstop{50};
 
     // ── Capture thread private state ─────────────────────────────────────────
 
