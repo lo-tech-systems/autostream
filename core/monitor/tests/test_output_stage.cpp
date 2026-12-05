@@ -428,6 +428,194 @@ static void test_output_thread_stats_accumulates_timeouts_and_prefill()
 }
 
 // ---------------------------------------------------------------------------
+// (16) The live-clocked wait's outcome, from the ring level and the deadline.
+// ---------------------------------------------------------------------------
+
+static void test_live_wait_outcome()
+{
+    const size_t threshold = kBlockFrames * (1 + kLiveCushionBlocks);
+    CHECK(threshold == 2880, "the cushion is two blocks");
+    CHECK(live_wait_outcome(3000, kBlockFrames, threshold, false) == LiveWait::Ready, "full in time");
+    CHECK(live_wait_outcome(2880, kBlockFrames, threshold, false) == LiveWait::Ready, "exactly full in time");
+    CHECK(live_wait_outcome(3000, kBlockFrames, threshold, true) == LiveWait::LateTake, "full, but late");
+    CHECK(live_wait_outcome(2000, kBlockFrames, threshold, false) == LiveWait::Wait, "short and in time: wait");
+    CHECK(live_wait_outcome(1950, kBlockFrames, threshold, true) == LiveWait::CushionTake,
+          "a late push with a block in the ring takes from the cushion");
+    CHECK(live_wait_outcome(960, kBlockFrames, threshold, true) == LiveWait::CushionTake, "exactly one block");
+    CHECK(live_wait_outcome(959, kBlockFrames, threshold, true) == LiveWait::Timeout, "less than a block");
+    CHECK(live_wait_outcome(0, kBlockFrames, threshold, true) == LiveWait::Timeout, "empty");
+}
+
+// ---------------------------------------------------------------------------
+// (17) Pad debt: only the clock source's counted pads, settled once by how
+//      the next wait ends.
+// ---------------------------------------------------------------------------
+
+namespace
+{
+    constexpr size_t kKeep = kBlockFrames * (1 + kLiveCushionBlocks);
+
+    // Pushes n frames whose samples carry their running index from `next`,
+    // so a block's first sample says which pushed frame it started at.
+    void push_counted(OutputMixer& m, OutputSource s, size_t n, size_t& next)
+    {
+        std::vector<float> in(n * 2);
+        for (size_t f = 0; f < n; ++f)
+            in[f * 2] = in[f * 2 + 1] = static_cast<float>(next + f) / 1.0e6f;
+        m.push(s, in.data(), n);
+        next += n;
+    }
+
+    float mix(OutputMixer& m, OutputSource clock, LiveWait outcome)
+    {
+        std::vector<float> out(kBlockFrames * 2);
+        LiveTake take{ static_cast<size_t>(clock), outcome, kKeep };
+        m.mix_block(out.data(), &take);
+        return out[0];
+    }
+
+    // A source past its two exempt blocks, its ring empty.
+    void warmed(OutputMixer& m, OutputSource s, size_t& next)
+    {
+        m.activate(s, 1.0f, 0.0);
+        for (int i = 0; i < 2; ++i)
+        {
+            push_counted(m, s, kBlockFrames, next);
+            mix(m, s, LiveWait::Ready);
+        }
+    }
+}
+
+static void test_pad_debt_is_paid_back_when_the_late_audio_arrives()
+{
+    OutputMixer m(kRate, kBlockFrames);
+    size_t next = 0;
+    warmed(m, OutputSource::Live3, next);
+
+    push_counted(m, OutputSource::Live3, 500, next);
+    mix(m, OutputSource::Live3, LiveWait::Timeout);   // pads 460
+    OutputMixer::Counters c = m.counters();
+    CHECK(c.underrun_frames[2] == 460, "the timeout pads the shortfall");
+
+    // The late audio arrives in a burst: the 460 frames the pad stood in
+    // for are skipped, once, and the block starts after them.
+    size_t burst_start = next;
+    push_counted(m, OutputSource::Live3, 4000, next);
+    float first = mix(m, OutputSource::Live3, LiveWait::Ready);
+    c = m.counters();
+    CHECK(c.repaid_frames[2] == 460, "the padded amount is skipped");
+    CHECK(c.forgiven_frames[2] == 0, "nothing is forgiven when the burst covers the debt");
+    CHECK(std::fabs(first - static_cast<float>(burst_start + 460) / 1.0e6f) < 1e-9f,
+          "the block starts right after the skipped audio");
+    CHECK(m.available(OutputSource::Live3) == 4000 - 460 - kBlockFrames, "the cushion stays");
+
+    // Settled: the next Ready take skips nothing.
+    push_counted(m, OutputSource::Live3, kBlockFrames, next);
+    mix(m, OutputSource::Live3, LiveWait::Ready);
+    CHECK(m.counters().repaid_frames[2] == 460, "the debt was cleared");
+}
+
+static void test_pad_debt_never_cuts_into_the_cushion()
+{
+    OutputMixer m(kRate, kBlockFrames);
+    size_t next = 0;
+    warmed(m, OutputSource::Live3, next);
+
+    push_counted(m, OutputSource::Live3, 500, next);
+    mix(m, OutputSource::Live3, LiveWait::Timeout);   // debt 460
+    push_counted(m, OutputSource::Live3, kKeep + 100, next);
+    mix(m, OutputSource::Live3, LiveWait::LateTake);
+    OutputMixer::Counters c = m.counters();
+    CHECK(c.repaid_frames[2] == 100, "only what is above the cushion is skipped");
+    CHECK(c.forgiven_frames[2] == 360, "the rest is forgiven, not skipped later");
+    CHECK(m.available(OutputSource::Live3) == kKeep - kBlockFrames, "the take leaves the cushion");
+}
+
+static void test_pad_debt_is_forgiven_when_no_burst_comes()
+{
+    OutputMixer m(kRate, kBlockFrames);
+    size_t next = 0;
+    warmed(m, OutputSource::Live3, next);
+
+    push_counted(m, OutputSource::Live3, 500, next);
+    mix(m, OutputSource::Live3, LiveWait::Timeout);   // debt 460
+    push_counted(m, OutputSource::Live3, 1500, next);
+    mix(m, OutputSource::Live3, LiveWait::CushionTake);
+    OutputMixer::Counters c = m.counters();
+    CHECK(c.repaid_frames[2] == 0, "nothing is skipped when the audio did not come late");
+    CHECK(c.forgiven_frames[2] == 460, "the debt is forgiven");
+
+    push_counted(m, OutputSource::Live3, 4000, next);
+    mix(m, OutputSource::Live3, LiveWait::Ready);
+    CHECK(m.counters().repaid_frames[2] == 0, "a forgiven debt is never paid back later");
+}
+
+static void test_pad_debt_grows_across_timeouts()
+{
+    OutputMixer m(kRate, kBlockFrames);
+    size_t next = 0;
+    warmed(m, OutputSource::Live3, next);
+
+    mix(m, OutputSource::Live3, LiveWait::Timeout);   // 960 padded
+    mix(m, OutputSource::Live3, LiveWait::Timeout);   // 960 more
+    push_counted(m, OutputSource::Live3, kKeep + 3000, next);
+    mix(m, OutputSource::Live3, LiveWait::Ready);
+    CHECK(m.counters().repaid_frames[2] == 1920, "two timeouts' pads are paid back together");
+}
+
+static void test_only_the_clock_source_keeps_a_debt()
+{
+    OutputMixer m(kRate, kBlockFrames);
+    size_t next1 = 0, next3 = 0;
+    warmed(m, OutputSource::Live1, next1);
+    m.activate(OutputSource::Live3, 1.0f, 0.0);
+    for (int i = 0; i < 2; ++i)
+    {
+        push_counted(m, OutputSource::Live1, kBlockFrames, next1);
+        mix(m, OutputSource::Live1, LiveWait::Ready);   // Live3 short: exempt blocks
+    }
+
+    // Live1 clocks the stage; Live3 is short and padded, which is counted
+    // but does not lengthen the stream.
+    push_counted(m, OutputSource::Live1, kBlockFrames, next1);
+    mix(m, OutputSource::Live1, LiveWait::Ready);
+    CHECK(m.counters().underrun_frames[2] == kBlockFrames, "the non-clock source's pad is counted");
+
+    // Live1 goes; Live3 becomes the clock with a full ring: nothing is skipped.
+    m.deactivate(OutputSource::Live1);
+    push_counted(m, OutputSource::Live3, kKeep + 500, next3);
+    mix(m, OutputSource::Live3, LiveWait::Ready);
+    CHECK(m.counters().repaid_frames[2] == 0, "a pad while not the clock is never paid back");
+}
+
+static void test_a_take_for_another_source_settles_nothing()
+{
+    OutputMixer m(kRate, kBlockFrames);
+    size_t next = 0;
+    warmed(m, OutputSource::Live3, next);
+
+    push_counted(m, OutputSource::Live3, 500, next);
+    mix(m, OutputSource::Live3, LiveWait::Timeout);   // debt 460
+    push_counted(m, OutputSource::Live3, 4000, next);
+    mix(m, OutputSource::Live1, LiveWait::Ready);    // names a source that is not the clock
+    OutputMixer::Counters c = m.counters();
+    CHECK(c.repaid_frames[2] == 0 && c.forgiven_frames[2] == 0,
+          "an outcome for another source neither skips nor forgives");
+}
+
+static void test_output_thread_stats_live_late()
+{
+    OutputThreadStats stats;
+    stats.record_live_late(LiveWait::LateTake, std::chrono::milliseconds(3));
+    stats.record_live_late(LiveWait::CushionTake, std::chrono::milliseconds(12));
+    stats.record_live_late(LiveWait::Timeout, std::chrono::milliseconds(7));
+    OutputThreadStats::Counters c = stats.counters();
+    CHECK(c.live_late_takes == 1, "a late take is counted");
+    CHECK(c.live_cushion_takes == 1, "a cushion take is counted");
+    CHECK(c.live_wake_late_max_us == 12000, "the latest wake past the deadline is kept");
+}
+
+// ---------------------------------------------------------------------------
 // Entry point
 // ---------------------------------------------------------------------------
 
@@ -451,6 +639,15 @@ int main()
     test_output_thread_stats_lock_waits();
     test_output_thread_stats_late_keeps_maximum();
     test_output_thread_stats_accumulates_timeouts_and_prefill();
+
+    test_live_wait_outcome();
+    test_pad_debt_is_paid_back_when_the_late_audio_arrives();
+    test_pad_debt_never_cuts_into_the_cushion();
+    test_pad_debt_is_forgiven_when_no_burst_comes();
+    test_pad_debt_grows_across_timeouts();
+    test_only_the_clock_source_keeps_a_debt();
+    test_a_take_for_another_source_settles_nothing();
+    test_output_thread_stats_live_late();
 
     if (g_failed == 0) {
         std::printf("OK  %d/%d tests passed\n", g_tests, g_tests);

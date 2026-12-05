@@ -45,8 +45,11 @@ def _set_owntone_selfheal_state(**fields) -> None:
 # keeps writing into a full pipe indefinitely (no data edge -- the writer
 # never closes the FIFO), so OwnTone never notices anything is wrong and
 # needs a manual restart. The daemon reports a top-level "fifo":
-# {"stalled_seconds": float} block in get_status(): continuous FIFO
-# write-failure seconds while a source wants to write, 0.0 when healthy. This
+# {"stalled_seconds": float} block in get_status(): seconds since the FIFO
+# writer last moved a byte into the pipe while a source wanted to write, 0.0
+# when healthy. A reader that takes bytes, even slowly, is not stalled; a
+# reader taking only a trickle would never read as stalled, which is not how
+# OwnTone hangs (it stops reading entirely), so no rate floor is applied. This
 # watchdog requests an OwnTone restart via the supervisor (autostream_admin
 # restart-owntone, the same path the Web UI's owntone-setup restart button
 # uses -- see webui/browser/owntone.py's _restart_owntone_worker) when

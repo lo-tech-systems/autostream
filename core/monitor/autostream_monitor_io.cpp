@@ -911,6 +911,17 @@ bool InputChannel::start(std::string* error_out)
     _vu_bin_right_peak  = 0.0f;
     _vu_bin_start_time  = 0.0;   // initialised to real time at start of process_thread_func
 
+    // A gap over 1.5 periods counts as late, for reads and for deliveries
+    // alike; each run of gaps starts afresh with the threads.
+    {
+        double period_s = _alsa.actual_rate() > 0
+            ? 1.5 * _alsa.period_frames() / static_cast<double>(_alsa.actual_rate()) : 0.0;
+        _read_gaps.set_limit(period_s);
+        _push_gaps.set_limit(period_s);
+        _read_gaps.restart();
+        _push_gaps.restart();
+    }
+
     // Set _started before spawning threads.  stop() guards on
     // _started.exchange(false), so setting it first ensures that any
     // concurrent stop() call after this point always performs full cleanup —
@@ -1265,6 +1276,7 @@ void InputChannel::capture_thread_func()
             // detector must not trust the window this fell in.
             _capture_overruns.fetch_add(1, std::memory_order_relaxed);
             _rate_estimator.mark_capture_loss();
+            _read_gaps.restart();   // the xrun's gap is not a timing sample
             continue;
         }
 
@@ -1274,6 +1286,7 @@ void InputChannel::capture_thread_func()
         // take is still counted as delivered.
         double now = get_monotonic_time();
         _rate_estimator.feed(frames_read, now);
+        _read_gaps.note(now);
 
         size_t samples_to_write = static_cast<size_t>(frames_read) * 2;  // stereo
 
@@ -1366,6 +1379,13 @@ void InputChannel::process_thread_func()
                 double in_rate     = _stats_in_frames  / stats_dt;
                 double out_dev     = out_rate - nominal_out;
                 if (out_dev < 0.0) out_dev = -out_dev;
+                // The window's longest gaps between capture reads and between
+                // blocks delivered to the output, and the running counts of
+                // gaps over 1.5 periods (see GapMeter).
+                double read_gap_ms = _read_gaps.take_window_max_us() / 1000.0;
+                double push_gap_ms = _push_gaps.take_window_max_us() / 1000.0;
+                unsigned long long late_reads  = _read_gaps.over();
+                unsigned long long late_pushes = _push_gaps.over();
 
                 // The drift-compensated output should stay locked to nominal_out.
                 // A short source-silence gap is passed through as silence at the
@@ -1377,13 +1397,17 @@ void InputChannel::process_thread_func()
                 // playing, out=0) is NOT a fault and stays at DEBUG; a capture-stop
                 // that lands mid-window still emits partial output and is caught.
                 if (_stats_out_frames > 0 && out_dev > 0.005 * nominal_out)
-                    LOG_WARN("[stats] input%d est_in=%.2fHz ratio=%.6f in=%.1ff/s out=%.1ff/s nominal_out=%.0f over %.1fs  <-- OUT RATE OFF NOMINAL",
+                    LOG_WARN("[stats] input%d est_in=%.2fHz ratio=%.6f in=%.1ff/s out=%.1ff/s nominal_out=%.0f over %.1fs "
+                             "read_gap_max=%.1fms push_gap_max=%.1fms late_reads=%llu late_pushes=%llu  <-- OUT RATE OFF NOMINAL",
                              _index, _rate_estimator.estimated_input_rate(), _rate_estimator.src_ratio(),
-                             in_rate, out_rate, nominal_out, stats_dt);
+                             in_rate, out_rate, nominal_out, stats_dt,
+                             read_gap_ms, push_gap_ms, late_reads, late_pushes);
                 else
-                    LOG_DEBUG("[stats] input%d est_in=%.2fHz ratio=%.6f in=%.1ff/s out=%.1ff/s nominal_out=%.0f over %.1fs",
+                    LOG_DEBUG("[stats] input%d est_in=%.2fHz ratio=%.6f in=%.1ff/s out=%.1ff/s nominal_out=%.0f over %.1fs "
+                              "read_gap_max=%.1fms push_gap_max=%.1fms late_reads=%llu late_pushes=%llu",
                               _index, _rate_estimator.estimated_input_rate(), _rate_estimator.src_ratio(),
-                              in_rate, out_rate, nominal_out, stats_dt);
+                              in_rate, out_rate, nominal_out, stats_dt,
+                              read_gap_ms, push_gap_ms, late_reads, late_pushes);
 
                 _stats_in_frames     = 0;
                 _stats_out_frames    = 0;
@@ -1422,6 +1446,13 @@ void InputChannel::process_thread_func()
         // ── Capture session start/stop transitions + track-gap detection ─────
         handle_session_edges(should_capture, peak_sample, silence_threshold_sample,
                               now, track_change_silence_seconds);
+
+        // The block cadence while this input feeds the output: a late block
+        // is a late push. Uses the loop's own clock read.
+        if (_capturing)
+            _push_gaps.note(now);
+        else
+            _push_gaps.restart();
 
         // Re-applies "capturing && allow_capture" to the output mixer once
         // per block, not just at the session edges above, so a

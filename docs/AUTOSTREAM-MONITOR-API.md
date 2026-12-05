@@ -1245,6 +1245,18 @@ Success response:
     "live3":0,
     "replay":0
   },
+  "repaid":{
+    "live1":0,
+    "live2":0,
+    "live3":0,
+    "replay":0
+  },
+  "forgiven":{
+    "live1":0,
+    "live2":0,
+    "live3":0,
+    "replay":0
+  },
   "output_thread":{
     "lock_contended":0,
     "lock_wait_mean_us":0.0,
@@ -1252,6 +1264,9 @@ Success response:
     "lock_waits_over_1ms":0,
     "sched_late_max_us":0,
     "live_wait_timeouts":0,
+    "live_late_takes":0,
+    "live_cushion_takes":0,
+    "live_wake_late_max_us":0,
     "prefill_dropped_bytes":0
   },
   "repeat":{
@@ -1297,6 +1312,10 @@ Success response:
       "running":true,
       "capture_overruns":0,
       "capture_ring_drops":0,
+      "read_gap_max_us":23400,
+      "late_reads":0,
+      "push_gap_max_us":23700,
+      "late_pushes":0,
       "hiss_reduction":false,
       "hiss_strength":60,
       "hiss_corner_hz":0.0,
@@ -1374,13 +1393,14 @@ Top-level fields:
     completed recording)
   - `dropped_frames`: stereo frames dropped because the ring buffer was full
 - `fifo`
-  - `stalled_seconds`: seconds the single FIFO writer, shared by every
-    source through the output stage, has been continuously failing to
-    deliver a block once its backlog is exhausted -- no reader attached
-    (`ENXIO`), reader not draining (`EAGAIN`/poll timeout), or a broken pipe
-    (`EPIPE`/`EBADF`). The same figure applies whichever source -- a live
-    input, the replay, or both mid-crossfade -- is currently active
-  - `0.0` whenever the last write succeeded, and from about a second into any
+  - `stalled_seconds`: seconds since the single FIFO writer, shared by every
+    source through the output stage, last moved a byte into the pipe while
+    it had audio to send -- no reader attached (`ENXIO`), reader not
+    draining at all (`EAGAIN` with nothing written), or a broken pipe
+    (`EPIPE`/`EBADF`). A reader that takes some bytes, even fewer than
+    offered, is not stalled. The same figure applies whichever source -- a
+    live input, the replay, or both mid-crossfade -- is currently active
+  - `0.0` whenever the last write moved bytes, and from about a second into any
     idle period (no input capturing and no active replay): once the output
     has written nothing for more than a second the stream has ended, and an
     open failure streak is closed -- this is a
@@ -1401,8 +1421,9 @@ Top-level fields:
     hard write error (the pipe was closed and the backlog dropped with it)
   - `stranded_bytes`: bytes still queued when a stream ended, and so dropped
   - `opens`: successful opens of the pipe; reopens are `opens - 1`
-  - `stall_events`: failure streaks started; `stall_max_seconds` is the
-    longest streak that has ended
+  - `stall_events`: no-progress streaks started (a write that moved no bytes
+    with no streak running); `stall_max_seconds` is the longest streak that
+    has ended
   - `pipe_bytes`: size of the kernel pipe at the last open; `-1` while it is
     not open
   - `backlog_bytes`: bytes queued after the last write; `backlog_peak_bytes`
@@ -1423,6 +1444,13 @@ Top-level fields:
   - cumulative count, since daemon start, of frames a source could not hand
     to the output stage because its ring was full, one field per source:
     `live1`, `live2`, `live3`, `replay`; frame counts, not events
+- `repaid`, `forgiven`
+  - cumulative frame counts, since daemon start, one field per source, of
+    the pads of the source that clocked the output (the first active live
+    input) being settled: `repaid` is late audio skipped once its pad had
+    already stood in for it, so the stream stays at real time; `forgiven`
+    is padding whose audio never came (it stays in the stream). Only a
+    live source can have either
 - `output_thread`
   - the output stage's own timing and loss counters, since daemon start
   - `lock_contended`: blocks for which the thread had to wait to take the
@@ -1433,6 +1461,12 @@ Top-level fields:
     deadline, in microseconds
   - `live_wait_timeouts`: times a live-clocked wait gave up and the block went
     out padded
+  - `live_late_takes`: live-clocked blocks taken whole, but only after the
+    wait's deadline (a late push or a late wake of the output thread);
+    `live_cushion_takes`: blocks taken from the cushion (at least a block
+    but less than a block plus the two-block cushion was waiting), with no
+    padding; `live_wake_late_max_us`: the latest a live-clocked wait looked
+    past its deadline, in microseconds
   - `prefill_dropped_bytes`: bytes of a partial cold-start prefill discarded
     when the output went idle before it filled
 - `repeat`
@@ -1603,6 +1637,15 @@ Per-input fields:
     audio was lost as it was recorded, which (unlike the output-side
     `underruns`) no downstream buffer can recover
   - fields are absent on older monitor builds; Python defaults a missing field to `0`
+- `read_gap_max_us`, `late_reads`, `push_gap_max_us`, `late_pushes`
+  - timing of this input's path, since daemon start: the longest gap
+    between successful capture reads, and between blocks delivered to the
+    output while capturing, in microseconds, and how many of each were
+    longer than 1.5 capture periods. A long read gap means the capture
+    thread was woken late; a long push gap with no long read gap means the
+    process thread was held off. The 30 s `[stats]` debug line carries the
+    same figures for its window
+  - an xrun or a session edge starts a new run, so its gap is not counted
 - `hiss_reduction`
   - whether hiss reduction is switched on for this input (the last
     `set_hiss_reduction`); `false` until one arrives

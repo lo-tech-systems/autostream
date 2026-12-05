@@ -90,6 +90,59 @@ inline const char* source_name(OutputSource s)
 }
 
 // =============================================================================
+// The live-clocked wait
+//
+// While a live source clocks the stage, each block waits for that source's
+// ring to hold a block plus a cushion (kLiveCushionBlocks), for up to two
+// block periods. The cushion absorbs a late push or a late wake of the
+// output thread: a push about 100 ms late, or an output wake late by any
+// amount the ring can hold, costs no padding. How the wait ended decides
+// both whether the block is short and what happens to the clock source's
+// pad debt (OutputMixer::mix_block()):
+//
+//   Wait         below the threshold and the deadline not passed: poll on
+//   Ready        reached the threshold in time: pay any debt back
+//   LateTake     reached the threshold, but only after the deadline (a late
+//                push or a late output wake): pay any debt back
+//   CushionTake  deadline passed with at least a block but less than the
+//                threshold: take the block from the cushion; no burst came,
+//                so any debt is forgiven
+//   Timeout      deadline passed with less than a block: pad, and add the
+//                shortfall to the debt
+// =============================================================================
+
+constexpr size_t kLiveCushionBlocks = 2;
+
+enum class LiveWait
+{
+    Wait,
+    Ready,
+    LateTake,
+    CushionTake,
+    Timeout,
+};
+
+inline LiveWait live_wait_outcome(size_t available, size_t block_frames, size_t threshold,
+                                  bool deadline_passed)
+{
+    if (available >= threshold)
+        return deadline_passed ? LiveWait::LateTake : LiveWait::Ready;
+    if (!deadline_passed)
+        return LiveWait::Wait;
+    return available >= block_frames ? LiveWait::CushionTake : LiveWait::Timeout;
+}
+
+// What mix_block() needs to settle the clock source's pad debt: which source
+// clocked the block, how its wait ended, and how much of its ring to keep
+// when paying back (the threshold the wait used).
+struct LiveTake
+{
+    size_t   clock;
+    LiveWait outcome;
+    size_t   keep_frames;
+};
+
+// =============================================================================
 // OutputMixer
 //
 // One SPSC ring per source, each fed by its own producer thread and
@@ -190,7 +243,14 @@ public:
     // A source whose ramp to a target of zero completes during this call is
     // left inactive, so gain_is_zero() keeps reporting it once this call
     // returns.
-    void mix_block(float* out_interleaved);
+    //
+    // With `take`, the block is a live-clocked one and the clock source's
+    // pad debt is settled by how its wait ended (see LiveWait): the frames
+    // it was padded with are skipped from the head of its ring when the late
+    // audio arrives (Ready, LateTake), forgiven when it never does
+    // (CushionTake), and added to on a Timeout. Only the clock source keeps a
+    // debt: a pad on any other source does not lengthen the stream.
+    void mix_block(float* out_interleaved, const LiveTake* take = nullptr);
 
     static constexpr size_t kNumSources = static_cast<size_t>(OutputSource::Count);
 
@@ -198,6 +258,8 @@ public:
     {
         uint64_t underrun_frames[kNumSources]{};
         uint64_t dropped_frames[kNumSources]{};
+        uint64_t repaid_frames[kNumSources]{};     // late audio skipped after its pad
+        uint64_t forgiven_frames[kNumSources]{};   // pads whose audio never came
     };
     Counters counters() const;
 
@@ -220,6 +282,10 @@ private:
 
         bool  faded_out             = false;
         int   blocks_since_activate = 0;
+
+        // Frames padded into the stream for this source while it clocked
+        // the stage, not yet paid back or forgiven.
+        size_t pad_debt             = 0;
     };
 
     static size_t index_of(OutputSource s) { return static_cast<size_t>(s); }
@@ -241,6 +307,8 @@ private:
 
     std::atomic<uint64_t> _underrun_frames[kNumSources]{};
     std::atomic<uint64_t> _dropped_frames[kNumSources]{};
+    std::atomic<uint64_t> _repaid_frames[kNumSources]{};
+    std::atomic<uint64_t> _forgiven_frames[kNumSources]{};
 
     SpscRing<float> _rings[kNumSources];
 
@@ -305,6 +373,7 @@ inline void OutputMixer::activate(OutputSource s, float initial_gain, double ram
     c.target                = 1.0f;
     c.faded_out             = false;
     c.blocks_since_activate = 0;
+    c.pad_debt              = 0;
 
     if (ramp_to_one_seconds <= 0.0)
     {
@@ -430,20 +499,23 @@ inline OutputMixer::Counters OutputMixer::counters() const
     {
         c.underrun_frames[i] = _underrun_frames[i].load(std::memory_order_relaxed);
         c.dropped_frames[i]  = _dropped_frames[i].load(std::memory_order_relaxed);
+        c.repaid_frames[i]   = _repaid_frames[i].load(std::memory_order_relaxed);
+        c.forgiven_frames[i] = _forgiven_frames[i].load(std::memory_order_relaxed);
     }
     return c;
 }
 
-inline void OutputMixer::mix_block(float* out)
+inline void OutputMixer::mix_block(float* out, const LiveTake* take)
 {
     struct Snapshot
     {
-        bool  active;
-        float gain;
-        float target;
-        float step;
-        int   ramp_frames_remaining;
-        int   blocks;
+        bool   active;
+        float  gain;
+        float  target;
+        float  step;
+        int    ramp_frames_remaining;
+        int    blocks;
+        size_t pad_debt;
     };
     Snapshot snap[kNumSources];
 
@@ -453,18 +525,28 @@ inline void OutputMixer::mix_block(float* out)
         {
             const SourceControl& c = _control[i];
             snap[i] = { c.active, c.gain, c.target, c.step_per_frame,
-                        c.ramp_frames_remaining, c.blocks_since_activate };
+                        c.ramp_frames_remaining, c.blocks_since_activate, c.pad_debt };
         }
     }
 
+    // The clock source is the first active live source in this snapshot. The
+    // take's outcome applies only if it names that same source: a switch
+    // between the caller's wait and this snapshot settles nothing.
+    size_t clock = kNumSources;
+    for (size_t i = 0; i < kLiveSourceCount && clock == kNumSources; ++i)
+        if (snap[i].active)
+            clock = i;
+    const bool settle = take != nullptr && take->clock == clock;
+
     std::fill(out, out + _block_frames * 2, 0.0f);
 
-    bool  now_inactive[kNumSources]  = {};
-    bool  now_faded_out[kNumSources] = {};
-    float final_gain[kNumSources];
-    float final_step[kNumSources];
-    int   final_ramp_remaining[kNumSources];
-    int   final_blocks[kNumSources];
+    bool   now_inactive[kNumSources]  = {};
+    bool   now_faded_out[kNumSources] = {};
+    float  final_gain[kNumSources];
+    float  final_step[kNumSources];
+    int    final_ramp_remaining[kNumSources];
+    int    final_blocks[kNumSources];
+    size_t final_debt[kNumSources]    = {};
 
     for (size_t i = 0; i < kNumSources; ++i)
     {
@@ -475,6 +557,37 @@ inline void OutputMixer::mix_block(float* out)
 
         if (!snap[i].active)
             continue;
+
+        const bool is_clock = settle && i == clock;
+        if (is_clock && snap[i].pad_debt > 0)
+        {
+            if (take->outcome == LiveWait::Ready || take->outcome == LiveWait::LateTake)
+            {
+                // The late audio arrived: skip what its pad already stood in
+                // for, once, keeping the cushion. Whatever cannot be skipped
+                // is left in the stream.
+                size_t avail = _rings[i].read_available() / 2;
+                size_t skip  = avail > take->keep_frames
+                    ? std::min(snap[i].pad_debt, avail - take->keep_frames) : 0;
+                if (skip > 0)
+                {
+                    _rings[i].skip(skip * 2);
+                    _repaid_frames[i].fetch_add(skip, std::memory_order_relaxed);
+                }
+                if (snap[i].pad_debt > skip)
+                    _forgiven_frames[i].fetch_add(snap[i].pad_debt - skip, std::memory_order_relaxed);
+            }
+            else if (take->outcome == LiveWait::CushionTake)
+            {
+                // No burst came: the pad stood in for audio that is not
+                // coming.
+                _forgiven_frames[i].fetch_add(snap[i].pad_debt, std::memory_order_relaxed);
+            }
+            else
+            {
+                final_debt[i] = snap[i].pad_debt;
+            }
+        }
 
         float* scratch = _scratch[i].data();
         size_t avail_frames = _rings[i].read_available() / 2;
@@ -490,7 +603,11 @@ inline void OutputMixer::mix_block(float* out)
             // The first two blocks after activate() are exempt: a short
             // ring right after a session starts is normal, not a stall.
             if (snap[i].blocks >= 2)
+            {
                 _underrun_frames[i].fetch_add(shortfall, std::memory_order_relaxed);
+                if (is_clock)
+                    final_debt[i] += shortfall;
+            }
         }
 
         if (snap[i].blocks < 2)
@@ -547,6 +664,7 @@ inline void OutputMixer::mix_block(float* out)
             c.step_per_frame        = final_step[i];
             c.ramp_frames_remaining = final_ramp_remaining[i];
             c.blocks_since_activate = final_blocks[i];
+            c.pad_debt              = final_debt[i];
 
             if (now_inactive[i])
             {
@@ -582,6 +700,9 @@ public:
         uint64_t lock_waits_over_1ms   = 0;
         uint64_t sched_late_max_us     = 0;   // timer-paced only: the latest wake past its deadline
         uint64_t live_wait_timeouts    = 0;   // live-clocked polls that gave up and padded the block
+        uint64_t live_late_takes       = 0;   // live blocks taken whole, but only after the deadline
+        uint64_t live_cushion_takes    = 0;   // live blocks taken from the cushion: no pad
+        uint64_t live_wake_late_max_us = 0;   // live-clocked: the latest wake past the poll deadline
         uint64_t prefill_dropped_bytes = 0;   // partial cold-start prefill discarded at idle
     };
 
@@ -610,6 +731,21 @@ public:
         _live_wait_timeouts.fetch_add(1, std::memory_order_relaxed);
     }
 
+    // A live-clocked wait that ended after its deadline: how it ended (a late
+    // take or a cushion take; a timeout is record_live_wait_timeout()) and how
+    // far past the deadline the output thread looked.
+    void record_live_late(LiveWait outcome, std::chrono::steady_clock::duration past)
+    {
+        if (outcome == LiveWait::LateTake)
+            _live_late_takes.fetch_add(1, std::memory_order_relaxed);
+        else if (outcome == LiveWait::CushionTake)
+            _live_cushion_takes.fetch_add(1, std::memory_order_relaxed);
+        auto     n  = std::chrono::duration_cast<std::chrono::microseconds>(past).count();
+        uint64_t us = n > 0 ? static_cast<uint64_t>(n) : 0;
+        if (us > _live_wake_late_max_us.load(std::memory_order_relaxed))
+            _live_wake_late_max_us.store(us, std::memory_order_relaxed);
+    }
+
     void record_prefill_dropped(size_t bytes)
     {
         _prefill_dropped_bytes.fetch_add(static_cast<uint64_t>(bytes), std::memory_order_relaxed);
@@ -624,6 +760,9 @@ public:
         c.lock_waits_over_1ms   = _lock_waits_over_1ms.load(std::memory_order_relaxed);
         c.sched_late_max_us     = _sched_late_max_us.load(std::memory_order_relaxed);
         c.live_wait_timeouts    = _live_wait_timeouts.load(std::memory_order_relaxed);
+        c.live_late_takes       = _live_late_takes.load(std::memory_order_relaxed);
+        c.live_cushion_takes    = _live_cushion_takes.load(std::memory_order_relaxed);
+        c.live_wake_late_max_us = _live_wake_late_max_us.load(std::memory_order_relaxed);
         c.prefill_dropped_bytes = _prefill_dropped_bytes.load(std::memory_order_relaxed);
         return c;
     }
@@ -635,6 +774,9 @@ private:
     std::atomic<uint64_t> _lock_waits_over_1ms{0};
     std::atomic<uint64_t> _sched_late_max_us{0};
     std::atomic<uint64_t> _live_wait_timeouts{0};
+    std::atomic<uint64_t> _live_late_takes{0};
+    std::atomic<uint64_t> _live_cushion_takes{0};
+    std::atomic<uint64_t> _live_wake_late_max_us{0};
     std::atomic<uint64_t> _prefill_dropped_bytes{0};
 };
 

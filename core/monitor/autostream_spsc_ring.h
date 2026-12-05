@@ -160,6 +160,15 @@ public:
         _read_pos.store(r + n, std::memory_order_release);
     }
 
+    // Discards n elements from the read side without copying them out, and
+    // publishes the new read position with a release store, as read() does.
+    // Consumer thread only. Precondition: n <= read_available().
+    void skip(size_t n)
+    {
+        size_t r = _read_pos.load(std::memory_order_relaxed);
+        _read_pos.store(r + n, std::memory_order_release);
+    }
+
     // Resets both positions to zero. Only safe when neither the producer nor
     // the consumer thread is running (e.g. before starting a fresh session),
     // matching how the original rings were reset at start()/session-open.

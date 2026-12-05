@@ -224,7 +224,7 @@ static void test_backlog_fills_and_drains_in_order()
 
     {
         FifoWriter::Counters c = writer.counters();
-        CHECK(c.stall_events == 1, "the first failed write starts one stall streak");
+        CHECK(c.stall_events == 0, "a write that moved bytes into the pipe starts no stall streak");
         CHECK(c.backlog_bytes == tail_len, "the tail the pipe would not take is queued");
         CHECK(c.backlog_peak_bytes == tail_len, "the peak follows the queued tail");
         CHECK(c.pipe_bytes == pipe_cap, "pipe_bytes matches what the reader side reports");
@@ -267,7 +267,7 @@ static void test_backlog_fills_and_drains_in_order()
         FifoWriter::Counters c = writer.counters();
         CHECK(c.backlog_bytes == 0, "the backlog is empty once drained");
         CHECK(c.backlog_peak_bytes == tail_len, "the peak is not lowered by the drain");
-        CHECK(c.stall_events == 1, "recovering does not add an event");
+        CHECK(c.stall_events == 0, "backpressure with bytes moving never started a streak");
         CHECK(c.stall_max_seconds >= 0.0, "the closed streak's length is recorded");
         CHECK(writer.stalled_seconds() == 0.0, "a successful write clears the streak");
         CHECK(c.overflow_bytes == 0 && c.error_bytes == 0 && c.no_reader_bytes == 0, "a drained backlog loses nothing");
@@ -336,7 +336,7 @@ static void test_backlog_overflow_drops_wholesale()
     CHECK(c.overflow_bytes == small_tail_len + cap_bytes, "the queued tail and the refused block are both counted");
     CHECK(c.backlog_bytes == 0, "the backlog is empty after the drop");
     CHECK(c.backlog_peak_bytes == small_tail_len, "the refused block never raised the peak");
-    CHECK(c.stall_events == 1, "a second failed write inside one streak is not a new event");
+    CHECK(c.stall_events == 1, "only the write that moved nothing starts a streak");
     CHECK(c.error_bytes == 0 && c.write_errors == 0, "an overflow is not a write error");
 }
 
@@ -363,6 +363,12 @@ static void test_end_stream_drops_backlog_and_closes_streak()
     const size_t tail_len = 777;
     std::vector<uint8_t> fill = make_pattern(static_cast<size_t>(pipe_cap) + tail_len, /*base=*/1);
     CHECK(!writer.write(fill.data(), fill.size()), "the fill write leaves a tail in the backlog");
+    // The fill moved bytes, so no streak is open yet; a write into the still
+    // full pipe moves nothing and opens one.
+    CHECK(writer.stalled_seconds() == 0.0, "a write that moved bytes opens no streak");
+    const size_t stuck_len = 100;
+    std::vector<uint8_t> stuck = make_pattern(stuck_len, /*base=*/5);
+    CHECK(!writer.write(stuck.data(), stuck.size()), "a write into a full pipe moves nothing");
 
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
     double last_write_time = get_monotonic_time();
@@ -370,7 +376,7 @@ static void test_end_stream_drops_backlog_and_closes_streak()
     std::this_thread::sleep_for(std::chrono::milliseconds(150));
 
     FifoWriter::StreamEnd end = writer.end_stream(last_write_time);
-    CHECK(end.dropped_bytes == tail_len, "the queued tail is reported as dropped");
+    CHECK(end.dropped_bytes == tail_len + stuck_len, "the queued tail is reported as dropped");
     CHECK(end.stall_seconds > 0.0, "the open streak is reported");
     CHECK(std::fabs(end.stall_seconds - 0.1) < 0.05,
           "the streak ends at the last write attempt, not at the call");
@@ -378,7 +384,7 @@ static void test_end_stream_drops_backlog_and_closes_streak()
     CHECK(writer.is_open(), "the fd stays open");
 
     FifoWriter::Counters c = writer.counters();
-    CHECK(c.stranded_bytes == tail_len, "the dropped tail is counted as stranded");
+    CHECK(c.stranded_bytes == tail_len + stuck_len, "the dropped tail is counted as stranded");
     CHECK(c.stall_events == 1, "the streak was one event");
     CHECK(c.stall_max_seconds == end.stall_seconds, "the closed streak is the longest seen");
     CHECK(c.backlog_bytes == 0, "no backlog is reported after the drop");

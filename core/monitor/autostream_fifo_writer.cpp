@@ -116,18 +116,20 @@ bool FifoWriter::try_open()
 
 bool FifoWriter::write(const void* data, size_t len)
 {
-    bool ok = write_impl(data, len);
+    size_t moved = 0;
+    bool ok = write_impl(data, len, &moved);
     note_backlog_depth();
 
     // Cheap stall tracking for get_status()'s top-level
     // "fifo.stalled_seconds" (single relaxed atomic; no new locks on this
     // hot path -- see the member's doc comment). Every call here is already
     // an attempt by an active writer (the caller only calls write() when it
-    // actually has data to deliver), so a false return is unambiguously a
-    // dropped/failed write, and a true return unambiguously clears any
-    // in-progress stall streak. The streak's length is recorded as it
-    // clears: one clock read per recovered stall, not per block.
-    if (ok)
+    // actually has data to deliver). A stall is no progress: any bytes that
+    // reached the pipe in this call clear an in-progress streak, even when
+    // the rest had to queue behind a full pipe, and a call that moved
+    // nothing starts one. The streak's length is recorded as it clears: one
+    // clock read per recovered stall, not per block.
+    if (moved > 0)
     {
         double since = _stall_since.load(std::memory_order_relaxed);
         if (since != 0.0)
@@ -138,7 +140,7 @@ bool FifoWriter::write(const void* data, size_t len)
             _stall_since.store(0.0, std::memory_order_relaxed);
         }
     }
-    else if (_stall_since.load(std::memory_order_relaxed) == 0.0)
+    else if (!ok && _stall_since.load(std::memory_order_relaxed) == 0.0)
     {
         _stall_since.store(get_monotonic_time(), std::memory_order_relaxed);
         _stall_events.fetch_add(1, std::memory_order_relaxed);
@@ -219,8 +221,9 @@ void FifoWriter::append_to_backlog(const uint8_t* data, size_t len)
     _backlog.insert(_backlog.end(), data, data + len);
 }
 
-bool FifoWriter::write_impl(const void* data, size_t len)
+bool FifoWriter::write_impl(const void* data, size_t len, size_t* moved)
 {
+    *moved = 0;
     if (_fd < 0)
     {
         // Not yet open: try to open now. If this fails (OwnTone not ready),
@@ -247,6 +250,7 @@ bool FifoWriter::write_impl(const void* data, size_t len)
         size_t written     = write_some(_backlog.data() + _backlog_pos, pending,
                                          &would_block, &hard_errno);
         _backlog_pos += written;
+        *moved       += written;
 
         if (hard_errno != 0)
         {
@@ -275,6 +279,7 @@ bool FifoWriter::write_impl(const void* data, size_t len)
     bool   would_block = false;
     int    hard_errno  = 0;
     size_t written = write_some(ptr, len, &would_block, &hard_errno);
+    *moved += written;
 
     if (hard_errno != 0)
     {

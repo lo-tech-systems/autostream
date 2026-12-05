@@ -1267,11 +1267,10 @@ std::string AudioMonitor::api_get_status()
     }
 
     {
-        // A backend-hang watchdog signal for the coordinator: seconds the
-        // FIFO writer, the output
-        // stage's single writer for every source, has been continuously
-        // failing/dropping writes (see FifoWriter::stalled_seconds()'s doc
-        // comment).
+        // A backend-hang watchdog signal for the coordinator: seconds since
+        // the FIFO writer, the output stage's single writer for every source,
+        // last moved a byte into the pipe while it had audio to send (see
+        // FifoWriter::stalled_seconds()'s doc comment).
         double fifo_stalled_seconds = _fifo_writer.stalled_seconds();
         // Cumulative ways the writer lost or queued audio, from relaxed
         // atomic reads (see FifoWriter::counters()); pipe_bytes and the
@@ -1314,6 +1313,11 @@ std::string AudioMonitor::api_get_status()
         // Frames a producer could not push because its ring was full.
         per_source("ring_drops", oc.dropped_frames);
 
+        // The clock source's pads settled: late audio skipped once its pad
+        // had stood in for it, and pads whose audio never came.
+        per_source("repaid", oc.repaid_frames);
+        per_source("forgiven", oc.forgiven_frames);
+
         // The output thread's own timing and loss counters; the mean lock
         // wait is over the blocks that had to wait at all.
         OutputThreadStats::Counters ot = _output_stage.counters();
@@ -1327,6 +1331,9 @@ std::string AudioMonitor::api_get_status()
             << "\"lock_waits_over_1ms\":"   << ot.lock_waits_over_1ms   << ","
             << "\"sched_late_max_us\":"     << ot.sched_late_max_us     << ","
             << "\"live_wait_timeouts\":"    << ot.live_wait_timeouts    << ","
+            << "\"live_late_takes\":"       << ot.live_late_takes       << ","
+            << "\"live_cushion_takes\":"    << ot.live_cushion_takes    << ","
+            << "\"live_wake_late_max_us\":" << ot.live_wake_late_max_us << ","
             << "\"prefill_dropped_bytes\":" << ot.prefill_dropped_bytes << "}";
     }
 
@@ -1411,6 +1418,10 @@ std::string AudioMonitor::api_get_status()
             << "\"track_change_seq\":"    << effective_track_change_seq << ","
             << "\"capture_overruns\":"    << _inputs[i]->capture_overruns()   << ","
             << "\"capture_ring_drops\":"  << _inputs[i]->capture_ring_drops() << ","
+            << "\"read_gap_max_us\":"     << _inputs[i]->read_gaps().max_us()  << ","
+            << "\"late_reads\":"          << _inputs[i]->read_gaps().over()    << ","
+            << "\"push_gap_max_us\":"     << _inputs[i]->push_gaps().max_us()  << ","
+            << "\"late_pushes\":"         << _inputs[i]->push_gaps().over()    << ","
             << "\"hiss_reduction\":"      << (_inputs[i]->hiss_enabled() ? "true" : "false") << ","
             << "\"hiss_strength\":"       << _inputs[i]->hiss_strength()      << ","
             << "\"hiss_corner_hz\":"      << _inputs[i]->hiss_corner_hz()     << ","

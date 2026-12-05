@@ -73,13 +73,19 @@ namespace
 
         constexpr size_t kSources = OutputMixer::kNumSources;
         unsigned long long under[kSources], drops[kSources];
+        // Late audio skipped after its pad, and pads whose audio never came:
+        // either way audio the listener did not hear in its place.
+        unsigned long long repaid = 0, forgiven = 0;
         bool lost = no_reader || overflow || error || stranded || stalls;
         for (size_t i = 0; i < kSources; ++i)
         {
             under[i] = d(a.mixer.underrun_frames[i], b.mixer.underrun_frames[i]);
             drops[i] = d(a.mixer.dropped_frames[i],  b.mixer.dropped_frames[i]);
+            repaid   += d(a.mixer.repaid_frames[i],   b.mixer.repaid_frames[i]);
+            forgiven += d(a.mixer.forgiven_frames[i], b.mixer.forgiven_frames[i]);
             lost = lost || under[i] || drops[i];
         }
+        lost = lost || repaid || forgiven;
 
         // " live1=N live2=N ... replay=N", one field per source in order.
         auto per_source = [](char* out, size_t size, const unsigned long long* v)
@@ -99,16 +105,18 @@ namespace
         per_source(under_text, sizeof(under_text), under);
         per_source(drops_text, sizeof(drops_text), drops);
 
-        char line[640];
+        char line[768];
         std::snprintf(line, sizeof(line),
             "[output] Stream ended after %.1f s: lost bytes no_reader=%llu overflow=%llu error=%llu "
             "stranded=%llu prefill=%llu; underrun frames%s; "
-            "ring_drop frames%s; stalls=%llu end_stall=%.1f s "
-            "live_wait_timeouts=%llu lock_waits_over_1ms=%llu",
+            "ring_drop frames%s; repaid=%llu forgiven=%llu; stalls=%llu end_stall=%.1f s "
+            "live_wait_timeouts=%llu late_takes=%llu cushion_takes=%llu lock_waits_over_1ms=%llu",
             sm.seconds, no_reader, overflow, error, stranded, prefill,
-            under_text, drops_text,
+            under_text, drops_text, repaid, forgiven,
             stalls, sm.end_stall,
             d(a.thread.live_wait_timeouts, b.thread.live_wait_timeouts),
+            d(a.thread.live_late_takes, b.thread.live_late_takes),
+            d(a.thread.live_cushion_takes, b.thread.live_cushion_takes),
             d(a.thread.lock_waits_over_1ms, b.thread.lock_waits_over_1ms));
 
         if (lost)
@@ -170,6 +178,8 @@ void OutputStage::thread_func()
     const size_t block_frames = _mixer.block_frames();
     const auto   block_period = std::chrono::duration<double>(
         static_cast<double>(block_frames) / static_cast<double>(rate_hz));
+    // A live-clocked block waits for this much in its source's ring.
+    const size_t live_threshold = block_frames * (1 + kLiveCushionBlocks);
 
     const size_t prefill_target_bytes =
         static_cast<size_t>(static_cast<double>(rate_hz) * kPrefillSeconds + 0.5)
@@ -272,34 +282,44 @@ void OutputStage::thread_func()
             deadline = std::chrono::steady_clock::now();
         }
 
+        LiveTake  live_take{};
+        LiveTake* take = nullptr;
         int live_source = _mixer.live_clock_source();
         if (live_source >= 0)
         {
             // Live-clocked: the active live input's own (drift-compensated)
-            // resampler sets the pace, so wait for its next block rather
-            // than sleeping to a fixed deadline. Poll instead of blocking
-            // on the ring directly, since the ring has no wake of its own.
+            // resampler sets the pace, so wait for its next block plus the
+            // cushion (see LiveWait) rather than sleeping to a fixed
+            // deadline. Poll instead of blocking on the ring directly, since
+            // the ring has no wake of its own. The outcome is judged once
+            // more after the deadline, so a late wake with the audio already
+            // there is not taken for a short ring.
             OutputSource src = static_cast<OutputSource>(live_source);
             auto poll_deadline = std::chrono::steady_clock::now()
                 + std::chrono::duration_cast<std::chrono::steady_clock::duration>(block_period * 2.0);
-            bool ready = false;
-            while (std::chrono::steady_clock::now() < poll_deadline)
+            LiveWait outcome = LiveWait::Wait;
+            std::chrono::steady_clock::time_point now;
+            while (true)
             {
-                if (_mixer.available(src) >= block_frames)
-                {
-                    ready = true;
+                now     = std::chrono::steady_clock::now();
+                outcome = live_wait_outcome(_mixer.available(src), block_frames,
+                                            live_threshold, now >= poll_deadline);
+                if (outcome != LiveWait::Wait)
                     break;
-                }
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));
             }
-            if (!ready)
+            if (outcome != LiveWait::Ready)
+                _stats.record_live_late(outcome, now - poll_deadline);
+            if (outcome == LiveWait::Timeout)
             {
                 _stats.record_live_wait_timeout();
                 LOG_WARN_EVERY(log_key(LogKey::OutputLiveWaitTimeout), kLiveWaitWarnPeriodSeconds,
                                "[output] Live-clocked wait timed out; proceeding with a short block");
-                // mix_block() below pads whatever is missing and counts
-                // the underrun.
+                // mix_block() below pads whatever is missing, counts the
+                // underrun and adds it to the source's pad debt.
             }
+            live_take = LiveTake{ static_cast<size_t>(live_source), outcome, live_threshold };
+            take      = &live_take;
 
             // Re-base the timer-pacing deadline for whenever this stage
             // next falls back to it (the live source going quiet, or a
@@ -325,7 +345,7 @@ void OutputStage::thread_func()
             deadline += std::chrono::duration_cast<std::chrono::steady_clock::duration>(block_period);
         }
 
-        _mixer.mix_block(mix_buf.data());
+        _mixer.mix_block(mix_buf.data(), take);
 
         // FifoWriter documents that every public method must be called
         // under this mutex; holding it across the whole block -- exactly

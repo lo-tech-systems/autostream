@@ -16,6 +16,7 @@
 //     split on both write() and read()).
 //   - write_available()/read_available() sum to capacity() at all times
 //     (no element is ever double-counted or lost from the accounting).
+//   - skip(): discards from the read side across the wrap, in order.
 //   - A hammer test: two real threads (producer/consumer), millions of
 //     sequence-numbered elements, producer drops-and-retries on a full ring
 //     exactly like every real call site does (check write_available() first),
@@ -88,6 +89,27 @@ static void test_empty_ring_allocated_by_reset()
     int out[5] = {};
     ring.read(out, 5);
     CHECK(out[0] == 1 && out[4] == 5, "the allocated ring round-trips data");
+}
+
+// ---------------------------------------------------------------------------
+// skip(): discards from the read side, across the wrap, in order
+// ---------------------------------------------------------------------------
+
+static void test_skip_discards_in_order()
+{
+    SpscRing<int> ring(8);
+    int in[6] = {1, 2, 3, 4, 5, 6};
+    ring.write(in, 6);
+    ring.skip(4);
+    CHECK(ring.read_available() == 2, "skip(4) leaves two");
+    CHECK(ring.write_available() == 6, "skip frees the room it discarded");
+    ring.write(in, 4);  // wraps: positions 6..9
+    ring.skip(3);       // discards 5, 6 and 1, across the wrap
+    int out[3] = {};
+    ring.read(out, 3);
+    CHECK(out[0] == 2 && out[1] == 3 && out[2] == 4, "reading resumes after the skipped elements");
+    ring.skip(0);
+    CHECK(ring.read_available() == 0, "skip(0) changes nothing");
 }
 
 // ---------------------------------------------------------------------------
@@ -355,6 +377,7 @@ int main()
 {
     test_fresh_ring_accounting();
     test_empty_ring_allocated_by_reset();
+    test_skip_discards_in_order();
     test_fill_drain_exactness();
     test_availability_invariant();
     test_wraparound_split();

@@ -742,7 +742,7 @@ public:
         uint64_t write_errors       = 0;
         uint64_t stranded_bytes     = 0;   // discarded: still queued when the stream ended
         uint64_t opens              = 0;   // successful opens; reopens are opens - 1
-        uint64_t stall_events       = 0;   // stall streaks started: a write() returned false with none in progress
+        uint64_t stall_events       = 0;   // stall streaks started: a write() moved no bytes with none in progress
         double   stall_max_seconds  = 0.0; // longest stall streak that has ended
         int64_t  pipe_bytes         = -1;  // pipe size granted at the last open; -1 if unknown or not open
         uint64_t backlog_bytes      = 0;   // queued after the last write()
@@ -772,13 +772,15 @@ public:
     // Caller must hold AudioMonitor::_fifo_mutex.
     StreamEnd end_stream(double last_write_time);
 
-    // Seconds this writer has been CONTINUOUSLY failing/dropping
-    // (ENXIO/EAGAIN/EPIPE/etc, see write()) since the last successful write,
-    // for get_status()'s top-level "fifo.stalled_seconds" (docs/AUTOSTREAM-
-    // MONITOR.md) -- an owntone-hang watchdog signal. 0.0 whenever the last
-    // write() succeeded, OR once end_stream() has closed the streak because
-    // the output went idle -- a stall streak must never be reported as
-    // still-growing during a period this writer was not being asked to write.
+    // Seconds since this writer last moved a byte into the pipe while it had
+    // something to send (ENXIO/EAGAIN/EPIPE/etc with nothing written, see
+    // write()), for get_status()'s top-level "fifo.stalled_seconds"
+    // (docs/AUTOSTREAM-MONITOR.md) -- an owntone-hang watchdog signal. A
+    // reader that is taking bytes, even fewer than are offered, is not
+    // stalled. 0.0 whenever the last write() moved bytes, OR once end_stream()
+    // has closed the streak because the output went idle -- a stall streak
+    // must never be reported as still-growing during a period this writer
+    // was not being asked to write.
     // Single relaxed atomic, no lock: written on the output thread (write()
     // and end_stream()) and read from the control thread (get_status()) --
     // staleness of a few blocks is fine, never a correctness issue for a
@@ -791,7 +793,10 @@ public:
 
 private:
     bool try_open();    // internal: attempt non-blocking open
-    bool write_impl(const void* data, size_t len);   // the actual write logic; write() wraps it with stall tracking
+    // The actual write logic; write() wraps it with stall tracking. Returns
+    // true when the whole block reached the pipe, and sets *moved to the
+    // bytes (backlog and block) that reached the pipe in this call.
+    bool write_impl(const void* data, size_t len, size_t* moved);
 
     // Attempts to write up to len bytes from data to _fd, looping over
     // short writes -- a non-blocking pipe can hand back fewer bytes than
@@ -828,7 +833,7 @@ private:
 
     int         _fd                  = -1;
     std::string _path;
-    std::atomic<double> _stall_since{0.0};    // monotonic start of the current failure streak; 0 = healthy/idle
+    std::atomic<double> _stall_since{0.0};    // monotonic start of the current no-progress streak; 0 = healthy/idle
     bool        _pipe_resize_warned  = false; // F_SETPIPE_SZ failure logged once, not on every reopen
 
     // Bytes the pipe has not yet accepted, queued in delivery order.
@@ -3208,6 +3213,55 @@ private:
 
 
 // =============================================================================
+// GapMeter
+//
+// The time between successive events on one thread (capture reads, or
+// blocks delivered to the output): the longest gap since the last
+// take_window_max_us(), the longest ever, and how many gaps exceeded a
+// limit. note() and restart() are called only by the thread that has the
+// events, with a time it already read; the readers are lock-free.
+// =============================================================================
+
+class GapMeter
+{
+public:
+    // Before the owning thread starts.
+    void set_limit(double seconds) { _limit_us = static_cast<uint64_t>(seconds * 1e6); }
+
+    void note(double now)
+    {
+        if (_last > 0.0)
+        {
+            double   g  = now - _last;
+            uint64_t us = g > 0.0 ? static_cast<uint64_t>(g * 1e6) : 0;
+            if (us > _window_max_us.load(std::memory_order_relaxed))
+                _window_max_us.store(us, std::memory_order_relaxed);
+            if (us > _max_us.load(std::memory_order_relaxed))
+                _max_us.store(us, std::memory_order_relaxed);
+            if (_limit_us > 0 && us > _limit_us)
+                _over.fetch_add(1, std::memory_order_relaxed);
+        }
+        _last = now;
+    }
+
+    // The next note() starts a new run: a gap across a known break (an
+    // xrun, a session edge) is not a sample.
+    void restart() { _last = 0.0; }
+
+    uint64_t take_window_max_us() { return _window_max_us.exchange(0, std::memory_order_relaxed); }
+    uint64_t max_us() const { return _max_us.load(std::memory_order_relaxed); }
+    uint64_t over() const { return _over.load(std::memory_order_relaxed); }
+
+private:
+    double                _last     = 0.0;
+    uint64_t              _limit_us = 0;
+    std::atomic<uint64_t> _window_max_us{0};
+    std::atomic<uint64_t> _max_us{0};
+    std::atomic<uint64_t> _over{0};
+};
+
+
+// =============================================================================
 // InputChannel
 //
 // Manages one audio input (one ALSA device).  Contains two threads:
@@ -3297,6 +3351,11 @@ public:
     // Lock-free, safe from any thread.
     uint64_t capture_overruns() const { return _capture_overruns.load(std::memory_order_relaxed); }
     uint64_t capture_ring_drops() const { return _capture_ring_drops.load(std::memory_order_relaxed); }
+
+    // Timing of the capture reads and of the blocks delivered to the output
+    // while capturing (see GapMeter), for get_status(). Lock-free.
+    const GapMeter& read_gaps() const { return _read_gaps; }
+    const GapMeter& push_gaps() const { return _push_gaps; }
 
     bool is_running() const { return _running.load(); }
 
@@ -3724,6 +3783,14 @@ private:
     // class); written only from the capture thread.
     std::atomic<uint64_t> _capture_overruns{0};    // recovered ALSA xruns (frames_read == 0)
     std::atomic<uint64_t> _capture_ring_drops{0};  // periods dropped, ring full
+
+    // Gaps between successful capture reads; written by the capture thread.
+    // A gap over 1.5 periods means the read was woken late.
+    GapMeter _read_gaps;
+    // Gaps between blocks delivered to the output while capturing; written by
+    // the process thread. A long one with no long read gap means the process
+    // thread was held off.
+    GapMeter _push_gaps;
 
     // ── Silence tracking (process thread only) ────────────────────────────────
     double _last_above_threshold_time = 0.0;   // monotonic seconds; 0 = never
