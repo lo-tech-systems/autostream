@@ -120,7 +120,7 @@ _WINDOW_ERRORS = {
 # Default surfaced when a server implementation predates buffer_ms (kept in
 # sync with bluetooth_service.DEFAULT_BUFFER_MS; not imported to avoid a
 # cycle — this module has no dependency on the state-machine layer).
-_DEFAULT_BUFFER_MS = 200
+_DEFAULT_BUFFER_MS = 300
 
 # Default surfaced when a server implementation predates the version key
 # (kept in sync with bluetooth_service.BLUETOOTH_SERVICE_VERSION; not

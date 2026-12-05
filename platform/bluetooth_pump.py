@@ -72,7 +72,7 @@ STALL_LOG_THROTTLE_SECONDS = 30.0
 
 # Configurable audio buffer: nominal milliseconds, the level the feed holds
 # (see module docstring / bluetooth_feed.Geometry).
-DEFAULT_BUFFER_MS = 200
+DEFAULT_BUFFER_MS = 300
 MIN_BUFFER_MS = 100
 MAX_BUFFER_MS = 500
 

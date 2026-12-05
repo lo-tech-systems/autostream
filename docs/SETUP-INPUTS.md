@@ -211,16 +211,16 @@ Both cards say so (*"Bluetooth was moved here from Input 2 by the update."* on I
 
 ### Bluetooth Audio Buffer
 
-The Input 3 card includes a **Bluetooth Audio Buffer** slider, below Gain and Equaliser, adjustable from 100 ms to 500 ms (default 200 ms). The number is the audio autostream holds before it plays it, so it is two things at once:
+The Input 3 card includes a **Bluetooth Audio Buffer** slider, below Gain and Equaliser, adjustable from 100 ms to 500 ms (default 300 ms). The number is the audio autostream holds before it plays it, so it is two things at once:
 
 * The delay the Bluetooth input adds: how long after the needle drops you hear it.
 * How late the wireless stream may run before there is a gap. Bluetooth sends audio in bursts and sometimes runs a little behind; anything up to the buffer (less about 35 ms) is absorbed without a sound.
 
-Larger values ride out wireless glitches more smoothly, at the cost of a longer delay. Smaller values reduce the delay, but are more likely to stumble if the wireless connection briefly hiccups. If the stream does run later than the buffer, autostream fades the sound out, fills the gap with silence, and fades back in when the audio returns, with the delay back where you set it.
+Larger values ride out wireless glitches more smoothly, at the cost of a longer delay. Smaller values reduce the delay, but are more likely to stumble if the wireless connection briefly hiccups. If the stream does run later than the buffer, autostream fades the sound out, fills the gap with silence, and fades back in when the audio returns. Any audio that arrives too late to play in its place is skipped, so the delay goes back to where you set it.
 
 autostream also follows the source's own clock, so a long session doesn't slowly drift into a gap or build up extra delay.
 
-The default works well for most setups. Only change it if you're hearing dropouts (try larger) or the start-up delay bothers you (try smaller).
+The default works well for most setups. Only change it if you're hearing dropouts (try larger) or the start-up delay bothers you (try smaller). A change applies at once, with a moment of silence while it takes effect.
 
 While a device is connected, the Input 3 card also shows the negotiated audio format next to the device name, for example:
 

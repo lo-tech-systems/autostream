@@ -81,8 +81,13 @@ LINK_CONNECTED = "connected"
 
 # Configurable audio buffer: nominal milliseconds,
 # persisted alongside the pairing state; the pump holds this much audio
-# (bluetooth_feed.Geometry), so it is the delay the input adds.
-DEFAULT_BUFFER_MS = 200
+# (bluetooth_feed.Geometry), so it is the delay the input adds. A value is
+# persisted only once someone has chosen it, so a later change of the
+# default reaches everyone else. Files written before that rule carry
+# buffer_ms whenever a device was paired; LEGACY_DEFAULT_BUFFER_MS in such a
+# file is read as "never chosen".
+DEFAULT_BUFFER_MS = 300
+LEGACY_DEFAULT_BUFFER_MS = 200
 MIN_BUFFER_MS = 100
 MAX_BUFFER_MS = 500
 
@@ -321,6 +326,7 @@ class BluetoothStateMachine:
         self._paired_name: str = ""
         self._paired_at: Optional[float] = None
         self._buffer_ms: int = DEFAULT_BUFFER_MS
+        self._buffer_ms_chosen = False
         self._always_discoverable = False
 
         self._link_state = LINK_DISCONNECTED
@@ -385,19 +391,24 @@ class BluetoothStateMachine:
             self._paired_mac = mac.upper()
             self._paired_name = str(data.get("name") or "")
             self._paired_at = data.get("paired_at")
-        # Tolerate files predating this key (default applies when absent or
-        # out of range — a hand-edited/corrupt value must not wedge startup).
+        # The default applies when the value is absent or out of range (a
+        # hand-edited or corrupt value must not wedge startup), and to an
+        # unflagged legacy default, which nobody chose.
         buffer_ms = data.get("buffer_ms")
-        self._buffer_ms = buffer_ms if is_valid_buffer_ms(buffer_ms) else DEFAULT_BUFFER_MS
+        chosen = data.get("buffer_ms_chosen") is True or buffer_ms != LEGACY_DEFAULT_BUFFER_MS
+        self._buffer_ms_chosen = is_valid_buffer_ms(buffer_ms) and chosen
+        self._buffer_ms = buffer_ms if self._buffer_ms_chosen else DEFAULT_BUFFER_MS
         always = data.get("always_discoverable")
         self._always_discoverable = always if isinstance(always, bool) else False
 
     def _persist(self) -> None:
-        if (self._paired_mac is None and self._buffer_ms == DEFAULT_BUFFER_MS
+        if (self._paired_mac is None and not self._buffer_ms_chosen
                 and not self._always_discoverable):
             clear_persisted_state(self._state_path)
             return
-        data: dict = {"buffer_ms": self._buffer_ms}
+        data: dict = {}
+        if self._buffer_ms_chosen:
+            data.update({"buffer_ms": self._buffer_ms, "buffer_ms_chosen": True})
         if self._always_discoverable:
             data["always_discoverable"] = True
         if self._paired_mac is not None:
@@ -620,6 +631,7 @@ class BluetoothStateMachine:
             return "invalid_always_discoverable"
         if "buffer_ms" in changes:
             self._buffer_ms = changes["buffer_ms"]
+            self._buffer_ms_chosen = True
         if "always_discoverable" in changes:
             self._always_discoverable = changes["always_discoverable"]
             logger.debug("bluetooth: always discoverable %s",

@@ -35,14 +35,14 @@ from webui.browser.setup import context
 # rendering identically wherever the helper module is absent.
 # -----------------------------------------------------------------------------
 
-BLUETOOTH_BUFFER_MS_DEFAULT = 200
+BLUETOOTH_BUFFER_MS_DEFAULT = 300
 BLUETOOTH_BUFFER_MS_MIN = 100
 BLUETOOTH_BUFFER_MS_MAX = 500
 
 BLUETOOTH_BUFFER_HELP = (
     "This is the delay before you hear the needle drop, and how late the wireless "
     "stream may run before there is a gap. Larger values ride out wireless glitches; "
-    "smaller values reduce the delay."
+    "smaller values reduce the delay. A change applies at once, with a moment of silence."
 )
 BLUETOOTH_ALWAYS_DISCOVERABLE_HELP = (
     "Keeps the appliance visible to Bluetooth devices at all times, not only while the "

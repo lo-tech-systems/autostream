@@ -602,7 +602,44 @@ class TestBufferConfiguration:
         machine.configure({"buffer_ms": 300})
         machine.forget()
         persisted = svc.load_persisted_state(str(tmp_path / "bluetooth.json"))
-        assert persisted == {"buffer_ms": 300}
+        assert persisted == {"buffer_ms": 300, "buffer_ms_chosen": True}
+
+    def test_an_unflagged_legacy_default_moves_to_the_new_default(self, tmp_path):
+        # Files written before the flag carry buffer_ms whenever a device was
+        # paired; the old default there was never a choice.
+        (tmp_path / "bluetooth.json").write_text(json.dumps(
+            {"buffer_ms": svc.LEGACY_DEFAULT_BUFFER_MS, "paired_mac": MAC_A, "name": "x",
+             "paired_at": 1.0}), encoding="utf-8")
+        machine, _, _ = _make_machine(tmp_path)
+        assert machine.get_buffer_ms() == svc.DEFAULT_BUFFER_MS
+        machine.forget()
+        assert not (tmp_path / "bluetooth.json").exists()
+
+    def test_any_other_unflagged_value_was_a_choice_and_is_kept(self, tmp_path):
+        (tmp_path / "bluetooth.json").write_text(json.dumps({"buffer_ms": 400}),
+                                                 encoding="utf-8")
+        machine, _, _ = _make_machine(tmp_path)
+        assert machine.get_buffer_ms() == 400
+        machine.configure({"always_discoverable": True})
+        assert svc.load_persisted_state(str(tmp_path / "bluetooth.json"))["buffer_ms_chosen"] is True
+
+    def test_a_chosen_legacy_value_is_kept(self, tmp_path):
+        (tmp_path / "bluetooth.json").write_text(json.dumps(
+            {"buffer_ms": svc.LEGACY_DEFAULT_BUFFER_MS, "buffer_ms_chosen": True}), encoding="utf-8")
+        machine, _, _ = _make_machine(tmp_path)
+        assert machine.get_buffer_ms() == svc.LEGACY_DEFAULT_BUFFER_MS
+
+    def test_a_pairing_after_a_choice_keeps_it(self, tmp_path):
+        machine, _, _ = _make_machine(tmp_path)
+        machine.configure({"buffer_ms": 250})
+        machine.forget()
+        machine2, _, _ = _make_machine(tmp_path)
+        assert machine2.get_buffer_ms() == 250
+
+    def test_an_unchosen_default_is_not_persisted(self, tmp_path):
+        machine, _, _ = _make_machine(tmp_path)
+        machine.configure({"always_discoverable": True})
+        assert "buffer_ms" not in svc.load_persisted_state(str(tmp_path / "bluetooth.json"))
 
 
 DISCOVERABLE_REST = [
@@ -617,7 +654,7 @@ class TestConfigure:
         assert machine.configure({"always_discoverable": True}) is None
         assert machine.get_status()["always_discoverable"] is True
         assert svc.load_persisted_state(str(tmp_path / "bluetooth.json")) == {
-            "buffer_ms": svc.DEFAULT_BUFFER_MS, "always_discoverable": True}
+            "always_discoverable": True}
 
     def test_both_keys_together_persist_once(self, tmp_path, monkeypatch):
         machine, _, _ = _make_machine(tmp_path)
@@ -626,7 +663,7 @@ class TestConfigure:
         monkeypatch.setattr(svc, "save_persisted_state_atomic",
                             lambda path, data: (saves.append(dict(data)), real(path, data)))
         assert machine.configure({"buffer_ms": 250, "always_discoverable": True}) is None
-        assert saves == [{"buffer_ms": 250, "always_discoverable": True}]
+        assert saves == [{"buffer_ms": 250, "buffer_ms_chosen": True, "always_discoverable": True}]
 
     @pytest.mark.parametrize("changes,error", [
         ({}, "invalid_request"),
@@ -683,7 +720,7 @@ class TestConfigure:
 
     def test_attach_applies_the_persisted_rest_mode(self, tmp_path):
         (tmp_path / "bluetooth.json").write_text(
-            json.dumps({"buffer_ms": 200, "always_discoverable": True}), encoding="utf-8")
+            json.dumps({"buffer_ms": 300, "buffer_ms_chosen": True, "always_discoverable": True}), encoding="utf-8")
         machine, ops, _ = _make_machine(tmp_path)
         machine.on_attach()
         assert ops.adapter_writes[:5] == [("Alias", "test-appliance")] + DISCOVERABLE_REST
