@@ -62,6 +62,9 @@ from dial_layout_metrics import LayoutMetrics
 _SS = 4
 # The card's opacity over its ground and its corner radius (reference px).
 _CARD_ALPHA = 235
+# A list's card over the artwork (appliances, speakers, replay picker) is
+# lighter, so the blurred artwork shows through it.
+_SEE_THROUGH_CARD_ALPHA = 150
 _CARD_RADIUS = 10
 # Rows: the text inset from the card's left, the separators' inset, the
 # play mark's half-size and the default speaker's dot.
@@ -98,11 +101,12 @@ def _over(img: Image.Image, rect, rgb, alpha: int, mask: "Image.Image | None" = 
     img.paste(Image.alpha_composite(region, layer).convert("RGB"), (x0, y0))
 
 
-def draw_card(img: Image.Image, rect, metrics: LayoutMetrics) -> Image.Image:
-    """The rounded dark card over *rect*; returns its mask (rect-sized)."""
+def draw_card(img: Image.Image, rect, metrics: LayoutMetrics, alpha: int = _CARD_ALPHA) -> Image.Image:
+    """The rounded dark card over *rect* at *alpha*; returns its mask
+    (rect-sized)."""
     x0, y0, x1, y1 = rect
     mask = _rounded_mask(x1 - x0, y1 - y0, bl.px(metrics, _CARD_RADIUS))
-    _over(img, rect, CARD_RGB, _CARD_ALPHA, mask)
+    _over(img, rect, CARD_RGB, alpha, mask)
     return mask
 
 
@@ -218,7 +222,7 @@ def _body_list_card(img: Image.Image, metrics: LayoutMetrics, body: Body) -> Non
     card, row_h, rows = bl.list_rows(metrics.width, metrics)
     count = max(1, min(len(body.rows), len(rows)))
     card = (card[0], card[1], card[2], rows[count - 1][3])
-    mask = draw_card(img, card, metrics)
+    mask = draw_card(img, card, metrics, _SEE_THROUGH_CARD_ALPHA if body.see_through else _CARD_ALPHA)
     for i, row in enumerate(body.rows[:count]):
         if len(row) > 1 and row[1]:
             _wash_row(img, rows[i], card, mask, ROW_HIGHLIGHT_RGB, ROW_HIGHLIGHT_ALPHA)

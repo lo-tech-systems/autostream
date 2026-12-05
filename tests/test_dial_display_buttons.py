@@ -356,6 +356,20 @@ class TestTheRoundList:
         assert on_art.getpixel(corner) != plain.getpixel(corner)
         assert sum(on_art.getpixel(corner)) < sum(art.getpixel(corner))
 
+    def test_the_card_lets_the_artwork_show_through_only_over_artwork(self):
+        from dial_display_round_frames import list_frame
+        from dial_display_views import ListState
+        _, _, rows = bl.list_rows(320, RICH)
+        state = ListState(rows=(("A", False),))
+        assert list_frame(state, 320, 240, RICH, Image.new("RGB", (320, 240))).body.see_through
+        assert not list_frame(state, 320, 240, RICH, None).body.see_through
+        # Two artworks differing only in colour: the see-through card
+        # carries more of that difference than the plain card would.
+        warm = self._list(rows=state.rows, base=Image.new("RGB", (320, 240), (220, 140, 40)))
+        cool = self._list(rows=state.rows, base=Image.new("RGB", (320, 240), (40, 140, 220)))
+        x, y = rows[0][2] - 12, (rows[0][1] + rows[0][3]) // 2
+        assert abs(warm.getpixel((x, y))[0] - cool.getpixel((x, y))[0]) > 8
+
     def test_the_header_shows_the_title(self):
         header = bl.list_header(320, RICH)
         titled = self._list(rows=(("A", False),), title="Speakers")

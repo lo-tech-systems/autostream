@@ -210,7 +210,7 @@ def list_frame(state: ListState, width: int, height: int, metrics: LayoutMetrics
     return Frame(
         background=BG_BASE if ground is not None else BG_CHASSIS,
         body=Body(BODY_LIST_CARD, rows=state.rows, title=state.title or "", chevrons=state.row_chevrons,
-                  pressed_index=index if zone == TouchZone.LIST_ROW else None),
+                  pressed_index=index if zone == TouchZone.LIST_ROW else None, see_through=ground is not None),
         buttons=buttons_for(specs, zone, index),
     )
 

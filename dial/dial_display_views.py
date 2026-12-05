@@ -479,6 +479,7 @@ class Body:
     chevrons: bool = False         # BODY_LIST_CARD: every row opens something further (a chevron at its right)
     pressed_index: "int | None" = None  # BODY_LIST_CARD: the row under the finger, washed inside the card
     card_roles: str = ""           # BODY_CARD: the roles its buttons fill (close, next, action; see dial_warning_page)
+    see_through: bool = False      # BODY_LIST_CARD: over the artwork, so its card lets the artwork show through
 
 
 @dataclass(frozen=True)
