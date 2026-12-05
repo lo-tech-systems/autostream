@@ -285,7 +285,7 @@ GLYPH_TWO_DOTS = "two_dots"            # params: (filled,) or (filled, color)
 GLYPH_PAGE_DOTS = "page_dots"          # params: (count, filled) or (count, filled, color)
 GLYPH_SWITCH = "switch"                # params: (on,) — an on/off switch, drawn into its own (wide) box
 GLYPH_PLAY = "play"                    # params: () — the selector's "playing" row marker
-GLYPH_CROSS = "cross"                  # params: () — the rail's back/cancel control
+GLYPH_CROSS = "cross"                  # params: () — a back/close control
 GLYPH_MUTE = "mute"                    # params: () or (color,) — the main screen's footer mute cell
 GLYPH_PAUSE = "pause"                  # params: () — the mute cell while everything playing is paused
 GLYPH_SPEAKER = "speaker"              # no params — the top band's volume readout icon
@@ -364,7 +364,7 @@ def _draw_glyph(
 
 def _centred_box(rect: tuple[int, int, int, int], side: int) -> tuple[int, int, int, int]:
     """A *side*-by-*side* box centred within *rect* — used to draw a small
-    glyph inside a much larger touch zone (the rail's controls, the header's
+    glyph inside a much larger touch zone (the list bar's controls, the header's
     own back control) rather than stretching it across the whole zone, so
     the glyph's own size can shrink independently of the zone's own touch
     floor."""
@@ -479,9 +479,9 @@ def _draw_switch(draw: ImageDraw.ImageDraw, w: int, h: int, on: bool) -> None:
 
 
 def _draw_cross_glyph(draw: ImageDraw.ImageDraw, w: int, h: int) -> None:
-    """Two diagonal strokes forming an X — the right-rail's back/cancel
-    control. Same stroke width and reach rules as _draw_chevron so the
-    three rail glyphs read as one family. Rendered into a (w, h) canvas —
+    """Two diagonal strokes forming an X — a back/close control. Same
+    stroke width and reach rules as _draw_chevron so the list's glyphs read
+    as one family. Rendered into a (w, h) canvas —
     see _draw_glyph."""
     stroke = max(1, min(w, h) // 7)
     cx, cy = w / 2, h / 2

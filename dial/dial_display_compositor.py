@@ -71,6 +71,7 @@ from dial_display_draw import (
 )
 from dial_display_buttons import draw_button
 import dial_display_round_frames as round_frames
+from dial_display_render_round import _BODY_RENDERERS as _ROUND_BODY_RENDERERS
 import dial_display_reveal
 from dial_display_reveal import (
     RevealLayers,
@@ -81,7 +82,7 @@ from dial_display_reveal import (
     _shrunk_base,
 )
 from dial_display_render import (
-    _BODY_RENDERERS,
+    _BODY_RENDERERS as _BAND_BODY_RENDERERS,
     _FOOTER_RENDERERS,
     _draw_header,
     _draw_timer_line,
@@ -117,7 +118,6 @@ from dial_display_views import (
     EqViewState,
     FOOTER_LABELS,
     FOOTER_LIST_BAR,
-    FOOTER_LIST_RAIL,
     FOOTER_NONE,
     FOOTER_TOGGLE,
     FOOTER_VOLUME,
@@ -154,6 +154,11 @@ from dial_touch_layout import (
     warning_layout_for,
     zone_rects_for,
 )
+
+
+# Every body kind's renderer: the band and compact tiers' and the round
+# tiers' own, which never share a kind.
+_BODY_RENDERERS = {**_BAND_BODY_RENDERERS, **_ROUND_BODY_RENDERERS}
 
 
 class DialDisplayCompositor:
@@ -319,6 +324,12 @@ class DialDisplayCompositor:
                 base, width, height, _compact_list_frame(state, width, height, metrics),
                 rotate=rotate, bgr=bgr, metrics=metrics,
             )
+        if metrics.round_buttons:
+            ground = None if state.plain_background else round_frames.list_ground(base, width, height, metrics)
+            return _compose_frame(
+                ground, width, height, round_frames.list_frame(state, width, height, metrics, ground),
+                rotate=rotate, bgr=bgr, metrics=metrics,
+            )
         return _compose_frame(
             None, width, height, _list_frame(state, width, height, metrics),
             rotate=rotate, bgr=bgr, metrics=metrics,
@@ -446,7 +457,8 @@ class DialDisplayCompositor:
         see compose()."""
         return _compose_screen(
             None, width, height,
-            lambda w, h, m: Frame(BG_CHASSIS, body=Body(BODY_INFO_VALUE, label=view.label, line=view.value)),
+            lambda w, h, m: (round_frames.hint_frame(view, w, h, m) if m.round_buttons
+                             else Frame(BG_CHASSIS, body=Body(BODY_INFO_VALUE, label=view.label, line=view.value))),
             rotate=rotate, bgr=bgr, metrics=metrics,
         )
 
@@ -581,6 +593,7 @@ def _reset_render_caches() -> None:
     clean slate without restarting the process."""
     _glyph_tile.cache_clear()
     _halo_layer.cache_clear()
+    round_frames.reset_ground()
     _timer_fit.cache_clear()
     _reveal_layers.cache_clear()
     dial_display_reveal._reset_shrunk_base()
@@ -1010,17 +1023,16 @@ def _compact_list_frame(state: ListState, width: int, height: int, metrics: Layo
 
 def _list_frame(state: ListState, width: int, height: int, metrics: LayoutMetrics) -> Frame:
     layout = list_layout_for(width, height, metrics=metrics)
-    rail = layout.rail is not None
     return Frame(
         background=BG_CHASSIS,
         dim_top=False,
-        dim_bottom=not rail,
+        dim_bottom=True,
         pressed=_list_pressed_rects(state, width, height, metrics),
         highlights=_list_highlight_rects(state.rows, layout),
         header=None,
         body=Body(BODY_LIST_ROWS, rows=state.rows),
         footer=Footer(
-            FOOTER_LIST_RAIL if rail else FOOTER_LIST_BAR,
+            FOOTER_LIST_BAR,
             has_prev=state.has_prev, has_next=state.has_next,
         ),
     )

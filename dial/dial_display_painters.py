@@ -27,9 +27,12 @@ from dial_display_views import (
     EqViewState,
     InfoValueView,
     ListState,
+    OUTPUTS_TITLE,
     OutputViewState,
     OverlayState,
+    PICKER_TITLE,
     RepeatViewState,
+    SELECTOR_TITLE,
     WarningView,
 )
 from dial_display_image import load_logo
@@ -350,10 +353,13 @@ class _PaintersMixin:
         carry the buffer length in their secondary slot, formatted "m:ss". The pressed zone comes
         from the unified pressed channel (self._pressed)."""
         placeholder, to_row = _ROW_LISTS[screen]
-        return list_state_for(
+        list_state = list_state_for(
             getattr(self, self._policy_of(screen).state_attr), rows_per_page_for(width, height, metrics=metrics),
             placeholder, to_row, pressed=self._pressed,
         )
+        # The header's title; the replay picker's rows each open a replay.
+        title = PICKER_TITLE if screen == "picker" else SELECTOR_TITLE
+        return dataclasses.replace(list_state, title=title, row_chevrons=screen == "picker")
 
     def _build_info_list_state_locked(self, width: int, height: int, metrics: "LayoutMetrics | None" = None) -> ListState:
         """Build the compositor's ListState for the info page's current page: read-only rows, all
@@ -393,10 +399,11 @@ class _PaintersMixin:
         held = held_outputs(self._core.snapshot(), state)
         placeholder = "Loading" if (held is None or not held.loaded) else "No outputs"
         rows = tuple(self._row_with_optimistic_locked(r) for r in offerable(held.rows)) if held is not None else ()
-        return list_state_for(
+        list_state = list_state_for(
             state, rows_per_page_for(width, height, metrics=metrics), placeholder,
             output_list_row, pressed=self._pressed, rows=rows,
         )
+        return dataclasses.replace(list_state, title=OUTPUTS_TITLE)
 
     def _display_output_locked(self) -> None:
         """Compose and push the per-output detail frame, the compose_output() counterpart to

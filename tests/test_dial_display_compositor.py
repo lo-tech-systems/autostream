@@ -41,7 +41,6 @@ from dial_display_views import (  # noqa: E402
     BODY_TOGGLE_ROW,
     FOOTER_LABELS,
     FOOTER_LIST_BAR,
-    FOOTER_LIST_RAIL,
     FOOTER_NONE,
     FOOTER_VOLUME,
     Frame,
@@ -446,7 +445,7 @@ class TestComposeFramePipeline:
             assert kind in _BODY_RENDERERS
 
     def test_every_footer_kind_has_a_renderer(self):
-        for kind in (FOOTER_NONE, FOOTER_VOLUME, FOOTER_LABELS, FOOTER_LIST_BAR, FOOTER_LIST_RAIL):
+        for kind in (FOOTER_NONE, FOOTER_VOLUME, FOOTER_LABELS, FOOTER_LIST_BAR):
             assert kind in _FOOTER_RENDERERS
 
     def test_default_frame_renders_the_base_unchanged(self):
@@ -874,8 +873,8 @@ class TestRenderCacheEquivalence:
 # resolved LayoutMetrics threaded through every call — the base entries
 # prove the metrics-threading seam (4.1) and the supersample pass-through
 # changed no base pixel; the rich/large entries prove the same cold/warm/
-# bypassed discipline holds for the new right-rail footer and its glyph
-# tiles (a different supersample factor on the large tier).
+# bypassed discipline holds for the round buttons and their glyph tiles (a
+# different supersample factor on the large tier).
 _CONTENT_TIER_CACHE_CASES = [
     ((160, 128), metrics_for(160, 128)),
     ((128, 128), metrics_for(128, 128)),

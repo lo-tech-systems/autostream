@@ -150,8 +150,7 @@ class TestWifiGlyph:
 
 
 # ---------------------------------------------------------------------------
-# The right-rail list on the rich/large tiers: FOOTER_LIST_RAIL's rendering,
-# the GLYPH_CROSS tile, pressed-wash-follows-the-table, and the pressed-rect
+# The GLYPH_CROSS tile, pressed-wash-follows-the-table, and the pressed-rect
 # lookup resolving against the same (possibly band-capped) metrics the
 # renderer drew with.
 # ---------------------------------------------------------------------------
@@ -340,23 +339,6 @@ class TestGlyphTileCacheAccounting:
         assert info.hits == 1
 
         compositor.compose_list(160, 128, state, rotate=False, bgr=False)
-        info = _glyph_tile.cache_info()
-        assert info.misses == 4
-        assert info.hits == 6
-
-    def test_list_compose_chevrons_plus_one_per_distinct_marker_rail_tier(self):
-        compositor = DialDisplayCompositor()
-        state = ListState(
-            rows=(("A", True), ("B", False, PLAY_GLYPH), ("C", True, PLAY_GLYPH)),
-            has_prev=True, has_next=True,
-        )
-        compositor.compose_list(320, 240, state, rotate=False, bgr=False, metrics=_RICH_METRICS)
-        info = _glyph_tile.cache_info()
-        # up chevron, cross, down chevron + 1 play tile; row C reuses row B's tile.
-        assert info.misses == 4
-        assert info.hits == 1
-
-        compositor.compose_list(320, 240, state, rotate=False, bgr=False, metrics=_RICH_METRICS)
         info = _glyph_tile.cache_info()
         assert info.misses == 4
         assert info.hits == 6

@@ -16,13 +16,15 @@ from __future__ import annotations
 
 import dataclasses
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 import dial_button_layout as bl
 from dial_display_buttons import ButtonSpec, buttons_for, draw_button
 from dial_display_draw import (
     GLYPH_BELL,
+    GLYPH_CHEVRON,
     GLYPH_COG,
+    GLYPH_CROSS,
     GLYPH_MINUS,
     GLYPH_MUTE,
     GLYPH_PAUSE,
@@ -37,6 +39,8 @@ from dial_display_views import (
     BG_CHASSIS,
     BODY_EQ_TRACKS,
     BODY_IDLE_WIFI,
+    BODY_LIST_CARD,
+    BODY_MESSAGE_CARD,
     BODY_NOW_PLAYING,
     SHAPE_CAPSULE,
     SHAPE_CIRCLE,
@@ -46,6 +50,8 @@ from dial_display_views import (
     Frame,
     EqViewState,
     Header,
+    InfoValueView,
+    ListState,
     OverlayState,
 )
 from dial_layout_metrics import LayoutMetrics
@@ -158,6 +164,93 @@ def idle_bell_ends(frame: Frame, width: int, height: int, metrics: LayoutMetrics
         for b in frame.buttons
     ))
     return cell, low
+
+
+# The header's glyphs as a share of its 40 px controls' height: the close
+# cross, and the up/down chevrons.
+_CROSS_FRACTION = 0.6
+_CHEVRON_FRACTION = 0.5
+
+
+def list_frame(state: ListState, width: int, height: int, metrics: LayoutMetrics, ground) -> Frame:
+    """A list (appliances, speakers, replay picker, info): the header's
+    round close, title and stretched up/down button over the page's rows in
+    a card. *ground* is the panel-sized image behind it (the blurred,
+    dimmed artwork) or None for a plain chassis (the info page)."""
+    header = bl.list_header(width, metrics)
+    zone, index = state.pressed if state.pressed is not None else (None, None)
+    side = round(header.close.rect[3] - header.close.rect[1])
+    chevron, cross = round(side * _CHEVRON_FRACTION), round(side * _CROSS_FRACTION)
+    specs = (
+        ButtonSpec(Button(SHAPE_CIRCLE, header.close.rect, faces=(ButtonFace(glyph=GLYPH_CROSS, size=cross),)),
+                   TouchZone.LIST_BACK),
+        ButtonSpec(
+            Button(SHAPE_CAPSULE, header.updown, dividers=(header.divider_x,), faces=(
+                ButtonFace(glyph=GLYPH_CHEVRON, params=("up", True), centre_x=header.up_cx, size=chevron,
+                           lit=state.has_prev),
+                ButtonFace(glyph=GLYPH_CHEVRON, params=("down", True), centre_x=header.down_cx, size=chevron,
+                           lit=state.has_next),
+            )),
+            segments=((TouchZone.LIST_UP, None, (header.up.rect[0], header.up.rect[2])),
+                      (TouchZone.LIST_DOWN, None, (header.down.rect[0], header.down.rect[2]))),
+        ),
+    )
+    return Frame(
+        background=BG_BASE if ground is not None else BG_CHASSIS,
+        body=Body(BODY_LIST_CARD, rows=state.rows, title=state.title or "", chevrons=state.row_chevrons,
+                  pressed_index=index if zone == TouchZone.LIST_ROW else None),
+        buttons=buttons_for(specs, zone, index),
+    )
+
+
+def hint_frame(view: InfoValueView, width: int, height: int, metrics: LayoutMetrics, pressed=None) -> Frame:
+    """A hint (not authorised, pair in Autostream): the list header's round
+    close and the hint's title over its message in a card."""
+    header = bl.list_header(width, metrics)
+    side = round(header.close.rect[3] - header.close.rect[1])
+    spec = ButtonSpec(Button(SHAPE_CIRCLE, header.close.rect,
+                             faces=(ButtonFace(glyph=GLYPH_CROSS, size=round(side * _CROSS_FRACTION)),)),
+                      TouchZone.LIST_BACK)
+    return Frame(
+        background=BG_CHASSIS,
+        body=Body(BODY_MESSAGE_CARD, title=view.label, line=view.value),
+        buttons=buttons_for((spec,), pressed),
+    )
+
+
+# The list ground: the artwork blurred this far (reference px) and dimmed
+# this much toward black. Memoised per base image, as the reveal's shrunk
+# base is, so a press flash or a page turn never blurs again.
+_GROUND_BLUR = 16
+_GROUND_DIM = 0.72
+_ground_memo: "tuple | None" = None
+
+
+def list_ground(base, width: int, height: int, metrics: LayoutMetrics):
+    """*base* (the panel-sized artwork or logo) blurred and dimmed well back,
+    as the list's quiet ground; None when there is no base."""
+    global _ground_memo
+    if base is None:
+        return None
+    memo = _ground_memo
+    if memo is not None and memo[0] is base and memo[1] == (width, height):
+        return memo[2]
+    try:
+        img = base.convert("RGB")
+        if img.size != (width, height):
+            img = img.resize((width, height))
+        img = img.filter(ImageFilter.GaussianBlur(bl.px(metrics, _GROUND_BLUR)))
+        ground = Image.blend(img, Image.new("RGB", (width, height)), _GROUND_DIM)
+    except Exception:
+        return None
+    _ground_memo = (base, (width, height), ground)
+    return ground
+
+
+def reset_ground() -> None:
+    """Drop the memoised list ground (test hook, with the other caches)."""
+    global _ground_memo
+    _ground_memo = None
 
 
 def alert_cell(width: int, height: int, metrics: LayoutMetrics) -> Rect:

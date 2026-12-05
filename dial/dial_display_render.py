@@ -33,7 +33,6 @@ from dial_display_draw import (
     SWITCH_ASPECT,
     _LANCZOS,
     _centred_box,
-    _dim_rect,
     _draw_bell,
     _draw_glyph,
     _draw_label,
@@ -80,7 +79,6 @@ from dial_display_views import (
     Body,
     FOOTER_LABELS,
     FOOTER_LIST_BAR,
-    FOOTER_LIST_RAIL,
     FOOTER_NONE,
     FOOTER_TOGGLE,
     FOOTER_VOLUME,
@@ -289,8 +287,8 @@ def _draw_header(img: Image.Image, layout, header: Header, metrics: LayoutMetric
     elif header.bell is not None:
         _draw_bell(img, band_bell_box(x_icon, layout.volume_cluster, metrics), header.bell, metrics, 1.0)
     if header.back:
-        # The per-output detail page's own back control: an X, the same
-        # glyph and icon-sized box the rail's own cancel control uses,
+        # The per-output detail page's own back control: an X in an
+        # icon-sized box,
         # drawn into the same rect the pager dots would otherwise occupy —
         # the two are mutually exclusive (dots_filled is suppressed above
         # whenever back is set).
@@ -934,27 +932,6 @@ def _footer_list_bar(img: Image.Image, layout, metrics: LayoutMetrics, footer: F
     _draw_glyph(img, ll.up, GLYPH_CHEVRON, "up", footer.has_prev, supersample=ss)
 
 
-def _footer_list_rail(img: Image.Image, layout, metrics: LayoutMetrics, footer: Footer) -> None:
-    """The right-rail counterpart to _footer_list_bar(): the same three
-    controls (previous page, back/cancel, next page), stacked top to bottom
-    in a dimmed column at the panel's right edge instead of side by side in
-    a bottom bar. A 1px separator column marks the boundary between the rows
-    and the rail, in the same shade the row separators use. Each glyph is
-    drawn into a centred metrics.rail_glyph-side box within its own zone,
-    not the whole zone — the rail column stays a full touch target even
-    though the glyph inside it is smaller."""
-    ll = list_layout_for(metrics.width, metrics.height, metrics=metrics)
-    _dim_rect(img, ll.rail)
-    ImageDraw.Draw(img).line(
-        [(ll.rail[0] - 1, 0), (ll.rail[0] - 1, ll.rail[3] - 1)], fill=LIST_SEPARATOR_RGB, width=1,
-    )
-    ss = metrics.supersample
-    side = metrics.rail_glyph
-    _draw_glyph(img, _centred_box(ll.rail_up, side), GLYPH_CHEVRON, "up", footer.has_prev, supersample=ss)
-    _draw_glyph(img, _centred_box(ll.rail_cancel, side), GLYPH_CROSS, supersample=ss)
-    _draw_glyph(img, _centred_box(ll.rail_down, side), GLYPH_CHEVRON, "down", footer.has_next, supersample=ss)
-
-
 _FOOTER_RENDERERS = {
     FOOTER_NONE: _footer_none,
     FOOTER_VOLUME: _footer_volume,
@@ -962,7 +939,6 @@ _FOOTER_RENDERERS = {
     FOOTER_TOGGLE: _footer_toggle,
     FOOTER_LABELS: _footer_labels,
     FOOTER_LIST_BAR: _footer_list_bar,
-    FOOTER_LIST_RAIL: _footer_list_rail,
 }
 
 

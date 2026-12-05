@@ -305,3 +305,51 @@ class TestTheIdleButton:
         _, plain = self._idle(metrics)
         _, pressed = self._idle(metrics, pressed=TouchZone.IDLE_SETTINGS)
         assert sum(sum(px) for px in pressed.crop(c).getdata()) > sum(sum(px) for px in plain.crop(c).getdata())
+
+
+class TestTheRoundList:
+    """The rich and large tiers' list: the header's round close and
+    stretched up/down button over the rows in a card."""
+
+    def _list(self, metrics=RICH, base=None, **kw):
+        from dial_display_compositor import DialDisplayCompositor
+        from dial_display_views import ListState
+        return DialDisplayCompositor().compose_list(
+            metrics.width, metrics.height, ListState(**kw), rotate=False, bgr=False, metrics=metrics, base=base)
+
+    def test_a_next_page_lights_only_the_down_half(self):
+        header = bl.list_header(320, RICH)
+        rows = (("A", False), ("B", False))
+        more = self._list(rows=rows, has_next=True)
+        none = self._list(rows=rows)
+        assert more.crop(header.down.rect).tobytes() != none.crop(header.down.rect).tobytes()
+        assert more.crop(header.up.rect).tobytes() == none.crop(header.up.rect).tobytes()
+
+    def test_the_playing_mark_is_the_accent_orange(self):
+        from dial_display_views import PLAY_GLYPH
+        _, _, rows = bl.list_rows(320, RICH)
+        out = self._list(rows=(("Turntable", False, PLAY_GLYPH),))
+        assert any(r > 200 and 80 < g < 140 and b < 80 for r, g, b in out.crop(rows[0]).getdata())
+
+    def test_a_pressed_row_lights_inside_the_card_only(self):
+        from dial_touch_layout import TouchZone
+        _, _, rows = bl.list_rows(320, RICH)
+        rows_state = (("A", False), ("B", False))
+        plain = self._list(rows=rows_state)
+        pressed = self._list(rows=rows_state, pressed=(TouchZone.LIST_ROW, 1))
+        assert pressed.crop(rows[1]).tobytes() != plain.crop(rows[1]).tobytes()
+        assert pressed.crop(rows[0]).tobytes() == plain.crop(rows[0]).tobytes()
+
+    def test_the_ground_is_the_artwork_blurred_and_dimmed_unless_plain(self):
+        art = Image.new("RGB", (320, 240), (200, 120, 40))
+        on_art = self._list(rows=(("A", False),), base=art)
+        plain = self._list(rows=(("A", False),), base=art, plain_background=True)
+        corner = (5, 235)
+        assert on_art.getpixel(corner) != plain.getpixel(corner)
+        assert sum(on_art.getpixel(corner)) < sum(art.getpixel(corner))
+
+    def test_the_header_shows_the_title(self):
+        header = bl.list_header(320, RICH)
+        titled = self._list(rows=(("A", False),), title="Speakers")
+        bare = self._list(rows=(("A", False),))
+        assert titled.crop(header.title).tobytes() != bare.crop(header.title).tobytes()

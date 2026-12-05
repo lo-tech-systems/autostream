@@ -1595,10 +1595,10 @@ class TestMetricsFollowLayout:
         )
         m = display._layout_metrics()
         assert m.content_tier == "large"
-        assert m.rows_per_page == 5
+        assert m.rows_per_page == 4
         assert m.supersample == 2
         assert m.mm_per_px == pytest.approx(0.0889, abs=1e-4)
-        assert display._rows_per_page() == 5
+        assert display._rows_per_page() == 4
 
     def test_small_on_320x240(self):
         display, fb, gt = make_display(

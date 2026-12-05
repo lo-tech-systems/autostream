@@ -838,38 +838,12 @@ class TestComposeList:
         result_explicit = compositor.compose_list(160, 128, state_explicit, rotate=False, bgr=False)
         assert list(result.getdata()) == list(result_explicit.getdata())
 
-    def test_rich_five_label_value_rows_no_highlight_with_chevrons_lit(self, compositor):
-        # The read-only info page's own row shape on rich: no row is ever
-        # "current" (no highlight), label left + value right-aligned via
-        # the existing secondary-text path, rail chevrons lit per
-        # has_prev/has_next.
-        metrics = metrics_for(320, 240, 0.1778)
-        layout = list_layout_for(320, 240, metrics=metrics)
-        rows = (
-            ("Dial name", False, "Kitchen"),
-            ("Firmware", False, "1.2.3"),
-            ("IPv4", False, "192.168.1.20"),
-            ("WiFi", False, "HomeNet"),
-            ("Signal", False, "Strong"),
-        )
-        state = ListState(rows=rows, has_prev=False, has_next=True)
-        result = compositor.compose_list(320, 240, state, rotate=False, bgr=False, metrics=metrics)
-        blank = compositor.compose_list(
-            320, 240, ListState(rows=(("", False, ""),) * 5), rotate=False, bgr=False, metrics=metrics,
-        )
-        for rect in layout.rows:
-            assert list(result.crop(rect).getdata()) != list(blank.crop(rect).getdata())
-        no_next = compositor.compose_list(
-            320, 240, ListState(rows=rows, has_prev=False, has_next=False), rotate=False, bgr=False,
-            metrics=metrics,
-        )
-        assert list(result.crop(layout.rail_down).getdata()) != list(no_next.crop(layout.rail_down).getdata())
 
     @staticmethod
     def _brightest(img):
         return max(max(px) for px in img.getdata())
 
-    @pytest.mark.parametrize("metrics", [_RICH_METRICS, _COMPACT_240, _COMPACT_128, metrics_for(160, 128)])
+    @pytest.mark.parametrize("metrics", [_COMPACT_240, _COMPACT_128, metrics_for(160, 128)])
     def test_selector_row_secondary_text_dimmed(self, compositor, metrics):
         w, h = metrics.width, metrics.height
         if metrics.content_tier == CONTENT_COMPACT:
@@ -906,9 +880,6 @@ _MARKER_GOLDEN_CASES = [
     # resolves compact instead (COMPACT_MAX_SHORT_SIDE_MM is deliberately
     # looser than that veto's own implied screen size).
     (240, 240, metrics_for(240, 240)),
-    (320, 240, _RICH_METRICS),
-    (320, 240, metrics_for(320, 240, 0.2778)),
-    (640, 480, _LARGE_METRICS),
 ]
 
 
@@ -1043,7 +1014,7 @@ class TestRowWash:
 
     @pytest.mark.parametrize(
         "width,height,sample_col,sep_row",
-        [(160, 128, 158, 31), (320, 240, 246, 47)],
+        [(160, 128, 158, 31)],
     )
     def test_wash_pixels_match_the_documented_table(self, compositor, width, height, sample_col, sep_row):
         metrics = _RICH_METRICS if width == 320 else None
@@ -2008,127 +1979,6 @@ class TestOverlayDots:
         assert list(result.getdata()) == list(base.getdata())
 
 
-class TestRailFooterRendering:
-    """The right-rail footer (FOOTER_LIST_RAIL), exercised through
-    compose_list() with rich metrics at the shipped 320x240 density."""
-
-    @pytest.fixture(autouse=True)
-    def _reset_cache(self):
-        _reset_font_cache()
-        yield
-        _reset_font_cache()
-
-    @staticmethod
-    def _rows():
-        return (("CD Player", True), ("Kitchen", False), ("Study", False), ("Lounge", False))
-
-    def test_never_raises_and_returns_panel_sized_frame(self, compositor):
-        result = compositor.compose_list(
-            320, 240, ListState(rows=self._rows()), rotate=False, bgr=False, metrics=_RICH_METRICS,
-        )
-        assert result.size == (320, 240)
-
-    def test_separator_column_is_drawn_left_of_the_rail(self, compositor):
-        from dial_display_palette import LIST_SEPARATOR_RGB
-        layout = list_layout_for(320, 240, metrics=_RICH_METRICS)
-        result = compositor.compose_list(
-            320, 240, ListState(rows=self._rows()), rotate=False, bgr=False, metrics=_RICH_METRICS,
-        )
-        assert result.getpixel((layout.rail[0] - 1, 10)) == LIST_SEPARATOR_RGB
-
-    def test_rail_column_is_dimmed_relative_to_the_chassis(self, compositor):
-        layout = list_layout_for(320, 240, metrics=_RICH_METRICS)
-        result = compositor.compose_list(
-            320, 240, ListState(rows=()), rotate=False, bgr=False, metrics=_RICH_METRICS,
-        )
-        # The rail sits over the same flat chassis fill as the rest of the
-        # panel; dimming it must make it read darker than an untouched
-        # chassis pixel elsewhere on the frame.
-        chassis_pixel = result.getpixel((5, 5))
-        rail_pixel = result.getpixel((layout.rail[2] - 2, layout.rail[1] + 2))
-        assert sum(rail_pixel) < sum(chassis_pixel)
-
-    def test_paging_state_only_affects_its_own_chevron(self, compositor):
-        layout = list_layout_for(320, 240, metrics=_RICH_METRICS)
-        neither = compositor.compose_list(
-            320, 240, ListState(rows=self._rows(), has_prev=False, has_next=False),
-            rotate=False, bgr=False, metrics=_RICH_METRICS,
-        )
-        both = compositor.compose_list(
-            320, 240, ListState(rows=self._rows(), has_prev=True, has_next=True),
-            rotate=False, bgr=False, metrics=_RICH_METRICS,
-        )
-        assert list(neither.crop(layout.rail_up).getdata()) != list(both.crop(layout.rail_up).getdata())
-        assert list(neither.crop(layout.rail_down).getdata()) != list(both.crop(layout.rail_down).getdata())
-        # The cross (back/cancel) is always lit, regardless of paging state.
-        assert list(neither.crop(layout.rail_cancel).getdata()) == list(both.crop(layout.rail_cancel).getdata())
-
-    def test_rail_glyphs_do_not_bleed_past_the_separator(self, compositor):
-        # A rail glyph's drawing must be confined to its own rect — the
-        # separator column and everything left of it (the row area) must be
-        # unaffected by the paging state, which only ever touches the rail.
-        layout = list_layout_for(320, 240, metrics=_RICH_METRICS)
-        neither = compositor.compose_list(
-            320, 240, ListState(rows=self._rows(), has_prev=False, has_next=False),
-            rotate=False, bgr=False, metrics=_RICH_METRICS,
-        )
-        both = compositor.compose_list(
-            320, 240, ListState(rows=self._rows(), has_prev=True, has_next=True),
-            rotate=False, bgr=False, metrics=_RICH_METRICS,
-        )
-        rows_region = (0, 0, layout.rail[0] - 1, 240)
-        assert list(neither.crop(rows_region).getdata()) == list(both.crop(rows_region).getdata())
-
-
-class TestRailPressedWash:
-    """Pressed-zone wash on the rail follows the zone table exactly — a
-    LIST_BACK press washes rail_cancel, not a bottom-bar rect (there is
-    none on this tier), and a row index washes its own row only."""
-
-    @pytest.fixture(autouse=True)
-    def _reset_cache(self):
-        _reset_font_cache()
-        yield
-        _reset_font_cache()
-
-    @staticmethod
-    def _rows():
-        return (("CD Player", True), ("Kitchen", False), ("Study", False), ("Lounge", False))
-
-    def test_list_back_washes_rail_cancel_only(self, compositor):
-        layout = list_layout_for(320, 240, metrics=_RICH_METRICS)
-        unpressed = compositor.compose_list(
-            320, 240, ListState(rows=self._rows()), rotate=False, bgr=False, metrics=_RICH_METRICS,
-        )
-        pressed = compositor.compose_list(
-            320, 240, ListState(rows=self._rows(), pressed=(TouchZone.LIST_BACK, None)),
-            rotate=False, bgr=False, metrics=_RICH_METRICS,
-        )
-        assert list(unpressed.crop(layout.rail_cancel).getdata()) != list(pressed.crop(layout.rail_cancel).getdata())
-        for rect in (layout.rail_up, layout.rail_down):
-            assert list(unpressed.crop(rect).getdata()) == list(pressed.crop(rect).getdata())
-
-    def test_pressed_row_washes_only_that_row(self, compositor):
-        layout = list_layout_for(320, 240, metrics=_RICH_METRICS)
-        unpressed = compositor.compose_list(
-            320, 240, ListState(rows=self._rows()), rotate=False, bgr=False, metrics=_RICH_METRICS,
-        )
-        pressed = compositor.compose_list(
-            320, 240, ListState(rows=self._rows(), pressed=(TouchZone.LIST_ROW, 3)),
-            rotate=False, bgr=False, metrics=_RICH_METRICS,
-        )
-        assert list(unpressed.crop(layout.rows[3]).getdata()) != list(pressed.crop(layout.rows[3]).getdata())
-        for i in range(3):
-            assert list(unpressed.crop(layout.rows[i]).getdata()) == list(pressed.crop(layout.rows[i]).getdata())
-
-    def test_stale_row_index_washes_nothing_and_never_raises(self, compositor):
-        result = compositor.compose_list(
-            320, 240, ListState(rows=self._rows(), pressed=(TouchZone.LIST_ROW, 99)),
-            rotate=False, bgr=False, metrics=_RICH_METRICS,
-        )
-        assert result.size == (320, 240)
-
-
 # ---------------------------------------------------------------------------
 # The large content tier's now-playing body: the album line above the title,
 # and the fonts/icon/halo caps that keep a large panel legible rather than
@@ -2746,7 +2596,7 @@ class TestComposeOutput:
 
     def test_back_control_is_confined_to_a_small_centred_box(self, compositor):
         """Item 7b: the back control is an X drawn into a small centred box
-        (the same size the rail's own cancel control uses), not a chevron
+        (an icon-sized box), not a chevron
         stretched across the whole dots zone — a corner of the dots rect,
         outside that box, must be untouched chrome."""
         from dial_display_draw import _centred_box

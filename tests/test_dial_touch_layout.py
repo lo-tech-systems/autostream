@@ -860,13 +860,6 @@ class TestInfoGeometry:
             list_hit = hit_test(GEOMETRY_LIST, cx, cy, width, height)
             info_hit = hit_test(GEOMETRY_INFO, cx, cy, width, height)
             assert info_hit is not None and (info_hit.zone, info_hit.index) == (list_hit.zone, list_hit.index)
-        rail = list_layout.rail_up, list_layout.rail_cancel, list_layout.rail_down
-        for rect, zone in zip(rail, (TouchZone.LIST_UP, TouchZone.LIST_BACK, TouchZone.LIST_DOWN)):
-            if rect is None:
-                continue
-            cx, cy = (rect[0] + rect[2]) // 2, (rect[1] + rect[3]) // 2
-            info_hit = hit_test(GEOMETRY_INFO, cx, cy, width, height)
-            assert info_hit is not None and info_hit.zone == zone
 
     def test_is_pure(self):
         for width, height in PROFILE_SIZES:
@@ -1316,17 +1309,18 @@ _CONFIRMED_TIERS = [
     ((640, 480), 0.127, CONTENT_LARGE),
 ]
 
-# (size, mm, tier, band_h, rows_per_page, row_h, touch_min_px, list_rail,
+# (size, mm, tier, band_h, rows_per_page, row_h, touch_min_px, round_buttons,
 # supersample) — the confirmed-panel table, one row per _CONFIRMED_TIERS
 # entry, above. The compact rows keep every base-formula field (band_h,
-# row_h, touch_min_px, list_rail, supersample) except rows_per_page, which
-# drops to 2 (the compact picker's own two visible rows).
+# row_h, touch_min_px, supersample) except rows_per_page, which drops to 2
+# (the compact picker's own two visible rows). The rich and large lists
+# show four 44 px (reference) rows in a card under their header.
 _CONFIRMED_PANEL_TABLE = [
     ((160, 128), 0.2231, CONTENT_BASE, 32, 3, 32, 36, False, SUPERSAMPLE_DEFAULT),
     ((128, 128), 0.2021, CONTENT_COMPACT, 32, 2, 32, 40, False, SUPERSAMPLE_DEFAULT),
     ((240, 240), 0.0973, CONTENT_COMPACT, 60, 2, 60, 83, False, SUPERSAMPLE_DEFAULT),
-    ((320, 240), 0.1778, CONTENT_RICH, 48, 5, 48, 45, True, SUPERSAMPLE_DEFAULT),
-    ((640, 480), 0.127, CONTENT_LARGE, 95, 5, 96, 63, True, SUPERSAMPLE_LARGE),
+    ((320, 240), 0.1778, CONTENT_RICH, 48, 4, 44, 45, True, SUPERSAMPLE_DEFAULT),
+    ((640, 480), 0.127, CONTENT_LARGE, 95, 4, 87, 63, True, SUPERSAMPLE_LARGE),
 ]
 
 
@@ -1337,11 +1331,11 @@ class TestTierReporting:
         assert metrics_for(width, height, mm).content_tier == expected_tier
 
     @pytest.mark.parametrize(
-        "size,mm,tier,band_h,rows_per_page,row_h,touch_min_px,list_rail,supersample",
+        "size,mm,tier,band_h,rows_per_page,row_h,touch_min_px,round_buttons,supersample",
         _CONFIRMED_PANEL_TABLE,
     )
     def test_confirmed_panel_table(
-        self, size, mm, tier, band_h, rows_per_page, row_h, touch_min_px, list_rail, supersample,
+        self, size, mm, tier, band_h, rows_per_page, row_h, touch_min_px, round_buttons, supersample,
     ):
         width, height = size
         m = metrics_for(width, height, mm)
@@ -1350,7 +1344,7 @@ class TestTierReporting:
         assert m.rows_per_page == rows_per_page
         assert m.row_h == row_h
         assert m.touch_min_px == touch_min_px
-        assert m.list_rail == list_rail
+        assert m.round_buttons == round_buttons
         assert m.supersample == supersample
 
     def test_mm_per_px_none_gives_base_at_every_size(self):
@@ -1452,185 +1446,49 @@ class TestTierReporting:
 
 
 # ---------------------------------------------------------------------------
-# The right-rail list: geometry, its zone table and its hit-test on the
-# rich/large tiers — the counterpart to TestListLayout/TestListZoneAtExhaustive
-# above, which stay on the base tier (metrics=None) and are unaffected.
+# The round list: geometry and its zone table on the rich/large tiers — the
+# counterpart to TestListLayout/TestListZoneAtExhaustive above, which stay on
+# the base tier (metrics=None) and are unaffected.
 # ---------------------------------------------------------------------------
 
 _RICH_320x240 = metrics_for(320, 240, 0.1778)
 _LARGE_640x480 = metrics_for(640, 480, 0.127)
 
 
-class TestRailListLayout:
-    def test_pinned_geometry_at_320x240(self):
+class TestRoundListLayout:
+    """The rich and large tiers' list: a header (round close, the title,
+    the stretched up/down button) over four rows in a card; no bar."""
+
+    def test_four_card_rows_under_the_header_and_no_bar(self):
         layout = list_layout_for(320, 240, metrics=_RICH_320x240)
+        assert layout.rows_per_page == 4 and layout.row_h == 44
         assert layout.rows == (
-            (0, 0, 262, 48), (0, 48, 262, 96), (0, 96, 262, 144),
-            (0, 144, 262, 192), (0, 192, 262, 240),
-        )
-        assert layout.rail == (274, 0, 320, 240)
-        assert layout.rail_up == (280, 0, 320, 72)
-        assert layout.rail_cancel == (280, 84, 320, 156)
-        assert layout.rail_down == (280, 168, 320, 240)
-        assert layout.bar is None
-        assert layout.back is None
-        assert layout.down is None
-        assert layout.up is None
-
-    def test_pinned_geometry_at_640x480(self):
-        layout = list_layout_for(640, 480, metrics=_LARGE_640x480)
-        assert layout.row_h == 96
-        assert layout.rows_per_page == 5
-        assert layout.rows[0] == (0, 0, 544, 96)
-        assert layout.rail == (566, 0, 640, 480)
-        assert layout.rail_up == (577, 0, 640, 145)
-        assert layout.rail_cancel == (577, 167, 640, 312)
-        assert layout.rail_down == (577, 335, 640, 480)
-        assert layout.bar is None
-        assert layout.back is None
-        assert layout.down is None
-        assert layout.up is None
-
-    def test_base_layout_on_a_rich_capable_size_without_density(self):
-        # No mm_per_px means base regardless of pixel size — today's bottom
-        # bar and three rows of 60, not the rail.
-        layout = list_layout_for(320, 240)
-        assert layout.rail is None
-        assert layout.rows_per_page == 3
-        assert layout.row_h == 60
+            (6, 52, 314, 96), (6, 96, 314, 140), (6, 140, 314, 184), (6, 184, 314, 228))
+        assert (layout.bar, layout.back, layout.down, layout.up) == (None, None, None, None)
 
     @pytest.mark.parametrize("metrics", [_RICH_320x240, _LARGE_640x480])
-    def test_touch_floor_is_respected(self, metrics):
-        """Every row and every rail button clears the touch floor on its
-        own (taller) axis. The rail's WIDTH is a deliberate, narrower,
-        accepted exception — see test_rail_width_is_a_fixed_
-        minimum below — so it is not asserted here."""
-        layout = list_layout_for(metrics.width, metrics.height, metrics=metrics)
-        for rect in layout.rows:
-            assert rect[3] - rect[1] >= metrics.touch_min_px
-        for rect in (layout.rail_up, layout.rail_cancel, layout.rail_down):
-            assert rect[3] - rect[1] >= metrics.touch_min_px
+    def test_the_zone_table_is_close_up_down_then_rows(self, metrics):
+        from dial_button_layout import list_header
+        w, h = metrics.width, metrics.height
+        entries = zone_rects_for(GEOMETRY_LIST, w, h, metrics=metrics)
+        header = list_header(w, metrics)
+        assert [(e.zone, e.index) for e in entries[:3]] == [
+            (TouchZone.LIST_BACK, None), (TouchZone.LIST_UP, None), (TouchZone.LIST_DOWN, None)]
+        assert entries[0].rect == header.close.rect and entries[0].reach == header.close.reach
+        assert entries[1].rect == header.up.rect and entries[2].rect == header.down.rect
+        rows = list_layout_for(w, h, metrics=metrics).rows
+        assert [(e.zone, e.index, e.rect) for e in entries[3:]] == [
+            (TouchZone.LIST_ROW, i, r) for i, r in enumerate(rows)]
 
-    def test_rail_width_is_a_fixed_minimum(self):
-        # A straight icon-plus-padding formula gives 38px at the shipped
-        # rich density — under the 8mm touch floor (TOUCH_MIN_MM). The
-        # design uses a fixed 46px column instead (about 7mm): narrower
-        # than the header/footer bands, but not as narrow as the formula
-        # alone would produce. The large tier's own icon-plus-padding value
-        # already clears 46px, so it is untouched by the floor.
-        assert _RICH_320x240.rail_glyph == 22
-        assert _RICH_320x240.rail_w == 46
-        assert _LARGE_640x480.rail_glyph == 44
-        assert _LARGE_640x480.rail_w == 74
+    def test_each_control_reaches_at_least_the_touch_floor(self):
+        for e in zone_rects_for(GEOMETRY_LIST, 320, 240, metrics=_RICH_320x240)[:3]:
+            x0, y0, x1, y1 = e.touch_rect
+            assert y1 - y0 >= _RICH_320x240.touch_min_px
 
-
-class TestRailZoneTable:
-    def test_order_is_up_back_down_then_rows(self):
-        # The rail controls reach left over the rows, so they come first.
-        entries = zone_rects_for(GEOMETRY_LIST, 320, 240, metrics=_RICH_320x240)
-        assert [(e.zone, e.index) for e in entries] == [
-            (TouchZone.LIST_UP, None),
-            (TouchZone.LIST_BACK, None),
-            (TouchZone.LIST_DOWN, None),
-            (TouchZone.LIST_ROW, 0),
-            (TouchZone.LIST_ROW, 1),
-            (TouchZone.LIST_ROW, 2),
-            (TouchZone.LIST_ROW, 3),
-            (TouchZone.LIST_ROW, 4),
-        ]
-
-    def test_base_order_is_unaffected(self):
-        entries = zone_rects_for(GEOMETRY_LIST, 160, 128)
-        assert [(e.zone, e.index) for e in entries] == [
-            (TouchZone.LIST_ROW, 0),
-            (TouchZone.LIST_ROW, 1),
-            (TouchZone.LIST_ROW, 2),
-            (TouchZone.LIST_BACK, None),
-            (TouchZone.LIST_DOWN, None),
-            (TouchZone.LIST_UP, None),
-        ]
-
-    def test_every_rect_is_a_layout_field(self):
-        layout = list_layout_for(320, 240, metrics=_RICH_320x240)
-        entries = list(zone_rects_for(GEOMETRY_LIST, 320, 240, metrics=_RICH_320x240))
-        row_entries = [e for e in entries if e.zone == TouchZone.LIST_ROW]
-        assert [e.rect for e in row_entries] == list(layout.rows)
-        by_zone = {e.zone: e.rect for e in entries if e.zone != TouchZone.LIST_ROW}
-        assert by_zone[TouchZone.LIST_UP] == layout.rail_up
-        assert by_zone[TouchZone.LIST_BACK] == layout.rail_cancel
-        assert by_zone[TouchZone.LIST_DOWN] == layout.rail_down
-
-    def test_union_of_geometries_still_covers_every_zone(self):
-        covered = set()
-        for geometry in GEOMETRIES:
-            covered.update(
-                entry.zone for entry in zone_rects_for(geometry, 320, 240, metrics=_RICH_320x240)
-            )
-        covered.update(
-            entry.zone for entry in zone_rects_for(GEOMETRY_MAIN, 240, 240, metrics=_COMPACT_240x240))
-        assert covered == set(TouchZone)
-
-
-class TestRailListHitTestExhaustive:
-    def test_every_pixel_matches_a_hand_written_reference(self):
-        metrics = _RICH_320x240
-        width, height = metrics.width, metrics.height
-        layout = list_layout_for(width, height, metrics=metrics)
-        left = layout.rail[0] - metrics.band_h // 3
-
-        def reference(x, y):
-            # Each rail control reaches left from the drawn rail's left edge
-            # by a third of a band, ahead of the rows.
-            for zone, (x0, y0, x1, y1) in (
-                (TouchZone.LIST_UP, layout.rail_up),
-                (TouchZone.LIST_BACK, layout.rail_cancel),
-                (TouchZone.LIST_DOWN, layout.rail_down),
-            ):
-                if left <= x < x1 and y0 <= y < y1:
-                    return (zone, None)
-            for i, (x0, y0, x1, y1) in enumerate(layout.rows):
-                if x0 <= x < x1 and y0 <= y < y1:
-                    return (TouchZone.LIST_ROW, i)
-            return None
-
-        for y in range(height):
-            for x in range(width):
-                hit = hit_test(GEOMETRY_LIST, x, y, width, height, metrics=metrics)
-                got = (hit.zone, hit.index) if hit is not None else None
-                assert got == reference(x, y)
-
-    def test_rail_zone_centres_resolve_correctly(self):
-        metrics = _RICH_320x240
-        layout = list_layout_for(metrics.width, metrics.height, metrics=metrics)
-        for zone, rect in (
-            (TouchZone.LIST_UP, layout.rail_up),
-            (TouchZone.LIST_BACK, layout.rail_cancel),
-            (TouchZone.LIST_DOWN, layout.rail_down),
-        ):
-            x0, y0, x1, y1 = rect
-            cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
-            hit = hit_test(GEOMETRY_LIST, cx, cy, metrics.width, metrics.height, metrics=metrics)
-            assert (hit.zone, hit.index) == (zone, None)
-
-    def test_gap_between_cross_and_down_chevron_is_dead(self):
-        metrics = _RICH_320x240
-        layout = list_layout_for(metrics.width, metrics.height, metrics=metrics)
-        gap_y = (layout.rail_cancel[3] + layout.rail_down[1]) // 2
-        gap_x = (layout.rail_cancel[0] + layout.rail_cancel[2]) // 2
-        assert hit_test(GEOMETRY_LIST, gap_x, gap_y, metrics.width, metrics.height, metrics=metrics) is None
-
-    def test_row_right_edge_gap_before_the_rail_is_covered_by_the_rail_reach(self):
-        # The gap between a row's right edge and the drawn rail is
-        # chassis-coloured, but the rail control at that height reaches over
-        # it, so a point there resolves to the rail control rather than to
-        # nothing.
-        metrics = _RICH_320x240
-        layout = list_layout_for(metrics.width, metrics.height, metrics=metrics)
-        assert layout.rows[0][2] < layout.rail[0]
-        gap_x = (layout.rows[0][2] + layout.rail[0]) // 2
-        gap_y = layout.rows[0][1]
-        hit = hit_test(GEOMETRY_LIST, gap_x, gap_y, metrics.width, metrics.height, metrics=metrics)
-        assert hit is not None and hit.zone == TouchZone.LIST_UP
+    def test_the_info_table_is_the_list_table_without_its_rows(self):
+        list_entries = zone_rects_for(GEOMETRY_LIST, 320, 240, metrics=_RICH_320x240)
+        info_entries = zone_rects_for(GEOMETRY_INFO, 320, 240, metrics=_RICH_320x240)
+        assert info_entries == tuple(e for e in list_entries if e.zone != TouchZone.LIST_ROW)
 
 
 # ---------------------------------------------------------------------------
@@ -1803,8 +1661,7 @@ class TestCompactGate:
         assert base.rows_per_page == 3
         for field in (
             "margin", "band_h", "row_h", "divider_w", "font_body", "font_readout",
-            "icon", "pad", "icon_gap", "halo_stroke", "halo_blur", "list_rail",
-            "rail_w", "rail_glyph", "supersample",
+            "icon", "pad", "icon_gap", "halo_stroke", "halo_blur", "supersample",
         ):
             assert getattr(compact, field) == getattr(base, field), field
 
@@ -2469,9 +2326,8 @@ class TestPurity:
 
 
 class TestTouchReach:
-    """The top band's DOTS/NAME/OUTPUTS reach down below the band and the
-    list rail's controls reach left over the rows; the drawn rects do not
-    change."""
+    """The top band's DOTS/NAME/OUTPUTS reach down below the band; the
+    drawn rects do not change."""
 
     def _hit(self, geometry, x, y, **kwargs):
         hit = hit_test(geometry, x, y, 320, 240, metrics=_RICH_320x240, **kwargs)
@@ -2500,25 +2356,6 @@ class TestTouchReach:
         eq = eq_layout_for(320, 240, metrics=metrics)
         assert self._hit(GEOMETRY_EQ, (eq.dots[0] + eq.dots[2]) // 2, y) == TouchZone.EQ_BASS_DOWN
 
-    def test_rail_reach_resolves_to_the_rail_control_and_stops_short_of_the_rows(self):
-        metrics = _RICH_320x240
-        layout = list_layout_for(320, 240, metrics=metrics)
-        rail_x = layout.rail[0]
-        reach = metrics.band_h // 3
-        rail_rects = (
-            (TouchZone.LIST_UP, layout.rail_up),
-            (TouchZone.LIST_BACK, layout.rail_cancel),
-            (TouchZone.LIST_DOWN, layout.rail_down),
-        )
-        checked = 0
-        for row in layout.rows:
-            y = (row[1] + row[3]) // 2
-            expected = next((zone for zone, rect in rail_rects if rect[1] <= y < rect[3]), None)
-            if expected is not None:
-                assert self._hit(GEOMETRY_LIST, rail_x - 2, y) == expected
-                checked += 1
-            assert self._hit(GEOMETRY_LIST, rail_x - reach - 1, y) == TouchZone.LIST_ROW
-        assert checked > 0
 
     def test_skip_passes_over_a_switched_off_zone(self):
         metrics = _RICH_320x240

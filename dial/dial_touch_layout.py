@@ -63,9 +63,10 @@ below), never mixed. Each geometry's tappable rectangles live in one ordered tab
 and the compositor's pressed-zone wash read, so the two can never disagree
 about where a boundary sits. A few controls reach further for a finger than
 they are drawn (see ZoneRect.reach): the top band's DOTS/NAME/OUTPUTS reach
-down into the strip below the band, and the list rail's controls reach left
-towards the rows, by 1/TOUCH_REACH_BAND_DIVISOR of a band either way. Only
-hit_test() reads the reach; the wash stays on the drawn rect.
+down into the strip below the band by 1/TOUCH_REACH_BAND_DIVISOR of a band,
+and every round button takes a touch across a generous cell around its
+circle. Only hit_test() reads the reach; the wash, and a round button's
+own lit look, stay on the drawn shape.
 
 The MAIN geometry (`layout_for`, `zone_rects_for`) is the now-playing
 screen: DOTS, NAME, OUTPUTS, MUTE, DOWN, UP, plus ARTWORK (the inter-band
@@ -128,7 +129,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from dial_layout_metrics import CONTENT_COMPACT, LayoutMetrics, metrics_for
-from dial_button_layout import band_bell_slot, eq_bass_drop, eq_button, idle_buttons, playing_buttons
+from dial_button_layout import (
+    band_bell_slot,
+    eq_bass_drop,
+    eq_button,
+    idle_buttons,
+    list_header,
+    list_rows,
+    playing_buttons,
+)
 from dial_touch_zones import (
     TouchZone,
     Rect,
@@ -224,7 +233,7 @@ CLUSTER_WIDTH_DENOMINATOR = 5
 
 
 # How far a reaching control's touch rect extends past its drawn edge: this
-# fraction (1/n) of the band height (see _band_reach and _rail_reach).
+# fraction (1/n) of the band height (see _band_reach).
 TOUCH_REACH_BAND_DIVISOR = 3
 
 
@@ -261,12 +270,6 @@ def _band_reach(rect: Rect, metrics: "LayoutMetrics") -> Rect:
     to the band's lower edge plus the reach, so a finger landing just under
     the band still takes the control rather than the strip below."""
     return (rect[0], rect[1], rect[2], metrics.band_h + _touch_reach_px(metrics))
-
-
-def _rail_reach(rect: Rect, rail: Rect, metrics: "LayoutMetrics") -> Rect:
-    """A list-rail control's touch rect: its own rows, from the drawn rail's
-    left edge less the reach across to its own right edge."""
-    return (rail[0] - _touch_reach_px(metrics), rect[1], rect[2], rect[3])
 
 
 def zone_rects_for(
@@ -355,21 +358,20 @@ def _list_zone_rects(width: int, height: int, metrics: "LayoutMetrics | None" = 
         )
     layout = list_layout_for(width, height, metrics=metrics)
     rows = tuple(ZoneRect(TouchZone.LIST_ROW, rect, i) for i, rect in enumerate(layout.rows))
-    if layout.rail is None:
-        return rows + (
-            ZoneRect(TouchZone.LIST_BACK, layout.back),
-            ZoneRect(TouchZone.LIST_DOWN, layout.down),
-            ZoneRect(TouchZone.LIST_UP, layout.up),
-        )
-    # On the rail, top to bottom: previous page, back/cancel, next page,
-    # each reaching left over the rows' right ends (see _rail_reach), so
-    # listed ahead of the rows.
-    rail = layout.rail
-    return (
-        ZoneRect(TouchZone.LIST_UP, layout.rail_up, reach=_rail_reach(layout.rail_up, rail, metrics)),
-        ZoneRect(TouchZone.LIST_BACK, layout.rail_cancel, reach=_rail_reach(layout.rail_cancel, rail, metrics)),
-        ZoneRect(TouchZone.LIST_DOWN, layout.rail_down, reach=_rail_reach(layout.rail_down, rail, metrics)),
-    ) + rows
+    if metrics.round_buttons:
+        # The header's round close and the two halves of its stretched
+        # up/down button, each lighting only its own shape.
+        header = list_header(width, metrics)
+        return (
+            ZoneRect(TouchZone.LIST_BACK, header.close.rect, reach=header.close.reach),
+            ZoneRect(TouchZone.LIST_UP, header.up.rect, reach=header.up.reach),
+            ZoneRect(TouchZone.LIST_DOWN, header.down.rect, reach=header.down.reach),
+        ) + rows
+    return rows + (
+        ZoneRect(TouchZone.LIST_BACK, layout.back),
+        ZoneRect(TouchZone.LIST_DOWN, layout.down),
+        ZoneRect(TouchZone.LIST_UP, layout.up),
+    )
 
 
 def _repeat_zone_rects(width: int, height: int, metrics: "LayoutMetrics | None" = None) -> tuple[ZoneRect, ...]:
@@ -450,8 +452,8 @@ def _info_zone_rects(width: int, height: int, metrics: "LayoutMetrics | None" = 
     tappable (see info_row_tap()); off compact, the list table with every
     LIST_ROW entry removed — the info page's rows are dead at the geometry
     level there, so a press anywhere on one lands in no entry at all (no
-    arm, no flash, no dispatch). Either way the controls (rail or
-    cancel/more) resolve exactly as they do on the list."""
+    arm, no flash, no dispatch). Either way the controls (the header's or
+    the bar's, or cancel/more) resolve exactly as they do on the list."""
     if metrics is None:
         metrics = metrics_for(width, height)
     if metrics.content_tier == CONTENT_COMPACT:
@@ -464,8 +466,12 @@ def _info_value_zone_rects(
 ) -> tuple[ZoneRect, ...]:
     """GEOMETRY_INFO_VALUE: one entry, the whole panel, LIST_BACK — a tap
     anywhere on the compact info page's drill-in returns to the list.
-    Tier-agnostic and pure; only the compact tier ever requests the screen
-    that reads it."""
+    On the tiers with round buttons the screen is a hint, whose round close
+    is what lights; a tap anywhere still closes it."""
+    if metrics is None:
+        metrics = metrics_for(width, height)
+    if metrics.round_buttons:
+        return (ZoneRect(TouchZone.LIST_BACK, list_header(width, metrics).close.rect, reach=(0, 0, width, height)),)
     return (ZoneRect(TouchZone.LIST_BACK, (0, 0, width, height)),)
 
 
@@ -702,27 +708,18 @@ class ListLayout:
     On the base tier the list's navigation lives in a bottom bar, split
     three ways: `back`, `down` and `up` are exactly the LIST_BACK/LIST_DOWN/
     LIST_UP zone rectangles of the LIST geometry, and `bar` is the
-    undivided band they live in. On a wider panel the navigation instead
-    moves to a right-hand rail running the full height, so the rows can use
-    the freed-up width: `bar`/`back`/`down`/`up` are then None, and `rail`/
-    `rail_up`/`rail_cancel`/`rail_down` (exactly the LIST_UP/LIST_BACK/
-    LIST_DOWN zone rectangles) carry the same three controls stacked
-    top to bottom instead of side by side. Exactly one of the two chrome
-    groups is populated for a given panel; the other is all None."""
+    undivided band they live in. On the tiers with round buttons all four
+    are None: the list's controls sit in a header above the rows (see
+    dial_button_layout.list_header)."""
 
     rows: tuple[Rect, ...]   # rows_per_page rectangles, top to bottom
     row_h: int
     rows_per_page: int
-    # bottom-bar chrome (base tier); None when the rail is in use.
+    # bottom-bar chrome (base tier); None on the tiers with round buttons.
     bar: Rect | None                 # undivided band — back|down|up live here
     back: Rect | None                # bar, left third (== LIST_BACK zone)
     down: Rect | None                # bar, middle third (== LIST_DOWN zone)
     up: Rect | None                  # bar, right third (== LIST_UP zone)
-    # right-rail chrome (rich/large tiers); None on base.
-    rail: Rect | None = None         # the full-height rail column
-    rail_up: Rect | None = None      # previous page  (== LIST_UP zone)
-    rail_cancel: Rect | None = None  # back / cancel  (== LIST_BACK zone)
-    rail_down: Rect | None = None    # next page      (== LIST_DOWN zone)
 
 
 @dataclass(frozen=True)
@@ -885,21 +882,16 @@ def list_layout_for(width: int, height: int, metrics: "LayoutMetrics | None" = N
     """Compute the full selector-screen geometry for a *width* x *height*
     panel.
 
-    On the base tier (metrics.list_rail is False): rows_per_page rows tiling
-    [0, height - bar_h), full width, plus a bottom bar split three ways
-    (back|down|up) with the usual dead-zone margins. Row height equals the
-    bar height (never below 32px on any shipped profile), which is what
-    makes rows_per_page exactly 3 on every base-tier profile listed in
-    dial_display_profiles.py.
+    On the base tier: rows_per_page rows tiling [0, height - bar_h), full
+    width, plus a bottom bar split three ways (back|down|up) with the usual
+    dead-zone margins. Row height equals the bar height (never below 32px on
+    any shipped profile), which is what makes rows_per_page exactly 3 on
+    every base-tier profile listed in dial_display_profiles.py.
 
-    On the rich/large tiers (metrics.list_rail is True): the navigation
-    moves to a right-hand rail (metrics.rail_w wide) so rows tile
-    [0, width - rail_w - 2*margin) instead of the full width — the same 2m
-    dead gap the header's own name/cluster split and DOWN/UP split use. The
-    rail itself is split three ways top to bottom, inset by margin on the
-    left the same way the bottom bar is inset by margin at the top; its
-    glyphs are drawn into a centred metrics.rail_glyph-side box within each
-    third, not the whole zone (see _centred_box in the compositor).
+    On the tiers with round buttons (rich and large): the rows sit in a card
+    under a header holding the list's controls (a round close and a
+    stretched up/down button, see dial_button_layout.list_header), so there
+    is no bar.
     """
     if metrics is None:
         metrics = metrics_for(width, height)
@@ -907,31 +899,23 @@ def list_layout_for(width: int, height: int, metrics: "LayoutMetrics | None" = N
     row_h = metrics.row_h
     rows_per_page = metrics.rows_per_page
 
-    if not metrics.list_rail:
-        bar_h = metrics.band_h
-        rows = tuple((0, i * row_h, width, (i + 1) * row_h) for i in range(rows_per_page))
-        (bx0, bx1), (dx0, dx1), (ux0, ux1) = _split(width, m, [1, 1, 1])
-        by0 = height - bar_h + m
-        return ListLayout(
-            rows=rows, row_h=row_h, rows_per_page=rows_per_page,
-            bar=(0, height - bar_h, width, height),
-            back=(bx0, by0, bx1, height),
-            down=(dx0, by0, dx1, height),
-            up=(ux0, by0, ux1, height),
-        )
+    if metrics.round_buttons:
+        # The rows sit in a card under a header (round close, title, the
+        # stretched up/down button): see dial_button_layout. No bar.
+        _card, _row_h, card_rows = list_rows(width, metrics)
+        return ListLayout(rows=card_rows, row_h=row_h, rows_per_page=rows_per_page,
+                          bar=None, back=None, down=None, up=None)
 
-    rail_w = metrics.rail_w
-    rows_x1 = width - rail_w - 2 * m
-    rows = tuple((0, i * row_h, rows_x1, (i + 1) * row_h) for i in range(rows_per_page))
-    (uy0, uy1), (cy0, cy1), (dy0, dy1) = _split(height, m, [1, 1, 1])
-    rx0 = width - rail_w + m
+    bar_h = metrics.band_h
+    rows = tuple((0, i * row_h, width, (i + 1) * row_h) for i in range(rows_per_page))
+    (bx0, bx1), (dx0, dx1), (ux0, ux1) = _split(width, m, [1, 1, 1])
+    by0 = height - bar_h + m
     return ListLayout(
         rows=rows, row_h=row_h, rows_per_page=rows_per_page,
-        bar=None, back=None, down=None, up=None,
-        rail=(width - rail_w, 0, width, height),
-        rail_up=(rx0, uy0, width, uy1),
-        rail_cancel=(rx0, cy0, width, cy1),
-        rail_down=(rx0, dy0, width, dy1),
+        bar=(0, height - bar_h, width, height),
+        back=(bx0, by0, bx1, height),
+        down=(dx0, by0, dx1, height),
+        up=(ux0, by0, ux1, height),
     )
 
 

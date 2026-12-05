@@ -459,7 +459,7 @@ class TestListPagingMatchesPaintedRows:
         display, fb, gt, targets = self._rich_opened(count=5)
         with display._lock:
             painted = display._layout_metrics().rows_per_page
-        assert painted == 5  # richer tier on the 2.8-inch 320x240 panel
+        assert painted == 4  # the round list's four card rows on the 2.8-inch 320x240 panel
         assert display._rows_per_page() == painted
 
     def test_fourth_row_is_pickable_not_a_miss(self):
@@ -473,8 +473,8 @@ class TestListPagingMatchesPaintedRows:
         with display._lock:
             display._repaint_current_locked()
         assert display._selector.page == 1
-        display.selector_pick(0)  # row 0 of PAGE 1 == the sixth target overall
-        assert display.core.snapshot().focus.manual_id == "5" * 20
+        display.selector_pick(0)  # row 0 of PAGE 1 == the fifth target overall
+        assert display.core.snapshot().focus.manual_id == "4" * 20
 
 
 class TestCurrentPageRows:
@@ -1376,7 +1376,7 @@ class TestInfoPage:
 
 
 class TestInfoPagePaging:
-    def test_rich_five_plus_two_across_two_pages(self):
+    def test_rich_four_plus_three_across_two_pages(self):
         fb = FakeBackend()
         fb.width, fb.height = 320, 240
         display, fb, gt = make_display(screen_type="ili9341_320x240", backend=fb, targets=[])
@@ -1388,8 +1388,8 @@ class TestInfoPagePaging:
         with display._lock:
             metrics = display._layout_metrics()
             page0 = display._build_info_list_state_locked(metrics.width, metrics.height, metrics=metrics)
-        assert metrics.rows_per_page == 5  # richer tier on this 2.8-inch 320x240 panel
-        assert len(page0.rows) == 5
+        assert metrics.rows_per_page == 4  # the round list's four card rows on this panel
+        assert len(page0.rows) == 4
         assert page0.has_prev is False
         assert page0.has_next is True
 
@@ -1398,7 +1398,7 @@ class TestInfoPagePaging:
             display._repaint_current_locked()
         with display._lock:
             page1 = display._build_info_list_state_locked(metrics.width, metrics.height, metrics=metrics)
-        assert len(page1.rows) == 2  # the seventh field ("SD health") spills onto page 1
+        assert len(page1.rows) == 3  # the fifth to seventh fields spill onto page 1
         assert page1.has_prev is True
         assert page1.has_next is False
 

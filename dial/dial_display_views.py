@@ -200,6 +200,17 @@ class ListState:
     pressed: tuple[TouchZone, int | None] | None = None
     title: str | None = None
     plain_background: bool = False
+    # The tiers with round buttons: the header's title is `title` on every
+    # list, and row_chevrons marks a list whose rows each open something
+    # further (the replay picker), drawn with a chevron at the right.
+    row_chevrons: bool = False
+
+
+# The list titles the tiers with round buttons show in their header (the
+# compact picker's title band reads its own "Replay" too).
+SELECTOR_TITLE = "Appliances"
+PICKER_TITLE = "Replay"
+OUTPUTS_TITLE = "Speakers"
 
 
 class _PlayGlyphSentinel:
@@ -388,6 +399,8 @@ BODY_COMPACT_TOGGLE = "compact_toggle"      # the repeat screen's "Repeat Play" 
 BODY_COMPACT_REPLAY = "compact_replay"      # the repeat screen's time line + Restart/Stop
 BODY_INFO_VALUE = "info_value"              # the compact info page's own drill-in: label + wrapped value
 BODY_EQ_BARS = "eq_bars"                    # the EQ page's own bass/treble bar rows
+BODY_LIST_CARD = "list_card"                # the round tiers' list: a title and a rounded card of rows
+BODY_MESSAGE_CARD = "message_card"          # the round tiers' hint: a title and its message in a card
 BODY_IDLE_WIFI = "idle_wifi"                # the idle screen's bare Wi-Fi glyph, where its corner control is a button
 BODY_EQ_TRACKS = "eq_tracks"                # the round tiers' EQ page: captions and tracks, the steppers being buttons
 BODY_WARNING = "warning"                    # a warning page: title (+ message) row over one or more button cells, crosshair dividers
@@ -401,7 +414,6 @@ FOOTER_VOLUME_MUTE = "volume_mute"  # minus | plus | mute glyphs + two dividers 
 FOOTER_TOGGLE = "toggle"           # a label left, its on/off switch right (the repeat screen's enable layout)
 FOOTER_LABELS = "labels"           # left | right centred labels + divider
 FOOTER_LIST_BAR = "list_bar"       # back | down | up chevrons
-FOOTER_LIST_RAIL = "list_rail"     # up chevron | cross | down chevron on the right rail
 
 
 @dataclass(frozen=True)
@@ -456,6 +468,8 @@ class Body:
     source: str = ""               # BODY_WARNING: the band above the title; non-empty fits the text to the rest of the row
     severity: str = ""             # BODY_WARNING: colours the rule under the source band
     detail: str = ""               # BODY_WARNING: the reason under the message, drawn only where it fits whole
+    chevrons: bool = False         # BODY_LIST_CARD: every row opens something further (a chevron at its right)
+    pressed_index: "int | None" = None  # BODY_LIST_CARD: the row under the finger, washed inside the card
 
 
 @dataclass(frozen=True)

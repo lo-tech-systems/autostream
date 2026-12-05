@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
-from dial_layout_metrics import CONTENT_COMPACT, LayoutMetrics
+from dial_layout_metrics import CONTENT_COMPACT, ROUND_LIST_ROWS_PER_PAGE, LayoutMetrics
 from dial_touch_zones import Rect, _split
 
 # The reference band height every number below is drawn at (320x240).
@@ -145,7 +145,7 @@ def idle_buttons(width: int, height: int, metrics: LayoutMetrics) -> IdleButtons
 
 # ---- list screens (and the hint and speaker detail headers) -----------------
 
-LIST_ROWS_PER_PAGE = 4
+LIST_ROWS_PER_PAGE = ROUND_LIST_ROWS_PER_PAGE
 
 
 class ListHeader(NamedTuple):

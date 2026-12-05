@@ -111,10 +111,10 @@ FONT_READOUT_PX_AT_LARGE_REFERENCE = (44, 480)
 # Header and footer bands on the rich and large tiers take a fifth of the
 # height (a quarter on base), still capped physically by BAND_MAX_MM.
 BAND_DIVISOR_RICH = 5
-# Floor for the rich/large list's right-hand rail column — a computed
-# icon-plus-padding width can undercut a safe touch column on a dense rich
-# panel; this keeps the rail no thinner than this regardless.
-RAIL_W_MIN_PX = 46
+# The rich and large tiers' lists (round buttons) show this many 44 px rows
+# (at the 48 px reference band) in a card under a header.
+ROUND_LIST_ROWS_PER_PAGE = 4
+ROUND_LIST_ROW_PX_AT_REFERENCE_BAND = 44 / 48
 
 
 @dataclass(frozen=True)
@@ -132,7 +132,6 @@ class LayoutMetrics:
     band_mm: float | None        # (height // 4) * mm_per_px, one of the tier inputs
     touch_min_px: int | None     # ceil(TOUCH_MIN_MM / mm_per_px)
     touch_short: bool            # band_mm known and below TOUCH_SHORT_BELOW_BAND_MM
-    list_rail: bool              # the list uses the right rail (rich/large) rather than the bottom bar
     has_album_line: bool         # the now-playing body carries an album line above the title (large tier)
     supersample: int             # glyph tile supersample factor (see _draw_glyph in the compositor)
     margin: int                  # dead-zone margin
@@ -148,8 +147,6 @@ class LayoutMetrics:
     icon_gap: int
     halo_stroke: int
     halo_blur: int
-    rail_w: int                  # right-rail column width (rich/large only; 0 on base)
-    rail_glyph: int              # rail glyph box side, centred within its zone (0 on base)
     # The rich and large tiers draw their controls as round and stretched
     # buttons in a familiar mobile style (dial_display_buttons, placed by
     # dial_button_layout) in place of dimmed bands with divided cells.
@@ -214,19 +211,17 @@ def metrics_for(
         # The compact tier's picker shows two rows (its own 2x2 geometry),
         # never the base tier's own row-count formula.
         rows_per_page = 2 if content_tier == CONTENT_COMPACT else (height - band_h) // row_h
-        list_rail = False
         supersample = SUPERSAMPLE_DEFAULT
     else:
         # On a wider panel the chrome bands stop growing physically past
         # BAND_MAX_MM — past that point extra height buys nothing but empty
-        # chrome — and the list drops its bottom bar for a right-hand rail,
-        # so its rows fill the whole panel height instead of leaving room
-        # for one. The header/footer bands take a fifth of the height here
+        # chrome. The header/footer bands take a fifth of the height here
         # (a quarter on base), still capped by BAND_MAX_MM.
         band_h = min(height // BAND_DIVISOR_RICH, ceil(BAND_MAX_MM / mm_per_px))
-        rows_per_page = height // band_h
-        row_h = height // rows_per_page               # rows tile the height exactly
-        list_rail = True
+        # The list is a card of rows under a header with round buttons (see
+        # dial_button_layout.list_header) rather than above a bottom bar.
+        rows_per_page = ROUND_LIST_ROWS_PER_PAGE
+        row_h = round(band_h * ROUND_LIST_ROW_PX_AT_REFERENCE_BAND)
         supersample = SUPERSAMPLE_LARGE if content_tier == CONTENT_LARGE else SUPERSAMPLE_DEFAULT
 
     if content_tier in (CONTENT_BASE, CONTENT_COMPACT):
@@ -261,21 +256,11 @@ def metrics_for(
         halo_stroke = max(1, floor(HALO_MAX_PX * halo_ratio))
         halo_blur = max(1, round(HALO_MAX_PX * halo_ratio))
 
-    if content_tier in (CONTENT_BASE, CONTENT_COMPACT):
-        rail_w = 0
-        rail_glyph = 0
-    else:
-        rail_glyph = icon
-        # icon plus its own pad on each side, floored at a fixed minimum —
-        # a computed value can undercut the touch floor on a dense rich
-        # panel (by design a thinner rail than the header/footer
-        # bands, but never thinner than this).
-        rail_w = max(icon + 2 * pad, RAIL_W_MIN_PX)
 
     return LayoutMetrics(
         width=width, height=height, mm_per_px=mm_per_px, content_tier=content_tier,
         band_mm=band_mm, touch_min_px=touch_min_px, touch_short=touch_short,
-        list_rail=list_rail, has_album_line=has_album_line, supersample=supersample,
+        has_album_line=has_album_line, supersample=supersample,
         margin=scale_px(MARGIN_PX_AT_REFERENCE[0], width, height, MARGIN_PX_AT_REFERENCE[1]),
         band_h=band_h, row_h=row_h, rows_per_page=rows_per_page,
         divider_w=scale_px(DIVIDER_PX_AT_REFERENCE[0], width, height, DIVIDER_PX_AT_REFERENCE[1]),
@@ -284,6 +269,5 @@ def metrics_for(
         pad=pad,
         icon_gap=scale_px(ICON_GAP_PX_AT_REFERENCE[0], width, height, ICON_GAP_PX_AT_REFERENCE[1]),
         halo_stroke=halo_stroke, halo_blur=halo_blur,
-        rail_w=rail_w, rail_glyph=rail_glyph,
         round_buttons=content_tier in (CONTENT_RICH, CONTENT_LARGE),
     )
