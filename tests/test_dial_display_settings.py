@@ -423,6 +423,7 @@ class TestUpdateConfirmAndStart:
             for t in threading.enumerate():
                 if t.name == "dial-update-start":
                     t.join(2)
+        display._drain_effects()
         return ran_on[0]
 
     def test_update_starts_off_the_touch_thread(self):
@@ -460,12 +461,15 @@ class TestUpdateConfirmAndStart:
             return ActionResult(False, "cooldown")
         with patch.object(display.core, "start_update", side_effect=start):
             display._run_update_start()
+        display._drain_effects()
         assert display._screen_request is None
 
     def test_a_start_that_raises_is_a_refusal(self):
         display = self._confirm()
+        display._ask_for_settings_card(dds.SETTINGS_UPDATE, starting=True, in_place=True)
         with patch.object(display.core, "start_update", side_effect=RuntimeError):
             display._run_update_start()
+        display._drain_effects()
         _apply(display)
         assert display._settings_card.note == "Could not start the update"
 
@@ -638,6 +642,7 @@ class TestWifiSetupRow:
         with patch.object(display.core, "request_wifi_setup", return_value=True):
             _tap(display, TouchZone.CARD_ACTION)
         display._on_wifi_setup_outcome(outcome)
+        display._drain_effects()
         _apply(display)
         card = _card(display)
         assert card.message == line and card.severity == "warning"
@@ -655,15 +660,44 @@ class TestWifiSetupRow:
         display = self._card_up()
         with patch.object(display.core, "request_wifi_setup", return_value=True):
             _tap(display, TouchZone.CARD_ACTION)
-        with patch("dial_display_settings.threading.Timer") as timer_cls:
+        with patch("dial_display_settings.time.monotonic", return_value=1000.0):
             display._on_wifi_setup_outcome("ok")
-        assert timer_cls.call_args.args[:2] == (60.0, display._wifi_setup_note)
-        assert timer_cls.return_value.daemon is True
-        timer_cls.return_value.start.assert_called_once()
+            display._drain_effects()
+            assert display._wifi_setup_window_deadline() == 1060.0
         assert display._settings_card.starting            # nothing changes until the minute is up
-        display._wifi_setup_note(timer_cls.call_args.kwargs["args"][0])
+        with patch("dial_display_settings.time.monotonic", return_value=1059.0):
+            display.fire_timer_for_tests("wifi_setup_window")
+        assert display._screen_request is None
+        with patch("dial_display_settings.time.monotonic", return_value=1060.0):
+            display.fire_timer_for_tests("wifi_setup_window")
         _apply(display)
         assert _card(display).message == "Could not start Wi-Fi setup."
+        assert display._wifi_setup_window_deadline() is None
+
+    def test_a_touch_request_made_as_the_minute_runs_out_is_not_lost(self):
+        display = self._card_up()
+        with patch.object(display.core, "request_wifi_setup", return_value=True):
+            _tap(display, TouchZone.CARD_ACTION)
+        display._on_wifi_setup_outcome("ok")
+        display._drain_effects()
+        display._wifi_setup_window_end = 0.0            # the minute is up
+        display.open_settings()                         # a tap's request, not yet folded
+        display.fire_timer_for_tests("wifi_setup_window")
+        assert display._screen_request == "settings"
+        _apply(display)
+        assert display._screen == "settings"
+
+    def test_an_outcome_posted_from_another_thread_touches_no_request(self):
+        display = self._card_up()
+        with patch.object(display.core, "request_wifi_setup", return_value=True):
+            _tap(display, TouchZone.CARD_ACTION)
+        _apply(display)
+        worker = threading.Thread(target=display._on_wifi_setup_outcome, args=("busy",))
+        worker.start()
+        worker.join(2)
+        assert display._screen_request is None and display._settings_card_request is None
+        display._drain_effects()
+        assert display._settings_card_request is not None
 
     def test_the_minute_changes_nothing_once_the_setup_screen_or_the_person_has_moved_on(self):
         display = self._card_up()

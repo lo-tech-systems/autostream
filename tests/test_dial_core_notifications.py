@@ -348,7 +348,7 @@ class TestSnapshotsAreImmutable:
 
     def test_every_effect_type_is_frozen(self):
         names = ("RepeatOutcome", "WarningChange", "SourceEffects", "RepeatEffect",
-                 "OutputsEffect", "StartFailureEffect")
+                 "OutputsEffect", "StartFailureEffect", "WifiSetupOutcomeEffect", "UpdateRefusedEffect")
         for name in names:
             assert getattr(dial_core_effects, name).__dataclass_params__.frozen, name
         found = {n for n, o in vars(dial_core_effects).items()

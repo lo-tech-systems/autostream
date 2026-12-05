@@ -29,7 +29,9 @@ from dial_display_state import (
     start_failure_hint,
 )
 from dial_core_state import PIN_ERRORS, paused_ids
-from dial_core_effects import OutputsEffect, RepeatEffect, StartFailureEffect
+from dial_core_effects import (
+    OutputsEffect, RepeatEffect, StartFailureEffect, UpdateRefusedEffect, WifiSetupOutcomeEffect,
+)
 from dial_volume import (
     shown_muted,
     shown_volume,
@@ -91,6 +93,10 @@ class _SnapshotFoldMixin:
                 self._apply_repeat_outcome(effect.appliance_id, effect.outcome)
             elif isinstance(effect, OutputsEffect):
                 self._apply_outputs_outcome(effect)
+            elif isinstance(effect, WifiSetupOutcomeEffect):
+                self._apply_wifi_setup_outcome(effect.outcome)
+            elif isinstance(effect, UpdateRefusedEffect):
+                self._apply_update_refused(effect.reason)
             elif isinstance(effect, StartFailureEffect):
                 self._apply_start_failure(effect)
             else:

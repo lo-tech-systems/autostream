@@ -73,3 +73,18 @@ class StartFailureEffect:
     key: str
     name: str
     reason: str
+
+
+@dataclass(frozen=True)
+class WifiSetupOutcomeEffect:
+    """How a request for the Wi-Fi setup hotspot came to (a `dial_network`
+    outcome name), posted by the thread that learned it."""
+    outcome: str
+
+
+@dataclass(frozen=True)
+class UpdateRefusedEffect:
+    """The dial's own software update did not start: the refusal's reason
+    ("" when the start failed without one), posted by the thread that ran the
+    start."""
+    reason: str

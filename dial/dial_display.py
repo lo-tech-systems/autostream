@@ -314,10 +314,14 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
         #   _core, _subscription, _repaint_thread, _repaint_stop_event
         #                                lifecycle: set by start() and stop().
         #   _applied, _tick_shown_level  repaint thread, under _apply_lock.
+        #   _wifi_setup_window_end       repaint thread only (the effects drain and its timer row).
         #   _touch_activity_pending, _screen_request, _page_request, _pressed,
         #   _repeat_close_reveal, _info_value_index, _info_value_hint(_over),
         #   _output_open_id, _warnings_next, _info_gather_seq
-        #                                requests: plain writes from the touch thread.
+        #                                requests: plain writes from the touch thread and, as the
+        #                                effects drain and the timer rows apply what the core
+        #                                queued, the repaint thread (no other thread writes one:
+        #                                workers post effects instead).
         #                                The repaint thread folds or clears them under _lock.
         #   _press_hold                  the pressed channel's release and shown-at: the touch
         #                                thread marks press and release, the repaint thread
@@ -519,6 +523,10 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
         self._settings: "ListScreenState | None" = None
         self._settings_card: "SettingsCardState | None" = None
         self._settings_card_request = None
+        # Monotonic time the wait for the Wi-Fi setup screen runs out after the
+        # watcher queued the request; None when no queued request is waiting.
+        # Written by the repaint thread only (the effects drain, its timer row).
+        self._wifi_setup_window_end: "float | None" = None
         # The (zone, index) pressed on whichever screen shows: one channel for
         # every screen, resolved at compose time against that screen's geometry.
         # index is meaningful only for LIST_ROW.
@@ -554,6 +562,7 @@ class DialDisplay(_TouchEntriesMixin, _PaintersMixin, _PanelMixin, _SnapshotFold
             _Timer("reveal", self._reveal_deadline, self._reveal_fire),
             _Timer("list_scroll", self._list_scroll_deadline, self._list_scroll_fire),
             _Timer("pin", self._pin_deadline, self._pin_fire),
+            _Timer("wifi_setup_window", self._wifi_setup_window_deadline, self._wifi_setup_window_fire),
             _Timer("press_hold", self._press_hold_deadline, self._press_hold_fire),
             # Last: its deadline drops a timer that has run out.
             _Timer("replay_timer", self._replay_timer_next, self._replay_timer_fire),

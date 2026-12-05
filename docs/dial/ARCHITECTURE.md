@@ -66,7 +66,7 @@ Every module in `dial/` is listed, in groups.
 | `dial_display_screens.py` | `DialDisplay`'s request folding and screen openers (a mixin). |
 | `dial_display_idle.py` | `DialDisplay`'s warnings, idle and sleep (a mixin). |
 | `dial_display_pin.py` | `DialDisplay`'s PIN keypad: the one keypad screen, its taps, opener, painter and timer, and the table of purposes it serves (a speaker's PIN, and setting or changing the dial's own PIN through a table of steps) (a mixin). |
-| `dial_display_settings.py` | `DialDisplay`'s settings menu on the round-button screens: the table of menu rows (each a label and what it opens), the software update and restart cards as a table of steps, their openers and the update start's short-lived thread (a mixin). |
+| `dial_display_settings.py` | `DialDisplay`'s settings menu on the round-button screens: the table of menu rows (each a label and what it opens), the software update and restart cards as a table of steps, their openers, the update start's short-lived thread and the Wi-Fi setup wait's timer row (a mixin). |
 | `dial_settings_text.py` | The words of the settings menu and its cards: the rows, the update card's lines for each state of the update check, the confirmations and the refused-start lines. Pure data. |
 | `dial_display_support.py` | The constants and small helpers the manager and its mixins share. |
 | `dial_display_state.py` | The display's own screen records (one per secondary screen) and the pure maps from core rows to list rows and hints. |
@@ -167,6 +167,7 @@ Every module in `dial/` is listed, in groups.
 | `requests`, `volume-worker`, `network-worker` | workers | Send the screens' requests and the knob's volume and mute through the peer clients, and read the Wi-Fi link. Replies are folded by the core, which queues what they mean for the screen. |
 | `dial-artwork` | core | Short-lived: downloads the focused appliance's artwork when its URL changes. |
 | `dial-info` | view | Short-lived: gathers the info page's rows when the page opens. |
+| `dial-update-start` | view | Short-lived: starts the dial's own update, which can take a few seconds. A refusal is posted to the core's effects queue (`post_effect`), not written to the screen. |
 | mDNS browser | peer registry | Keeps the list of sighted appliances that the peer pool holds a client for. |
 | HTTP server threads | control API | Serve the dial's own API. They call core actions, not the view's internals. |
 | `dial-control` | control socket | Serves the local control socket. |
@@ -211,8 +212,14 @@ accepted seek or stop.
 
 **The effects queue.** Some things the core learns are not state but an event
 the screen should react to once: a warning source began or cleared an incident,
-the update reached its restart phase, a repeat result arrived. These are queued
-as `SourceEffects` and `RepeatEffect` entries and read with `take_effects()`.
+the update reached its restart phase, a repeat result arrived, the Wi-Fi setup
+request came to an outcome, the update start was refused. These are queued as
+`SourceEffects`, `RepeatEffect` and the other effect types, read with
+`take_effects()`. A thread that is neither the core's nor the view's (the update
+start's worker, the network helper's callback) reports through `post_effect()`
+and never writes a screen request itself, so the only writers of the view's
+requests are the touch thread and the repaint thread (which applies the effects
+and the timer rows, and leaves a pending request for another screen alone).
 The queue is a channel for one view, not a notification mechanism. Taking is
 atomic, so two takers would split the effects between them. A second consumer
 should use `subscribe` or `wait_for_change` and read the snapshot. With no

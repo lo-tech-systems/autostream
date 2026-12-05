@@ -7,7 +7,8 @@ state by design, so they stay methods of the one DialDisplay object
 read and write these manager fields, all set up in DialDisplay.__init__:
 
     _core, _overlay_signal, _pressed, _screen,
-    _screen_request, _settings, _settings_card, _settings_card_request
+    _screen_request, _settings, _settings_card, _settings_card_request,
+    _wifi_setup_window_end
 
 The menu ("settings") is a list screen of SETTINGS_ROWS, each a label and
 what a tap on it opens, drawn with a chevron at every row's right; the PIN
@@ -87,6 +88,7 @@ from dial_pin_text import (
     DIAL_PIN_SAVE_FAILED_TEXT,
     DIAL_PIN_SET_DONE_TEXT,
 )
+from dial_core_effects import UpdateRefusedEffect, WifiSetupOutcomeEffect
 from dial_network import CONTROL_BUSY, CONTROL_OK
 from dial_warnings import (
     ACTION_BACK, ACTION_CHECK, ACTION_DONE, ACTION_RESTART, ACTION_UPDATE, ACTION_UPDATE_NOW, ACTION_WIFI_SETUP,
@@ -248,12 +250,14 @@ class _SettingsMixin:
     # ---------------------------------------------------------------------------
     # 11. The settings menu and its cards
     #
-    # Thread: touch (the taps), a short-lived worker (the update start), repaint (the openers and
-    # painters, under self._lock).
-    # Owns: _settings, _settings_card, _settings_card_request
+    # Thread: touch (the taps), repaint (the effects drain, the Wi-Fi setup window timer, the openers
+    # and painters, under self._lock). The update start's worker and the network helper's thread post
+    # their outcomes to the core's effects queue and write nothing here.
+    # Owns: _settings, _settings_card, _settings_card_request, _wifi_setup_window_end
     #
-    # The touch thread and the worker never write a screen's state: they ask for a card
-    # (_settings_card_request, a plain write) and the opener puts it up, as every other request.
+    # Only the touch thread and the repaint thread ask for a card (_settings_card_request, a plain
+    # write) and the opener puts it up, as every other request. The repaint thread leaves a request
+    # that names another screen alone, so a Back tapped as an outcome lands is not lost.
     # ---------------------------------------------------------------------------
 
     def open_settings(self) -> None:
@@ -328,52 +332,79 @@ class _SettingsMixin:
         if not self._core.request_wifi_setup(self._on_wifi_setup_outcome):
             self._wifi_setup_note(WIFI_SETUP_BUSY_TEXT)
 
-    # ---- worker threads (one per update start, one per Wi-Fi setup request) ----
+    # ---- outcomes from other threads, and the repaint thread's use of them ----
 
     def _on_wifi_setup_outcome(self, outcome: str) -> None:
-        """How the request for the setup hotspot came to, from its thread with
-        no lock held. Queued: wait for the setup screen, and say it did not
-        happen if it has not come in WIFI_SETUP_START_WINDOW_S. Otherwise say
-        why now. Never raises."""
+        """How the request for the setup hotspot came to, from the network
+        helper's thread with no lock held. Posted to the core's effects queue
+        and nothing else: the repaint thread reads it (_apply_wifi_setup_outcome)
+        and is the one that touches the screen's requests. Never raises."""
+        self._core.post_effect(WifiSetupOutcomeEffect(outcome))
+
+    def _apply_wifi_setup_outcome(self, outcome: str) -> None:
+        """Repaint thread, from the effects drain. Queued: wait for the setup
+        screen, and say it did not happen if it has not come in
+        WIFI_SETUP_START_WINDOW_S (the _wifi_setup_window timer row).
+        Otherwise say why now. Lock-free."""
         if outcome == CONTROL_OK:
-            timer = threading.Timer(WIFI_SETUP_START_WINDOW_S, self._wifi_setup_note, args=(WIFI_SETUP_FAILED_TEXT,))
-            timer.daemon = True
-            timer.start()
+            self._wifi_setup_window_end = time.monotonic() + WIFI_SETUP_START_WINDOW_S
             return
         self._wifi_setup_note(WIFI_SETUP_BUSY_TEXT if outcome == CONTROL_BUSY else WIFI_SETUP_FAILED_TEXT)
+
+    def _wifi_setup_window_deadline(self) -> "float | None":
+        """When the wait for the setup screen runs out; None when no queued
+        request is waiting. Plain read."""
+        return self._wifi_setup_window_end
+
+    def _wifi_setup_window_fire(self) -> None:
+        """The timer row's work: once the window has run out, end it and say
+        the setup did not start, if the card is still waiting. Repaint thread."""
+        end = self._wifi_setup_window_end
+        if end is not None and time.monotonic() >= end:
+            self._wifi_setup_window_end = None
+            self._wifi_setup_note(WIFI_SETUP_FAILED_TEXT)
 
     def _wifi_setup_note(self, note: str) -> None:
         """Leave *note* on the Wi-Fi setup card, if that card is still showing
         a request on its way (it is not once the setup screen, or the person,
-        has moved on). Plain reads and one request write."""
-        if self._wifi_setup_card_waiting():
+        has moved on). Repaint thread; plain reads and one request write."""
+        if self._settings_card_in_play(SETTINGS_WIFI_SETUP):
+            self._wifi_setup_window_end = None
             self._ask_for_settings_card(SETTINGS_WIFI_SETUP, note=note, in_place=True)
 
-    def _wifi_setup_card_waiting(self) -> bool:
-        """Whether the Wi-Fi setup card is the one up (or just asked for) and
-        showing a request on its way. Plain reads."""
+    def _settings_card_in_play(self, step: str) -> bool:
+        """Whether the settings card at *step* is the one up (or just asked
+        for) and showing a request on its way. A pending request for any
+        other screen (the person tapped Back) says they have moved on, so the
+        answer is no and their request stands. Plain reads."""
+        pending = self._screen_request
+        if pending is not None and pending != "settings_card":
+            return False
         request = self._settings_card_request
-        if request is not None:
-            return request.step == SETTINGS_WIFI_SETUP and request.starting
+        if pending is not None and request is not None:
+            return request.step == step and request.starting
         shown = self._settings_card
-        return (
-            self._screen == "settings_card" and shown is not None
-            and shown.step == SETTINGS_WIFI_SETUP and shown.starting
-        )
+        return self._screen == "settings_card" and shown is not None and shown.step == step and shown.starting
 
     def _run_update_start(self) -> None:
-        """Start the update. Once it runs the core's Updating card takes
-        over the screen by itself; a refusal leaves its line on the card,
-        while the card is still up. Never raises."""
+        """Start the update, on the worker thread. Once it runs the core's
+        Updating card takes over the screen by itself; a refusal is posted to
+        the core's effects queue for the repaint thread to put on the card
+        (_apply_update_refused). Never raises."""
         try:
             result = self._core.start_update()
             accepted, reason = result.accepted, result.reason or ""
         except Exception:
             logging.debug("dial display: update start raised", exc_info=True)
             accepted, reason = False, ""
-        if accepted:
-            return
-        if self._screen == "settings_card" or self._screen_request == "settings_card":
+        if not accepted:
+            self._core.post_effect(UpdateRefusedEffect(reason))
+
+    def _apply_update_refused(self, reason: str) -> None:
+        """Repaint thread, from the effects drain: leave the refusal's line
+        on the update card, while that card is still waiting on the start.
+        Lock-free."""
+        if self._settings_card_in_play(SETTINGS_UPDATE):
             self._ask_for_settings_card(SETTINGS_UPDATE, note=update_refused_line(reason), in_place=True)
 
     # ---- repaint thread ----

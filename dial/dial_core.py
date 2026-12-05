@@ -1514,6 +1514,13 @@ class DialCore:
         self._publish(mutate)
         return effects
 
+    def post_effect(self, effect) -> None:
+        """Queue *effect* for the view, from any thread: how the view learns
+        of an outcome that arrives on a thread of its own (a worker, the
+        network helper's) without that thread touching the screen. Read, with
+        the rest, by `take_effects`."""
+        self._queue_effects(effect)
+
     def take_effects(self) -> list:
         """The effects queued since the last call, oldest first: what the
         warning sources and request replies did that a view turns into
