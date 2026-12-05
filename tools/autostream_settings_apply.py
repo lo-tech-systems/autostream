@@ -44,7 +44,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 _DEFAULT_MANIFEST_PATH = Path(__file__).resolve().parent.parent / "installer" / "settings-directives.json"
 _DEFAULT_AUTOSTREAM_CONFIG = Path("/etc/autostream/autostream.json")
-_DEFAULT_OWNTONE_CONFIG = Path("/etc/owntone-settings.json")
+_DEFAULT_OWNTONE_CONFIG = Path("/var/lib/owntone-mini/owntone-settings.json")
 _DEFAULT_STATE_FILE = Path("/var/lib/autostream/install-state.env")
 
 _TARGET_AUTOSTREAM = "autostream"
@@ -501,6 +501,16 @@ def _atomic_write_json(path: Path, doc: Dict[str, Any]) -> None:
         f.flush()
         os.fsync(f.fileno())
     os.replace(tmp, path)
+    # The rename itself is on disk only once its directory is (a directory
+    # cannot be opened this way on every platform, hence best effort)
+    try:
+        dir_fd = os.open(path.parent, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(dir_fd)
+    finally:
+        os.close(dir_fd)
 
 
 # ---------------------------------------------------------------------------
@@ -603,6 +613,17 @@ def run(
             raise EngineError("OS user 'autostream' not found; cannot take ownership of autostream.json")
         autostream_uid_gid = (pw.pw_uid, pw.pw_gid)
 
+    # The daemon replaces its own settings file and runs as its own user, so
+    # the file is handed to that user. A missing user is not an error: the
+    # daemon corrects the owner itself on its first start.
+    owntone_uid_gid: Optional[Tuple[int, int]] = None
+    if changed[_TARGET_OWNTONE_MINI]:
+        try:
+            pw = pwd.getpwnam("owntone")
+            owntone_uid_gid = (pw.pw_uid, pw.pw_gid)
+        except KeyError:
+            owntone_uid_gid = None
+
     for target, doc in docs.items():
         path = config_paths[target]
         if not changed[target]:
@@ -614,7 +635,9 @@ def run(
             os.chown(path, uid, gid)
             os.chmod(path, 0o600)
         else:
-            os.chmod(path, 0o644)
+            os.chmod(path, 0o640 if target == _TARGET_OWNTONE_MINI else 0o644)
+            if target == _TARGET_OWNTONE_MINI and owntone_uid_gid is not None:
+                os.chown(path, owntone_uid_gid[0], owntone_uid_gid[1])
         _log(f"{target}: wrote {path}")
 
     return 0

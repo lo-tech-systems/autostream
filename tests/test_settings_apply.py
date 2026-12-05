@@ -8,7 +8,7 @@ Coverage:
 - from_before gating (fires, skips-not-older, skips-untrustworthy-tag)
 - Result validation against the brick-guard/range/shape table
 - Malformed / missing existing target files
-- Atomic write with autostream chown+chmod and owntone-mini chmod
+- Atomic write with autostream chown+chmod and owntone-mini chmod (0640) and chown
 - Multi-manifest ordering, --check-only, and idempotent re-runs
 """
 
@@ -627,13 +627,43 @@ class TestOwnershipAndMode:
             _run(tmp_path, [path], autostream=autostream)
         assert not autostream.exists()
 
-    def test_owntone_chmod_0644(self, tmp_path):
+    def test_owntone_chmod_0640(self, tmp_path):
         owntone = tmp_path / "owntone-settings.json"
         d = _directive(key="server_name", value="hifi")
         path = _manifest_path(tmp_path, "m.json", [d])
         with patch("os.chmod") as stub_chmod:
             _run(tmp_path, [path], owntone=owntone)
-        stub_chmod.assert_called_once_with(owntone, 0o644)
+        stub_chmod.assert_called_once_with(owntone, 0o640)
+
+    def test_owntone_file_is_handed_to_the_daemon_user(self, tmp_path, stub_pwd, stub_chown):
+        stub_pwd.return_value = SimpleNamespace(pw_uid=1003, pw_gid=1004)
+        owntone = tmp_path / "owntone-settings.json"
+        d = _directive(key="server_name", value="hifi")
+        path = _manifest_path(tmp_path, "m.json", [d])
+        with patch("os.chmod"):
+            _run(tmp_path, [path], owntone=owntone)
+        stub_chown.assert_called_once_with(owntone, 1003, 1004)
+
+    def test_owntone_missing_daemon_user_does_not_fail_the_run(self, tmp_path, stub_pwd, stub_chown):
+        stub_pwd.side_effect = KeyError
+        owntone = tmp_path / "owntone-settings.json"
+        d = _directive(key="server_name", value="hifi")
+        path = _manifest_path(tmp_path, "m.json", [d])
+        _run(tmp_path, [path], owntone=owntone)
+        assert json.loads(owntone.read_text())["server_name"] == "hifi"
+        stub_chown.assert_not_called()
+
+    def test_owntone_file_is_written_with_mode_0640(self, tmp_path):
+        import os
+        import stat
+        if os.name == "nt":
+            pytest.skip("Windows does not keep POSIX mode bits")
+        owntone = tmp_path / "owntone-settings.json"
+        d = _directive(key="server_name", value="hifi")
+        path = _manifest_path(tmp_path, "m.json", [d])
+        with patch("os.chown", return_value=None, create=True):
+            _run(tmp_path, [path], owntone=owntone)
+        assert stat.S_IMODE(owntone.stat().st_mode) == 0o640
 
     def test_owntone_write_does_not_touch_autostream_pwd(self, tmp_path, stub_pwd):
         """Only the autostream target needs OS-user resolution; a run that
