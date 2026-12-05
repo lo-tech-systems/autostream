@@ -60,6 +60,7 @@ FLAGS="$FLAGS -DAUTOSTREAM_TEST_HOOKS"
 SUITES=(
     "test_control_protocol|||no|root"
     "test_control_validation|||no|"
+    "test_control_accept|||no|"
     "test_input_lifecycle|||no|"
     "test_input_lifecycle_threads||-lpthread|yes|"
     "test_replay_session|||no|"

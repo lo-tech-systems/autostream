@@ -17,6 +17,7 @@
 
 #include "autostream_monitor.h"
 #include "autostream_control_validation.h"
+#include "autostream_control_accept.h"
 
 #include <cerrno>
 #include <chrono>
@@ -379,7 +380,29 @@ bool ControlServer::start(const std::string& socket_path)
         if (stat(socket_path.c_str(), &st) == 0)
         {
             if (S_ISSOCK(st.st_mode))
+            {
+                // A socket something still accepts on belongs to a running
+                // monitor: taking it over would cut that one off from its
+                // clients. Only a stale one (connection refused) is removed.
+                int probe = socket(AF_UNIX, SOCK_STREAM, 0);
+                bool live = false;
+                if (probe >= 0)
+                {
+                    struct sockaddr_un pa;
+                    memset(&pa, 0, sizeof(pa));
+                    pa.sun_family = AF_UNIX;
+                    strncpy(pa.sun_path, socket_path.c_str(), sizeof(pa.sun_path) - 1);
+                    live = connect(probe, reinterpret_cast<struct sockaddr*>(&pa), sizeof(pa)) == 0;
+                    ::close(probe);
+                }
+                if (live)
+                {
+                    LOG_WARN("[control] Another process is listening on '%s'; not taking it over",
+                             socket_path.c_str());
+                    return false;
+                }
                 unlink(socket_path.c_str());
+            }
             else
                 LOG_WARN("[control] Path '%s' exists but is not a socket; not removing",
                          socket_path.c_str());
@@ -472,8 +495,23 @@ void ControlServer::accept_loop()
 
         if (client_fd < 0)
         {
-            if (_running.load())
-                LOG_WARN("[control] accept() failed: %s", strerror(errno));
+            const int err = errno;
+            if (!_running.load())
+                break;   // stop() shut the socket down
+            switch (accept_error_action(err))
+            {
+                case AcceptErrorAction::RetryNow:
+                    continue;
+                case AcceptErrorAction::RetryLater:
+                    LOG_WARN_EVERY(log_key(LogKey::ControlAcceptFailed), 60.0,
+                                   "[control] accept() failed: %s; retrying", strerror(err));
+                    std::this_thread::sleep_for(std::chrono::milliseconds(kAcceptRetryLaterMs));
+                    continue;
+                case AcceptErrorAction::Stop:
+                    break;
+            }
+            LOG_WARN("[control] accept() failed: %s; the control socket stops accepting",
+                     strerror(err));
             break;
         }
 
@@ -977,7 +1015,7 @@ void AudioMonitor::log_memory_line(const char* reason)
     _memory_last_logged.store(now_s, std::memory_order_relaxed);
 }
 
-void AudioMonitor::run()
+bool AudioMonitor::run()
 {
     _running.store(true);
 
@@ -988,8 +1026,12 @@ void AudioMonitor::run()
 
     if (!_control_server.start(_socket_path))
     {
+        // Nothing can reach this daemon. Stop what was started (the output
+        // stage) and report failure, so main() exits non-zero and systemd
+        // restarts it after RestartSec.
         LOG_WARN("[monitor] Failed to start control server; exiting");
-        return;
+        stop();
+        return false;
     }
 
     LOG_INFO("[monitor] Ready on socket '%s'", _socket_path.c_str());
@@ -1084,6 +1126,7 @@ void AudioMonitor::run()
     }
 
     stop();
+    return true;
 }
 
 void AudioMonitor::stop()
@@ -2449,8 +2492,10 @@ int main(int argc, char* argv[])
 #endif
 
     AudioMonitor monitor(socket_path, test_hooks_enabled);
-    monitor.run();
+    const bool ran = monitor.run();
     logger_shutdown();
 
-    return 0;
+    // 1 when the control socket could not start (another monitor holds it,
+    // or the path is not writable): systemd's Restart=on-failure retries.
+    return ran ? 0 : 1;
 }

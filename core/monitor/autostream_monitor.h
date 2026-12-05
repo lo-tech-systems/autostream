@@ -4233,7 +4233,9 @@ public:
 
     // Start the control server, then block until stop() is called or a signal
     // is received.  Python polls status via the get_status socket command.
-    void run();
+    // False, having stopped what it started, when the control server cannot
+    // start.
+    bool run();
 
     // Signal the monitor to shut down cleanly.
     void stop();

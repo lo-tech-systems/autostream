@@ -564,6 +564,7 @@ enum class LogKey : std::uint8_t
     WatchdogRestarted,
     WatchdogRestartFailed,
     WatchdogQuickDeath,
+    ControlAcceptFailed,
     Count
 };
 

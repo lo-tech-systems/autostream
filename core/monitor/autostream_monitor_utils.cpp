@@ -510,6 +510,7 @@ namespace
         "input restarted",
         "input restart failed",
         "input stopped soon after a restart",
+        "control accept failed",
     };
     static_assert(sizeof(kLogKeyNames) / sizeof(kLogKeyNames[0])
                       == static_cast<std::size_t>(LogKey::Count),
