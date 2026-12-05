@@ -1029,7 +1029,7 @@ class TestScreenPolicyTable:
     def test_restarting_row(self):
         assert SCREEN_POLICIES["restarting"].inactivity_timeout_s == dd.RESTARTING_TIMEOUT_SECONDS
         assert SCREEN_POLICIES["restarting"].touch_extends_timeout is False
-        assert SCREEN_POLICIES["restarting"].surface == ("restarting", False, False, False)
+        assert SCREEN_POLICIES["restarting"].surface == ("none", False, False, False)
 
     def test_warnings_row_times_out_like_info_and_lets_the_panel_sleep(self):
         row, info = SCREEN_POLICIES["warnings"], SCREEN_POLICIES["info"]
@@ -1053,12 +1053,12 @@ class TestScreenPolicyTable:
             assert policy.inactivity_timeout_s is None and policy.defers_sleep is False
 
     def test_status_surfaces_are_the_card_for_their_button_count(self):
-        assert SCREEN_POLICIES["update"].surface == ("update", False, False, False)
+        assert SCREEN_POLICIES["update"].surface == ("none", False, False, False)
         assert SCREEN_POLICIES["update_result"].surface == ("card1", False, False, False)
         assert SCREEN_POLICIES["wifi_setup"].surface == ("card1", False, False, False)
         assert SCREEN_POLICIES["wifi_setup_recovery"].surface == ("card1", False, False, False)
-        assert SCREEN_POLICIES["wifi_setup_first_run"].surface == ("wifi_setup_first_run", False, False, False)
-        assert SCREEN_POLICIES["wifi_setup_reconnecting"].surface == ("wifi_setup_reconnecting", False, False, False)
+        assert SCREEN_POLICIES["wifi_setup_first_run"].surface == ("none", False, False, False)
+        assert SCREEN_POLICIES["wifi_setup_reconnecting"].surface == ("none", False, False, False)
 
     def test_info_value_back_to_is_info(self):
         # The compact info page's own drill-in returns to the list it

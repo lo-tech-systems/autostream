@@ -49,9 +49,8 @@ from dial_touch_surfaces import (  # noqa: E402
     SURFACE_PICKER,
     SURFACE_REPEAT,
     SURFACE_REPEAT_REPLAY,
-    SURFACE_RESTARTING,
+    SURFACE_NONE,
     SURFACE_SELECTOR,
-    SURFACE_UPDATE,
 )
 from dial_touch_filter import FIRST_REPEAT_S, REPEAT_INTERVAL_S, TouchEvent, TouchEventType, TouchFilter  # noqa: E402
 
@@ -2065,7 +2064,7 @@ class TestCardAndRestartingSurfaces:
         assert _GEOMETRY_FOR_SURFACE[SURFACE_CARD1] == GEOMETRY_CARD1
         assert _GEOMETRY_FOR_SURFACE[SURFACE_CARD2] == GEOMETRY_CARD2
         assert _GEOMETRY_FOR_SURFACE[SURFACE_CARD3] == GEOMETRY_CARD3
-        assert _GEOMETRY_FOR_SURFACE[SURFACE_RESTARTING] == GEOMETRY_NONE
+        assert _GEOMETRY_FOR_SURFACE[SURFACE_NONE] == GEOMETRY_NONE
 
     @pytest.mark.parametrize("surface,buttons", [(SURFACE_CARD1, 1), (SURFACE_CARD2, 2), (SURFACE_CARD3, 3)])
     def test_card_cells_arm_as_positional_zone_taps(self, surface, buttons):
@@ -2090,7 +2089,7 @@ class TestCardAndRestartingSurfaces:
 
     def test_restarting_surface_is_held_but_inert(self):
         sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
-        sm.set_surface(SURFACE_RESTARTING, False, now=0.0)
+        sm.set_surface(SURFACE_NONE, False, now=0.0)
         assert sm._held is True
         for xy in (UP_XY, DOWN_XY, MUTE_XY, (WIDTH // 2, HEIGHT // 2)):
             assert sm.on_filter_event(press_event(xy), now=0.1) == []
@@ -2108,8 +2107,8 @@ class TestCardAndRestartingSurfaces:
     def test_update_progress_card_is_touch_inert(self):
         l = warning_layout_for(WIDTH, HEIGHT, buttons=1, metrics=METRICS)
         sm = TouchStateMachine(WIDTH, HEIGHT, metrics=METRICS)
-        sm.set_surface(SURFACE_UPDATE, False, now=0.0)
-        assert _GEOMETRY_FOR_SURFACE[SURFACE_UPDATE] == GEOMETRY_NONE
+        sm.set_surface(SURFACE_NONE, False, now=0.0)
+        assert _GEOMETRY_FOR_SURFACE[SURFACE_NONE] == GEOMETRY_NONE
         assert sm.on_filter_event(press_event(_rect_center(l.cells[0])), now=0.1) == []
 
 

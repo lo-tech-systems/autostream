@@ -104,7 +104,7 @@ from dial_touch_surfaces import (
     SURFACE_REPEAT,
     SURFACE_REPEAT_REPLAY,
     SURFACE_CARD_ROLES,
-    SURFACE_RESTARTING,
+    SURFACE_NONE,
     SURFACE_PIN,
     SURFACE_SELECTOR,
     SURFACE_SETTINGS,
@@ -963,7 +963,7 @@ SCREEN_POLICIES: dict[str, ScreenPolicy] = {
     # panel down, or falls back to main after RESTARTING_TIMEOUT_SECONDS if
     # the reboot request failed.
     "restarting": ScreenPolicy(
-        state_attr="_restarting", surface=(SURFACE_RESTARTING, False, False, False),
+        state_attr="_restarting", surface=(SURFACE_NONE, False, False, False),
         open=DialDisplay._open_restarting_locked, paint=DialDisplay._display_restarting_locked, paged=False,
         inactivity_timeout_s=RESTARTING_TIMEOUT_SECONDS, touch_extends_timeout=False,
         when_nothing_plays=IDLE_KEEP, defers_sleep=True,
@@ -978,9 +978,9 @@ def _status_policy_row(desc: WarningDescriptor) -> ScreenPolicy:
     clearing the condition. No inactivity timeout: a status stays until
     acted on or cleared. defers_sleep=False: the page sleeps with the normal
     idle timer like the screen it sits over, and comes back on wake if still
-    due. Its touch surface is the card for its button count, or the inert
-    one named after it when it has none."""
-    surface = _card_surface(len(desc.buttons)) if desc.buttons else desc.screen
+    due. Its touch surface is the card for its button count, or the one
+    inert surface (SURFACE_NONE) when it has none."""
+    surface = _card_surface(len(desc.buttons)) if desc.buttons else SURFACE_NONE
     return ScreenPolicy(
         state_attr="_warning_screen", surface=(surface, False, False, False),
         open=functools.partial(DialDisplay._open_status_locked, warning_id=desc.id),

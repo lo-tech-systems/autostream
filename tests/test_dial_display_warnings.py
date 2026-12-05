@@ -180,7 +180,7 @@ class TestWifiSetupStatus:
         assert display._screen == "wifi_setup_first_run"
         assert _painted(display).buttons == ()
         surface = display.touch_surface().surface
-        assert surface == "wifi_setup_first_run" and _GEOMETRY_FOR_SURFACE[surface] == GEOMETRY_NONE
+        assert surface == "none" and _GEOMETRY_FOR_SURFACE[surface] == GEOMETRY_NONE
 
     def test_a_tap_on_the_first_run_screen_does_nothing(self):
         display = _rig()
@@ -273,7 +273,7 @@ class TestWifiSetupStatus:
         view = _painted(display)
         assert (view.title, view.message, view.buttons) == ("Reconnecting to Wi-Fi", "", ())
         assert view.dot_lit is not None
-        assert display.touch_surface().surface == "wifi_setup_reconnecting"
+        assert display.touch_surface().surface == "none"
 
     def test_the_dots_timer_runs_for_the_reconnecting_status_and_stops_after(self):
         display = _rig()
@@ -521,7 +521,7 @@ class TestClosing:
         reboot.assert_called_once_with()
         _fold(display)
         assert display._screen == "restarting" and display._warnings_page is None
-        assert display.touch_surface() == ("restarting", False, False, False, False)
+        assert display.touch_surface() == ("none", False, False, False, False)
 
     def test_close_on_the_update_result_ends_the_status(self):
         display = _rig()

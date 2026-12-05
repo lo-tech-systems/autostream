@@ -76,9 +76,9 @@ info page — the list table with every row entry removed, so a row tap
 lands in no zone); "eq" maps to GEOMETRY_EQ (the EQ page, rich/large only);
 "card1", "card2" and "card3" map to GEOMETRY_CARD1/2/3 (a warning or
 status card with that many button cells: the warnings page picks the one
-for the entry it shows, the update result card is "card1"); "update" maps
-to GEOMETRY_NONE and so does "restarting" (nothing tappable, so no press
-can arm anything while the reboot is pending)
+for the entry it shows, the update result card is "card1"); "none" maps
+to GEOMETRY_NONE (nothing tappable: the restarting screen, the update progress
+card and every status without buttons, so no press can arm anything)
 — all held like the selector. The map is many-to-one on purpose: which surfaces share a geometry is a policy decision (reveal
 timing, what a row tap does), never a geometric one —
 dial_touch_layout.py itself only ever describes its geometries, never a
@@ -116,9 +116,8 @@ from dataclasses import dataclass
 from dial_touch_filter import FIRST_REPEAT_S, REPEAT_INTERVAL_S, TouchEventType
 from dial_touch_surfaces import (
     SURFACE_CARD1, SURFACE_CARD2, SURFACE_CARD3, SURFACE_CARD_ROLES, SURFACE_EQ, SURFACE_HELD, SURFACE_HIDDEN, SURFACE_IDLE,
-    SURFACE_INFO, SURFACE_INFO_VALUE, SURFACE_OUTPUT, SURFACE_OUTPUTS, SURFACE_PICKER, SURFACE_PIN,
-    SURFACE_REPEAT, SURFACE_REPEAT_REPLAY, SURFACE_RESTARTING, SURFACE_SELECTOR, SURFACE_SETTINGS, SURFACE_UPDATE,
-    SURFACE_WIFI_SETUP_FIRST_RUN, SURFACE_WIFI_SETUP_RECONNECTING,
+    SURFACE_INFO, SURFACE_INFO_VALUE, SURFACE_NONE, SURFACE_OUTPUT, SURFACE_OUTPUTS, SURFACE_PICKER, SURFACE_PIN,
+    SURFACE_REPEAT, SURFACE_REPEAT_REPLAY, SURFACE_SELECTOR, SURFACE_SETTINGS,
 )
 from dial_layout_metrics import LayoutMetrics
 from dial_touch_layout import (
@@ -227,10 +226,7 @@ _GEOMETRY_FOR_SURFACE = {
     SURFACE_CARD3: GEOMETRY_CARD3,
     **{SURFACE_CARD_ROLES[code]: GEOMETRY_CARD_ROLES[code] for code in SURFACE_CARD_ROLES},
     SURFACE_PIN: GEOMETRY_PIN,
-    SURFACE_RESTARTING: GEOMETRY_NONE,
-    SURFACE_UPDATE: GEOMETRY_NONE,
-    SURFACE_WIFI_SETUP_FIRST_RUN: GEOMETRY_NONE,
-    SURFACE_WIFI_SETUP_RECONNECTING: GEOMETRY_NONE,
+    SURFACE_NONE: GEOMETRY_NONE,
 }
 
 @dataclass(frozen=True)

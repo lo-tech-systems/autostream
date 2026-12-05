@@ -60,21 +60,14 @@ SURFACE_CARD3 = "card3"
 # On the tiers with round buttons, a card's surface is the one for the roles
 # its buttons fill (see dial_warning_page.card_roles), keyed by role code.
 SURFACE_CARD_ROLES = {code: f"card_roles_{code or 'none'}" for code in ("", "c", "n", "a", "cn", "ca", "na", "cna")}
-# The "Restarting..." screen: held (so the touch side treats it as a
-# visible surface, not a reveal-on-touch one) but with an EMPTY geometry —
-# no press anywhere can arm anything until the reboot takes the panel down.
-SURFACE_RESTARTING = "restarting"
+# Every screen with nothing to tap (the "Restarting..." screen, the update
+# progress card, a status with no buttons): held (so the touch side treats it
+# as a visible surface, not a reveal-on-touch one) but with an EMPTY geometry,
+# so no press anywhere can arm anything.
+SURFACE_NONE = "none"
 # The PIN keypad (the tiers with round buttons): held like every other
 # secondary surface; hit-tests use the GEOMETRY_PIN table.
 SURFACE_PIN = "pin"
-# The software update progress card has no buttons (empty geometry, so
-# touch does nothing); the result card is a one-button card.
-SURFACE_UPDATE = "update"
-# The Wi-Fi setup status for a dial with nothing saved: no buttons, so the
-# same empty geometry.
-SURFACE_WIFI_SETUP_FIRST_RUN = "wifi_setup_first_run"
-# The same while the dial rejoins its saved network.
-SURFACE_WIFI_SETUP_RECONNECTING = "wifi_setup_reconnecting"
 
 
 class SurfaceState(NamedTuple):

@@ -21448,7 +21448,7 @@
       "showing": "logo",
       "source_artwork_url": "",
       "touch_surface": [
-        "restarting",
+        "none",
         false,
         false,
         false,
@@ -21504,7 +21504,7 @@
       "showing": "logo",
       "source_artwork_url": "",
       "touch_surface": [
-        "restarting",
+        "none",
         false,
         false,
         false,
@@ -90553,7 +90553,7 @@
       "showing": "logo",
       "source_artwork_url": "",
       "touch_surface": [
-        "restarting",
+        "none",
         false,
         false,
         false,
@@ -90609,7 +90609,7 @@
       "showing": "logo",
       "source_artwork_url": "",
       "touch_surface": [
-        "restarting",
+        "none",
         false,
         false,
         false,
