@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- fixed: on the small-screen dial, the appliance list and the replay list
+  could show "No devices" or "Nothing to replay" for a few seconds when opened,
+  before the appliances appeared.
+- fixed: when a wrong PIN for an Apple TV was reported just before the reply to
+  it, the dialog for the new PIN did not say that the last one was not
+  accepted.
+
 ## Version 0.8.0-beta.2 - 2026-11-22
 
 Update every appliance and every dial together, as for 0.8.0-beta.1. The
