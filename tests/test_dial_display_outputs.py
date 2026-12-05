@@ -27,6 +27,7 @@ from dial_display_profiles import get_profile, mm_per_px_for_size
 from dial_network import LINK_DOWN
 import dial_core_effects
 import dial_display as dd
+from dial_core_state import eq_gain  # noqa: E402
 import dial_display_state as dds
 import dial_display_draw as dd_draw
 import dial_display_views as dd_views
@@ -399,8 +400,8 @@ class TestEqOpener:
         display._screen = "main"
         display._open_eq_locked()
         held = dds.held_eq(display.core.snapshot(), display._eq)
-        assert dd.eq_gain(held.bands, "bass") == 2
-        assert dd.eq_gain(held.bands, "treble") == -1
+        assert eq_gain(held.bands, "bass") == 2
+        assert eq_gain(held.bands, "treble") == -1
         assert dds.eq_loaded(held) is True
 
     def test_resets_values_for_a_different_appliance(self):
@@ -454,7 +455,7 @@ class TestOnEqResult:
         held = dds.held_eq(display.core.snapshot(), display._eq)
         if held is None:
             return None, None, False
-        return dd.eq_gain(held.bands, "bass"), dd.eq_gain(held.bands, "treble"), dds.eq_loaded(held)
+        return eq_gain(held.bands, "bass"), eq_gain(held.bands, "treble"), dds.eq_loaded(held)
 
     def test_a_new_reading_repaints_the_page_and_the_screen_reads_it(self):
         display = self._opened()
@@ -915,7 +916,7 @@ class TestEqHeldByTheCore:
     @staticmethod
     def _reading(display):
         held = dds.held_eq(display.core.snapshot(), display._eq)
-        return dd.eq_gain(held.bands, "bass"), dd.eq_gain(held.bands, "treble"), dds.eq_loaded(held)
+        return eq_gain(held.bands, "bass"), eq_gain(held.bands, "treble"), dds.eq_loaded(held)
 
     def test_the_fold_holds_the_bands_with_bass_and_treble_as_two_more(self):
         display = self._opened()

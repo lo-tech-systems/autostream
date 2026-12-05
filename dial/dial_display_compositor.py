@@ -80,6 +80,7 @@ from dial_display_compact_frames import (
     _compact_list_frame,
 )
 from dial_display_buttons import draw_button
+import dial_display_memo as memo
 import dial_display_list_strip as list_strip
 import dial_display_round_frames as round_frames
 from dial_display_render_round import _BODY_RENDERERS as _ROUND_BODY_RENDERERS
@@ -540,18 +541,15 @@ def _reset_render_caches() -> None:
     without restarting the process."""
     _glyph_tile.cache_clear()
     _halo_layer.cache_clear()
-    round_frames.reset_ground()
-    list_strip.reset()
     _reveal_layers.cache_clear()
-    global _alert_memo
-    _alert_memo = None
+    memo.clear_all()
 
 
 # The two ends of the mute cell's alert pulse for one base and frame, so a
 # pulse step composes nothing: (base, frame, the solid end, then the cell of
 # the see-through end and of the solid end as arrays). Holding the base keeps
 # its identity from being reused while the entry lives.
-_alert_memo: "tuple | None" = None
+_alert_memo = memo.LastValue()
 
 
 def _alert_cell(metrics: LayoutMetrics, width: int, height: int) -> Rect:
@@ -579,16 +577,14 @@ def _pulse_frame(image, frame: Frame, metrics: LayoutMetrics, pulse: float, ends
     two ends; both ends are composed once per base and frame and the rest
     of the panel is the solid end's own pixels, so a step changes nothing
     outside the cell."""
-    global _alert_memo
-    memo = _alert_memo
-    if memo is None or memo[0] is not image or memo[1] != frame:
+    held = _alert_memo.get(frame, image)
+    if held is None:
         cell, low = ends
         see = _compose_frame(image, image.width, image.height, low, rotate=False, bgr=False, metrics=metrics)
         solid = _compose_frame(image, image.width, image.height, frame, rotate=False, bgr=False, metrics=metrics)
-        memo = (image, frame, solid, cell,
-                np.asarray(see.crop(cell), dtype=np.float32), np.asarray(solid.crop(cell), dtype=np.float32))
-        _alert_memo = memo
-    solid, cell, lo, hi = memo[2:]
+        held = _alert_memo.put(frame, (solid, cell, np.asarray(see.crop(cell), dtype=np.float32),
+                                       np.asarray(solid.crop(cell), dtype=np.float32)), image)
+    solid, cell, lo, hi = held
     out = solid.copy()
     if pulse < 1.0:
         t = np.float32(max(0.0, pulse))

@@ -64,7 +64,6 @@ HALO_RGBA = (0, 0, 0, 255)
 # Selector chassis (compose_list) — a dark background distinct from any
 # artwork, so the list unambiguously reads as a different screen.
 LIST_BG_RGB = (16, 16, 16)
-LIST_SEPARATOR_RGB = (48, 48, 48)
 
 # A disabled repeat-screen label (Start/Stop when the daemon state does not
 # accept that action right now) is drawn in this dimmed shade of the glyph

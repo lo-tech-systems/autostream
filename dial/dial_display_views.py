@@ -98,29 +98,22 @@ class OverlayState:
         never an exception.
     volume: the master-volume readout (0-100), or None to draw the speaker
         glyph alone with no digits — used when nothing has been observed
-        yet, or when the observation is for a different target. Appended
-        after muted so positional construction in existing tests/call sites
-        keeps working.
+        yet, or when the observation is for a different target.
     name: the appliance's display name, or "" to draw nothing and leave the
         NAME tap-zone inert. Always visible whenever a focused/controllable
         appliance is shown — never gated on how many appliances are
         authorized. Drawn top-left with a soft halo (see
-        _draw_text_with_halo()), the same as the artist line. Appended last
-        so positional construction in existing tests/call sites keeps
-        working.
+        _draw_text_with_halo()), the same as the artist line.
     dots: whether the two repeat-screen pager dots are drawn, left of the
         name. False leaves the NAME text's own rect untouched — the dots
         rect is a separate zone carved out of the top band (see
-        dial_touch_layout.layout_for). Appended after name/title so
-        existing positional construction keeps working.
+        dial_touch_layout.layout_for).
     album: the now-playing album name, or "" to draw nothing. Drawn only
         where the layout provides an album rect (the content tier with
-        room for it); ignored elsewhere. Appended last so existing
-        positional construction keeps working.
+        room for it); ignored elsewhere.
     eq_pages: whether a third page (the EQ page) exists for the appliance
         currently shown — draws three pager dots instead of two whenever
-        `dots` is also True. False (the default, byte-identical to before
-        this field existed) draws the existing two-dot glyph.
+        `dots` is also True. False (the default) draws the two-dot glyph.
     bell: the warning bell, or None for none. In the top band (or the compact
         dots quadrant) while the controls are drawn; on a dark disc in the
         corner of the artwork while they are not.
@@ -170,11 +163,9 @@ class ListState:
         replay picker's buffer length, e.g. "42:10"), or, when it is the
         PLAY_GLYPH sentinel, draws the white play marker in the row's
         marker box instead of text (the appliance selector's "playing"
-        mark). A 2-tuple row is byte-identical to before this field
-        existed. A row may carry a fourth element, a mark: a short string
+        mark). A row may carry a fourth element, a mark: a short string
         drawn right after the label (after its ellipsis when the label is
-        cut) in the label's own colour. Rows without one are drawn exactly
-        as before.
+        cut) in the label's own colour.
     has_prev: whether a previous page exists — gates whether the LIST_UP
         chevron is drawn lit (see dial_touch_layout.ListLayout.up and the
         LIST_UP -> selector_page(-1) dispatch in dial_touch_wiring.py).
@@ -184,14 +175,12 @@ class ListState:
         is only meaningful for LIST_ROW; the other zones ignore it. Mirrors
         OverlayState.pressed for the main surface.
     title: compact only — the title band's own text. None (the default)
-        draws the picker's own "Replay" title, byte-identical to before this
-        field existed; a non-empty string (the info page's "Info") replaces
+        draws the picker's own "Replay" title; a non-empty string (the info page's "Info") replaces
         it. Ignored off the compact tier, where the title band does not
         exist.
     plain_background: compact only — draws a flat chassis background with
         no dimmed base image behind it, instead of the picker's own dimmed
-        current base image. False (the default) is byte-identical to before
-        this field existed; the info page sets it True (nothing to dim: the
+        current base image. False (the default) keeps the dimmed base image; the info page sets it True (nothing to dim: the
         info page has no artwork/logo base of its own to show through).
     """
 
@@ -491,8 +480,7 @@ class Header:
     main screen's own mute button and wash. dots_count (2, the default, or 3) selects
     which pager-dots glyph is drawn -- two dots for an appliance with no EQ
     page, three (the third one filled by the EQ page itself) for one that
-    has it; a value other than 3 draws the existing two-dot glyph, so every
-    caller that never sets it is unaffected."""
+    has it; a value other than 3 draws the two-dot glyph."""
 
     name: str = ""
     volume: int | None = None

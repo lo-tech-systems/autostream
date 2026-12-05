@@ -134,21 +134,7 @@ from dial_display_pin import _PinKeypadMixin
 from dial_display_settings import _SettingsMixin
 from dial_warnings import KIND_STATUS, WarningDescriptor
 
-# Names the manager's tests and tools read from this module, though its own
-# code no longer uses them since its method groups moved to mixin modules.
-from dial_core_state import eq_gain
-from dial_display_controls import DEADLINE_PAD_S
-from dial_display_image import load_logo
-from dial_display_support import ALERT_PULSE_PERIOD_S, ALERT_PULSE_STEP_S, IDLE_ARTIST_TEXT, _alert_pulse_level
-from dial_layout_metrics import CONTENT_LARGE, CONTENT_RICH
-from dial_warnings import ACTION_CLOSE, ACTION_NEXT, ACTION_RESTART
-
-__all__ = [
-    "DialDisplay", "DisplayRuntimeStatus", "SCREEN_POLICIES", "ScreenPolicy", "create_dial_display",
-    "eq_gain", "ALERT_PULSE_PERIOD_S", "IDLE_ARTIST_TEXT", "_alert_pulse_level", "CONTENT_LARGE",
-    "CONTENT_RICH", "ACTION_CLOSE", "ACTION_NEXT", "ACTION_RESTART", "DEADLINE_PAD_S", "load_logo",
-    "ALERT_PULSE_STEP_S",
-]
+__all__ = ["DialDisplay", "DisplayRuntimeStatus", "SCREEN_POLICIES", "ScreenPolicy", "create_dial_display"]
 
 
 # ---------------------------------------------------------------------------

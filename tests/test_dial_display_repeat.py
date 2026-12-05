@@ -27,6 +27,8 @@ from autostream_peer_client import PeerReply
 import dial_core_state
 import dial_repeat_store
 import dial_display as dd
+from dial_display_image import load_logo as real_load_logo  # noqa: E402
+from dial_layout_metrics import CONTENT_RICH  # noqa: E402
 import dial_display_repeat_line as ddr
 import dial_display_state as dds
 from dial_display import SELECTOR_TIMEOUT_SECONDS
@@ -115,7 +117,7 @@ class TestAcceptedReplayFrame:
             display, fb, gt = _replay_display(always_show_controls=True)
             base_metrics = display._layout_metrics
             display._layout_metrics = lambda: dataclasses.replace(
-                base_metrics(), content_tier=dd.CONTENT_RICH,
+                base_metrics(), content_tier=CONTENT_RICH,
             )
             # The playing frame must really carry the text, or this test
             # would pass for the wrong reason.
@@ -160,7 +162,7 @@ class TestAcceptedReplayFrame:
             mark = len(frames)
             with patch("dial_test_support.fetch_target_status",
                        return_value=_status_result(appliance_id=_REPLAY_AID)), \
-                 patch("dial_display_idle.load_logo", side_effect=dd.load_logo) as load_logo:
+                 patch("dial_display_idle.load_logo", side_effect=real_load_logo) as load_logo:
                 display.fold_for_tests()
                 with display._lock:
                     display._repaint_current_locked()

@@ -183,7 +183,6 @@ _FIXED_ACTION_ZONES = frozenset(_FIXED_ACTIONS)
 # adding it to one of the two small sets above, which need a new action
 # kind wired up anyway).
 _SINGLE_SHOT_ZONES = frozenset(TouchZone) - _REPEATING_ZONES
-_ZONE_TAP_ZONES = frozenset(TouchZone) - _FIXED_ACTION_ZONES
 
 def _zone_action(zone: TouchZone, index: "int | None") -> "TouchAction":
     """What arming (or auto-repeating) *zone* does: its fixed action kind

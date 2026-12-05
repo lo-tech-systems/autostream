@@ -22,11 +22,12 @@ import numpy as np
 from PIL import Image
 
 import dial_button_layout as bl
+import dial_display_memo as memo
 from dial_display_palette import ROW_HIGHLIGHT_ALPHA, ROW_HIGHLIGHT_RGB
 from dial_display_render_round import _CARD_RADIUS, _draw_row, _over, _rounded_mask
 
-_strip_memo = None    # (key, add, keep)
-_static_memo = None   # (key, ground, image, behind, mask)
+_strip_memo = memo.LastValue()    # (add, keep)
+_static_memo = memo.LastValue()   # (image, behind, mask), for a ground
 
 
 def _card_and_rows(width: int, metrics):
@@ -37,11 +38,10 @@ def _card_and_rows(width: int, metrics):
 
 def _strip(rows: tuple, metrics, mark: str, width: int, row_h: int):
     """Every row drawn top to bottom as (add, keep) uint16 arrays."""
-    global _strip_memo
     key = (rows, metrics, mark, width, row_h)
-    memo = _strip_memo
-    if memo is not None and memo[0] == key:
-        return memo[1], memo[2]
+    held = _strip_memo.get(key)
+    if held is not None:
+        return held
     over = []
     for bg in ((0, 0, 0), (255, 255, 255)):
         img = Image.new("RGB", (width, len(rows) * row_h), bg)
@@ -53,18 +53,16 @@ def _strip(rows: tuple, metrics, mark: str, width: int, row_h: int):
         over.append(np.asarray(img, dtype=np.uint16))
     black, white = over
     add, keep = black, white - black
-    _strip_memo = (key, add, keep)
-    return add, keep
+    return _strip_memo.put(key, (add, keep))
 
 
 def _static(state, metrics, ground, card, per: int, list_frame, compose):
     """The screen without its rows, as an image, the card's pixels as a
     uint16 array, and the card's rounded mask as one too."""
-    global _static_memo
     key = (state.title, state.has_prev, state.has_next, state.pressed, state.plain_background, metrics, card)
-    memo = _static_memo
-    if memo is not None and memo[0] == key and memo[1] is ground:
-        return memo[2], memo[3], memo[4]
+    held = _static_memo.get(key, ground)
+    if held is not None:
+        return held
     # A header button's press stays lit; a row's (it carries an index) has no
     # row to light on the empty card.
     pressed = state.pressed if state.pressed is None or state.pressed[1] is None else None
@@ -75,8 +73,7 @@ def _static(state, metrics, ground, card, per: int, list_frame, compose):
     behind = np.asarray(image, dtype=np.uint16)[card[1]:card[3], card[0]:card[2]]
     mask = np.asarray(_rounded_mask(card[2] - card[0], card[3] - card[1], bl.px(metrics, _CARD_RADIUS)),
                       dtype=np.uint16)[..., None]
-    _static_memo = (key, ground, image, behind, mask)
-    return image, behind, mask
+    return _static_memo.put(key, (image, behind, mask), ground)
 
 
 def scrolling_frame(state, metrics, ground, list_frame, compose) -> "Image.Image | None":
@@ -100,9 +97,3 @@ def scrolling_frame(state, metrics, ground, list_frame, compose) -> "Image.Image
     frame.paste(Image.fromarray(out.astype(np.uint8), "RGB"), card[:2])
     return frame
 
-
-def reset() -> None:
-    """Drop the memoised strip and static screen (test hook, with the other caches)."""
-    global _strip_memo, _static_memo
-    _strip_memo = None
-    _static_memo = None

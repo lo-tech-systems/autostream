@@ -821,3 +821,22 @@ class TestWrappedEllipsis:
         assert len(parts) == 2
         assert parts[-1][0].endswith("...")
         assert "…" not in "".join(line for line, _, _ in parts)
+
+
+class TestLastValue:
+    def test_it_remembers_one_key_and_anchor_by_equality_and_identity(self):
+        from dial_display_memo import LastValue
+        memo, anchor = LastValue(), object()
+        assert memo.get(("a", 1), anchor) is None
+        assert memo.put(("a", 1), "made", anchor) == "made"
+        assert memo.get(("a", 1), anchor) == "made"
+        assert memo.get(("a", 2), anchor) is None
+        assert memo.get(("a", 1), object()) is None
+
+    def test_clear_all_empties_every_memo(self):
+        from dial_display_memo import LastValue, clear_all
+        one, two = LastValue(), LastValue()
+        one.put("k", 1)
+        two.put("k", 2)
+        clear_all()
+        assert one.get("k") is None and two.get("k") is None

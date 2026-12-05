@@ -31,7 +31,6 @@ from dial_touch import (  # noqa: E402
     _GEOMETRY_FOR_SURFACE,
     _REPEATING_ZONES,
     _SINGLE_SHOT_ZONES,
-    _ZONE_TAP_ZONES,
 )
 from dial_touch_source import _REPEAT_SURFACES, TouchEventSource  # noqa: E402
 from dial_touch_surfaces import (  # noqa: E402
@@ -2124,11 +2123,6 @@ class TestComplementRuleDerivation:
         assert _SINGLE_SHOT_ZONES == frozenset(TouchZone) - {
             TouchZone.UP, TouchZone.DOWN, TouchZone.OUTPUT_UP, TouchZone.OUTPUT_DOWN,
             TouchZone.EQ_BASS_DOWN, TouchZone.EQ_BASS_UP, TouchZone.EQ_TREBLE_DOWN, TouchZone.EQ_TREBLE_UP,
-        }
-
-    def test_zone_tap_zones_is_every_zone_except_up_down_and_mute(self):
-        assert _ZONE_TAP_ZONES == frozenset(TouchZone) - {
-            TouchZone.UP, TouchZone.DOWN, TouchZone.MUTE,
         }
 
 

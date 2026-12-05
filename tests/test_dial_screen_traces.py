@@ -36,6 +36,7 @@ for _p in (_DIAL, _CORE):
         sys.path.insert(0, _p)
 
 import dial_display as dd
+from dial_warnings import ACTION_CLOSE, ACTION_NEXT, ACTION_RESTART  # noqa: E402
 import dial_display_state as dds
 from dial_config import DialDisplayConfig
 from dial_core_focus import FOCUS_PENDING_GRACE_S
@@ -338,7 +339,7 @@ def _apply_step(ctx: _Ctx, step: tuple) -> None:
         d.open_warnings()
     elif kind in ("card_next", "card_close", "card_restart"):
         # A tap on the cell of the card on screen that runs this action.
-        action = {"card_next": dd.ACTION_NEXT, "card_close": dd.ACTION_CLOSE, "card_restart": dd.ACTION_RESTART}[kind]
+        action = {"card_next": ACTION_NEXT, "card_close": ACTION_CLOSE, "card_restart": ACTION_RESTART}[kind]
         bell = d._bell()
         card = d._warnings_card(bell)[1] if d._screen == "warnings" else d._status_card()
         cell = next(i for i, (_, a) in enumerate(card.buttons) if a == action)

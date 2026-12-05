@@ -18,6 +18,7 @@ import dataclasses
 from PIL import Image, ImageDraw, ImageFilter
 
 import dial_button_layout as bl
+import dial_display_memo as memo
 from dial_display_buttons import ButtonSpec, buttons_for, draw_button
 from dial_display_draw import (
     GLYPH_BELL,
@@ -247,7 +248,7 @@ def hint_frame(view: InfoValueView, width: int, height: int, metrics: LayoutMetr
 # base is, so a press flash or a page turn never blurs again. The blur's
 # radius follows the metrics, so they are part of the key.
 _GROUND_BLUR = 16
-_ground_memo: "tuple | None" = None
+_ground_memo = memo.LastValue()
 
 
 def list_ground(base, width: int, height: int, metrics: LayoutMetrics,
@@ -255,12 +256,12 @@ def list_ground(base, width: int, height: int, metrics: LayoutMetrics,
     """*base* (the panel-sized artwork or logo) blurred and darkened by *dim*
     (0 none, 1 black), as the list's quiet ground; None when there is no
     base."""
-    global _ground_memo
     if base is None:
         return None
-    memo = _ground_memo
-    if memo is not None and memo[0] is base and memo[1] == (width, height, dim, metrics):
-        return memo[2]
+    key = (width, height, dim, metrics)
+    held = _ground_memo.get(key, base)
+    if held is not None:
+        return held
     try:
         img = base.convert("RGB")
         if img.size != (width, height):
@@ -269,14 +270,7 @@ def list_ground(base, width: int, height: int, metrics: LayoutMetrics,
         ground = Image.blend(img, Image.new("RGB", (width, height)), dim)
     except Exception:
         return None
-    _ground_memo = (base, (width, height, dim, metrics), ground)
-    return ground
-
-
-def reset_ground() -> None:
-    """Drop the memoised list ground (test hook, with the other caches)."""
-    global _ground_memo
-    _ground_memo = None
+    return _ground_memo.put(key, ground, base)
 
 
 # A speaker's minus and plus, faded (SPEAKER_OFF_OPACITY) and inert while

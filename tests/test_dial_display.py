@@ -45,6 +45,9 @@ from dial_touch_layout import TouchZone
 import dial_core
 import dial_core_state
 import dial_display as dd
+from dial_display_controls import DEADLINE_PAD_S  # noqa: E402
+from dial_display_support import ALERT_PULSE_PERIOD_S, ALERT_PULSE_STEP_S, IDLE_ARTIST_TEXT, _alert_pulse_level  # noqa: E402
+from dial_layout_metrics import CONTENT_LARGE, CONTENT_RICH  # noqa: E402
 from dial_core_state import NowPlaying, OutputRow, OutputsState, artwork_key
 from dial_display import SCREEN_POLICIES
 from dial_test_support import (
@@ -716,18 +719,18 @@ class TestArtistRowFallbackRichLarge:
 
     @pytest.mark.parametrize("tier", ["rich", "large"])
     def test_idle_or_pending_focus_shows_idle_text(self, tier):
-        content_tier = dd.CONTENT_RICH if tier == "rich" else dd.CONTENT_LARGE
+        content_tier = CONTENT_RICH if tier == "rich" else CONTENT_LARGE
         display, fb, gt = make_display(targets=[])
         display.enable()
         with display._lock:
             display.core.set_field_for_tests("now_playing", NowPlaying("svc", "", "", 50, playing=False))
         with patch.object(display, "_layout_metrics", return_value=MagicMock(content_tier=content_tier)):
             result = display._effective_overlay_locked(OverlayState(visible=True))
-        assert result.artist == dd.IDLE_ARTIST_TEXT
+        assert result.artist == IDLE_ARTIST_TEXT
 
     @pytest.mark.parametrize("tier", ["rich", "large"])
     def test_playing_with_no_title_shows_playing_text(self, tier):
-        content_tier = dd.CONTENT_RICH if tier == "rich" else dd.CONTENT_LARGE
+        content_tier = CONTENT_RICH if tier == "rich" else CONTENT_LARGE
         display, fb, gt = make_display(targets=[])
         display.enable()
         with display._lock:
@@ -738,7 +741,7 @@ class TestArtistRowFallbackRichLarge:
 
     @pytest.mark.parametrize("tier", ["rich", "large"])
     def test_playing_with_no_title_but_an_input_label_shows_the_label(self, tier):
-        content_tier = dd.CONTENT_RICH if tier == "rich" else dd.CONTENT_LARGE
+        content_tier = CONTENT_RICH if tier == "rich" else CONTENT_LARGE
         display, fb, gt = make_display(targets=[])
         display.enable()
         with display._lock:
@@ -753,7 +756,7 @@ class TestArtistRowFallbackRichLarge:
         display.enable()
         with display._lock:
             display.core.set_field_for_tests("now_playing", NowPlaying("svc", "", "Some Title", 50, playing=True))
-        with patch.object(display, "_layout_metrics", return_value=MagicMock(content_tier=dd.CONTENT_RICH)):
+        with patch.object(display, "_layout_metrics", return_value=MagicMock(content_tier=CONTENT_RICH)):
             result = display._effective_overlay_locked(OverlayState(visible=True))
         assert result.artist == ""
 
@@ -762,7 +765,7 @@ class TestArtistRowFallbackRichLarge:
         display.enable()
         with display._lock:
             display.core.set_field_for_tests("now_playing", NowPlaying("svc", "Real Artist", "Some Title", 50, playing=True))
-        with patch.object(display, "_layout_metrics", return_value=MagicMock(content_tier=dd.CONTENT_LARGE)):
+        with patch.object(display, "_layout_metrics", return_value=MagicMock(content_tier=CONTENT_LARGE)):
             result = display._effective_overlay_locked(OverlayState(visible=True))
         assert result.artist == "Real Artist"
 
@@ -1260,18 +1263,18 @@ class TestLogoOverlayGating:
         dv.observe_mute_state(display.core.snapshot().now_playing.service_name, True)
         try:
             due = display._alert_pulse_deadline()
-            assert due is not None and 0.0 < due - time.monotonic() <= dd.ALERT_PULSE_STEP_S + dd.DEADLINE_PAD_S
+            assert due is not None and 0.0 < due - time.monotonic() <= ALERT_PULSE_STEP_S + DEADLINE_PAD_S
         finally:
             dv.observe_mute_state(None, None)
 
     def test_the_pulse_eases_from_see_through_to_solid_and_back_each_period(self):
-        period, step = dd.ALERT_PULSE_PERIOD_S, dd.ALERT_PULSE_STEP_S
-        assert dd._alert_pulse_level(0.0) == pytest.approx(0.0)
-        assert dd._alert_pulse_level(period / 2) == pytest.approx(1.0)
-        assert dd._alert_pulse_level(period + 0.01) == pytest.approx(0.0)
+        period, step = ALERT_PULSE_PERIOD_S, ALERT_PULSE_STEP_S
+        assert _alert_pulse_level(0.0) == pytest.approx(0.0)
+        assert _alert_pulse_level(period / 2) == pytest.approx(1.0)
+        assert _alert_pulse_level(period + 0.01) == pytest.approx(0.0)
         # Every paint within one step draws the same strength
-        assert dd._alert_pulse_level(3 * step + 0.001) == dd._alert_pulse_level(4 * step - 0.001)
-        assert dd._alert_pulse_level(3 * step) != dd._alert_pulse_level(4 * step)
+        assert _alert_pulse_level(3 * step + 0.001) == _alert_pulse_level(4 * step - 0.001)
+        assert _alert_pulse_level(3 * step) != _alert_pulse_level(4 * step)
 
     def test_swap_backend_locked_reopens_on_the_main_screen(self):
         t = _target()

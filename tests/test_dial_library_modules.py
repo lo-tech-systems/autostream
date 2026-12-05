@@ -26,6 +26,7 @@ ALLOWED = {
     "dial_update": {"dial_admin"},
     "dial_settings_text": set(),
     "dial_refusal_text": {"dial_pin_text", "dial_settings_text"},
+    "dial_display_memo": set(),
     "dial_eq_model": {"autostream_eq_bands", "dial_values"},
     "dial_touch_surfaces": set(),
     "dial_touch_zones": set(),
@@ -105,15 +106,15 @@ DISPLAY_LAYER_IMPORTS = {
     "dial_display_compositor": {
         "dial_display_palette", "dial_display_views", "dial_display_draw", "dial_display_reveal",
         "dial_display_render", "dial_display_image", "dial_display_buttons", "dial_display_round_frames",
-        "dial_display_render_round", "dial_display_compact_frames", "dial_display_list_strip",
+        "dial_display_render_round", "dial_display_compact_frames", "dial_display_list_strip", "dial_display_memo",
     },
-    "dial_display_list_strip": {"dial_display_palette", "dial_display_render_round"},
+    "dial_display_list_strip": {"dial_display_palette", "dial_display_render_round", "dial_display_memo"},
     "dial_display_list_scroll": {"dial_display_controls"},
     "dial_display_compact_frames": {"dial_display_palette", "dial_display_views"},
     "dial_display_render_round": {"dial_display_palette", "dial_display_views", "dial_display_draw"},
     "dial_display_round_frames": {
         "dial_display_palette", "dial_display_views", "dial_display_draw", "dial_display_buttons",
-        "dial_display_render",
+        "dial_display_render", "dial_display_memo",
     },
 }
 
