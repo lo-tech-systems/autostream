@@ -134,6 +134,34 @@ void BiquadFilter::process(float* samples, int n_frames)
     }
 }
 
+void BiquadFilter::process_ramped(float* samples, int n_frames, const BiquadCoeffs& from,
+                                  const BiquadCoeffs& to)
+{
+    if (n_frames <= 0)
+        return;
+    const float inv = 1.0f / static_cast<float>(n_frames);
+    for (int frame = 0; frame < n_frames; ++frame)
+    {
+        const float t = (frame == n_frames - 1) ? 1.0f : static_cast<float>(frame + 1) * inv;
+        const float b0 = from.b0 + (to.b0 - from.b0) * t;
+        const float b1 = from.b1 + (to.b1 - from.b1) * t;
+        const float b2 = from.b2 + (to.b2 - from.b2) * t;
+        const float a1 = from.a1 + (to.a1 - from.a1) * t;
+        const float a2 = from.a2 + (to.a2 - from.a2) * t;
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            const float x = samples[frame * 2 + ch];
+            const float y = b0 * x + b1 * _x1[ch] + b2 * _x2[ch] - a1 * _y1[ch] - a2 * _y2[ch];
+            _x2[ch] = _x1[ch];
+            _x1[ch] = x;
+            _y2[ch] = _y1[ch];
+            _y1[ch] = y;
+            samples[frame * 2 + ch] = y;
+        }
+    }
+    set_coefficients(to);
+}
+
 void BiquadFilter::reset()
 {
     _x1[0] = _x1[1] = 0.0f;
@@ -186,6 +214,16 @@ void EqRunner::process(const EqChain& chain, float* samples, int n_frames)
     EqProgram next;
     if (chain.program().read_if_changed(next, _seen))
         adopt(next);
+    if (_ramp_pending)
+    {
+        _ramp_pending = false;
+        for (int i = 0; i < _count; ++i)
+        {
+            BiquadFilter& f = _filters[static_cast<size_t>(i)];
+            f.process_ramped(samples, n_frames, _ramp_from[static_cast<size_t>(i)], f.coefficients());
+        }
+        return;
+    }
     for (int i = 0; i < _count; ++i)
         _filters[static_cast<size_t>(i)].process(samples, n_frames);
 }
@@ -193,16 +231,20 @@ void EqRunner::process(const EqChain& chain, float* samples, int n_frames)
 void EqRunner::adopt(const EqProgram& program)
 {
     // The same number of bands: a slider moved, and band i is the same band,
-    // so its delay line carries on. Otherwise the bands may have shifted
-    // position, so every filter starts from zero.
+    // so its delay line carries on and the next block ramps the coefficients
+    // over to the new ones. Otherwise the bands may have shifted position,
+    // so every filter starts from zero.
     const bool same_shape = program.count == _count;
     for (int i = 0; i < program.count; ++i)
     {
         BiquadFilter& f = _filters[static_cast<size_t>(i)];
+        if (same_shape)
+            _ramp_from[static_cast<size_t>(i)] = f.coefficients();
         f.set_coefficients(program.band[i]);
         if (!same_shape)
             f.reset();
     }
+    _ramp_pending = same_shape && program.count > 0;
     _count = program.count;
 }
 
@@ -210,6 +252,7 @@ void EqRunner::reset()
 {
     for (auto& f : _filters)
         f.reset();
+    _ramp_pending = false;
     _count = 0;
     _seen  = 0;
 }
@@ -273,16 +316,12 @@ void OutputProcessor::apply(float* samples, int n_frames)
     // Both atomics are read with relaxed ordering; a one-block lag on change
     // is imperceptible (~23 ms).  The multiply loop is skipped at 0 dB to
     // avoid a pow() call and a redundant multiply on the common flat path.
+    // A change (a manual gain move, an auto-trim cut) ramps across the block.
     {
         float eff_db = _manual_gain_db.load(std::memory_order_relaxed)
                      + _auto_trim_db.load(std::memory_order_relaxed);
-        if (eff_db != 0.0f)
-        {
-            float gain  = std::pow(10.0f, eff_db / 20.0f);
-            int   total = n_frames * 2;
-            for (int i = 0; i < total; ++i)
-                samples[i] *= gain;
-        }
+        const float gain = (eff_db != 0.0f) ? std::pow(10.0f, eff_db / 20.0f) : 1.0f;
+        apply_gain_ramped(samples, n_frames, _gain_applied, gain);
     }
 
     // ── Clip scan: always runs (reflects the true final level after gain) ─────

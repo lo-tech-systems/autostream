@@ -2838,6 +2838,7 @@ struct ReplayEngine::ReplaySessionCtx
     // ── Replay-owned DSP chain state -- see init_session()'s comment for
     // the loop-seam reset rule ──────────────────────────────────────────────
     EqRunner                  replay_eq;        // the origin input's EQ program, own filter state
+    float                     gain_applied = std::nanf("");   // ramped as the live path's; NaN: none yet
     HissReducer               hiss;             // configured by init_session(), reset with the filters
     TestNoise                 test_noise;       // developer noise, configured by init_session()
     RepeatController::LiveDspParams live_dsp;   // current pulled gain/EQ, refreshed once per
@@ -3081,11 +3082,8 @@ ReplayEngine::PushResult ReplayEngine::process_slice(ReplaySessionCtx& ctx, cons
     src_short_to_float_array(slice, ctx.dsp_float_buf.data(),
                               static_cast<int>(slice_samples));
 
-    if (ctx.live_dsp.gain_linear != 1.0f)
-    {
-        for (size_t s = 0; s < slice_samples; ++s)
-            ctx.dsp_float_buf[s] *= ctx.live_dsp.gain_linear;
-    }
+    apply_gain_ramped(ctx.dsp_float_buf.data(), static_cast<int>(slice_frames),
+                      ctx.gain_applied, ctx.live_dsp.gain_linear);
 
     ctx.test_noise.process(ctx.dsp_float_buf.data(), slice_frames);
     ctx.hiss.process(ctx.dsp_float_buf.data(), slice_frames);

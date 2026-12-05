@@ -923,8 +923,10 @@ bool InputChannel::start(std::string* error_out)
     logger_rate_rearm(log_key(LogKey::CaptureRingFull, _index));
 
     // Reset per-channel EQ state: the new session starts with zeroed delay
-    // lines and reads the current program on its first block.
+    // lines and reads the current program on its first block. The gain
+    // starts where it is set (the mixer fades the session in anyway).
     _eq_runner.reset();
+    _gain_applied = _gain_linear.load(std::memory_order_relaxed);
 
     // Hiss reduction starts from silence too: rate re-derived (a no-op at
     // the usual one rate), envelope and filters cleared. The setting itself
@@ -2111,14 +2113,9 @@ void InputChannel::apply_output_chain(int out_frames)
     // ── Apply pre-amp gain ────────────────────────────────────
     // Read gain once so it is consistent across the block.
     // memory_order_relaxed is fine: a one-block lag is imperceptible.
-    float gain = _gain_linear.load(std::memory_order_relaxed);
-
-    if (gain != 1.0f)
-    {
-        int total_samples = out_frames * 2;
-        for (int s = 0; s < total_samples; ++s)
-            _float_out[s] *= gain;
-    }
+    // A change ramps across the block rather than stepping.
+    apply_gain_ramped(_float_out.data(), out_frames, _gain_applied,
+                      _gain_linear.load(std::memory_order_relaxed));
 
     // ── Developer test noise ──────────────────────────────────
     // After gain so it is a level at the point hiss reduction measures, and

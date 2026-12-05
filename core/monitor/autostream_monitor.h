@@ -169,6 +169,14 @@ public:
     // Process n_frames of interleaved stereo float samples in-place.
     void process(float* samples, int n_frames);
 
+    // As process(), with the coefficients moving linearly from `from` at the
+    // first frame to `to` at the last, which they are left at. Used for the
+    // one block in which a new EQ setting takes over, so the change is not a
+    // step. Every coefficient set on the way is a stable filter when both
+    // ends are (the stable (a1, a2) region is convex).
+    void process_ramped(float* samples, int n_frames, const BiquadCoeffs& from,
+                        const BiquadCoeffs& to);
+
     // Reset all delay-line state to zero.
     void reset();
 
@@ -260,9 +268,41 @@ private:
     void adopt(const EqProgram& program);
 
     std::array<BiquadFilter, kMaxEqBands> _filters;
+    std::array<BiquadCoeffs, kMaxEqBands> _ramp_from;   // a slider move's old coefficients
+    bool     _ramp_pending = false;                     // ramp to the new ones next block
     int      _count = 0;
     uint32_t _seen  = 0;
 };
+
+// Multiplies n_frames of interleaved stereo by `target`. When that differs
+// from `applied` (the gain the previous block ended on) the gain moves
+// linearly across the block, landing exactly on `target` at the last frame,
+// so a gain change (or an auto-trim cut) is not a step. A NaN `applied`
+// means none yet: start at `target`. Unchanged, it is the plain multiply
+// (skipped at unity), bit-identical to before.
+inline void apply_gain_ramped(float* samples, int n_frames, float& applied, float target)
+{
+    if (n_frames <= 0)
+        return;
+    if (std::isnan(applied))
+        applied = target;
+    if (target == applied)
+    {
+        if (target != 1.0f)
+            for (int i = 0; i < n_frames * 2; ++i)
+                samples[i] *= target;
+        return;
+    }
+    const float from = applied;
+    const float step = (target - from) / static_cast<float>(n_frames);
+    for (int f = 0; f < n_frames; ++f)
+    {
+        const float g = (f == n_frames - 1) ? target : from + step * static_cast<float>(f + 1);
+        samples[2 * f]     *= g;
+        samples[2 * f + 1] *= g;
+    }
+    applied = target;
+}
 
 
 // =============================================================================
@@ -388,8 +428,9 @@ private:
     // ── Band configuration ────────────────────────────────────────────────────
     EqChain _eq_chain;   // COW store; set_bands() publishes, apply() reads lazily
 
-    // ── Filter state (the output thread's own) ─────────────────────────────────
+    // ── Filter and gain state (the output thread's own) ────────────────────────
     EqRunner _eq;
+    float    _gain_applied = 1.0f;   // linear gain the last block ended on
 
     // ── Manual output gain ────────────────────────────────────────────────────
     // Written by set_manual_gain() (control thread), read by apply() (process
@@ -3844,6 +3885,7 @@ private:
     // single multiply loop -- no pow() on the hot path.
     // Written by set_gain() (control thread), read by process_thread_func().
     std::atomic<float> _gain_linear{1.0f};
+    float              _gain_applied = 1.0f;   // process thread: where the last block ended
 
     // ── Per-input hiss reduction ─────────────────────────────────────────────
     // The control thread writes the setting; the process thread hands it to

@@ -2116,9 +2116,8 @@ static void test_eq_runner_keeps_state_across_a_slider_move()
     runner.process(chain, a.data() + 2048, 1024);
     BiquadFilter moved;
     moved.configure(make_band(EqBand::Type::Peak, 1000.0f, 3.0f), 48000.0f);
-    ref.set_coefficients(moved.coefficients());
-    ref.process(b.data() + 2048, 1024);
-    CHECK(a == b, "runner: a slider move keeps the delay line");
+    ref.process_ramped(b.data() + 2048, 1024, ref.coefficients(), moved.coefficients());
+    CHECK(a == b, "runner: a slider move keeps the delay line and ramps over one block");
 
     // Two bands now: both start from zero.
     const std::vector<EqBand> two = {make_band(EqBand::Type::Peak, 1000.0f, 3.0f),
@@ -2151,6 +2150,111 @@ static void test_eq_program_caps_at_the_band_limit()
     for (int i = 0; i < kMaxEqBands + 4; ++i)
         many.push_back(make_band(EqBand::Type::Peak, 100.0f + 100.0f * i, 1.0f));
     CHECK(make_eq_program(many, 48000.0f).count == kMaxEqBands, "program: at most kMaxEqBands");
+}
+
+// ---------------------------------------------------------------------------
+// Ramps: an EQ or gain change lands across one block, not as a step
+// ---------------------------------------------------------------------------
+
+static std::vector<float> sine(int frames, float freq, float amp, int offset = 0)
+{
+    std::vector<float> v(static_cast<size_t>(frames) * 2);
+    for (int f = 0; f < frames; ++f)
+    {
+        const float x = amp * std::sin(2.0f * static_cast<float>(M_PI) * freq
+                                       * static_cast<float>(f + offset) / 48000.0f);
+        v[2 * static_cast<size_t>(f)] = v[2 * static_cast<size_t>(f) + 1] = x;
+    }
+    return v;
+}
+
+static float max_step(const std::vector<float>& v, int from_frame, int to_frame)
+{
+    float m = 0.0f;
+    for (int f = from_frame + 1; f < to_frame; ++f)
+        m = std::max(m, std::fabs(v[2 * static_cast<size_t>(f)] - v[2 * static_cast<size_t>(f - 1)]));
+    return m;
+}
+
+// A 12 dB move of a high shelf, on a sine below its corner: ramped, no sample
+// steps further than the settled, louder signal does; rebuilt with a zeroed
+// delay line (the old behaviour on every change), it does.
+static void test_eq_ramp_has_no_step()
+{
+    const int block = 1000;   // the change lands mid-cycle (1 kHz at 48 kHz)
+    auto run = [&](bool ramped)
+    {
+        BiquadFilter f;
+        f.configure(make_band(EqBand::Type::HighShelf, 3000.0f, 1.0f), 48000.0f);
+        auto x = sine(block * 6, 1000.0f, 0.1f);
+        for (int b = 0; b < 3; ++b)
+            f.process(x.data() + 2 * block * b, block);
+        BiquadFilter to;
+        to.configure(make_band(EqBand::Type::HighShelf, 3000.0f, 13.0f), 48000.0f);
+        if (ramped)
+            f.process_ramped(x.data() + 2 * block * 3, block, f.coefficients(), to.coefficients());
+        else
+        {
+            // What every EQ change did before: new coefficients, delay line
+            // zeroed.
+            f.reset();
+            f.set_coefficients(to.coefficients());
+            f.process(x.data() + 2 * block * 3, block);
+        }
+        for (int b = 4; b < 6; ++b)
+            f.process(x.data() + 2 * block * b, block);
+        return x;
+    };
+    const auto ramped  = run(true);
+    const auto instant = run(false);
+    const float settled = max_step(ramped, block * 5, block * 6);   // the louder signal, settled
+    CHECK(max_step(ramped, block * 3 - 1, block * 4) <= settled * 1.05f,
+          "EQ ramp: no step larger than the settled signal's own");
+    CHECK(max_step(instant, block * 3 - 1, block * 4) > settled * 1.05f,
+          "EQ ramp: (the old reset on a change does step, so the bound means something)");
+}
+
+static void test_gain_ramp_lands_on_target()
+{
+    std::vector<float> v(2 * 100, 1.0f);
+    float applied = 1.0f;
+    apply_gain_ramped(v.data(), 100, applied, 0.5f);
+    CHECK(applied == 0.5f, "gain ramp: applied ends on target");
+    CHECK(v[198] == 0.5f && v[199] == 0.5f, "gain ramp: the last frame is exactly the target");
+    CHECK(v[0] < 1.0f && v[0] > 0.99f, "gain ramp: the first frame barely moves");
+    bool monotonic = true;
+    for (int f = 1; f < 100; ++f)
+        if (v[2 * f] > v[2 * (f - 1)])
+            monotonic = false;
+    CHECK(monotonic, "gain ramp: moves one way");
+
+    std::vector<float> w(2 * 10, 0.25f);
+    apply_gain_ramped(w.data(), 10, applied, 0.5f);   // unchanged: a plain multiply
+    CHECK(w[0] == 0.125f && w[19] == 0.125f, "gain ramp: unchanged gain is the plain multiply");
+
+    std::vector<float> u(2 * 10, 0.25f);
+    float unity = 1.0f;
+    apply_gain_ramped(u.data(), 10, unity, 1.0f);
+    CHECK(u[5] == 0.25f, "gain ramp: unity touches nothing");
+
+    float none = std::nanf("");
+    std::vector<float> n(2 * 10, 1.0f);
+    apply_gain_ramped(n.data(), 10, none, 2.0f);
+    CHECK(none == 2.0f && n[0] == 2.0f, "gain ramp: no previous gain starts at the target");
+}
+
+// An auto-trim cut lands as a ramp: the block after the clip is not a step.
+static void test_output_trim_cut_is_ramped()
+{
+    OutputProcessor op;
+    op.set_auto_trim_enabled(true);
+    std::vector<float> clip(2 * 256, 1.5f);
+    op.apply(clip.data(), 256);   // clips: trim cut computed
+    CHECK(op.get_gain_state().auto_trim_db < 0.0f, "trim ramp: a cut was taken");
+    std::vector<float> next(2 * 256, 0.5f);
+    op.apply(next.data(), 256);
+    CHECK(next[0] > next[2 * 255], "trim ramp: the cut ramps in over the block");
+    CHECK(std::fabs(next[0] - 0.5f) < 0.01f, "trim ramp: from where the gain was");
 }
 
 int main()
@@ -2190,6 +2294,9 @@ int main()
     test_eq_runner_flat_touches_nothing();
     test_eq_runner_keeps_state_across_a_slider_move();
     test_eq_program_caps_at_the_band_limit();
+    test_eq_ramp_has_no_step();
+    test_gain_ramp_lands_on_target();
+    test_output_trim_cut_is_ramped();
 
     // RateEstimator
     test_rate_estimator_initial_ratio();
