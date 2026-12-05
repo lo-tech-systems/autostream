@@ -2158,10 +2158,24 @@ def _rfkill_unblock_bluetooth() -> None:
         log("WARN", f"bluetooth: rfkill unblock unavailable: {e!r} (non-fatal)")
 
 
+def _unit_file_state(systemctl: str, unit: str) -> str:
+    """Return systemd's UnitFileState for *unit* ('enabled', 'disabled',
+    'masked', ...), or '' when it cannot be read. Reading it costs no
+    daemon reload."""
+    rc, out, err = run_cmd([systemctl, "show", "-p", "UnitFileState", "--value", unit])
+    return out.strip() if rc == 0 else ""
+
+
 def bt_services_enable() -> bool:
     """Unmask, enable, and start the Bluetooth service set.
 
-    Each step is best-effort and logged; only failure to enable+start
+    Every unmask, enable or disable makes systemd reload its whole
+    configuration, which takes seconds on a Pi Zero 2 W and starves audio of
+    CPU while it runs. So a unit is unmasked only when it really is masked,
+    bluealsa-aplay is disabled only when it is enabled, the set is enabled in
+    one call (one reload) and then started, which needs no reload.
+
+    Each step is best-effort and logged; only failure to enable or start
     autostream_bluetooth itself causes this to return False.
     """
     log("INFO", "bt-services-enable: received request")
@@ -2171,46 +2185,67 @@ def bt_services_enable() -> bool:
         log("ERROR", "bt-services-enable: systemctl not found")
         return False
 
-    rc, out, err = run_cmd([systemctl, "unmask", "bluetooth.service"])
-    if rc == 0:
-        log("INFO", "bt-services-enable: unmask bluetooth.service succeeded")
-    else:
-        log("WARN", f"bt-services-enable: unmask bluetooth.service failed "
-                     f"rc={rc} stderr='{err}' stdout='{out}' (likely already unmasked; non-fatal)")
-
-    rc, out, err = run_cmd([systemctl, "enable", "--now", "bluetooth.service"])
-    if rc == 0:
-        log("INFO", "bt-services-enable: enable --now bluetooth.service succeeded")
-    else:
-        log("WARN", f"bt-services-enable: enable --now bluetooth.service failed "
-                     f"rc={rc} stderr='{err}' stdout='{out}'")
-
-    bluealsa_unit = _find_first_existing_unit(systemctl, _BLUEALSA_UNIT_CANDIDATES)
-    if bluealsa_unit:
-        rc, out, err = run_cmd([systemctl, "enable", "--now", bluealsa_unit])
+    if _unit_file_state(systemctl, "bluetooth.service") == "masked":
+        rc, out, err = run_cmd([systemctl, "unmask", "bluetooth.service"])
         if rc == 0:
-            log("INFO", f"bt-services-enable: enable --now {bluealsa_unit} succeeded")
+            log("INFO", "bt-services-enable: unmask bluetooth.service succeeded")
         else:
-            log("WARN", f"bt-services-enable: enable --now {bluealsa_unit} failed "
-                         f"rc={rc} stderr='{err}' stdout='{out}'")
-    else:
-        log("WARN", "bt-services-enable: no bluealsa unit found "
-                     f"(tried {', '.join(_BLUEALSA_UNIT_CANDIDATES)})")
+            log("WARN", f"bt-services-enable: unmask bluetooth.service failed "
+                         f"rc={rc} stderr='{err}' stdout='{out}' (non-fatal)")
 
     # bluealsa-aplay auto-plays incoming A2DP streams to a local output device,
     # which conflicts with our own capture pump; keep it stopped and disabled.
-    rc, out, err = run_cmd([systemctl, "disable", "--now", "bluealsa-aplay.service"])
-    if rc == 0:
-        log("INFO", "bt-services-enable: disable --now bluealsa-aplay.service succeeded")
+    if _unit_file_state(systemctl, "bluealsa-aplay.service") == "enabled":
+        rc, out, err = run_cmd([systemctl, "disable", "--now", "bluealsa-aplay.service"])
+        verb = "disable --now"
     else:
-        log("WARN", f"bt-services-enable: disable --now bluealsa-aplay.service failed "
-                     f"rc={rc} stderr='{err}' stdout='{out}' (likely absent; non-fatal)")
-
-    rc, out, err = run_cmd([systemctl, "enable", "--now", "autostream_bluetooth.service"])
+        rc, out, err = run_cmd([systemctl, "stop", "bluealsa-aplay.service"])
+        verb = "stop"
     if rc == 0:
-        log("INFO", "bt-services-enable: enable --now autostream_bluetooth.service succeeded")
+        log("INFO", f"bt-services-enable: {verb} bluealsa-aplay.service succeeded")
+    else:
+        log("INFO", f"bt-services-enable: {verb} bluealsa-aplay.service failed "
+                     f"rc={rc} stderr='{err}' (likely absent; non-fatal)")
+
+    units = ["bluetooth.service"]
+    bluealsa_unit = _find_first_existing_unit(systemctl, _BLUEALSA_UNIT_CANDIDATES)
+    if bluealsa_unit:
+        units.append(bluealsa_unit)
+    else:
+        log("WARN", "bt-services-enable: no bluealsa unit found "
+                     f"(tried {', '.join(_BLUEALSA_UNIT_CANDIDATES)})")
+    units.append("autostream_bluetooth.service")
+
+    rc, out, err = run_cmd([systemctl, "enable", *units])
+    if rc == 0:
+        log("INFO", f"bt-services-enable: enable {' '.join(units)} succeeded")
+    else:
+        # Find out which unit refused, one at a time; only ours is fatal.
+        log("WARN", f"bt-services-enable: enable {' '.join(units)} failed "
+                     f"rc={rc} stderr='{err}'; enabling one at a time")
+        for unit in units:
+            rc, out, err = run_cmd([systemctl, "enable", unit])
+            if rc == 0:
+                log("INFO", f"bt-services-enable: enable {unit} succeeded")
+                continue
+            if unit == "autostream_bluetooth.service":
+                log("ERROR", f"bt-services-enable: enable {unit} failed "
+                             f"rc={rc} stderr='{err}' stdout='{out}'")
+                return False
+            log("WARN", f"bt-services-enable: enable {unit} failed "
+                         f"rc={rc} stderr='{err}' stdout='{out}'")
+
+    # One start transaction; the units' own After= lines order it.
+    rc, out, err = run_cmd([systemctl, "start", *units])
+    if rc == 0:
+        log("INFO", f"bt-services-enable: start {' '.join(units)} succeeded")
         return True
-    log("ERROR", f"bt-services-enable: enable --now autostream_bluetooth.service failed "
+    rc_active, _, _ = run_cmd([systemctl, "is-active", "--quiet", "autostream_bluetooth.service"])
+    if rc_active == 0:
+        log("WARN", f"bt-services-enable: start {' '.join(units)} failed "
+                     f"rc={rc} stderr='{err}', but autostream_bluetooth.service is running")
+        return True
+    log("ERROR", f"bt-services-enable: start {' '.join(units)} failed "
                  f"rc={rc} stderr='{err}' stdout='{out}'")
     return False
 
@@ -2220,7 +2255,9 @@ def bt_services_disable() -> bool:
 
     Stopping bluetooth.service (bluetoothd) guarantees any active A2DP stream
     or connection drops immediately. Pairing bonds are preserved on disk and
-    are unaffected by this. Tolerant of already-stopped/absent units.
+    are unaffected by this. The set is disabled in one call, so systemd
+    reloads once; should that call fail, each unit is tried on its own.
+    Tolerant of already-stopped/absent units.
     """
     log("INFO", "bt-services-disable: received request")
     systemctl = find_systemctl()
@@ -2228,33 +2265,29 @@ def bt_services_disable() -> bool:
         log("ERROR", "bt-services-disable: systemctl not found")
         return False
 
-    rc, out, err = run_cmd([systemctl, "disable", "--now", "autostream_bluetooth.service"])
-    if rc == 0:
-        log("INFO", "bt-services-disable: disable --now autostream_bluetooth.service succeeded")
-    else:
-        log("WARN", f"bt-services-disable: disable --now autostream_bluetooth.service failed "
-                     f"rc={rc} stderr='{err}' stdout='{out}'")
-
+    units = ["autostream_bluetooth.service"]
     bluealsa_unit = _find_first_existing_unit(systemctl, _BLUEALSA_UNIT_CANDIDATES)
     if bluealsa_unit:
-        rc, out, err = run_cmd([systemctl, "disable", "--now", bluealsa_unit])
-        if rc == 0:
-            log("INFO", f"bt-services-disable: disable --now {bluealsa_unit} succeeded")
-        else:
-            log("WARN", f"bt-services-disable: disable --now {bluealsa_unit} failed "
-                         f"rc={rc} stderr='{err}' stdout='{out}'")
+        units.append(bluealsa_unit)
     else:
         log("WARN", "bt-services-disable: no bluealsa unit found "
                      f"(tried {', '.join(_BLUEALSA_UNIT_CANDIDATES)})")
-
     # Stopping bluetoothd is what actually drops any live A2DP connection.
-    rc, out, err = run_cmd([systemctl, "disable", "--now", "bluetooth.service"])
-    if rc == 0:
-        log("INFO", "bt-services-disable: disable --now bluetooth.service succeeded")
-    else:
-        log("WARN", f"bt-services-disable: disable --now bluetooth.service failed "
-                     f"rc={rc} stderr='{err}' stdout='{out}'")
+    units.append("bluetooth.service")
 
+    rc, out, err = run_cmd([systemctl, "disable", "--now", *units])
+    if rc == 0:
+        log("INFO", f"bt-services-disable: disable --now {' '.join(units)} succeeded")
+        return True
+    log("WARN", f"bt-services-disable: disable --now {' '.join(units)} failed "
+                 f"rc={rc} stderr='{err}'; disabling one at a time")
+    for unit in units:
+        rc, out, err = run_cmd([systemctl, "disable", "--now", unit])
+        if rc == 0:
+            log("INFO", f"bt-services-disable: disable --now {unit} succeeded")
+        else:
+            log("WARN", f"bt-services-disable: disable --now {unit} failed "
+                         f"rc={rc} stderr='{err}' stdout='{out}'")
     return True
 
 

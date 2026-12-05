@@ -1303,12 +1303,14 @@ class TestFindFirstExistingUnit:
 # ---------------------------------------------------------------------------
 
 class TestBtServicesEnable:
-    def _run(self, bluealsa_state="loaded", rc_map=None):
+    def _run(self, bluealsa_state="loaded", rc_map=None, file_states=None):
         """Run bt_services_enable() with systemctl calls stubbed.
 
         rc_map maps a substring of the argv (joined) to an rc; defaults to 0.
+        file_states maps a unit to its UnitFileState; defaults to ''.
         """
         rc_map = rc_map or {}
+        file_states = file_states or {}
         calls = []
 
         def fake_run_cmd(cmd):
@@ -1319,6 +1321,8 @@ class TestBtServicesEnable:
                 if unit.startswith("bluealsa"):
                     return (0, bluealsa_state, "")
                 return (0, "not-found", "")
+            if "show" in cmd and "UnitFileState" in cmd:
+                return (0, file_states.get(cmd[-1], ""), "")
             for key, rc in rc_map.items():
                 if key in joined:
                     return (rc, "", "boom" if rc else "")
@@ -1329,6 +1333,12 @@ class TestBtServicesEnable:
             result = m.bt_services_enable()
         return result, calls
 
+    @staticmethod
+    def _reloading(calls):
+        """The calls that make systemd reload its configuration."""
+        verbs = ("enable", "disable", "unmask", "mask")
+        return [c for c in calls if len(c) > 1 and c[1] in verbs]
+
     def test_no_systemctl_returns_false(self):
         with patch.object(m, "find_systemctl", return_value=None):
             assert m.bt_services_enable() is False
@@ -1337,63 +1347,103 @@ class TestBtServicesEnable:
         result, calls = self._run()
         assert result is True
 
+    def test_one_reload_when_nothing_is_masked(self):
+        """Each enable, disable or unmask reloads systemd, which takes seconds
+        on a two-core board; the usual case must cost exactly one."""
+        _, calls = self._run()
+        assert self._reloading(calls) == [
+            ["/bin/systemctl", "enable", "bluetooth.service", "bluealsad.service",
+             "autostream_bluetooth.service"]]
+
+    def test_starts_the_set_in_one_call_after_enabling(self):
+        _, calls = self._run()
+        joined = [" ".join(c) for c in calls]
+        enable_idx = joined.index(
+            "/bin/systemctl enable bluetooth.service bluealsad.service autostream_bluetooth.service")
+        start_idx = joined.index(
+            "/bin/systemctl start bluetooth.service bluealsad.service autostream_bluetooth.service")
+        assert enable_idx < start_idx
+        assert start_idx == len(joined) - 1
+
     def test_enable_attempts_rfkill_unblock_before_service_work(self):
         """A persisted type-level rfkill soft-block must be cleared before
         the service set is brought up, or a blocked adapter can never be
         powered by bluetoothd."""
-        result, calls = self._run()
+        _, calls = self._run(file_states={"bluetooth.service": "masked"})
         joined = [" ".join(c) for c in calls]
         unblock_idx = next(
             (i for i, j in enumerate(joined) if "unblock" in j and "bluetooth" in j), None
         )
         unmask_idx = next((i for i, j in enumerate(joined) if "unmask" in j), None)
+        enable_idx = next(i for i, j in enumerate(joined) if " enable " in j)
         assert unblock_idx is not None
-        assert unmask_idx is not None and unblock_idx < unmask_idx
+        assert unmask_idx is not None and unblock_idx < unmask_idx < enable_idx
 
-    def test_calls_unmask_then_enable_bluetooth(self):
-        _, calls = self._run()
-        joined = [" ".join(c) for c in calls]
-        unmask_idx = next(i for i, c in enumerate(joined) if "unmask" in c)
-        enable_bt_idx = next(
-            i for i, c in enumerate(joined)
-            if "enable" in c and "--now" in c and c.endswith("bluetooth.service")
-        )
-        assert unmask_idx < enable_bt_idx
+    def test_unmasks_only_a_masked_bluetooth_service(self):
+        _, calls = self._run(file_states={"bluetooth.service": "disabled"})
+        assert not any("unmask" in c for c in calls)
+        _, calls = self._run(file_states={"bluetooth.service": "masked"})
+        assert ["/bin/systemctl", "unmask", "bluetooth.service"] in calls
 
     def test_enables_discovered_bluealsa_unit(self):
         _, calls = self._run(bluealsa_state="loaded")
         joined = [" ".join(c) for c in calls]
-        assert any("enable --now bluealsad.service" in c for c in joined)
+        assert any(c.startswith("/bin/systemctl enable ") and "bluealsad.service" in c
+                   for c in joined)
 
-    def test_disables_bluealsa_aplay(self):
+    def test_disables_bluealsa_aplay_only_when_enabled(self):
+        _, calls = self._run(file_states={"bluealsa-aplay.service": "enabled"})
+        assert ["/bin/systemctl", "disable", "--now", "bluealsa-aplay.service"] in calls
         _, calls = self._run()
-        joined = [" ".join(c) for c in calls]
-        assert any("disable --now bluealsa-aplay.service" in c for c in joined)
+        assert ["/bin/systemctl", "stop", "bluealsa-aplay.service"] in calls
+        assert not any("disable" in c for c in calls)
 
-    def test_enables_autostream_bluetooth_last(self):
+    def test_enables_autostream_bluetooth_last_in_the_set(self):
         _, calls = self._run()
-        joined = [" ".join(c) for c in calls]
-        assert joined[-1] == "/bin/systemctl enable --now autostream_bluetooth.service"
+        enable = next(c for c in calls if c[1] == "enable")
+        assert enable[-1] == "autostream_bluetooth.service"
 
     def test_missing_bluealsa_unit_tolerated(self):
         result, calls = self._run(bluealsa_state="not-found")
         assert result is True  # non-fatal
+        enable = next(c for c in calls if c[1] == "enable")
+        assert enable == ["/bin/systemctl", "enable", "bluetooth.service",
+                          "autostream_bluetooth.service"]
 
     def test_unmask_failure_tolerated(self):
-        result, _ = self._run(rc_map={"unmask": 1})
+        result, _ = self._run(rc_map={"unmask": 1},
+                              file_states={"bluetooth.service": "masked"})
         assert result is True
 
-    def test_bluetooth_enable_failure_tolerated(self):
-        result, _ = self._run(rc_map={"enable --now bluetooth.service": 1})
-        assert result is True
-
-    def test_bluealsa_aplay_disable_failure_tolerated(self):
+    def test_bluealsa_aplay_failure_tolerated(self):
         result, _ = self._run(rc_map={"bluealsa-aplay": 1})
         assert result is True
 
-    def test_autostream_bluetooth_failure_is_fatal(self):
+    def test_a_refused_set_enable_falls_back_to_one_unit_at_a_time(self):
+        result, calls = self._run(rc_map={"enable bluetooth.service bluealsad.service": 1})
+        assert result is True
+        singles = [c for c in calls if c[1] == "enable" and len(c) == 3]
+        assert [c[2] for c in singles] == [
+            "bluetooth.service", "bluealsad.service", "autostream_bluetooth.service"]
+
+    def test_bluetooth_enable_failure_tolerated(self):
+        result, _ = self._run(rc_map={
+            "enable bluetooth.service bluealsad.service": 1,
+            "enable bluetooth.service": 1,
+        })
+        assert result is True
+
+    def test_autostream_bluetooth_enable_failure_is_fatal(self):
         result, _ = self._run(rc_map={"autostream_bluetooth.service": 1})
         assert result is False
+
+    def test_start_failure_is_fatal_when_ours_is_not_running(self):
+        result, _ = self._run(rc_map={"start bluetooth.service": 1, "is-active": 3})
+        assert result is False
+
+    def test_start_failure_tolerated_when_ours_is_running(self):
+        result, _ = self._run(rc_map={"start bluetooth.service": 1})
+        assert result is True
 
 
 class TestBtServicesDisable:
@@ -1427,20 +1477,31 @@ class TestBtServicesDisable:
         result, _ = self._run()
         assert result is True
 
-    def test_disables_autostream_bluetooth_first(self):
+    def test_disables_the_set_in_one_call(self):
+        """One disable call means one systemd reload, which takes seconds on a
+        two-core board; autostream_bluetooth comes first, bluetoothd last."""
         _, calls = self._run()
         joined = [" ".join(c) for c in calls if "show" not in c]
-        assert joined[0] == "/bin/systemctl disable --now autostream_bluetooth.service"
+        assert joined == ["/bin/systemctl disable --now autostream_bluetooth.service "
+                          "bluealsad.service bluetooth.service"]
 
     def test_disables_bluetooth_service(self):
         _, calls = self._run()
-        joined = [" ".join(c) for c in calls]
-        assert any(c == "/bin/systemctl disable --now bluetooth.service" for c in joined)
+        assert any(c[1] == "disable" and c[-1] == "bluetooth.service" for c in calls)
 
     def test_disables_discovered_bluealsa_unit(self):
         _, calls = self._run(bluealsa_state="loaded")
-        joined = [" ".join(c) for c in calls]
-        assert any("disable --now bluealsad.service" in c for c in joined)
+        assert any(c[1] == "disable" and "bluealsad.service" in c for c in calls)
+
+    def test_a_refused_set_disable_falls_back_to_one_unit_at_a_time(self):
+        result, calls = self._run(rc_map={"autostream_bluetooth.service bluealsad": 1})
+        assert result is True
+        singles = [" ".join(c) for c in calls if c[1] == "disable" and len(c) == 4]
+        assert singles == [
+            "/bin/systemctl disable --now autostream_bluetooth.service",
+            "/bin/systemctl disable --now bluealsad.service",
+            "/bin/systemctl disable --now bluetooth.service",
+        ]
 
     def test_all_failures_tolerated(self):
         result, _ = self._run(rc_map={
