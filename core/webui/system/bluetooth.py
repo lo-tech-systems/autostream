@@ -28,8 +28,8 @@ from autostream_bluetooth_facts import (
 )
 from autostream_bluetooth_presentation import (
     BLUETOOTH_BUSY_TEXT,
-    bluetooth_input_fragment_text,
-    bluetooth_paired_row_text,
+    bluetooth_card_view,
+    onboard_refused_text,
 )
 from autostream_bluetooth_protocol import (
     ERR_BUSY,
@@ -97,12 +97,11 @@ def send_bluetooth_status_json(handler, state) -> None:
     back to the cache populated by the webui's background scan loop
     (``WebUIState.get_bluetooth_status``) if the live query fails.
 
-    Also returns a ``ui`` object -- ``paired_text`` and ``bt_input_text``
-    -- computed from the same ``services_enabled``/
-    ``daemon`` data by the single shared presentation-string implementation
-    also used by the Setup page's server render, so the card's summary line
-    can never disagree between the initial render and this poll. A daemon
-    that replies busy is treated the same way.
+    Also returns a ``ui`` object: the Bluetooth card's view of the same
+    ``daemon`` status and board facts (``bluetooth_card_view``), which the
+    Setup page's render also uses, so the card cannot disagree between
+    the first render and this poll. The page's script shows it as given. A
+    daemon that replies busy is treated as one that does not answer.
     """
     installed = bluetooth_installed()
     boot_config = read_boot_config() if installed else None
@@ -120,18 +119,19 @@ def send_bluetooth_status_json(handler, state) -> None:
             cached = state.get_bluetooth_status() if state is not None else None
             daemon = cached if isinstance(cached, dict) and cached.get("ok") is True else None
 
+    view = bluetooth_card_view(
+        daemon, services_enabled=services_enabled, onboard_enabled=onboard_enabled,
+        onboard_refused=onboard_refused,
+    )
     common.send_json(handler, 200, {
         "ok": True,
         "installed": installed,
         "services_enabled": services_enabled,
         "onboard_enabled": onboard_enabled,
-        # Why the onboard radio may not be turned on here, or null.
+        # Why the onboard radio may not be turned on here, as a reason code, or null.
         "onboard_refused": onboard_refused,
         "daemon": daemon,
-        "ui": {
-            "paired_text": bluetooth_paired_row_text(daemon),
-            "bt_input_text": bluetooth_input_fragment_text(daemon),
-        },
+        "ui": view,
     })
 
 
@@ -327,7 +327,7 @@ def send_bluetooth_onboard_post_json(handler, json_obj) -> None:
 
     refused = onboard_radio_refused() if enabled else None
     if refused:
-        common.send_json(handler, 200, {"ok": False, "message": refused})
+        common.send_json(handler, 200, {"ok": False, "message": onboard_refused_text(refused)})
         return
 
     try:

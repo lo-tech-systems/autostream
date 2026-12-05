@@ -791,7 +791,9 @@ def test_pairing_modal_matches_golden(tmp_path):
 # Onboard radio on power-board appliances
 # ---------------------------------------------------------------------------
 
-_REFUSED = "Onboard Bluetooth is not available with this appliance's power board; plug in a USB adapter."
+from autostream_bluetooth_facts import ONBOARD_REFUSED_POWER_BOARD
+
+_REFUSED = ONBOARD_REFUSED_POWER_BOARD
 _NO_ADAPTER = {"adapter_present": False, "paired": None, "link": "disconnected",
                "streaming": False, "scanning": False}
 
@@ -926,7 +928,8 @@ class TestAlwaysDiscoverableAndBufferText:
 
 class TestBootConfigReadOnce:
     def test_the_render_reads_the_boot_config_once(self, tmp_path, monkeypatch):
-        from autostream_bluetooth_facts import ONBOARD_RADIO_REFUSED_REASON
+        from autostream_bluetooth_facts import ONBOARD_REFUSED_POWER_BOARD
+        from autostream_bluetooth_presentation import onboard_refused_text
         import webui.browser.setup.cards_bluetooth as cards
         cfg = tmp_path / "config.txt"
         cfg.write_text("dtoverlay=disable-bt\ndtoverlay=miniuart-bt\n", encoding="utf-8")
@@ -940,15 +943,14 @@ class TestBootConfigReadOnce:
             result = cards._setup_compute_bluetooth_state(state)
         assert [c.args[0] for c in m_open.call_args_list].count(str(cfg)) == 1
         assert result["bt_onboard_on"] is False
-        assert result["bt_onboard_refused"] == ONBOARD_RADIO_REFUSED_REASON
+        assert result["bt_view"]["onboard_help"] == (
+            onboard_refused_text(ONBOARD_REFUSED_POWER_BOARD) + " Changing this restarts the appliance.")
 
 
 @pytest.mark.parametrize("check,wrapper,args,default", [
     ("bluetooth_installed", "_bluetooth_installed", (), False),
     ("bluetooth_services_enabled", "_bluetooth_services_enabled", (), False),
     ("bluetooth_onboard_enabled", "_bluetooth_onboard_enabled", ("",), False),
-    ("bluetooth_paired_row_text", "_bluetooth_paired_row_text", (None,), "No device paired"),
-    ("bluetooth_input_fragment_text", "_bluetooth_input_fragment_text", (None,), "Not Connected"),
     ("onboard_radio_refused", "_bluetooth_onboard_refused", ("",), None),
     ("read_boot_config", "_bluetooth_boot_config", (), None),
 ])
@@ -956,6 +958,17 @@ def test_a_check_that_raises_gives_the_safe_default(check, wrapper, args, defaul
     import webui.browser.setup.cards_bluetooth as cards
     with patch.object(cards, check, side_effect=RuntimeError("boom")):
         assert getattr(cards, wrapper)(*args) == default
+
+
+def test_a_card_view_that_raises_gives_the_safe_view():
+    from autostream_bluetooth_presentation import bluetooth_card_view
+    import webui.browser.setup.cards_bluetooth as cards
+    safe = bluetooth_card_view(
+        None, services_enabled=False, onboard_enabled=False, onboard_refused=None)
+    with patch.object(cards, "bluetooth_card_view", side_effect=RuntimeError("boom")):
+        assert cards._bluetooth_card_view(
+            {"adapter_present": True}, services_enabled=True, onboard_enabled=True,
+            onboard_refused=None) == safe
 
 
 def test_the_pairing_names_are_the_protocols():
@@ -976,3 +989,68 @@ def test_the_pairing_script_types_none_of_the_daemons_names():
     for name, value in BLUETOOTH_PAIRING_NAMES.items():
         assert f"_BT.{name}" in js, name
         assert not re.search(rf"""['"]{value}['"]|\b{value}\s*:""", js), value
+
+
+# ---------------------------------------------------------------------------
+# The server render and the status poll's ui object are one view
+# ---------------------------------------------------------------------------
+
+import html as html_lib
+
+from test_bluetooth_presentation import CARD_CASES
+
+
+def _tag_of(page: str, element_id: str) -> str:
+    """The opening tag of the element with this id."""
+    at = page.index(f'id="{element_id}"')
+    return page[page.rindex("<", 0, at): page.index(">", at)]
+
+
+def _text_of(page: str, element_id: str) -> str:
+    at = page.index(f'id="{element_id}"')
+    body = page[page.index(">", at) + 1:]
+    return html_lib.unescape(body[:body.index("</")]).strip()
+
+
+def _card_as_rendered(page: str) -> dict:
+    return {
+        "adapter_text": _text_of(page, "btAdapterRow"),
+        "controls_enabled": "opacity:0.4" not in _tag_of(page, "btAdapterGatedRow"),
+        "onboard_checked": " checked" in _tag_of(page, "btOnboardToggle"),
+        "onboard_locked": " disabled" in _tag_of(page, "btOnboardToggle"),
+        "onboard_help": _text_of(page, "btOnboardHelp"),
+        "paired_text": _text_of(page, "btPairedRow"),
+        "forget_visible": "display:none" not in _tag_of(page, "btnBtForget"),
+        "discoverable_on": " checked" in _tag_of(page, "btAlwaysDiscoverableToggle"),
+        "bt_input_text": page_data(page)["bt_ui_text"],
+    }
+
+
+class TestTheCardAndThePollAgree:
+    @pytest.mark.parametrize(
+        "case_id,status,services,onboard,refused", CARD_CASES,
+        ids=[c[0] for c in CARD_CASES])
+    def test_the_render_and_the_poll_give_the_same_card(
+            self, tmp_path, case_id, status, services, onboard, refused):
+        from webui.system.bluetooth import send_bluetooth_status_json
+        if status is not None:
+            status = dict(status, ok=True)
+
+        page = _SetupRenderer().render(
+            tmp_path, bt_enabled=True, bt_services_on=services, bt_onboard_on=onboard,
+            bt_onboard_refused=refused, bt_status=status, audio3={"enabled": True})
+
+        handler = MagicMock()
+        handler.wfile = io.BytesIO()
+        with patch("webui.system.bluetooth.bluetooth_installed", return_value=True), \
+             patch("webui.system.bluetooth.bluetooth_services_enabled", return_value=services), \
+             patch("webui.system.bluetooth.bluetooth_onboard_enabled", return_value=onboard), \
+             patch("webui.system.bluetooth.onboard_radio_refused", return_value=refused), \
+             patch("webui.system.bluetooth.read_boot_config", return_value=None), \
+             patch("webui.system.bluetooth.BluetoothClient") as m_cls:
+            m_cls.return_value.status.return_value = status
+            send_bluetooth_status_json(handler, None)
+        ui = json.loads(handler.wfile.getvalue())["ui"]
+
+        rendered = _card_as_rendered(page)
+        assert rendered == dict(ui, discoverable_on=ui["discoverable_on"] is True)

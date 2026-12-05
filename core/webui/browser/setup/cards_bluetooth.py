@@ -19,10 +19,7 @@ from autostream_bluetooth_facts import (
     onboard_radio_refused,
     read_boot_config,
 )
-from autostream_bluetooth_presentation import (
-    bluetooth_input_fragment_text,
-    bluetooth_paired_row_text,
-)
+from autostream_bluetooth_presentation import bluetooth_card_view
 from autostream_bluetooth_protocol import (
     DEFAULT_BUFFER_MS,
     DEVICE_CONFIRMING,
@@ -150,24 +147,30 @@ def _bluetooth_status_from_state(state: WebUIState) -> Optional[dict]:
     return status if isinstance(status, dict) else None
 
 
-def _bluetooth_paired_row_text(bt_status: Optional[dict]) -> str:
-    """Card 'Paired' row text -- delegates to the single shared implementation."""
-    try:
-        return bluetooth_paired_row_text(bt_status)
-    except Exception:
-        return "No device paired"
+# The card's view when building it fails: no daemon status, and every
+# board fact at its safe default.
+_SAFE_CARD_VIEW = bluetooth_card_view(
+    None, services_enabled=False, onboard_enabled=False, onboard_refused=None)
 
 
-def _bluetooth_input_fragment_text(bt_status: Optional[dict]) -> str:
-    """Input-card Bluetooth fragment text -- delegates to the single shared implementation."""
+def _bluetooth_card_view(
+    status: Optional[dict], *, services_enabled: bool, onboard_enabled: bool,
+    onboard_refused: Optional[str],
+) -> dict:
+    """The card's view of the status and the board facts, or the safe view
+    if building it raises."""
     try:
-        return bluetooth_input_fragment_text(bt_status)
+        return bluetooth_card_view(
+            status, services_enabled=services_enabled, onboard_enabled=onboard_enabled,
+            onboard_refused=onboard_refused,
+        )
     except Exception:
-        return "Not Connected"
+        return dict(_SAFE_CARD_VIEW)
 
 
 def _bluetooth_onboard_refused(config_text: Optional[str] = None) -> Optional[str]:
-    """Why the onboard radio may not be enabled on this board, or None."""
+    """Why the onboard radio may not be enabled on this board, as a reason code,
+    or None."""
     try:
         return onboard_radio_refused(config_text=config_text)
     except Exception:
@@ -193,12 +196,10 @@ def _bluetooth_memory_note() -> str:
 
 
 def _setup_compute_bluetooth_state(state: WebUIState) -> dict:
-    """Shared Bluetooth state used by the input cards and the Bluetooth JS
-    blocks. Returns a dict rather than a dataclass to
-    keep this a pure mechanical relocation of the original locals."""
+    """The Bluetooth facts and the card's view of them, shared by the input
+    cards and the page data."""
     bt_enabled = _bluetooth_installed()
     bt_status = _bluetooth_status_from_state(state) if bt_enabled else None
-    bt_paired = bool(bt_status and bt_status.get("paired"))
     bt_services_on = _bluetooth_services_enabled() if bt_enabled else False
     bt_boot_config = _bluetooth_boot_config() if bt_enabled else None
     bt_onboard_on = _bluetooth_onboard_enabled(bt_boot_config) if bt_enabled else False
@@ -211,74 +212,56 @@ def _setup_compute_bluetooth_state(state: WebUIState) -> dict:
             )
     except Exception:
         bt_buffer_ms = DEFAULT_BUFFER_MS
-    bt_always_discoverable = bool(isinstance(bt_status, dict)
-                                  and bt_status.get("always_discoverable") is True)
-    bt_paired_row_text = _bluetooth_paired_row_text(bt_status)
+    bt_view = _bluetooth_card_view(
+        bt_status, services_enabled=bt_services_on, onboard_enabled=bt_onboard_on,
+        onboard_refused=bt_onboard_refused,
+    )
     bt_memory_note = _bluetooth_memory_note() if bt_enabled else ""
     return {
         "bt_memory_note": bt_memory_note,
         "bt_enabled": bt_enabled,
         "bt_status": bt_status,
-        "bt_paired": bt_paired,
         "bt_services_on": bt_services_on,
         "bt_onboard_on": bt_onboard_on,
-        "bt_onboard_refused": bt_onboard_refused,
         "bt_buffer_ms": bt_buffer_ms,
-        "bt_always_discoverable": bt_always_discoverable,
-        "bt_paired_row_text": bt_paired_row_text,
+        "bt_view": bt_view,
     }
 
 
 def _bluetooth_rows_html(ctx: context.SetupCtx) -> str:
     """Input 3's Bluetooth rows, where a wired input has its device select:
     the adapter, the onboard radio switch, the paired device with Forget,
-    the always-discoverable switch, and Pair a device."""
-    bt_status = ctx.bt_status
-    _bt_adapter_present = bool(bt_status and bt_status.get("adapter_present"))
-    _bt_adapter_kind = str((bt_status or {}).get("adapter_kind") or "") if bt_status else ""
-    if not _bt_adapter_present and ctx.bt_onboard_refused:
-        _bt_adapter_text = "No Bluetooth adapter found — plug in a USB adapter."
-    elif not _bt_adapter_present:
-        _bt_adapter_text = "No Bluetooth adapter found — plug in a USB adapter, or enable the onboard device below."
-    elif _bt_adapter_kind == "usb":
-        _bt_adapter_text = "USB adapter"
-    elif _bt_adapter_kind == "onboard":
-        _bt_adapter_text = "Onboard"
-    else:
-        _bt_adapter_text = "Detected"
-    _bt_no_adapter_grey = "" if _bt_adapter_present else "opacity:0.4;pointer-events:none;"
-    # On a board that refuses the onboard radio the switch can only be used
-    # to turn it off, so it is disabled unless the radio is on already.
-    _bt_onboard_locked = not ctx.bt_services_on or (bool(ctx.bt_onboard_refused) and not ctx.bt_onboard_on)
-    _bt_onboard_disabled_attr = " disabled" if _bt_onboard_locked else ""
-    if ctx.bt_onboard_refused:
-        _bt_onboard_help = f"{ctx.bt_onboard_refused} Changing this restarts the appliance."
-    else:
-        _bt_onboard_help = (
-            "A USB Bluetooth adapter is strongly recommended: Bluetooth audio can break up on the "
-            "onboard radio while streaming over Wi-Fi. Changing this restarts the appliance."
-        )
-    _bt_forget_style = "" if ctx.bt_paired else "display:none;"
+    the always-discoverable switch, and Pair a device. Every text and state
+    comes from the card's view, which the status endpoint also sends."""
+    view = ctx.bt_view
+    adapter_text = html.escape(view["adapter_text"])
+    no_adapter_grey = "" if view["controls_enabled"] else "opacity:0.4;pointer-events:none;"
+    onboard_attrs = (" checked" if view["onboard_checked"] else "") + (
+        " disabled" if view["onboard_locked"] else "")
+    onboard_help = html.escape(view["onboard_help"])
+    paired_text = html.escape(view["paired_text"])
+    forget_style = "" if view["forget_visible"] else "display:none;"
+    discoverable_attr = " checked" if view["discoverable_on"] is True else ""
     return f"""
-            <p id="btAdapterRow" style="margin:0.5rem 0;font-size:0.9rem;">Adapter: {html.escape(_bt_adapter_text)}</p>
+            <p id="btAdapterRow" style="margin:0.5rem 0;font-size:0.9rem;">{adapter_text}</p>
             <div style="display:flex;align-items:center;gap:.75rem;margin-top:.5rem;">
               <label class="output-toggle" style="margin:0;">
-                <input type="checkbox" id="btOnboardToggle"{' checked' if ctx.bt_onboard_on else ''}{_bt_onboard_disabled_attr}
+                <input type="checkbox" id="btOnboardToggle"{onboard_attrs}
                   onchange="btOnboardToggleChanged(this.checked)">
                 <span class="switch"></span>
               </label>
               <span>Use onboard bluetooth device</span>
             </div>
             <div id="btOnboardHelp" style="font-size:0.75rem;color:#888;margin-top:0.25rem;">
-              {html.escape(_bt_onboard_help)}
+              {onboard_help}
             </div>
-            <div id="btAdapterGatedRow" style="margin:0.75rem 0;{_bt_no_adapter_grey}">
-              <p id="btPairedRow" style="margin:0 0 0.5rem;">{html.escape(ctx.bt_paired_row_text)}</p>
-              <button type="button" id="btnBtForget" class="pill-btn small" style="width:100%;{_bt_forget_style}"
+            <div id="btAdapterGatedRow" style="margin:0.75rem 0;{no_adapter_grey}">
+              <p id="btPairedRow" style="margin:0 0 0.5rem;">{paired_text}</p>
+              <button type="button" id="btnBtForget" class="pill-btn small" style="width:100%;{forget_style}"
                 onclick="btForgetFromCard()">Forget</button>
               <div style="display:flex;align-items:center;gap:.75rem;margin-top:.75rem;">
                 <label class="output-toggle" style="margin:0;">
-                  <input type="checkbox" id="btAlwaysDiscoverableToggle"{' checked' if ctx.bt_always_discoverable else ''}
+                  <input type="checkbox" id="btAlwaysDiscoverableToggle"{discoverable_attr}
                     onchange="btAlwaysDiscoverableChanged(this.checked)">
                   <span class="switch"></span>
                 </label>

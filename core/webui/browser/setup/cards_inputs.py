@@ -445,7 +445,7 @@ def summary_input(index: int, ctx: context.SetupCtx) -> str:
         return _DISABLED_SUMMARY.get(index, "Disabled")
     parsed_input = ctx.parsed.audio_section(index)
     if index == BLUETOOTH_INPUT_INDEX:
-        dev = cards_bluetooth._bluetooth_input_fragment_text(ctx.bt_status)
+        dev = ctx.bt_view["bt_input_text"]
     else:
         dev = _friendly_device(parsed_input.capture_device, ctx.monitor_devices)
     mode = input_type_label(getattr(parsed_input, "input_type", "line"))

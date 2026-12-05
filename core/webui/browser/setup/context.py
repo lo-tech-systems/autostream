@@ -47,13 +47,10 @@ class SetupCtx:
     monitor_devices: list
     bt_enabled: bool
     bt_status: Optional[dict]
-    bt_paired: bool
     bt_services_on: bool
     bt_onboard_on: bool
-    bt_onboard_refused: Optional[str]
     bt_buffer_ms: int
-    bt_always_discoverable: bool
-    bt_paired_row_text: str
+    bt_view: dict
     bt_memory_note: str
     sd_health: dict
     current_hostname: str

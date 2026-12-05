@@ -101,8 +101,7 @@ ALLOWED_FOR_WEBUI: dict[str, frozenset[str]] = {
         "bluetooth_onboard_enabled", "onboard_radio_refused", "read_boot_config",
     }),
     "autostream_bluetooth_presentation": frozenset({
-        "bluetooth_paired_row_text", "bluetooth_input_fragment_text",
-        "BLUETOOTH_BUSY_TEXT",
+        "bluetooth_card_view", "onboard_refused_text", "BLUETOOTH_BUSY_TEXT",
     }),
     # The daemon's wire contract (constants only): the version, the MAC
     # pattern, the buffer limits, the error strings the handlers compare

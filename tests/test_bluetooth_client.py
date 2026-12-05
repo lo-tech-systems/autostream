@@ -39,6 +39,7 @@ from autostream_bluetooth_facts import (
 from autostream_bluetooth_presentation import (
     bluetooth_input_fragment_text,
     bluetooth_paired_row_text,
+    onboard_refused_text,
 )
 import autostream_bluetooth_protocol
 from autostream_bluetooth_protocol import REQUEST_FIELDS
@@ -411,11 +412,11 @@ class TestReadBootConfig:
         assert read_boot_config() == "dtparam=audio=on\n"
 
     def test_given_text_is_used_without_reading(self, tmp_path):
-        from autostream_bluetooth_facts import ONBOARD_RADIO_REFUSED_REASON, onboard_radio_refused
+        from autostream_bluetooth_facts import ONBOARD_REFUSED_POWER_BOARD, onboard_radio_refused
         p = str(tmp_path / "absent.txt")
         assert bluetooth_onboard_enabled(p, config_text="dtparam=audio=on\n") is True
         assert (onboard_radio_refused(p, config_text="dtoverlay=miniuart-bt\n")
-                == ONBOARD_RADIO_REFUSED_REASON)
+                == ONBOARD_REFUSED_POWER_BOARD)
 
     def test_none_text_reads_the_file(self, tmp_path):
         cfg = tmp_path / "config.txt"
@@ -434,11 +435,11 @@ class TestOnboardRadioRefused:
         "dtoverlay=miniuart-bt,krnbt=on\n",
     ])
     def test_refused_with_the_miniuart_overlay(self, tmp_path, text):
-        from autostream_bluetooth_facts import ONBOARD_RADIO_REFUSED_REASON, onboard_radio_refused
+        from autostream_bluetooth_facts import ONBOARD_REFUSED_POWER_BOARD, onboard_radio_refused
         cfg = tmp_path / "config.txt"
         cfg.write_text(text, encoding="utf-8")
-        assert onboard_radio_refused(str(cfg)) == ONBOARD_RADIO_REFUSED_REASON
-        assert "power board" in ONBOARD_RADIO_REFUSED_REASON
+        assert onboard_radio_refused(str(cfg)) == ONBOARD_REFUSED_POWER_BOARD
+        assert "power board" in onboard_refused_text(ONBOARD_REFUSED_POWER_BOARD)
 
     @pytest.mark.parametrize("text", [
         "dtoverlay=disable-bt\n", "#dtoverlay=miniuart-bt\n", "dtoverlay=miniuart-btx\n",

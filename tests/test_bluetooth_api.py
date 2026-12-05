@@ -24,6 +24,8 @@ if _CORE not in sys.path:
     sys.path.insert(0, _CORE)
 
 from autostream_bluetooth_client import BLUETOOTH_CAPTURE_DEVICE, BLUETOOTH_PLAYBACK_DEVICE
+from autostream_bluetooth_facts import ONBOARD_REFUSED_POWER_BOARD
+from autostream_bluetooth_presentation import bluetooth_card_view, onboard_refused_text
 from settings_fixtures import fixed_view
 import webui.session_state as session_state
 import webui.system.services as webui_services
@@ -95,13 +97,11 @@ class TestBluetoothStatusJson:
         assert body == {
             "ok": True, "installed": False, "services_enabled": False,
             "onboard_enabled": False, "onboard_refused": None, "daemon": None,
-            "ui": {
-                "paired_text": "No device paired",
-                "bt_input_text": "Not Connected",
-            },
+            "ui": bluetooth_card_view(
+                None, services_enabled=False, onboard_enabled=False, onboard_refused=None),
         }
 
-    @pytest.mark.parametrize("reason", [None, "Onboard Bluetooth is not available here."])
+    @pytest.mark.parametrize("reason", [None, ONBOARD_REFUSED_POWER_BOARD])
     def test_onboard_refusal_is_reported(self, tmp_path, reason):
         from webui.system.bluetooth import send_bluetooth_status_json
         state, store = _make_state(tmp_path)
@@ -119,7 +119,6 @@ class TestBluetoothStatusJson:
         assert _response(handler)[1]["onboard_refused"] == reason
 
     def test_the_boot_config_is_read_once_per_request(self, tmp_path, monkeypatch):
-        from autostream_bluetooth_facts import ONBOARD_RADIO_REFUSED_REASON
         from webui.system.bluetooth import send_bluetooth_status_json
         cfg = tmp_path / "config.txt"
         cfg.write_text("dtoverlay=disable-bt\ndtoverlay=miniuart-bt\n", encoding="utf-8")
@@ -139,7 +138,7 @@ class TestBluetoothStatusJson:
         assert [c.args[0] for c in m_open.call_args_list].count(str(cfg)) == 1
         body = _response(handler)[1]
         assert body["onboard_enabled"] is False
-        assert body["onboard_refused"] == ONBOARD_RADIO_REFUSED_REASON
+        assert body["onboard_refused"] == ONBOARD_REFUSED_POWER_BOARD
 
     def test_installed_live_status_returned(self, tmp_path):
         from webui.system.bluetooth import send_bluetooth_status_json
@@ -163,10 +162,30 @@ class TestBluetoothStatusJson:
         assert body["services_enabled"] is True
         assert body["onboard_enabled"] is False
         assert body["daemon"] == live
-        assert body["ui"] == {
+        assert {k: body["ui"][k] for k in ("paired_text", "bt_input_text")} == {
             "paired_text": "No device paired",
             "bt_input_text": "Not Connected",
         }
+
+    def test_the_ui_is_the_card_view(self, tmp_path):
+        from webui.system.bluetooth import send_bluetooth_status_json
+        state, store = _make_state(tmp_path)
+        handler = _make_handler()
+        live = {"ok": True, "adapter_present": True, "adapter_kind": "usb",
+                "paired": {"mac": "AA:BB:CC:DD:EE:FF", "name": "BT-Turntable"},
+                "link": "connected", "streaming": True, "scanning": False}
+        try:
+            with patch("webui.system.bluetooth.bluetooth_installed", return_value=True),                  patch("webui.system.bluetooth.bluetooth_services_enabled", return_value=True),                  patch("webui.system.bluetooth.bluetooth_onboard_enabled", return_value=False),                  patch("webui.system.bluetooth.onboard_radio_refused",
+                       return_value=ONBOARD_REFUSED_POWER_BOARD),                  patch("webui.system.bluetooth.read_boot_config", return_value=None),                  patch("webui.system.bluetooth.BluetoothClient") as m_cls:
+                m_cls.return_value.status.return_value = live
+                send_bluetooth_status_json(handler, state)
+        finally:
+            store.close(save=False)
+        _, body = _response(handler)
+        assert body["ui"] == bluetooth_card_view(
+            live, services_enabled=True, onboard_enabled=False,
+            onboard_refused=ONBOARD_REFUSED_POWER_BOARD)
+        assert body["onboard_refused"] == "power_board"
 
     def test_ui_enabled_not_paired(self, tmp_path):
         from webui.system.bluetooth import send_bluetooth_status_json
@@ -184,7 +203,7 @@ class TestBluetoothStatusJson:
         finally:
             store.close(save=False)
         _, body = _response(handler)
-        assert body["ui"] == {
+        assert {k: body["ui"][k] for k in ("paired_text", "bt_input_text")} == {
             "paired_text": "No device paired",
             "bt_input_text": "Not Connected",
         }
@@ -206,7 +225,7 @@ class TestBluetoothStatusJson:
         finally:
             store.close(save=False)
         _, body = _response(handler)
-        assert body["ui"] == {
+        assert {k: body["ui"][k] for k in ("paired_text", "bt_input_text")} == {
             "paired_text": "BT-Turntable · Connected",
             "bt_input_text": "BT-Turntable",
         }
@@ -230,7 +249,7 @@ class TestBluetoothStatusJson:
         finally:
             store.close(save=False)
         _, body = _response(handler)
-        assert body["ui"] == {
+        assert {k: body["ui"][k] for k in ("paired_text", "bt_input_text")} == {
             "paired_text": "BT-Turntable · Not Connected",
             "bt_input_text": "Not Connected",
         }
@@ -363,14 +382,14 @@ class TestBluetoothOnboardPost:
     def test_enable_is_refused_on_a_power_board_without_touching_the_config(self):
         from webui.system.bluetooth import send_bluetooth_onboard_post_json
         handler = _make_handler()
-        reason = "Onboard Bluetooth is not available with this appliance's power board; plug in a USB adapter."
+        reason = ONBOARD_REFUSED_POWER_BOARD
         with patch("webui.system.bluetooth.bluetooth_installed", return_value=True), \
              patch("webui.system.bluetooth.onboard_radio_refused", return_value=reason), \
              patch("webui.system.bluetooth.bt_onboard_set") as m_set:
             send_bluetooth_onboard_post_json(handler, {"enabled": True})
         code, body = _response(handler)
         assert code == 200
-        assert body == {"ok": False, "message": reason}
+        assert body == {"ok": False, "message": onboard_refused_text(ONBOARD_REFUSED_POWER_BOARD)}
         m_set.assert_not_called()
 
     def test_disable_is_still_allowed_on_a_power_board(self):

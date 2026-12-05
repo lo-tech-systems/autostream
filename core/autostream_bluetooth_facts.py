@@ -33,10 +33,10 @@ _DISABLE_BT_OVERLAY = "dtoverlay=disable-bt"
 # mini UART, where its audio breaks up badly enough to be unusable.
 _MINIUART_BT_OVERLAY = "dtoverlay=miniuart-bt"
 
-ONBOARD_RADIO_REFUSED_REASON = (
-    "Onboard Bluetooth is not available with this appliance's power board; "
-    "plug in a USB adapter."
-)
+# Why the onboard radio may not be turned on, as onboard_radio_refused
+# reports it: a power board that takes the PL011 UART leaves the radio on
+# the mini UART. The card's texts turn a reason into its sentence.
+ONBOARD_REFUSED_POWER_BOARD = "power_board"
 
 
 def bluetooth_installed(unit_path: Optional[str] = None) -> bool:
@@ -128,8 +128,8 @@ def _boot_config_path(config_path: Optional[str]) -> str:
 def onboard_radio_refused(
     config_path: Optional[str] = None, *, config_text: Optional[str] = None,
 ) -> Optional[str]:
-    """Return the reason the onboard radio may not be enabled on this
-    board, or None when it may.
+    """Return why the onboard radio may not be enabled on this board, as a
+    reason code (``ONBOARD_REFUSED_POWER_BOARD``), or None when it may.
 
     Refused when ``/boot/firmware/config.txt`` loads the ``miniuart-bt``
     overlay (with or without parameters): the board's power hardware has
@@ -146,5 +146,5 @@ def onboard_radio_refused(
     for line in text.split("\n"):
         entry = line.strip()
         if entry == _MINIUART_BT_OVERLAY or entry.startswith(_MINIUART_BT_OVERLAY + ","):
-            return ONBOARD_RADIO_REFUSED_REASON
+            return ONBOARD_REFUSED_POWER_BOARD
     return None

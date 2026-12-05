@@ -2,19 +2,18 @@
 
 Copyright (c) 2025-2026 Lo-tech Systems Limited. All rights reserved.
 
-Presentation-string builders for input 3's Bluetooth rows and summary.
-Pure string formatting over a status dict -- no I/O, no dependency on the
-socket client itself.
-
-These are the single source of truth for input 3's presentation strings,
-shared between the Setup page's server render, the status JSON API's
-``ui`` payload, and the JS poll that refreshes the card in place.
-Callers import them from this module, not through the socket client.
+Presentation strings and the Bluetooth card's view for input 3. Pure: no
+I/O, no dependency on the socket client. The Setup page's server render
+and the status endpoint's ``ui`` object both come from
+``bluetooth_card_view``; the page's script shows that object as given.
+Callers import from this module, not through the socket client.
 """
 
 from __future__ import annotations
 
 from typing import Optional
+
+from autostream_bluetooth_facts import ONBOARD_REFUSED_POWER_BOARD
 
 # What the web UI says when the daemon replied busy: it did not finish the
 # request in time, and the next status shows whether it took effect.
@@ -78,3 +77,76 @@ def bluetooth_input_fragment_text(status: Optional[dict]) -> str:
     paired = status.get("paired") if isinstance(status, dict) else None
     name = str(paired.get("name") or "").strip() if isinstance(paired, dict) else ""
     return name or "Connected"
+
+
+# Input 3's adapter row. A present adapter is named by its kind; without
+# one the row says how to get one, leaving out the onboard radio where the
+# board refuses it.
+_ADAPTER_ROW = "Adapter: "
+_ADAPTER_KIND_TEXT = {"usb": "USB adapter", "onboard": "Onboard"}
+_ADAPTER_OTHER_TEXT = "Detected"
+_NO_ADAPTER_TEXT = (
+    "No Bluetooth adapter found \u2014 plug in a USB adapter, or enable the onboard device below."
+)
+_NO_ADAPTER_REFUSED_TEXT = "No Bluetooth adapter found \u2014 plug in a USB adapter."
+
+# The onboard switch's help: why the board refuses the radio, by the reason
+# onboard_radio_refused gives, or else the advice to use a USB adapter.
+_ONBOARD_REFUSED_TEXT = {
+    ONBOARD_REFUSED_POWER_BOARD: (
+        "Onboard Bluetooth is not available with this appliance's power board; "
+        "plug in a USB adapter."
+    ),
+}
+_ONBOARD_RESTART_NOTE = "Changing this restarts the appliance."
+_ONBOARD_ADVICE = (
+    "A USB Bluetooth adapter is strongly recommended: Bluetooth audio can break up on the "
+    "onboard radio while streaming over Wi-Fi. " + _ONBOARD_RESTART_NOTE
+)
+
+
+def onboard_refused_text(reason: str) -> str:
+    """The sentence for a reason ``onboard_radio_refused`` gives."""
+    return _ONBOARD_REFUSED_TEXT[reason]
+
+
+def _adapter_text(status: dict, onboard_refused: Optional[str]) -> str:
+    """The adapter row: a present adapter by its kind, else how to get one."""
+    if status.get("adapter_present"):
+        kind = str(status.get("adapter_kind") or "")
+        return _ADAPTER_ROW + _ADAPTER_KIND_TEXT.get(kind, _ADAPTER_OTHER_TEXT)
+    return _ADAPTER_ROW + (_NO_ADAPTER_REFUSED_TEXT if onboard_refused else _NO_ADAPTER_TEXT)
+
+
+def _onboard_help(onboard_refused: Optional[str]) -> str:
+    if onboard_refused:
+        return f"{onboard_refused_text(onboard_refused)} {_ONBOARD_RESTART_NOTE}"
+    return _ONBOARD_ADVICE
+
+
+def bluetooth_card_view(
+    status: Optional[dict], *, services_enabled: bool, onboard_enabled: bool,
+    onboard_refused: Optional[str],
+) -> dict:
+    """Every text and switch state of input 3's Bluetooth rows.
+
+    *status* is the daemon's status, or None when it does not answer; the
+    rest are the board facts: whether the Bluetooth services are enabled,
+    whether the onboard radio is in use, and why it may not be (a reason
+    from ``onboard_radio_refused``, or None). ``discoverable_on`` is None
+    without a status, so the page's script leaves the switch as it is.
+    """
+    known = status if isinstance(status, dict) else {}
+    return {
+        "adapter_text": _adapter_text(known, onboard_refused),
+        "controls_enabled": bool(known.get("adapter_present")),
+        "onboard_checked": bool(onboard_enabled),
+        # Where the board refuses the onboard radio it can only be turned off.
+        "onboard_locked": bool(
+            not services_enabled or (onboard_refused and not onboard_enabled)),
+        "onboard_help": _onboard_help(onboard_refused),
+        "paired_text": bluetooth_paired_row_text(status),
+        "forget_visible": bool(known.get("paired")),
+        "discoverable_on": (known.get("always_discoverable") is True) if isinstance(status, dict) else None,
+        "bt_input_text": bluetooth_input_fragment_text(status),
+    }
