@@ -1,5 +1,39 @@
 # Changelog
 
+## Version 0.8.0 - 2026-12-13
+
+The first stable release of 0.8, made of the three 0.8.0 betas below plus one
+fix. Update every appliance and every dial to 0.8 together: a 0.7 dial or
+appliance cannot be used alongside 0.8, and one left behind is shown as
+needing an update. The update rebuilds owntone-mini (1.6.2 since 0.7.0's
+1.5.0), which takes a long time on a Pi Zero 2 W; leave the device powered.
+
+### Highlights since 0.7.0
+
+- Support for newer Apple receivers (OS 27, such as HomeView), and for
+  receivers reached over IPv6, such as a Mac.
+- A speaker's own volume knob, buttons or app are followed, and Pause and Play
+  on a HomePod, a speaker or the Apple TV remote work.
+- Auto-Start can be a set of speakers, and HomePods behind an Apple TV can play
+  without the TV.
+- Speakers start faster and more reliably, one that cannot start says why, and
+  one that drops out is tried again by itself.
+- Bluetooth is its own input, Input 3, with pairing from either side.
+- Turntable and Line inputs have an adjustable "Start after" time.
+- The web pages and dials show changes made anywhere at once, with one set of
+  warnings everywhere.
+- The audio monitor is sturdier and lighter, with click-free EQ and gain
+  changes.
+- The 2.8 inch dial has round buttons, a keypad for PINs, a settings menu and
+  its own software updates.
+
+### Changes since 0.8.0-beta.3
+
+- fixed: on an iPad with iPadOS 17 or earlier, the web page added to the Home
+  Screen now opens as an app rather than a Safari bookmark. In the Home Screen
+  app, turning an iPad from landscape to portrait no longer leaves the bottom
+  bar too wide, with the last button off the screen, or part way up the page.
+
 ## Version 0.8.0-beta.3 - 2026-12-05
 
 Update every appliance and every dial together, as for 0.8.0-beta.2. The
