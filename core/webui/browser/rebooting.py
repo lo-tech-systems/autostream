@@ -16,7 +16,7 @@ from __future__ import annotations
 import html
 
 from webui import static
-from webui.assets import VIEWPORT_META
+from webui.assets import APP_META, VIEWPORT_META
 from webui.common import build_top_banner_html
 from webui.session_state import WebUIState
 from webui import common
@@ -52,7 +52,7 @@ def send_rebooting_page(handler, state: WebUIState, auth) -> None:
     body = f"""<!doctype html>
       <html lang="en">
       <head>
-        <meta charset="utf-8">{VIEWPORT_META}
+        <meta charset="utf-8">{VIEWPORT_META}{APP_META}
         <title>Rebooting&hellip;</title>
         {style_link}
         {static.style_tag("page/rebooting.css")}

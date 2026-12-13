@@ -24,6 +24,14 @@ LICENSE_BANNER_CSS = ""
 
 VIEWPORT_META = '<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">'
 
+# Lets an iPad on iPadOS 17 or earlier open the WebUI from the Home Screen as
+# an app rather than a browser bookmark (iPhones and later iPads do so without
+# it), with the standard status bar above the page.
+APP_META = (
+    '<meta name="apple-mobile-web-app-capable" content="yes">'
+    '<meta name="apple-mobile-web-app-status-bar-style" content="default">'
+)
+
 # Single-OK-button info modal, shared by every page that needs to surface a
 # dismissable notice. Pair with nginx/static/page/info_modal.js, which
 # defines the showInfoModal(title, message, isHtml) function driving this markup.

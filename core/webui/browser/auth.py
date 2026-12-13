@@ -18,7 +18,7 @@ import urllib.parse
 
 import autostream_auth
 from webui import static
-from webui.assets import LICENSE_BANNER_CSS, logo_banner_html
+from webui.assets import APP_META, LICENSE_BANNER_CSS, VIEWPORT_META, logo_banner_html
 from webui.common import build_nav_bar_html
 from webui import common
 from autostream_state.live import state_refresh
@@ -53,7 +53,7 @@ def render_auth_page(next_path: str, nonce: str, error: bool, dark_mode: bool = 
             <html lang=\"en\"{theme_attr}>
             <head>
             <meta charset=\"utf-8\" />
-            <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+            {VIEWPORT_META}{APP_META}
             <title>{_TITLE} &bull; Authentication</title>
             {style_link}
             </head>
@@ -75,7 +75,7 @@ def render_auth_page(next_path: str, nonce: str, error: bool, dark_mode: bool = 
                 </div>
             </div>
             {nav_html}
-
+            {static.script_tag("page/nav_relayout.js")}
             {static.script_tag("page/auth.js")}
             </body>
             </html>

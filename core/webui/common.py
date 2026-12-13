@@ -39,6 +39,7 @@ from webui.assets import (
     NAV_ICON_HOME,
     NAV_ICON_SERVICE,
     NAV_ICON_SETUP,
+    APP_META,
     VIEWPORT_META,
 )
 from webui.components import banner_html
@@ -628,12 +629,16 @@ def build_page_html(
     # query string cache-busts on every release without needing a shorter max-age.
     style_link = static.style_tag("theme.css") + "".join(static.style_tag(f) for f in style_files)
     extra_style = f'<style>{extra_css.strip()}</style>' if extra_css.strip() else ""
-    nav = build_nav_bar_html(active_tab, service_severity=service_severity, remote_id=remote_id) if show_nav else ""
+    nav = (
+        build_nav_bar_html(active_tab, service_severity=service_severity, remote_id=remote_id)
+        + static.script_tag("page/nav_relayout.js")
+        if show_nav else ""
+    )
     body_cls = ' class="has-bottom-nav"' if show_nav else ""
     theme_attr = ' data-theme="dark"' if dark_mode else ' data-theme="light"'
     return (
         f'<!DOCTYPE html><html lang="en"{theme_attr}>'
-        f'<head><meta charset="utf-8">{VIEWPORT_META}'
+        f'<head><meta charset="utf-8">{VIEWPORT_META}{APP_META}'
         f'<title>{html.escape(title)}</title>'
         f'{style_link}'
         f'{extra_style}'

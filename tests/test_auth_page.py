@@ -78,7 +78,7 @@ def test_a_view_whose_snapshot_raises_gives_the_light_theme():
 def test_the_page_links_its_script_and_has_no_other_inline_script():
     html, _m, _h = _get()
     assert _source_text.linked_static(html) == [
-        "theme.css", "page/auth.js"]
+        "theme.css", "page/nav_relayout.js", "page/auth.js"]
     assert "<script>" not in html
 
 
