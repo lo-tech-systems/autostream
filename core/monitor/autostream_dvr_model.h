@@ -33,8 +33,12 @@ struct SideBreak
     double gap_s = 0.0;
 };
 
-enum class LoopMode { Once, RepeatSide, RepeatTrack };
+enum class LoopMode { Once, RepeatAll, RepeatTrack };
 enum class TransportState { Live, Playing, Paused, Ended };
+// Playback provenance: Live follows input; LiveWaiting is automatic
+// repeat/ended playback awaiting input; Behind is explicit user
+// pause/navigation/selection. New input jumps live except in Behind.
+enum class LiveMode { Live, LiveWaiting, Behind };
 
 // Wire names for the enums above (status/ack JSON, debug manifest).
 inline const char* loop_mode_name(LoopMode m)
@@ -42,7 +46,7 @@ inline const char* loop_mode_name(LoopMode m)
     switch (m)
     {
     case LoopMode::Once:        return "once";
-    case LoopMode::RepeatSide:  return "repeat_side";
+    case LoopMode::RepeatAll:   return "repeat_all";
     case LoopMode::RepeatTrack: return "repeat_track";
     }
     return "once";
@@ -54,8 +58,32 @@ inline bool loop_mode_from_name(const char* name, LoopMode& out)
         return false;
     const std::string_view s(name);
     if (s == "once")         { out = LoopMode::Once;        return true; }
-    if (s == "repeat_side")  { out = LoopMode::RepeatSide;  return true; }
+    // "repeat_side" is the pre-rename name; accepted, never emitted.
+    if (s == "repeat_all" || s == "repeat_side")
+                             { out = LoopMode::RepeatAll;   return true; }
     if (s == "repeat_track") { out = LoopMode::RepeatTrack; return true; }
+    return false;
+}
+
+inline const char* live_mode_name(LiveMode m)
+{
+    switch (m)
+    {
+    case LiveMode::Live:        return "live";
+    case LiveMode::LiveWaiting: return "live_waiting";
+    case LiveMode::Behind:      return "behind";
+    }
+    return "live";
+}
+
+inline bool live_mode_from_name(const char* name, LiveMode& out)
+{
+    if (!name)
+        return false;
+    const std::string_view s(name);
+    if (s == "live")         { out = LiveMode::Live;        return true; }
+    if (s == "live_waiting") { out = LiveMode::LiveWaiting; return true; }
+    if (s == "behind")       { out = LiveMode::Behind;      return true; }
     return false;
 }
 

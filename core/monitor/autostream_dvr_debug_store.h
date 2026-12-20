@@ -231,6 +231,7 @@ struct CurrentState
     bool paused = false;
     bool rendering = false;
     bool ended = false;
+    LiveMode live_mode = LiveMode::Live;
 };
 
 inline std::string current_state_json(const CurrentState& s)
@@ -241,7 +242,8 @@ inline std::string current_state_json(const CurrentState& s)
     oss << "{\"position_s\":" << s.position_s
         << ",\"paused\":" << (s.paused ? "true" : "false")
         << ",\"rendering\":" << (s.rendering ? "true" : "false")
-        << ",\"ended\":" << (s.ended ? "true" : "false") << "}";
+        << ",\"ended\":" << (s.ended ? "true" : "false")
+        << ",\"live_mode\":\"" << live_mode_name(s.live_mode) << "\"}";
     return oss.str();
 }
 
@@ -263,8 +265,21 @@ inline bool current_state_parse(const std::string& text, CurrentState& s)
         out = v->b;
         return true;
     };
-    return boolean("paused", s.paused) && boolean("rendering", s.rendering)
-        && boolean("ended", s.ended);
+    if (!boolean("paused", s.paused) || !boolean("rendering", s.rendering)
+        || !boolean("ended", s.ended))
+        return false;
+    const JsonValue* mode = parsed->find("live_mode");
+    if (mode)
+    {
+        if (mode->type != JsonValue::Type::String
+            || !live_mode_from_name(mode->str.c_str(), s.live_mode))
+            return false;
+    }
+    else if (s.paused)
+        s.live_mode = LiveMode::Behind;
+    else if (s.ended)
+        s.live_mode = LiveMode::LiveWaiting;
+    return true;
 }
 
 } // namespace dvr

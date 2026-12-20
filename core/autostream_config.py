@@ -34,6 +34,7 @@ from autostream_dvr.config import (  # noqa: F401  (re-exported)
     BUFFERED_PLAYBACK_MAX_RECORDED_SILENCE_MAX,
     BUFFERED_PLAYBACK_MAX_RECORDED_SILENCE_MIN,
     BufferedPlaybackConfig,
+    canonical_loop_mode_name,
     normalize_buffered_playback_auto_clear_seconds,
     normalize_buffered_playback_loop_mode,
     normalize_buffered_playback_max_recorded_silence_seconds,

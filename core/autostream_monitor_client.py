@@ -15,7 +15,7 @@ import threading
 from typing import Optional
 
 import autostream_logging as log_setup
-from autostream_config import normalize_log_level
+from autostream_config import canonical_loop_mode_name, normalize_log_level
 
 # set_dvr_enabled's auto_clear_seconds: omitted (this sentinel) keeps
 # the daemon's current value, while None is a real value meaning
@@ -369,9 +369,15 @@ class MonitorClient:
         return self.dvr_transport("merge", float(position_seconds))
 
     def dvr_loop(self, mode: str) -> Optional[dict]:
-        """once|repeat_side|repeat_track|cycle. Returns the daemon ack."""
+        """once|repeat_all|repeat_track|cycle. Returns the daemon ack.
+
+        The pre-rename "repeat_side" is accepted and sent canonical;
+        anything else passes through for the daemon to reject.
+        """
+        canonical = canonical_loop_mode_name(mode)
         with self._lock:
-            return self._command({"type": "dvr_loop", "mode": str(mode)})
+            return self._command(
+                {"type": "dvr_loop", "mode": canonical or str(mode)})
 
     def dvr_debug(self, action: str, name: str = "",
                   names_json: str = "") -> Optional[dict]:

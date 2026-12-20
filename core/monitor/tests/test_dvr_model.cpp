@@ -23,16 +23,19 @@ int main()
     CHECK(brk.at_s == 0.0 && brk.gap_s == 0.0);
 
     // Loop-mode wire names round-trip; unknown and null reject.
-    for (LoopMode m : {LoopMode::Once, LoopMode::RepeatSide,
+    for (LoopMode m : {LoopMode::Once, LoopMode::RepeatAll,
                        LoopMode::RepeatTrack})
     {
         LoopMode back = LoopMode::Once;
         CHECK(loop_mode_from_name(loop_mode_name(m), back) && back == m);
     }
-    LoopMode m = LoopMode::RepeatSide;
+    LoopMode m = LoopMode::RepeatAll;
     CHECK(!loop_mode_from_name("repeat", m));
     CHECK(!loop_mode_from_name(nullptr, m));
-    CHECK(m == LoopMode::RepeatSide);   // untouched on failure
+    CHECK(m == LoopMode::RepeatAll);   // untouched on failure
+    // Pre-rename alias parses; the emitted name is canonical.
+    CHECK(loop_mode_from_name("repeat_side", m) && m == LoopMode::RepeatAll);
+    CHECK(std::string(loop_mode_name(m)) == "repeat_all");
 
     // Transport-state wire names.
     CHECK(std::string(transport_state_name(TransportState::Live)) == "live");

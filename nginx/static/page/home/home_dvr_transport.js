@@ -1,11 +1,11 @@
 // DVR transport controls: previous/pause/next/go-live and the loop
 // selector, drawn from state_view's dvrControls.
-import { dvrControls, LOOP_LABELS } from '../../shared/state_view.js';
+import { dvrControls, LOOP_LABELS, normalizeLoopMode } from '../../shared/state_view.js';
 import { submit } from './home_intents.js';
 
 let loopSelector = null;
 
-const LOOP_ORDER = ['once', 'repeat_side', 'repeat_track'];
+const LOOP_ORDER = ['once', 'repeat_all', 'repeat_track'];
 const _svg = (inner) => '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"'
   + ' stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + inner + '</svg>';
 const _repeatIcon = (one) => _svg('<polyline points="17 2 21 6 17 10"/><path d="M3 12V10a4 4 0 0 1 4-4h14"/>'
@@ -13,7 +13,7 @@ const _repeatIcon = (one) => _svg('<polyline points="17 2 21 6 17 10"/><path d="
   + (one ? '<text x="12" y="15.5" text-anchor="middle" font-size="8" font-weight="700" fill="currentColor" stroke="none">1</text>' : ''));
 export const LOOP_ICONS = {
   once: _svg('<line x1="4" y1="12" x2="19" y2="12"/><polyline points="13 6 19 12 13 18"/>'),
-  repeat_side: _repeatIcon(false),
+  repeat_all: _repeatIcon(false),
   repeat_track: _repeatIcon(true),
 };
 
@@ -28,6 +28,7 @@ export class LoopSelector {
   // What to display, given the server copy's mode. Confirms the target
   // when the copy catches up to it.
   display(serverMode, serverVersion = null) {
+    serverMode = normalizeLoopMode(serverMode);
     const sequenced = serverVersion == null || this.confirmedVersion == null
       || serverVersion >= this.confirmedVersion;
     if (sequenced && LOOP_ORDER.includes(serverMode)) {
@@ -100,7 +101,8 @@ export async function dvrSubmit(pending, redraw, name, args, held) {
   const ack = reply && reply.ok ? (reply.result || {}).ack : null;
   if (ack && ack.ok) {
     pending.markSequenced('dvr', {
-      state: ack.state, paused: ack.paused, loopMode: ack.loop_mode,
+      state: ack.state, paused: ack.paused, liveMode: ack.live_mode,
+      loopMode: normalizeLoopMode(ack.loop_mode),
       positionSeconds: ack.position_seconds,
       liveEdgeSeconds: ack.live_edge_seconds,
       receivedAt: Date.now() / 1000,

@@ -62,6 +62,7 @@ from autostream_config import (
     PAUSE_OFF_SECONDS_RANGE,
     VALID_AIRPLAY_MODES,
     audio_section_name,
+    canonical_loop_mode_name,
     input_type_silence_threshold_dbfs,
     load_config,
     load_state,
@@ -209,9 +210,10 @@ def _live_repeat_enabled(state: object, value: object) -> bool:
 
 
 def _validate_buffered_loop_mode(value: object) -> str:
-    if not isinstance(value, str) or value.strip().lower() not in BUFFERED_PLAYBACK_LOOP_MODES:
+    canonical = canonical_loop_mode_name(value)
+    if canonical is None:
         raise ValueError(f"Value must be one of {', '.join(BUFFERED_PLAYBACK_LOOP_MODES)}")
-    return value.strip().lower()
+    return canonical
 
 
 def _live_buffered_enabled(state: object, value: object) -> bool:

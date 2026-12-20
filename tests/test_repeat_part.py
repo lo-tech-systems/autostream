@@ -186,6 +186,7 @@ def dvr_block(*, state_name="playing", paused=False, position=80.0):
     b = block()
     b["dvr"] = {
         "enabled": True, "rendering": True, "state": state_name,
+        "live_mode": "behind",
         "loop_mode": "once", "paused": paused,
         "position_seconds": position, "live_edge_seconds": 120.0,
         "behind_live_seconds": 120.0 - position, "segment_index": 1,
@@ -198,9 +199,11 @@ def dvr_block(*, state_name="playing", paused=False, position=80.0):
 
 
 def dvr_ack(*, state_name="paused", paused=True, position=80.0):
+    # Pre-rename alias from the daemon; published canonical.
     return {
         "type": "ack", "command": "dvr_transport", "ok": True,
         "state": state_name, "loop_mode": "repeat_side", "paused": paused,
+        "live_mode": "behind",
         "position_seconds": position, "live_edge_seconds": 121.0,
     }
 
@@ -216,11 +219,12 @@ def test_a_dvr_ack_publishes_transport_state_immediately():
     dvr = snap().repeat.block["dvr"]
     assert dvr["state"] == "paused"
     assert dvr["paused"] is True
-    assert dvr["loop_mode"] == "repeat_side"
+    assert dvr["loop_mode"] == "repeat_all"
     assert dvr["position_seconds"] == 80.0
     assert dvr["behind_live_seconds"] == 41.0
     assert dvr["segment_index"] == 1
     assert dvr["rendering"] is True
+    assert dvr["live_mode"] == "behind"
 
 
 def test_a_stale_daemon_block_does_not_revert_a_dvr_ack():
@@ -232,7 +236,7 @@ def test_a_stale_daemon_block_does_not_revert_a_dvr_ack():
     dvr = snap().repeat.block["dvr"]
     assert dvr["state"] == "paused"
     assert dvr["paused"] is True
-    assert dvr["loop_mode"] == "repeat_side"
+    assert dvr["loop_mode"] == "repeat_all"
     assert dvr["position_seconds"] == 80.0
     assert dvr["live_edge_seconds"] == 121.0
     current = dvr_block(state_name="paused", paused=True, position=80.0)
@@ -246,6 +250,7 @@ def test_a_rejected_or_malformed_dvr_ack_changes_nothing():
     seen = collect()
     for bad in (dict(dvr_ack(), ok=False), dict(dvr_ack(), state="bogus"),
                 dict(dvr_ack(), paused="yes"),
+                dict(dvr_ack(), live_mode="bogus"),
                 dict(dvr_ack(), position_seconds=float("nan")), None):
         assert repeat.apply_dvr_ack(bad) is bad
     assert seen == []

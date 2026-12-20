@@ -47,7 +47,8 @@ def test_section_parsed():
 
 
 def test_bad_loop_mode_and_bad_section_normalise():
-    assert normalize_buffered_playback_loop_mode(" Repeat_Side ") == "repeat_side"
+    assert normalize_buffered_playback_loop_mode(" Repeat_All ") == "repeat_all"
+    assert normalize_buffered_playback_loop_mode(" Repeat_Side ") == "repeat_all"
     assert normalize_buffered_playback_loop_mode("bogus") == "once"
     assert normalize_buffered_playback_loop_mode(None) == "once"
     assert normalize_buffered_playback_max_recorded_silence_seconds(-1) == 0.0
@@ -117,12 +118,12 @@ def test_buffered_on_forces_recording_on_first():
     client = FakeClient()
     ok = monitor_control.push_buffer_policy(
         client, repeat_enabled=False, codec="auto", target_minutes=33,
-        buffered_enabled=True, loop_mode="repeat_side")
+        buffered_enabled=True, loop_mode="repeat_all")
     assert ok is True
     assert client.calls == [
         ("repeat", True, "auto", 33),
         ("dvr", True, None, monitor_client.AUTO_CLEAR_OMITTED),
-        ("loop", "repeat_side"),
+        ("loop", "repeat_all"),
     ]
 
 
@@ -166,6 +167,7 @@ def test_dvr_status_block_rides_inside_repeat_part():
     import autostream_repeat as repeat
     import autostream_state as state
 
+    # Pre-rename alias from an older daemon; published canonical.
     dvr = {"enabled": True, "state": "paused", "loop_mode": "repeat_side",
            "paused": True, "position_seconds": 42.0,
            "live_edge_seconds": 100.0, "behind_live_seconds": 58.0,
@@ -173,6 +175,7 @@ def test_dvr_status_block_rides_inside_repeat_part():
     repeat.publish_from_daemon({"enabled": True}, dvr)
     block = state.store().snapshot().repeat.block
     assert block["dvr"]["state"] == "paused"
+    assert block["dvr"]["loop_mode"] == "repeat_all"
     assert block["dvr"]["behind_live_seconds"] == 58.0
     # Mainline daemon: no dvr key appears.
     repeat.publish_from_daemon({"enabled": True}, None)

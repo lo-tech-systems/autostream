@@ -679,6 +679,7 @@ void RepeatController::discard_recording_locked()
     _dvr_rendering = false;
     _dvr_paused = false;
     _dvr_going_live = false;
+    _dvr_live_mode = dvr::LiveMode::Live;
     _dvr_tracks.reset();
     _dvr_transport.reset();
     _dvr_silence_run_s = 0.0;
@@ -1039,6 +1040,13 @@ void RepeatController::release_replay_output_locked()
     for (size_t i = 0; i < kLiveSourceCount; ++i)
     {
         OutputSource src = static_cast<OutputSource>(i);
+        // Explicit behind keeps the recording input muted; only
+        // Play/Go Live (or a mode change to live) unmutes it.
+        if (_dvr_enabled && _dvr_live_mode == dvr::LiveMode::Behind
+            && _origin_input > 0 && src == live_source(_origin_input)
+            && (_state == RepeatState::Recording
+                || _state == RepeatState::Pending))
+            continue;
         if (_mixer.is_muted(src))
             _mixer.set_gain(src, 1.0f, 1.0);
     }
@@ -1303,15 +1311,26 @@ void RepeatController::apply_capture_started_locked(int input_index, bool immedi
     // DVR buffer lifecycle: append the new side when playback is
     // active or idle < the auto-clear interval (never = always append);
     // otherwise the new side supersedes the buffer.
-    if (_dvr_enabled)
+    if (_dvr_enabled && _state != RepeatState::Recording
+        && _state != RepeatState::Pending)
     {
         const double now = get_monotonic_time();
         const double idle = _dvr_idle_since > 0.0 ? now - _dvr_idle_since : 0.0;
+        // Rendering or paused playback is never superseded by a new
+        // side: it appends, preserving buffer and position. Explicit
+        // behind keeps playing; live/live-waiting jumps live in
+        // perform_pending_start().
         _dvr_append_next = dvr::should_append(
-            _buffer.total_bytes() > 0, dvr_playback_active_locked(), idle,
-            _dvr_auto_clear_s);
+            _buffer.total_bytes() > 0,
+            dvr_playback_active_locked() || _dvr_rendering || _dvr_paused,
+            idle, _dvr_auto_clear_s);
         if (!_dvr_append_next && (_dvr_rendering || _dvr_paused))
             dvr_stop_locked();
+        ctx.preserve_recording = _dvr_append_next && _buffer.total_bytes() > 0;
+        if (ctx.preserve_recording)
+            _pending_interrupt_revert_origin = _origin_input;
+        if (_dvr_rendering || _dvr_paused)
+            _mixer.set_gain(live_source(input_index), 0.0f, 0.0);
         _dvr_idle_since = 0.0;
     }
 
@@ -1465,6 +1484,8 @@ void RepeatController::perform_pending_start()
         RepeatEventCtx ctx;
         ctx.has_hold_bytes      = _buffer.total_bytes() > 0;
         ctx.revert_origin_input = _pending_interrupt_revert_origin;
+        ctx.preserve_recording  = _dvr_enabled && _dvr_append_next
+            && (_dvr_rendering || _dvr_paused);
         handle_event_locked(RepeatEvent::PendingStartFailed, ctx);
         return;   // back to Hold (old recording survives) or Idle
     }
@@ -1531,6 +1552,21 @@ void RepeatController::perform_pending_start()
         _dvr_recorded_s = edge;
         _dvr_ended = false;
         if (_dvr_rendering) _replay.request_dvr_finished(false);
+        if (_dvr_live_mode == dvr::LiveMode::Behind)
+        {
+            if (_origin_input > 0)
+                _mixer.set_gain(live_source(_origin_input), 0.0f, 0.0);
+        }
+        else if (_dvr_rendering || _dvr_paused)
+        {
+            dvr_go_live_locked();
+        }
+        else
+        {
+            _dvr_live_mode = dvr::LiveMode::Live;
+            if (_origin_input > 0)
+                _mixer.set_gain(live_source(_origin_input), 1.0f, 0.1);
+        }
         LOG_INFO("[dvr] appending new side at %.1f s (gap ~%.0f s)", edge, gap);
     }
     else if (_dvr_enabled)
@@ -2074,7 +2110,10 @@ void RepeatController::handle_capture_stopped(int input_index)
         // session nobody wants anymore.
         RepeatEventCtx ctx;
         ctx.input_index = input_index;
-        handle_event_locked(RepeatEvent::CaptureStopped, ctx);   // Pending -> Idle + log (CaptureStoppedPendingCancelled)
+        ctx.has_hold_bytes = _dvr_enabled && _dvr_append_next
+            && _buffer.total_bytes() > 0;
+        ctx.revert_origin_input = _pending_interrupt_revert_origin;
+        handle_event_locked(RepeatEvent::CaptureStopped, ctx);
         return;
     }
 
@@ -2171,14 +2210,41 @@ void RepeatController::handle_capture_stopped(int input_index)
     if (_dvr_enabled)
     {
         _dvr_capture_stopped_at = get_monotonic_time();
+        _dvr_tracks.finish();
+        // Live listening has no rendering session to reach the buffer
+        // end, so loop mode acts here; paused/behind playback is
+        // preserved (decide_capture_stop).
+        const dvr::CaptureStopDecision stop = dvr::decide_capture_stop(
+            dvr_situation_locked(), _dvr_transport.loop_mode(),
+            _dvr_tracks, _armed);
+        switch (stop.action)
+        {
+        case dvr::CaptureStopAction::StartRendering:
+            _dvr_live_mode = dvr::LiveMode::LiveWaiting;
+            _dvr_position_s = stop.target_s;
+            dvr_sync_transport_locked(stop.target_s,
+                                      dvr_live_edge_locked());
+            dvr_start_rendering_locked(stop.target_s);
+            LOG_INFO("[dvr] capture stopped at live edge; repeat all "
+                     "rendering from %.1f s", stop.target_s);
+            break;
+        case dvr::CaptureStopAction::MarkEnded:
+            _dvr_live_mode = dvr::LiveMode::LiveWaiting;
+            _dvr_ended = true;
+            _dvr_position_s = stop.target_s;
+            dvr_sync_transport_locked(stop.target_s, stop.target_s);
+            LOG_INFO("[dvr] capture stopped at live edge; ended");
+            break;
+        case dvr::CaptureStopAction::Preserve:
+            if (_dvr_rendering)
+            {
+                _replay.request_dvr_finished(true);
+                dvr_push_tracks_locked();
+            }
+            break;
+        }
         if (!dvr_playback_active_locked())
             _dvr_idle_since = _dvr_capture_stopped_at;
-        _dvr_tracks.finish();
-        if (_dvr_rendering)
-        {
-            _replay.request_dvr_finished(true);
-            dvr_push_tracks_locked();
-        }
     }
     if (_armed && !(_dvr_enabled && (_dvr_rendering || _dvr_paused)))
         begin_replay_locked();
@@ -2363,6 +2429,10 @@ void RepeatController::on_replay_session_ended(uint32_t session, ReplayEnd end, 
         _dvr_paused = false;
         _dvr_going_live = false;
         _dvr_ended = (end == ReplayEnd::Completed);
+        if (end == ReplayEnd::Completed
+            || end == ReplayEnd::FadeComplete)
+            _dvr_live_mode = _state == RepeatState::Recording
+                ? dvr::LiveMode::Live : dvr::LiveMode::LiveWaiting;
         if (_dvr_ended && _state != RepeatState::Recording)
             _dvr_idle_since = get_monotonic_time();
         release_replay_output_locked();
@@ -2798,6 +2868,7 @@ RepeatStatus RepeatController::get_status() const
     s.dvr.enabled   = _dvr_enabled;
     s.dvr.rendering = _dvr_rendering;
     s.dvr.paused    = _dvr_paused;
+    s.dvr.live_mode = dvr::live_mode_name(_dvr_live_mode);
     s.dvr.loop_mode = dvr::loop_mode_name(_dvr_transport.loop_mode());
     s.dvr.live_edge_seconds = dvr_live_edge_locked();
     s.dvr.position_seconds  = dvr_position_locked();
@@ -2912,6 +2983,7 @@ dvr::Situation RepeatController::dvr_situation_locked() const
     s.rendering     = _dvr_rendering;
     s.paused        = _dvr_paused;
     s.ended         = _dvr_ended;
+    s.live_mode     = _dvr_live_mode;
     s.live_edge_s   = dvr_live_edge_locked();
     s.position_s    = dvr_position_locked();
     return s;
@@ -2948,6 +3020,7 @@ RepeatController::DvrAck RepeatController::dvr_ack_locked(
     a.ok = ok;
     a.error = error;
     a.loop_mode = dvr::loop_mode_name(_dvr_transport.loop_mode());
+    a.live_mode = dvr::live_mode_name(_dvr_live_mode);
     a.paused = _dvr_paused;
     a.live_edge_seconds = dvr_live_edge_locked();
     a.position_seconds = dvr_position_locked();
@@ -2986,6 +3059,7 @@ void RepeatController::dvr_reset_session_locked()
     _dvr_repeat_track_start_s = -1.0;
     _dvr_paused = false;
     _dvr_going_live = false;
+    _dvr_live_mode = dvr::LiveMode::Live;
 }
 
 
@@ -3013,6 +3087,7 @@ void RepeatController::dvr_clear_locked(double before_s)
         _dvr_evicted_tracks = 0;
         _dvr_ended = false;
         _dvr_paused = false;
+        _dvr_live_mode = dvr::LiveMode::Live;
         ++_dvr_epoch;
         LOG_INFO("[dvr] buffer cleared");
         return;
@@ -3130,7 +3205,7 @@ void RepeatController::dvr_start_rendering_locked(double target_s)
                               _origin_track_change_silence_seconds,
                               target_s, _dvr_transport.loop_mode(),
                               _dvr_paused, _dvr_origin_s);
-    if (_state == RepeatState::Hold)
+    if (_state != RepeatState::Recording)
         _replay.request_dvr_finished(true);
     LOG_INFO("[dvr] rendering from %.1f s (live edge %.1f s, paused=%s)",
              target_s, dvr_live_edge_locked(),
@@ -3141,6 +3216,9 @@ void RepeatController::dvr_go_live_locked()
 {
     _dvr_repeat_track_start_s = -1.0;
     _dvr_paused = false;
+    _dvr_live_mode = (_state == RepeatState::Recording
+                      || _state == RepeatState::Pending)
+        ? dvr::LiveMode::Live : dvr::LiveMode::LiveWaiting;
     _dvr_transport.play();
     if (_dvr_rendering)
     {
@@ -3168,6 +3246,7 @@ void RepeatController::dvr_stop_locked()
     _dvr_rendering = false;
     _dvr_paused = false;
     _dvr_going_live = false;
+    _dvr_live_mode = dvr::LiveMode::Live;
     release_replay_output_locked();
 }
 
@@ -3315,6 +3394,7 @@ RepeatController::DvrAck RepeatController::dvr_transport(
     _dvr_transport.seek(sit.position_s, sit.live_edge_s);
     const dvr::Decision d = dvr::decide_command(
         cmd, sit, _dvr_transport, _dvr_tracks, seek_position_seconds);
+    _dvr_live_mode = d.live_mode;
 
     switch (d.action)
     {
@@ -3345,7 +3425,8 @@ RepeatController::DvrAck RepeatController::dvr_transport(
             _replay.request_dvr_pause(false);
             break;
         case dvr::Action::StartRendering:
-            if (cmd == dvr::Command::Play || cmd == dvr::Command::Toggle)
+            if (cmd == dvr::Command::Play || cmd == dvr::Command::Toggle
+                || cmd == dvr::Command::GoLive || cmd == dvr::Command::Stop)
                 _dvr_paused = false;
             dvr_sync_transport_locked(d.target_s, sit.live_edge_s);
             dvr_start_rendering_locked(d.target_s);
@@ -3577,7 +3658,7 @@ RepeatController::DvrDebugAck RepeatController::dvr_debug_save_state(
     {
         std::lock_guard<std::mutex> lock(_repeat_mutex);
         state = {dvr_position_locked(), _dvr_paused, _dvr_rendering,
-                 _dvr_ended};
+                 _dvr_ended, _dvr_live_mode};
     }
     ack.ok = write_file_atomically(
         dir, std::filesystem::path(dir) / "current-state.json",
@@ -3605,6 +3686,7 @@ RepeatController::DvrDebugAck RepeatController::dvr_debug_restore_state(
     _dvr_position_s = std::min(state.position_s, edge);
     _dvr_paused = state.paused;
     _dvr_ended = state.ended;
+    _dvr_live_mode = state.live_mode;
     dvr_sync_transport_locked(_dvr_position_s, edge);
     if (_origin_input > 0)
         _mixer.set_gain(live_source(_origin_input),
@@ -3793,6 +3875,8 @@ RepeatController::DvrDebugAck RepeatController::dvr_debug_restore(
         _dvr_paused = _dvr_position_s < edge;
         dvr_sync_transport_locked(_dvr_position_s, edge);
         _dvr_ended = !_dvr_paused;
+        _dvr_live_mode = _dvr_paused ? dvr::LiveMode::Behind
+                                     : dvr::LiveMode::LiveWaiting;
         if (_dvr_paused && _origin_input > 0)
             _mixer.set_gain(live_source(_origin_input), 0.0f, 0.0);
         _dvr_going_live = false;
@@ -3863,6 +3947,9 @@ void RepeatController::dvr_tick()
         {
             LOG_INFO("[dvr] repeat track %.1f s; rendering from %.1f s",
                      repeat.boundary_s, repeat.start_s);
+            if (_dvr_live_mode != dvr::LiveMode::Behind)
+                _dvr_live_mode = _state == RepeatState::Recording
+                    ? dvr::LiveMode::Live : dvr::LiveMode::LiveWaiting;
             _dvr_position_s = repeat.start_s;
             dvr_sync_transport_locked(repeat.start_s, live_edge);
             dvr_start_rendering_locked(repeat.start_s);

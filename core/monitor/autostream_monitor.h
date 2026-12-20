@@ -1390,7 +1390,7 @@ public:
     // DVR session: like request_start(), but the buffer may still
     // be appending. At the current end the engine waits for the live edge
     // to grow instead of wrapping; once request_dvr_finished() marks the
-    // recording final, the loop mode decides (end / repeat side / repeat
+    // recording final, the loop mode decides (end / repeat all / repeat
     // track). Repeat Track also loops at its anchored track boundary
     // mid-buffer, from the track snapshot. Pause gates decoding/pushing
     // without ending the session. All request_dvr_*() calls only set
@@ -1736,6 +1736,7 @@ struct RepeatStatus
         bool        enabled           = false;
         bool        rendering         = false;  // feeding mixer from recording
         bool        paused            = false;
+        std::string live_mode         = "live";  // live|live_waiting|behind
         std::string state             = "live";
         std::string loop_mode         = "once";
         double      position_seconds  = 0.0;
@@ -1869,6 +1870,9 @@ struct RepeatEventCtx
     // CaptureStarted cell frees eagerly, unaffected by this change), so this
     // flag cleanly distinguishes the two PendingStartFailed outcomes below.
     bool has_hold_bytes      = false;
+    // CaptureStarted: DVR append preserves the held recording through
+    // Pending (admit-before-free, as LiveInterrupt promotion does).
+    bool preserve_recording  = false;
     // PendingStartFailed only: the origin input to revert to if
     // has_hold_bytes is true -- i.e. the OLD held recording's origin from
     // before the LiveInterrupt promotion overwrote _origin_input with the
@@ -2046,8 +2050,8 @@ struct RepeatDecision
 // │ (any)      │ !enabled_cfg -> NoOp (checked before state, all rows)       │
 // │ Idle       │ Apply: origin=input, state->Pending, RequestPendingStart    │
 // │ Recording  │ NoOp ("should not happen"; single origin input, defensive)  │
-// │ Hold       │ Apply: FreeRecording, origin=input, state->Pending,         │
-// │            │   RequestPendingStart                                       │
+// │ Hold       │ Apply: FreeRecording (unless ctx.preserve_recording),      │
+// │            │   origin=input, state->Pending, RequestPendingStart         │
 // │ Replaying  │ pending==LiveInterrupt -> Ignored (retrigger, already going)│
 // │            │ pending==Discard       -> Ignored (discard already pending) │
 // │            │ else -> Apply: pending->LiveInterrupt(input),               │
@@ -2313,9 +2317,11 @@ inline RepeatDecision decide_repeat_transition(RepeatState state, bool armed, bo
                 return d;
             }
 
-            // Idle or Hold: new capture session.
+            // Idle or Hold: new capture session. DVR append preserves
+            // the held recording; perform_pending_start() appends to it,
+            // and PendingStartFailed reverts to Hold with it intact.
             d.kind = RepeatDecision::Kind::Apply;
-            if (state == RepeatState::Hold)
+            if (state == RepeatState::Hold && !ctx.preserve_recording)
                 d.do_free_recording = true;
             d.change_state = true;
             d.next_state = RepeatState::Pending;
@@ -2331,9 +2337,13 @@ inline RepeatDecision decide_repeat_transition(RepeatState state, bool armed, bo
             {
                 d.kind = RepeatDecision::Kind::Apply;
                 d.change_state = true;
-                d.next_state = RepeatState::Idle;
+                // A cancelled DVR append still holds the prior
+                // recording/playback; revert to Hold, not Idle.
+                d.next_state = ctx.has_hold_bytes ? RepeatState::Hold
+                                                  : RepeatState::Idle;
                 d.set_origin = true;
-                d.origin_input = 0;
+                d.origin_input = ctx.has_hold_bytes
+                    ? ctx.revert_origin_input : 0;
                 d.log_tag = RepeatLogTag::CaptureStoppedPendingCancelled;
                 return d;
             }
@@ -2525,7 +2535,7 @@ inline RepeatDecision decide_repeat_transition(RepeatState state, bool armed, bo
                 // armed (an EnabledOff/InputStopped/Disarmed racing in while
                 // this admission attempt was in flight already cleared
                 // `armed`/`enabled_cfg` before this call, same as there).
-                if (armed && enabled_cfg)
+                if (armed && enabled_cfg && !ctx.preserve_recording)
                     d.do_begin_replay = true;
             }
             else
@@ -2834,6 +2844,7 @@ public:
         bool        ok               = false;
         std::string error;
         std::string state            = "live";  // live|playing|paused|ended
+        std::string live_mode        = "live";  // live|live_waiting|behind
         std::string loop_mode        = "once";
         bool        paused           = false;
         double      position_seconds = 0.0;
@@ -2843,7 +2854,8 @@ public:
     // clear|delete|merge|boundary
     DvrAck dvr_transport(const std::string& command, double seek_position_seconds = 0.0,
                          double from_position_seconds = -1.0);
-    // mode: once|repeat_side|repeat_track, or "cycle" for the Home selector.
+    // mode: once|repeat_all|repeat_track ("repeat_side" accepted as the
+    // pre-rename alias), or "cycle" for the Home selector.
     DvrAck dvr_set_loop(const std::string& mode);
     struct DvrDebugAck
     {
@@ -3524,6 +3536,7 @@ private:
     bool                 _dvr_rendering = false;          // DVR session feeding mixer
     bool                 _dvr_paused = false;
     bool                 _dvr_going_live = false;         // catch-up fade in flight
+    dvr::LiveMode        _dvr_live_mode = dvr::LiveMode::Live;
     double               _dvr_position_s = 0.0;           // hold position (not rendering)
     double               _dvr_repeat_track_start_s = -1.0;  // live Repeat Track anchor
     double               _dvr_recorded_s = 0.0;           // frames committed / rate

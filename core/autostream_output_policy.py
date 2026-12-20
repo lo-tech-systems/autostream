@@ -224,7 +224,9 @@ class OutputPolicy:
         except Exception:
             LOG.exception("dvr transport %s from %s failed", command, who)
             ack = None
-        if command == "pause":
+        if isinstance(ack, dict) and isinstance(ack.get("paused"), bool):
+            self._dvr_paused = ack["paused"]
+        elif command == "pause":
             self._dvr_paused = True
         elif command in ("play", "go_live", "stop"):
             self._dvr_paused = False

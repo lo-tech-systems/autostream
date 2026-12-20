@@ -18,7 +18,7 @@ int main()
     in.origin_input = 1;
     in.origin_s = 10.0;
     in.position_s = 42.5;
-    in.loop_mode = "repeat_side";
+    in.loop_mode = "repeat_all";
     in.evicted_tracks = 2;
     in.audio_bytes = sizeof(audio);
     in.audio_checksum = dvr::debug_checksum(audio, sizeof(audio));
@@ -35,6 +35,10 @@ int main()
     dvr::CurrentState state{42.5, true, true, false}, restored;
     assert(dvr::current_state_parse(dvr::current_state_json(state), restored));
     assert(restored.position_s == 42.5 && restored.paused && restored.rendering);
+    assert(dvr::current_state_parse(
+        "{\"position_s\":1,\"paused\":true,\"rendering\":false,\"ended\":false}",
+        restored));
+    assert(restored.live_mode == dvr::LiveMode::Behind);
     assert(out.tracks.size() == 2);
     assert(out.deleted_ranges.size() == 1);
     assert(out.side_breaks.size() == 1);

@@ -415,7 +415,8 @@ def repeat_digest(rs) -> tuple:
         (rec.get("seconds") or 0) > 0, bool(rep.get("active")), bool(rep.get("fading_out")),
         # DVR: state changes a client shows; position/behind move
         # every cycle and stay out, like replay positions above.
-        bool(dvr.get("enabled")), dvr.get("state"), dvr.get("loop_mode"),
+        bool(dvr.get("enabled")), dvr.get("state"), dvr.get("live_mode"),
+        dvr.get("loop_mode"),
         bool(dvr.get("paused")), dvr.get("segment_index"), len(segments),
         # Segment names landing (or changing) must reach clients.
         tuple(
@@ -630,10 +631,16 @@ def replay_origin_input(repeat_status: Optional[dict],
     if not active and isinstance(dvr_status, dict) \
             and bool(dvr_status.get("enabled")):
         behind = dvr_status.get("behind_live_seconds")
+        live_mode = dvr_status.get("live_mode")
         active = bool(dvr_status.get("rendering")) or (
             bool(dvr_status.get("paused"))
-            and isinstance(behind, (int, float))
-            and not isinstance(behind, bool) and behind > 1.0)
+            and (live_mode == "behind"
+                 or (isinstance(behind, (int, float))
+                     and not isinstance(behind, bool) and behind > 1.0))) or (
+            live_mode == "live_waiting"
+            and (dvr_status.get("state") == "ended"
+                 or (isinstance(behind, (int, float))
+                     and not isinstance(behind, bool) and behind > 0.0)))
     if not active:
         return None
     return repeat_recording_origin(repeat_status)

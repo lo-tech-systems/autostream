@@ -1102,7 +1102,11 @@ Fork-only extension; a mainline daemon rejects these as unknown commands.
 While disabled (the default) behaviour is identical to mainline. Enabling
 turns repeat recording always-on; pause/seek behind live renders from the
 recording while capture keeps appending, and catching up to the live edge
-hands back to the live source. `get_status` gains an additive `dvr` block
+hands back to the live source. Capture stopping under live listening
+acts on the loop mode at once: `repeat_all` starts rendering the first
+track, `once` marks the transport `ended` (Play then restarts from the
+first track); paused or behind-live playback is preserved as-is.
+`get_status` gains an additive `dvr` block
 (`enabled`, `rendering`, `paused`, `state` live|playing|paused|ended,
 `loop_mode`, `position_seconds`, `live_edge_seconds`,
 `behind_live_seconds`, `segment_index`, `segments[]` with
@@ -1117,7 +1121,9 @@ start/end/closed).
 
 `dvr_transport` commands: `pause`, `play`, `toggle`, `next`, `previous`
 (segment boundaries), `seek`, `go_live`, `stop`. `dvr_loop` modes:
-`once`, `repeat_side`, `repeat_track`, `cycle`. Acks carry `ok`, `state`,
+`once`, `repeat_all`, `repeat_track`, `cycle` (`repeat_side` is accepted
+as the pre-rename alias for `repeat_all`; status and acks always emit
+`repeat_all`). Acks carry `ok`, `state`,
 `loop_mode`, `position_seconds`, `live_edge_seconds` (plus `error` on
 rejection: `dvr_unavailable`, `replay_active`, `invalid_position`,
 `invalid_loop_mode`, `unknown_command`, `not_available`).

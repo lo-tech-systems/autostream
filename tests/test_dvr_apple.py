@@ -42,6 +42,9 @@ def test_unknown_length_has_no_track_progress():
 
 
 def test_loop_mode_cycle():
-    assert LoopMode.ONCE.next() is LoopMode.SIDE
-    assert LoopMode.SIDE.next() is LoopMode.TRACK
+    assert LoopMode.ONCE.next() is LoopMode.ALL
+    assert LoopMode.ALL.next() is LoopMode.TRACK
     assert LoopMode.TRACK.next() is LoopMode.ONCE
+    assert LoopMode.ALL.value == "repeat_all"
+    # Pre-rename alias parses to the canonical mode.
+    assert LoopMode("repeat_side") is LoopMode.ALL

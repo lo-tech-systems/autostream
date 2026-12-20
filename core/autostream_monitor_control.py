@@ -745,7 +745,9 @@ def _dvr_transport(intent: Intent, wait: float) -> Outcome:
         import autostream_output_policy
         paused = bool(ack.get("paused")) if "paused" in ack else \
             str(intent.args["command"]) == "pause"
-        if str(intent.args["command"]) in ("pause", "play", "go_live", "toggle", "stop"):
+        if str(intent.args["command"]) in (
+                "pause", "play", "go_live", "toggle", "stop",
+                "next", "previous", "seek"):
             autostream_output_policy.get_policy().sync_dvr_paused(
                 paused, autostream_state.store().snapshot().outputs, time.monotonic())
         runtime.request_nowplaying_republish()

@@ -26,7 +26,7 @@ import autostream_runtime as runtime
 import autostream_session
 import autostream_state
 from autostream_state import RepeatPart
-from autostream_dvr.model import LIVE_EPSILON_SECONDS
+from autostream_dvr.model import LIVE_EPSILON_SECONDS, canonical_loop_mode_name
 
 _writer = autostream_state.store().claim("repeat", "autostream_repeat")
 
@@ -40,8 +40,8 @@ _REPEAT_ACK_STATES = (
     "idle", "recording", "pending", "hold", "replaying", "fading_out",
 )
 _DVR_ACK_COMMANDS = ("dvr_transport", "dvr_loop")
-_DVR_ACK_STATES = ("live", "playing", "paused")
-_DVR_LOOP_MODES = ("once", "repeat_side", "repeat_track")
+_DVR_ACK_STATES = ("live", "playing", "paused", "ended")
+_DVR_LIVE_MODES = ("live", "live_waiting", "behind")
 # Sequence DVR acks against coordinator status snapshots by generation.
 _dvr_ack_generation = 0
 _dvr_ack_overlay: Optional[tuple[int, dict]] = None
@@ -205,7 +205,8 @@ def _overlay_dvr_status_from_ack(status: dict, ack: dict) -> Optional[dict]:
     new_dvr = new["dvr"]
     new_dvr.update({
         "state": ack["state"],
-        "loop_mode": ack["loop_mode"],
+        "live_mode": ack.get("live_mode") or "live",
+        "loop_mode": canonical_loop_mode_name(ack["loop_mode"]),
         "paused": ack["paused"],
         "position_seconds": position,
         "live_edge_seconds": live_edge,
@@ -242,9 +243,12 @@ def apply_dvr_ack(ack: Optional[dict], *, requester: Optional[str] = None) -> Op
         return ack
     if ack.get("state") not in _DVR_ACK_STATES:
         return ack
-    if ack.get("loop_mode") not in _DVR_LOOP_MODES:
+    if canonical_loop_mode_name(ack.get("loop_mode")) is None:
         return ack
     if not isinstance(ack.get("paused"), bool):
+        return ack
+    if ack.get("live_mode") is not None \
+            and ack.get("live_mode") not in _DVR_LIVE_MODES:
         return ack
 
     with _overlay_lock:
@@ -258,7 +262,7 @@ def apply_dvr_ack(ack: Optional[dict], *, requester: Optional[str] = None) -> Op
         _dvr_ack_generation += 1
         _dvr_ack_overlay = (_dvr_ack_generation, {
             key: dvr[key]
-            for key in ("state", "loop_mode", "paused", "rendering",
+            for key in ("state", "live_mode", "loop_mode", "paused", "rendering",
                         "position_seconds", "live_edge_seconds",
                         "behind_live_seconds", "segment_index")
             if key in dvr
@@ -281,6 +285,11 @@ def publish_from_daemon(block: Optional[dict], dvr: Optional[dict] = None,
     it the snapshot's order against an ack is unknown."""
     if isinstance(block, dict) and isinstance(dvr, dict):
         block = {**block, "dvr": dvr}
+    if isinstance(block, dict) and isinstance(block.get("dvr"), dict):
+        # Emit the canonical loop name even from an older daemon.
+        canonical = canonical_loop_mode_name(block["dvr"].get("loop_mode"))
+        if canonical is not None and canonical != block["dvr"].get("loop_mode"):
+            block = {**block, "dvr": {**block["dvr"], "loop_mode": canonical}}
     global _dvr_ack_overlay
     with _overlay_lock:
         if _dvr_ack_overlay is not None and isinstance(block, dict):
@@ -291,7 +300,7 @@ def publish_from_daemon(block: Optional[dict], dvr: Optional[dict] = None,
             elif ack_generation is not None and ack_generation >= generation:
                 _dvr_ack_overlay = None
             elif all(daemon_dvr.get(key) == overlay[key]
-                     for key in ("state", "loop_mode", "paused")):
+                     for key in ("state", "live_mode", "loop_mode", "paused")):
                 _dvr_ack_overlay = None
             else:
                 block = {**block, "dvr": {**daemon_dvr, **overlay}}

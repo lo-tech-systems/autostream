@@ -266,7 +266,11 @@ export function repeatControls(p) {
   };
 }
 
-export const LOOP_LABELS = { once: 'Play once', repeat_side: 'Repeat side', repeat_track: 'Repeat track' };
+export const LOOP_LABELS = { once: 'Play once', repeat_all: 'Repeat all', repeat_track: 'Repeat track' };
+// "repeat_side" is the pre-rename name; accepted, never emitted.
+export function normalizeLoopMode(mode) {
+  return mode === 'repeat_side' ? 'repeat_all' : mode;
+}
 const BEHIND_LIVE_LABEL_SECONDS = 1;
 const CLOCK_EXTRAPOLATION_SECONDS = 2;
 
@@ -282,8 +286,9 @@ function dvrClock(p, held = null, elapsed = 0) {
     ? Number(held.positionSeconds) : Number(d.position_seconds) || 0;
   let liveEdge = finite(held && held.liveEdgeSeconds)
     ? Number(held.liveEdgeSeconds) : Number(d.live_edge_seconds) || 0;
-  const paused = held && held.paused !== undefined
-    ? !!held.paused : !!d.paused || d.state === 'paused';
+  const paused = (held && held.paused !== undefined
+    ? !!held.paused : !!d.paused || d.state === 'paused')
+    || (held && held.state) === 'ended' || d.state === 'ended';
   const recording = !!((block(p).recording || {}).active);
   const step = Math.min(CLOCK_EXTRAPOLATION_SECONDS,
     Math.max(0, Number(elapsed) || 0));
@@ -320,23 +325,32 @@ export function dvrControls(p, held = null, elapsed = 0) {
   }
   // Track number/name now live in the Now Playing / Now Recording
   // tiles; this line keeps only position and behind-live.
-  const goingLive = !!(held && held.goingLive) && behind > BEHIND_LIVE_LABEL_SECONDS;
+  const liveMode = (held && held.liveMode) || d.live_mode
+    || (behind > BEHIND_LIVE_LABEL_SECONDS ? 'behind' : 'live');
+  const goingLive = !!(held && held.goingLive) && liveMode === 'behind';
   // A track-line click / scrub seek has no button of its own to
   // flip, so the held tap shows Jumping until its ack lands.
   const jumping = !!(held && held.jumping);
   positionLabel += goingLive ? ' \u00b7 Going live\u2026'
     : jumping ? ' \u00b7 Jumping\u2026'
-    : behind > BEHIND_LIVE_LABEL_SECONDS ? ' \u00b7 \u2212' + clock(behind) + ' behind live' : ' \u00b7 Live';
+    : liveMode === 'behind'
+      ? ' \u00b7 \u2212' + clock(behind) + ' behind live'
+      : liveMode === 'live_waiting' ? ' \u00b7 Live waiting' : ' \u00b7 Live';
+  const loopMode = normalizeLoopMode(
+    (held && held.loopMode) || d.loop_mode) || 'once';
   return {
     shown: !!d.enabled,
     state: (held && held.state) || d.state || 'live',
-    paused: held && held.paused !== undefined
-      ? !!held.paused : !!d.paused || d.state === 'paused',
-    loopMode: (held && held.loopMode) || d.loop_mode || 'once',
-    loopLabel: LOOP_LABELS[(held && held.loopMode) || d.loop_mode] || LOOP_LABELS.once,
+    // Ended shows Play: the toggle there restarts from the first track.
+    paused: (held && held.paused !== undefined
+      ? !!held.paused : !!d.paused || d.state === 'paused')
+      || (held && held.state) === 'ended' || d.state === 'ended',
+    loopMode,
+    loopLabel: LOOP_LABELS[loopMode] || LOOP_LABELS.once,
     positionLabel,
     liveLabel: goingLive ? 'Going live\u2026' : 'Go live',
-    liveDisabled: behind <= BEHIND_LIVE_LABEL_SECONDS || goingLive,
+    liveMode,
+    liveDisabled: liveMode !== 'behind' || goingLive,
     pendingCommand: held && held.command ? held.command : null,
   };
 }
@@ -413,7 +427,8 @@ export function dvrSeekIntent(p, withinSeconds) {
 export function nowRecording(p) {
   const d = block(p).dvr || {};
   const behind = Number(d.behind_live_seconds) || 0;
-  if (!d.enabled || behind <= BEHIND_LIVE_LABEL_SECONDS) return { shown: false, title: '', subtitle: '', artUrl: '' };
+  if (!d.enabled || (behind <= BEHIND_LIVE_LABEL_SECONDS
+      && d.live_mode !== 'behind')) return { shown: false, title: '', subtitle: '', artUrl: '' };
   const liveEdge = Number(d.live_edge_seconds) || 0;
   const segments = dvrSegments(d);
   const last = segments[segments.length - 1] || null;

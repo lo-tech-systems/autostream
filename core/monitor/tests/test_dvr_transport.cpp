@@ -109,10 +109,10 @@ int main()
         CHECK_NEAR(repeat.boundary_s, 383);
     }
 
-    // Loop selector cycles Once -> RepeatSide -> RepeatTrack -> Once.
+    // Loop selector cycles Once -> RepeatAll -> RepeatTrack -> Once.
     {
         dvr::Transport tr;
-        CHECK(tr.cycle_loop_mode() == dvr::LoopMode::RepeatSide);
+        CHECK(tr.cycle_loop_mode() == dvr::LoopMode::RepeatAll);
         CHECK(tr.cycle_loop_mode() == dvr::LoopMode::RepeatTrack);
         CHECK(tr.cycle_loop_mode() == dvr::LoopMode::Once);
     }
@@ -223,19 +223,19 @@ int main()
     {
         CHECK(decide_buffer_end(false, LoopMode::Once, tracks, 392).action ==
               BufferEnd::WaitForLive);
-        CHECK(decide_buffer_end(false, LoopMode::RepeatSide, tracks, 392).action ==
+        CHECK(decide_buffer_end(false, LoopMode::RepeatAll, tracks, 392).action ==
               BufferEnd::WaitForLive);
         CHECK(decide_buffer_end(true, LoopMode::Once, tracks, 392).action ==
               BufferEnd::EndSession);
         BufferEndDecision d =
-            decide_buffer_end(true, LoopMode::RepeatSide, tracks, 392);
+            decide_buffer_end(true, LoopMode::RepeatAll, tracks, 392);
         CHECK(d.action == BufferEnd::LoopTo);
         CHECK_NEAR(d.target_s, 3);
         d = decide_buffer_end(true, LoopMode::RepeatTrack, tracks, 392);
         CHECK(d.action == BufferEnd::LoopTo);
         CHECK_NEAR(d.target_s, 187);
         TrackSegmenter none;
-        d = decide_buffer_end(true, LoopMode::RepeatSide, none, 10);
+        d = decide_buffer_end(true, LoopMode::RepeatAll, none, 10);
         CHECK_NEAR(d.target_s, 0);
     }
 
@@ -259,8 +259,73 @@ int main()
         CHECK(loop_mode_from_name("repeat_track", m) &&
               m == LoopMode::RepeatTrack);
         CHECK(!loop_mode_from_name("bogus", m));
-        CHECK(std::string(loop_mode_name(LoopMode::RepeatSide)) ==
-              "repeat_side");
+        CHECK(std::string(loop_mode_name(LoopMode::RepeatAll)) ==
+              "repeat_all");
+        CHECK(loop_mode_from_name("repeat_side", m) &&
+              m == LoopMode::RepeatAll);
+    }
+
+    // Live-mode provenance: explicit transport is behind; auto-repeat
+    // remains live-waiting; Go Live without recording waits while
+    // playback continues; Next at live respects loop mode.
+    {
+        Situation s;
+        s.enabled = true; s.recording = true; s.has_recording = true;
+        s.live_edge_s = 392; s.position_s = 392; s.live_mode = LiveMode::Live;
+        tr.set_loop_mode(LoopMode::RepeatAll);
+        Decision d = decide_command(Command::Next, s, tr, tracks);
+        CHECK(d.action == Action::StartRendering);
+        CHECK_NEAR(d.target_s, 3);
+        CHECK(d.live_mode == LiveMode::Behind);
+        tr.set_loop_mode(LoopMode::RepeatTrack);
+        d = decide_command(Command::Next, s, tr, tracks);
+        CHECK(d.action == Action::StartRendering);
+        CHECK_NEAR(d.target_s, 187);
+        CHECK(d.live_mode == LiveMode::Behind);
+        tr.set_loop_mode(LoopMode::Once);
+        d = decide_command(Command::Next, s, tr, tracks);
+        CHECK(d.action == Action::None);
+        CHECK(d.live_mode == LiveMode::Live);
+
+        // Explicit behind, Next past last while recording -> live.
+        s.rendering = true; s.position_s = 250; s.live_mode = LiveMode::Behind;
+        tr.set_loop_mode(LoopMode::RepeatAll);
+        d = decide_command(Command::Next, s, tr, tracks);
+        CHECK(d.action == Action::GoLive);
+        CHECK(d.live_mode == LiveMode::Live);
+        // Scrub past last while recording -> live.
+        d = decide_command(Command::Seek, s, tr, tracks, 9999);
+        CHECK(d.action == Action::GoLive);
+        CHECK(d.live_mode == LiveMode::Live);
+
+        // Go Live behind without recording: live-waiting, keep rendering.
+        s.recording = false; s.finished = true; s.position_s = 100;
+        s.live_mode = LiveMode::Behind; s.paused = false;
+        d = decide_command(Command::GoLive, s, tr, tracks);
+        CHECK(d.action == Action::None);
+        CHECK(d.live_mode == LiveMode::LiveWaiting);
+        s.paused = true;
+        d = decide_command(Command::GoLive, s, tr, tracks);
+        CHECK(d.action == Action::ResumeRendering);
+        CHECK(d.live_mode == LiveMode::LiveWaiting);
+
+        // Next/scrub past last without recording -> live-waiting.
+        s.paused = false; s.position_s = 250; s.live_mode = LiveMode::Behind;
+        d = decide_command(Command::Next, s, tr, tracks);
+        CHECK(d.action == Action::None);
+        CHECK(d.live_mode == LiveMode::LiveWaiting);
+        d = decide_command(Command::Seek, s, tr, tracks, 9999);
+        CHECK(d.action == Action::None);
+        CHECK(d.live_mode == LiveMode::LiveWaiting);
+
+        // Pause/nav/select are explicit behind.
+        s.paused = false; s.live_mode = LiveMode::LiveWaiting;
+        d = decide_command(Command::Pause, s, tr, tracks);
+        CHECK(d.live_mode == LiveMode::Behind);
+        d = decide_command(Command::Previous, s, tr, tracks);
+        CHECK(d.live_mode == LiveMode::Behind);
+        d = decide_command(Command::Seek, s, tr, tracks, 187);
+        CHECK(d.live_mode == LiveMode::Behind);
     }
 
     std::printf("%s %d/%d tests passed\n",

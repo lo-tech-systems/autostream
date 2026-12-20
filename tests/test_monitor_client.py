@@ -923,11 +923,18 @@ class TestDvrCommands:
         assert sent == {"type": "dvr_transport", "command": "clear"}
 
     def test_dvr_loop_cycle(self):
-        ack = {"ok": True, "loop_mode": "repeat_side"}
+        ack = {"ok": True, "loop_mode": "repeat_all"}
         c, sock = self._ack_client(ack)
         assert c.dvr_loop("cycle") == ack
         sent = json.loads(sock.sent[0])
         assert sent == {"type": "dvr_loop", "mode": "cycle"}
+
+    def test_dvr_loop_alias_sent_canonical(self):
+        ack = {"ok": True, "loop_mode": "repeat_all"}
+        c, sock = self._ack_client(ack)
+        assert c.dvr_loop("repeat_side") == ack
+        sent = json.loads(sock.sent[0])
+        assert sent == {"type": "dvr_loop", "mode": "repeat_all"}
 
     def test_dvr_unreachable_returns_none(self):
         c = _client()  # no socket

@@ -13,7 +13,9 @@
 //   - seek clamps to [0, live edge]
 //   - repeat track loops at the current track's end, whether or not
 //     later tracks are already recorded; at the end of a finished
-//     recording, loop mode decides: stop, repeat side, repeat track
+//     recording, loop mode decides: stop, repeat all, repeat track.
+//     Capture stopping under live listening is that same end arriving
+//     with no rendering session to reach it, so it is decided here too
 //   - a command's meaning given the situation (live / paused-holding /
 //     rendering-behind / finished), what reaching the end of the buffer
 //     means, and when a rendering session has caught up to live
@@ -120,12 +122,12 @@ public:
 
     void set_loop_mode(LoopMode m) { _loop = m; }
     LoopMode loop_mode() const { return _loop; }
-    // Cycle Once -> RepeatSide -> RepeatTrack -> Once (Home selector).
+    // Cycle Once -> RepeatAll -> RepeatTrack -> Once (Home selector).
     LoopMode cycle_loop_mode()
     {
-        _loop = _loop == LoopMode::Once       ? LoopMode::RepeatSide
-              : _loop == LoopMode::RepeatSide ? LoopMode::RepeatTrack
-                                              : LoopMode::Once;
+        _loop = _loop == LoopMode::Once      ? LoopMode::RepeatAll
+              : _loop == LoopMode::RepeatAll ? LoopMode::RepeatTrack
+                                             : LoopMode::Once;
         return _loop;
     }
 
@@ -195,6 +197,7 @@ struct Situation
     bool ended         = false;   // play-once finished, waiting at end
     double position_s  = 0.0;     // transport position (rendering: engine's)
     double live_edge_s = 0.0;     // recording duration so far
+    LiveMode live_mode = LiveMode::Live;
 };
 
 enum class Command { Pause, Play, Toggle, Next, Previous, Seek, GoLive, Stop };
@@ -215,6 +218,7 @@ struct Decision
 {
     Action action   = Action::Reject;
     double target_s = 0.0;   // for StartRendering / SeekRendering / HoldAtLiveEdge
+    LiveMode live_mode = LiveMode::Live;
 };
 
 // Decide one transport command. `transport`/`tracks` compute seek
@@ -227,33 +231,34 @@ inline Decision decide_command(Command cmd, const Situation& s,
                                double seek_target_s = 0.0)
 {
     if (!s.enabled)
-        return {Action::Reject, 0.0};
+        return {Action::Reject, 0.0, s.live_mode};
 
     switch (cmd)
     {
     case Command::Pause:
         if (s.paused)
-            return {Action::None, s.position_s};
+            return {Action::None, s.position_s, LiveMode::Behind};
         if (s.rendering)
-            return {Action::PauseRendering, s.position_s};
+            return {Action::PauseRendering, s.position_s, LiveMode::Behind};
         if (s.recording || (s.finished && s.has_recording))
-            return {Action::HoldAtLiveEdge, s.live_edge_s};
-        return {Action::Reject, 0.0};
+            return {Action::HoldAtLiveEdge, s.live_edge_s, LiveMode::Behind};
+        return {Action::Reject, 0.0, s.live_mode};
 
     case Command::Play:
         if (s.ended && s.has_recording)
             return {Action::StartRendering,
-                    tracks.first_closed_track_start()};
+                    tracks.first_closed_track_start(), LiveMode::Behind};
         if (s.rendering && s.paused)
-            return {Action::ResumeRendering, s.position_s};
+            return {Action::ResumeRendering, s.position_s, LiveMode::Behind};
         if (s.paused && (s.has_recording || s.recording))
-            return {Action::StartRendering, s.position_s};
+            return {Action::StartRendering, s.position_s, LiveMode::Behind};
         if (s.rendering || s.recording)
-            return {Action::None, s.position_s};
-        return {Action::Reject, 0.0};
+            return {Action::None, s.position_s, s.live_mode};
+        return {Action::Reject, 0.0, s.live_mode};
 
     case Command::Toggle:
-        return decide_command(s.paused ? Command::Play : Command::Pause,
+        return decide_command(s.paused || s.ended ? Command::Play
+                                                  : Command::Pause,
                               s, transport, tracks, seek_target_s);
 
     case Command::Next:
@@ -261,36 +266,91 @@ inline Decision decide_command(Command cmd, const Situation& s,
     case Command::Seek:
     {
         if (!s.has_recording && !s.recording)
-            return {Action::Reject, 0.0};
+            return {Action::Reject, 0.0, s.live_mode};
         if (cmd == Command::Next && s.ended && s.has_recording)
             return {Action::StartRendering,
-                    tracks.first_closed_track_start()};
+                    tracks.first_closed_track_start(), LiveMode::Behind};
         Transport probe = transport;
         probe.seek(s.position_s, s.live_edge_s);
+        double target = s.position_s;
+        bool past_last = false;
         if (cmd == Command::Next)
-            probe.next(tracks, s.live_edge_s);
+        {
+            const double next = tracks.next_track_start(s.position_s);
+            if (next >= 0.0)
+            {
+                target = next;
+            }
+            else if (s.recording
+                     && s.live_edge_s - s.position_s
+                            <= Transport::kLiveEpsilonS)
+            {
+                // Next while live: loop mode decides. Repeat jumps
+                // behind explicitly; Once stays live.
+                if (transport.loop_mode() == LoopMode::RepeatAll)
+                    target = tracks.first_closed_track_start();
+                else if (transport.loop_mode() == LoopMode::RepeatTrack)
+                {
+                    target = tracks.track_start_at_or_before(s.position_s);
+                    if (target < 0.0)
+                        target = tracks.first_closed_track_start();
+                }
+                else
+                    return {s.rendering ? Action::GoLive : Action::None,
+                            s.live_edge_s, LiveMode::Live};
+            }
+            else
+            {
+                target = s.live_edge_s;
+                past_last = true;
+            }
+        }
         else if (cmd == Command::Previous)
+        {
             probe.previous(tracks, s.live_edge_s);
+            target = probe.position_s();
+        }
         else
-            probe.seek(seek_target_s, s.live_edge_s);
-        const double target = probe.position_s();
-        // Landing on the live edge while capture continues is just live.
-        if (s.recording && !s.paused
-            && s.live_edge_s - target <= Transport::kLiveEpsilonS)
-            return s.rendering ? Decision{Action::GoLive, s.live_edge_s}
-                               : Decision{Action::None, s.live_edge_s};
+        {
+            target = seek_target_s;
+            past_last = target >= s.live_edge_s - Transport::kLiveEpsilonS;
+        }
+        // Next/scrub past the last recorded track while capture
+        // continues is live, even from explicit behind. A paused
+        // seek to the edge stays held behind until Play/Go Live.
+        if (past_last && !s.paused)
+        {
+            if (s.recording)
+                return {s.rendering ? Action::GoLive : Action::None,
+                        s.live_edge_s, LiveMode::Live};
+            if (s.rendering)
+                return {Action::None, s.position_s, LiveMode::LiveWaiting};
+        }
+        if (past_last && s.paused && s.rendering)
+            return {Action::ResumeRendering, s.position_s,
+                    s.recording ? LiveMode::Live : LiveMode::LiveWaiting};
+        target = std::clamp(target, 0.0, s.live_edge_s);
         if (s.rendering)
-            return {Action::SeekRendering, target};
-        return {Action::StartRendering, target};
+            return {Action::SeekRendering, target, LiveMode::Behind};
+        return {Action::StartRendering, target, LiveMode::Behind};
     }
 
     case Command::GoLive:
     case Command::Stop:
-        if (s.rendering || s.paused)
-            return {Action::GoLive, s.live_edge_s};
-        return {Action::None, s.live_edge_s};
+        if (s.recording)
+            return {(s.rendering || s.paused) ? Action::GoLive : Action::None,
+                    s.live_edge_s, LiveMode::Live};
+        // No live input to jump to: keep playing where it is, but
+        // new input will jump live. Resume a held session.
+        if (s.rendering && s.paused)
+            return {Action::ResumeRendering, s.position_s,
+                    LiveMode::LiveWaiting};
+        if (s.paused && s.has_recording && !s.ended)
+            return {Action::StartRendering, s.position_s,
+                    LiveMode::LiveWaiting};
+        return {Action::None, s.position_s, LiveMode::LiveWaiting};
     }
-    return {Action::Reject, 0.0};
+    return {Action::Reject, 0.0, s.live_mode};
 }
 
 // What the decode loop does when the Reader reaches the current end
@@ -323,7 +383,7 @@ inline BufferEndDecision decide_buffer_end(bool recording_finished,
     {
     case LoopMode::Once:
         return {BufferEnd::EndSession, duration_s};
-    case LoopMode::RepeatSide:
+    case LoopMode::RepeatAll:
         return {BufferEnd::LoopTo,
                 first_track_start_s >= 0.0 ? first_track_start_s : 0.0};
     case LoopMode::RepeatTrack:
@@ -344,6 +404,47 @@ inline BufferEndDecision decide_buffer_end(bool recording_finished,
         duration_s - TrackSegmenter::kEpsilonS);
     return decide_buffer_end(recording_finished, loop, first, last,
                              duration_s);
+}
+
+// Capture stopping is the buffer end arriving under whatever playback
+// was doing. A rendering session reaches that end itself and
+// decide_buffer_end() loops or ends it there; a paused transport
+// (pause at the edge, pause behind live, speakers taken over and the
+// transport paused for it) keeps its position. Only live listening --
+// not rendering, not paused, at the edge -- has no session to reach
+// the end, so loop mode acts at once: Repeat All starts rendering the
+// first track, Play Once marks ended (Play then restarts from the
+// first track). Repeat Track is preserved: the controller tick starts
+// rendering the anchored track when that track closes. Mainline
+// auto-replay armed owns capture-stop instead, as before.
+enum class CaptureStopAction { Preserve, StartRendering, MarkEnded };
+
+struct CaptureStopDecision
+{
+    CaptureStopAction action   = CaptureStopAction::Preserve;
+    double            target_s = 0.0;   // for StartRendering
+};
+
+inline CaptureStopDecision decide_capture_stop(const Situation& s,
+                                               LoopMode loop,
+                                               const TrackSegmenter& tracks,
+                                               bool armed = false)
+{
+    if (!s.enabled || !s.has_recording || s.rendering || s.paused
+        || s.ended || armed || s.live_mode == LiveMode::Behind
+        || s.live_edge_s - s.position_s > Transport::kLiveEpsilonS)
+        return {};
+    switch (loop)
+    {
+    case LoopMode::Once:
+        return {CaptureStopAction::MarkEnded, s.live_edge_s};
+    case LoopMode::RepeatAll:
+        return {CaptureStopAction::StartRendering,
+                tracks.first_closed_track_start()};
+    case LoopMode::RepeatTrack:
+        return {};
+    }
+    return {};
 }
 
 // Catch-up: a rendering, unpaused session whose pushed position has

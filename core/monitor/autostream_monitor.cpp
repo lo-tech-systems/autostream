@@ -1266,6 +1266,7 @@ std::string AudioMonitor::api_get_status(bool reset_peaks, bool vu_history)
             << "\"enabled\":"    << (rs.dvr.enabled ? "true" : "false") << ","
             << "\"rendering\":"  << (rs.dvr.rendering ? "true" : "false") << ","
             << "\"paused\":"     << (rs.dvr.paused ? "true" : "false") << ","
+            << "\"live_mode\":\"" << rs.dvr.live_mode << "\","
             << "\"state\":\""    << rs.dvr.state << "\","
             << "\"loop_mode\":\"" << rs.dvr.loop_mode << "\","
             << "\"position_seconds\":"    << rs.dvr.position_seconds << ","
@@ -2130,6 +2131,7 @@ std::string AudioMonitor::dvr_ack_json(const char* command,
     oss << "\"state\":\"" << a.state << "\","
         << "\"loop_mode\":\"" << a.loop_mode << "\","
         << "\"paused\":" << (a.paused ? "true" : "false") << ","
+        << "\"live_mode\":\"" << a.live_mode << "\","
         << "\"position_seconds\":" << a.position_seconds << ","
         << "\"live_edge_seconds\":" << a.live_edge_seconds << "}";
     return oss.str();

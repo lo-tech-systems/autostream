@@ -10,12 +10,34 @@ LIVE_EPSILON_SECONDS = 0.25
 
 class LoopMode(str, Enum):
     ONCE = "once"
-    SIDE = "repeat_side"
+    ALL = "repeat_all"
     TRACK = "repeat_track"
+
+    @classmethod
+    def _missing_(cls, value):
+        # "repeat_side" is the pre-rename name; accepted, never emitted.
+        if value == "repeat_side":
+            return cls.ALL
+        return None
 
     def next(self):
         modes = list(type(self))
         return modes[(modes.index(self) + 1) % len(modes)]
+
+
+def canonical_loop_mode_name(value: object) -> Optional[str]:
+    """Canonical wire name for *value*, or None if not a loop mode.
+
+    The one parse boundary for loop-mode strings: every caller that
+    accepts a mode from config, an ack, or a status block routes it
+    through here and emits the canonical name.
+    """
+    if not isinstance(value, str):
+        return None
+    try:
+        return LoopMode(value.strip().lower()).value
+    except ValueError:
+        return None
 
 
 @dataclass(frozen=True)

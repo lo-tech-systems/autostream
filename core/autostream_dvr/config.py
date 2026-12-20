@@ -9,7 +9,7 @@ import math
 from dataclasses import dataclass
 from typing import Optional
 
-from .model import LoopMode
+from .model import LoopMode, canonical_loop_mode_name
 
 
 # DVR (Buffered Playback Controls): loop modes in cycle order.
@@ -18,9 +18,8 @@ BUFFERED_PLAYBACK_LOOP_DEFAULT = "once"
 
 
 def normalize_buffered_playback_loop_mode(value: object) -> str:
-    """Return *value* if it is a recognised loop mode, else the default."""
-    v = str(value or "").strip().lower()
-    return v if v in BUFFERED_PLAYBACK_LOOP_MODES else BUFFERED_PLAYBACK_LOOP_DEFAULT
+    """Canonical loop mode for *value*, else the default."""
+    return canonical_loop_mode_name(value) or BUFFERED_PLAYBACK_LOOP_DEFAULT
 
 
 # Playback comfort, not detection: wider than the track-change knob's

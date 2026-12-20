@@ -763,4 +763,4 @@ class TestBufferedPlaybackControls:
         assert "'dvr.transport'" in js
         assert "'dvr.loop'" in loop_js
         assert "behind live" in view_js
-        assert "Repeat side" in view_js and "Repeat track" in view_js
+        assert "Repeat all" in view_js and "Repeat track" in view_js

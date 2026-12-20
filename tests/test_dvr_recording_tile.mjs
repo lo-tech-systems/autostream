@@ -18,7 +18,7 @@ const parts = (dvr, recording = { active: true, seconds: 300 }) => ({
   repeat: { block: { recording, dvr } },
 });
 const dvr = (over = {}) => ({
-  enabled: true, state: 'behind', behind_live_seconds: 173,
+  enabled: true, state: 'playing', live_mode: 'behind', behind_live_seconds: 173,
   position_seconds: 49, live_edge_seconds: 222, segment_index: 0,
   segments: [seg()], ...over,
 });
@@ -29,8 +29,8 @@ const twoSegs = [seg({ closed: true, end_seconds: 143 }),
   seg({ start_seconds: 143, predicted_end_seconds: 551,
         title: 'Lose Control', artist: 'Teddy Swims' })];
 // Live, single segment: Now Recording hidden, list still shows.
-assert.equal(nowRecording(parts(dvr({ behind_live_seconds: 0, live_edge_seconds: 100, position_seconds: 100 }))).shown, false);
-assert.equal(recordedTracks(parts(dvr({ behind_live_seconds: 0, live_edge_seconds: 100, position_seconds: 100 }))).shown, true);
+assert.equal(nowRecording(parts(dvr({ live_mode: 'live', behind_live_seconds: 0, live_edge_seconds: 100, position_seconds: 100 }))).shown, false);
+assert.equal(recordedTracks(parts(dvr({ live_mode: 'live', behind_live_seconds: 0, live_edge_seconds: 100, position_seconds: 100 }))).shown, true);
 // No segments yet: list shows a lone Unknown line, not clickable.
 const emptyRec = recordedTracks(parts(dvr({ segments: [], segment_index: -1,
   position_seconds: 0, live_edge_seconds: 0, behind_live_seconds: 0 })));
@@ -38,8 +38,8 @@ assert.equal(emptyRec.shown, true);
 assert.deepEqual(emptyRec.lines.map((l) => [l.text, l.seekSeconds, l.deleteSeconds]),
   [['1. Unknown \u00b7 0:00', null, null]]);
 // Live, earlier tracks recorded: list shows, Now Recording hidden.
-assert.equal(nowRecording(parts(dvr({ behind_live_seconds: 0, segments: twoSegs, segment_index: 1 }))).shown, false);
-assert.equal(recordedTracks(parts(dvr({ behind_live_seconds: 0, segments: twoSegs, segment_index: 1 }))).shown, true);
+assert.equal(nowRecording(parts(dvr({ live_mode: 'live', behind_live_seconds: 0, segments: twoSegs, segment_index: 1 }))).shown, false);
+assert.equal(recordedTracks(parts(dvr({ live_mode: 'live', behind_live_seconds: 0, segments: twoSegs, segment_index: 1 }))).shown, true);
 // Behind, single segment (paused within the current track): both show.
 assert.equal(nowRecording(parts(dvr({ live_edge_seconds: 100 }))).shown, true);
 assert.equal(recordedTracks(parts(dvr({ live_edge_seconds: 100 }))).shown, true);
@@ -175,7 +175,7 @@ assert.equal(going.liveLabel, 'Going live\u2026');
 assert.equal(going.liveDisabled, true);
 assert.match(going.positionLabel, /Going live\u2026$/);
 assert.doesNotMatch(going.positionLabel, /behind live/);
-const confirmed = dvrControls(parts(dvr({ behind_live_seconds: 0 })),
+const confirmed = dvrControls(parts(dvr({ live_mode: 'live', behind_live_seconds: 0 })),
   { paused: false, goingLive: true });
 assert.equal(confirmed.liveLabel, 'Go live');
 assert.equal(confirmed.liveDisabled, true);
@@ -190,6 +190,22 @@ assert.match(jumping.positionLabel, /Jumping\u2026$/);
 assert.doesNotMatch(jumping.positionLabel, /behind live/);
 assert.match(dvrControls(parts(dvr()), null).positionLabel, /behind live/);
 assert.equal(dc.pendingCommand, null);
+// Live provenance, not behind amount, gates Go Live.
+const autoRepeat = dvrControls(parts(dvr({ live_mode: 'live_waiting' })));
+assert.equal(autoRepeat.liveDisabled, true);
+assert.match(autoRepeat.positionLabel, /Live waiting$/);
+const explicitNear = dvrControls(parts(dvr({
+  live_mode: 'behind', behind_live_seconds: 0.5,
+  position_seconds: 221.5, live_edge_seconds: 222,
+})));
+assert.equal(explicitNear.liveDisabled, false);
+assert.match(explicitNear.positionLabel, /behind live$/);
+const waitingAck = dvrControls(parts(dvr()), {
+  paused: false, liveMode: 'live_waiting',
+  positionSeconds: 49, liveEdgeSeconds: 222,
+});
+assert.equal(waitingAck.liveDisabled, true);
+assert.match(waitingAck.positionLabel, /Live waiting$/);
 
 // Buffer lifecycle: eviction notice is ghosted and unnumbered;
 // long gaps fold into the prior track's gap diagnostic, with no
@@ -469,11 +485,18 @@ assert.equal(typeof coordinator.initDvr, 'function');
 
 // Held ack state and bounded clock extrapolation.
 {
+  // Pre-rename alias in a held ack displays canonical.
   const ackHeld = { state: 'paused', paused: true, loopMode: 'repeat_side',
     positionSeconds: 60, liveEdgeSeconds: 100 };
   const acked = dvrControls(parts(dvr()), ackHeld, 1);
   assert.equal(acked.paused, true);
-  assert.equal(acked.loopMode, 'repeat_side');
+  assert.equal(acked.loopMode, 'repeat_all');
+  assert.equal(acked.loopLabel, 'Repeat all');
+  // Ended shows Play (paused) so the toggle restarts.
+  const ended = dvrControls(parts(dvr({
+    state: 'ended', paused: false, position_seconds: 200,
+    live_edge_seconds: 200, behind_live_seconds: 0 })), null, 0);
+  assert.equal(ended.paused, true);
   assert.match(acked.positionLabel, /5:25 \/ 6:48/);
   assert.match(acked.positionLabel, /0:41 behind live/);
   const playing = dvrControls(parts(dvr({
@@ -511,7 +534,8 @@ assert.equal(typeof coordinator.initDvr, 'function');
     () => {});
   selector.tap();
   await new Promise((r) => setTimeout(r, 10));
-  assert.equal(selector.display('once', 11), 'repeat_side');
+  assert.equal(selector.display('once', 11), 'repeat_all');
+  assert.equal(selector.display('repeat_side', 12), 'repeat_all');
   assert.equal(selector.display('repeat_track', 13), 'repeat_track');
 }
 
