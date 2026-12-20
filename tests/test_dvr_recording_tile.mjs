@@ -323,6 +323,14 @@ assert.deepEqual(crossRec.lines.map((l) => l.text),
 // the virtual pending track is not clickable either.
 assert.deepEqual(crossRec.lines.map((l) => l.deleteSeconds), [null, null]);
 assert.deepEqual(crossRec.lines.map((l) => l.seekSeconds), [0, null]);
+// Pausing the input closes the segment far past its predicted end:
+// the unidentified tail row stays listed, not deleted with the close.
+const closedTail = recordedTracks(parts(dvr({
+  segments: [seg({ closed: true, end_seconds: 600 })],
+  segment_index: 0, position_seconds: 150, live_edge_seconds: 600,
+  behind_live_seconds: 450 }), { active: false, seconds: 600 }));
+assert.deepEqual(closedTail.lines.map((l) => l.text),
+  ['1. Schism \u2014 Tool \u00b7 4:25 - 6:48', '2. Unknown \u00b7 7:37']);
 // A deleted middle track leaves no orphan gap
 // diagnostic across its hole; neighbours keep their starts.
 const afterDelete = recordedTracks(parts(dvr({

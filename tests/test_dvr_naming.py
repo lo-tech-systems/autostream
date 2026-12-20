@@ -249,6 +249,7 @@ class FakeService:
     analysis_lead_in_seconds = 10
     snapshot_seconds = 15
     retry_seconds = 5
+    refresh_seconds = 180
 
     def __init__(self, result):
         self.result = result
@@ -583,6 +584,70 @@ def test_probe_not_scheduled_when_gap_segment_exists():
     b = block([seg(3, 183), seg(187, 220, closed=False)], live_edge=220.0)
     jobs = n.observe(b, now=5.0)
     assert all(not j.probe for j in jobs)
+
+
+def test_probe_closed_segment_tail_with_following_segment():
+    # Pause closed the segment far past its predicted end and the
+    # next side already opened a segment: the unidentified tail
+    # inside the closed segment is still probed, not dropped.
+    n = _named_open_segment()  # predicted end 181
+    b = block([seg(3, 640), seg(643, 700, closed=False)], live_edge=700.0)
+    jobs = [j for j in n.observe(b, now=5.0) if j.probe]
+    assert len(jobs) == 1
+    assert jobs[0].boundary_seconds == 181.0
+    assert jobs[0].sample_start_seconds == 191.0
+
+
+def test_probe_same_track_after_prior_rekeyed_does_not_split():
+    # Boundary move rekeys the prior name while a probe is in
+    # flight; the probe result is still the same track and must
+    # extend the prediction, not split the segment.
+    n = _named_open_segment()  # Song, predicted end 181
+    jobs = n.observe(block([seg(3, 300, closed=False)], live_edge=300.0),
+                     now=3.0)
+    probe = [j for j in jobs if j.probe][0]
+    name = n.manifest.names.pop(3.0)
+    n.manifest.names[10.0] = name
+    n.complete(probe, match2(), now=4.0)  # same track id/title
+    assert n.take_pending_boundaries() == []
+    assert name.predicted_end_seconds > 181.0
+
+
+def test_adjacent_same_track_segments_merge():
+    # False probe splits leave adjacent segments with the same
+    # identity; observe queues a merge healing them.
+    n = make_namer()
+    b = block([seg(0, 180), seg(180, 400, closed=False)], live_edge=400.0)
+    jobs = n.observe(b, now=0.0)
+    for job in jobs:
+        n.complete(job, match2(), now=1.0)
+    n.observe(b, now=2.0)
+    assert n.take_pending_merges() != []
+
+
+def test_probe_rearms_at_refresh_cadence_after_quick_attempts():
+    # Three quick no-matches (long intro) must not miss the song
+    # forever: probing resumes at the sanity refresh cadence with
+    # the sample shifted deeper into the track.
+    n = _named_open_segment()
+    n.configure(n.lead_in_seconds, n.snapshot_seconds, n.retry_seconds,
+                refresh_seconds=180)
+    now = 3.0
+    live = 206.0
+    for _ in range(3):
+        jobs = n.observe(block([seg(3, live, closed=False)],
+                               live_edge=live), now=now)
+        assert len(jobs) == 1 and jobs[0].probe
+        n.complete(jobs[0], no_match(), now=now)
+        now += 10.0
+        live += 15.0
+    # Quick attempts exhausted: quiet until the refresh cadence.
+    assert n.observe(block([seg(3, 400, closed=False)], live_edge=400.0),
+                     now=now + 100.0) == []
+    jobs = n.observe(block([seg(3, 400, closed=False)], live_edge=400.0),
+                     now=now + 200.0)
+    assert len(jobs) == 1 and jobs[0].probe
+    assert jobs[0].sample_start_seconds == 191.0 + 3 * 15.0
 
 
 def test_mid_track_start_offset_and_duration_accepted():

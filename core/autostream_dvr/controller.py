@@ -76,7 +76,8 @@ class DvrController:
         svc = self._service_getter()
         if svc is not None:
             self.namer.configure(svc.analysis_lead_in_seconds,
-                                 svc.snapshot_seconds, svc.retry_seconds)
+                                 svc.snapshot_seconds, svc.retry_seconds,
+                                 svc.refresh_seconds)
         jobs = self.namer.observe(block, self._clock())
         # Forward confirmed predicted-end boundaries to the monitor so
         # transport next/previous see the split segment too.

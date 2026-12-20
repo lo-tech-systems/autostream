@@ -22,6 +22,7 @@ from typing import Optional
 # one knob governs both paths.
 from autostream_config import (  # noqa: E402
     TRACK_ID_DEFAULT_ANALYSIS_LEAD_IN_SECONDS,
+    TRACK_ID_DEFAULT_REFRESH_SECONDS,
     TRACK_ID_DEFAULT_RETRY_SECONDS,
     TRACK_ID_DEFAULT_SNAPSHOT_SECONDS,
 )
@@ -61,12 +62,14 @@ class TrackNamer:
     def __init__(self, manifest: RecordedManifest, album: AlbumVoter,
                  lead_in_seconds=TRACK_ID_DEFAULT_ANALYSIS_LEAD_IN_SECONDS,
                  snapshot_seconds=TRACK_ID_DEFAULT_SNAPSHOT_SECONDS,
-                 retry_seconds=TRACK_ID_DEFAULT_RETRY_SECONDS) -> None:
+                 retry_seconds=TRACK_ID_DEFAULT_RETRY_SECONDS,
+                 refresh_seconds=TRACK_ID_DEFAULT_REFRESH_SECONDS) -> None:
         self.manifest = manifest
         self.album = album
         self.lead_in_seconds = float(lead_in_seconds)
         self.snapshot_seconds = int(snapshot_seconds)
         self.retry_seconds = float(retry_seconds)
+        self.refresh_seconds = float(refresh_seconds)
         self._inflight: set = set()
         self._epoch: Optional[int] = None
         self._prev_live_edge: Optional[float] = None
@@ -78,11 +81,13 @@ class TrackNamer:
         self._pending_predicted_switches: list = []  # recognition results
 
     def configure(self, lead_in_seconds, snapshot_seconds,
-                  retry_seconds) -> None:
+                  retry_seconds,
+                  refresh_seconds=TRACK_ID_DEFAULT_REFRESH_SECONDS) -> None:
         """Adopt the live service's recipe (knobs change live)."""
         self.lead_in_seconds = float(lead_in_seconds)
         self.snapshot_seconds = int(snapshot_seconds)
         self.retry_seconds = float(retry_seconds)
+        self.refresh_seconds = float(refresh_seconds)
 
     def reset(self) -> None:
         with self.manifest.lock:
@@ -155,6 +160,9 @@ class TrackNamer:
                     sample_start_seconds=name.sample_start_seconds or num(seg.get("start_seconds")),
                     sample_seconds=self.snapshot_seconds, attempt=name.attempts,
                     segment_start_seconds=num(seg.get("start_seconds")),
+                    heard_gap_seconds=max(
+                        0.0, num(seg.get("start_seconds"))
+                        - num(prior_seg.get("end_seconds"))),
                     prior_segment_start_seconds=num(prior_seg.get("start_seconds")))
                 self._queue_false_gap_merge(job, name)
             jobs = []
@@ -171,50 +179,56 @@ class TrackNamer:
             return jobs
 
     def _probe_job(self, segments, live_edge, now):
-        """Last segment identified with a predicted end, live edge
-        well past it, and no following segment (gap missed): probe the
-        audio past the predicted end for the next track."""
-        if not segments or not isinstance(segments[-1], dict):
-            return None
-        index = len(segments) - 1
-        seg = segments[-1]
-        if seg.get("closed"):
-            return None  # gap/session end already bounded it
-        key = track_key(seg)
-        name = self.manifest.names.get(key)
-        if name is None or not name.identified:
-            return None
-        predicted_end = name.predicted_end_seconds
-        if predicted_end is None:
-            return None
-        attempt = self._probe_attempts.get(key, 0) + 1
-        if attempt > MAX_PROBE_ATTEMPTS:
-            return None
-        if now < self._probe_next_at.get(key, 0.0):
-            return None
-        # Mainline recipe at the predicted end; retries shift by one
-        # snapshot (re-fingerprinting identical audio fails identically)
-        # and fire only once the shifted sample is fully recorded.
-        sample_start = (predicted_end + self.lead_in_seconds
-                        + (attempt - 1) * self.snapshot_seconds)
-        if live_edge < sample_start + self.snapshot_seconds:
-            return None
-        probe_key = ("probe", key, round(predicted_end, 1))
-        if probe_key in self._inflight:
-            return None
-        self._inflight.add(probe_key)
-        return RecognitionJob(
-            key=probe_key,
-            segment_index=index + 1,
-            sample_start_seconds=sample_start,
-            sample_seconds=self.snapshot_seconds,
-            attempt=attempt,
-            segment_start_seconds=predicted_end,
-            probe=True,
-            boundary_seconds=predicted_end,
-            prior_key=key,
-            epoch=self._epoch,
-        )
+        """Identified segment recorded well past its predicted end
+        (gap missed): probe the audio past the predicted end for the
+        next track. Any segment qualifies, open or closed, last or
+        not: pausing the input closes the segment and resuming opens
+        the next, but the unidentified tail inside the closed
+        segment is still recorded programme. The sample must fit
+        inside that segment's recorded programme, so a gap-bounded
+        segment ending near its prediction never probes."""
+        for index, seg in enumerate(segments):
+            if not isinstance(seg, dict):
+                continue
+            key = track_key(seg)
+            name = self.manifest.names.get(key)
+            if name is None or not name.identified:
+                continue
+            predicted_end = name.predicted_end_seconds
+            if predicted_end is None:
+                continue
+            recorded_end = (num(seg.get("end_seconds"))
+                            if seg.get("closed") else live_edge)
+            if recorded_end <= predicted_end:
+                continue
+            if now < self._probe_next_at.get(key, 0.0):
+                continue
+            attempt = self._probe_attempts.get(key, 0) + 1
+            # Mainline recipe at the predicted end; retries shift by
+            # one snapshot (re-fingerprinting identical audio fails
+            # identically) and fire only once the shifted sample is
+            # fully recorded inside this segment.
+            sample_start = (predicted_end + self.lead_in_seconds
+                            + (attempt - 1) * self.snapshot_seconds)
+            if sample_start + self.snapshot_seconds > recorded_end:
+                continue
+            probe_key = ("probe", key, round(predicted_end, 1))
+            if probe_key in self._inflight:
+                continue
+            self._inflight.add(probe_key)
+            return RecognitionJob(
+                key=probe_key,
+                segment_index=index + 1,
+                sample_start_seconds=sample_start,
+                sample_seconds=self.snapshot_seconds,
+                attempt=attempt,
+                segment_start_seconds=predicted_end,
+                probe=True,
+                boundary_seconds=predicted_end,
+                prior_key=key,
+                epoch=self._epoch,
+            )
+        return None
 
     def take_pending_boundaries(self) -> list:
         """(from_s, to_s) boundary work for the monitor: from_s None
@@ -383,12 +397,30 @@ class TrackNamer:
         self._probe_attempts[job.prior_key] = attempts
         if isinstance(result, Exception) or result is None \
                 or not result.has_identity:
-            self._probe_next_at[job.prior_key] = \
-                now + retry_delay_seconds(result, self.retry_seconds)[0]
-            LOG.info("dvr naming: probe past %.1fs no match (attempt %d/%d)",
-                     job.boundary_seconds, attempts, MAX_PROBE_ATTEMPTS)
+            # Quick attempts first; after that the sanity refresh
+            # cadence governs, sample shifting deeper each time, so
+            # a long unrecognisable intro cannot miss the whole song.
+            delay = (retry_delay_seconds(result, self.retry_seconds)[0]
+                     if attempts < MAX_PROBE_ATTEMPTS
+                     else max(self.refresh_seconds,
+                              retry_delay_seconds(
+                                  result, self.retry_seconds)[0]))
+            self._probe_next_at[job.prior_key] = now + delay
+            LOG.info("dvr naming: probe past %.1fs no match (attempt %d)",
+                     job.boundary_seconds, attempts)
             return
         track_id, title = result.track_id, result.title
+        if prior is None:
+            # Boundary move may have rekeyed the prior name while
+            # the probe was in flight; the same identity anywhere
+            # in the manifest is still the same track.
+            prior = next(
+                (n for n in self.manifest.names.values()
+                 if n.identified and (
+                     (track_id and n.track_id == track_id)
+                     or (title and n.title == title
+                         and n.artist == result.artist))),
+                None)
         same = prior is not None and (
             (track_id and prior.track_id and track_id == prior.track_id)
             or (title and title == prior.title))
@@ -396,12 +428,16 @@ class TrackNamer:
             if prior is not None and prior.predicted_end_seconds is not None:
                 prior.predicted_end_seconds += (self.lead_in_seconds
                                             + self.snapshot_seconds)
+            # New prediction, new quick-attempt cycle.
+            self._probe_attempts[job.prior_key] = 0
             self._probe_next_at[job.prior_key] = now
             LOG.info("dvr naming: probe still same track, predicted end "
                      "extended to %.1fs",
                      prior.predicted_end_seconds if prior else -1)
             return
         # New track with no gap: split at predicted prior end.
+        self._probe_attempts.pop(job.prior_key, None)
+        self._probe_next_at.pop(job.prior_key, None)
         self._pending_boundaries.append((None, job.boundary_seconds))
         self._pending_predicted_switches.append(result)
         new_key = round(job.boundary_seconds, 1)
@@ -438,7 +474,15 @@ class TrackNamer:
         prior_start = prior.refined_start_seconds
         if prior_start is None:
             prior_start = job.prior_segment_start_seconds
-        if (not same or refined is None
+        # Contiguous segments with the same identity are one track
+        # split falsely (probe/boundary race), whatever the
+        # prediction said; a heard gap keeps a genuine repeat apart.
+        contiguous_same = (
+            job.heard_gap_seconds <= 0.05
+            and normalize_text(name.title) == normalize_text(prior.title)
+            and normalize_text(name.artist) == normalize_text(prior.artist))
+        if not contiguous_same and (
+                not same or refined is None
                 or prior.predicted_end_seconds is None
                 or job.segment_start_seconds >= prior.predicted_end_seconds
                 or abs(refined - prior_start) > REFINED_START_TOLERANCE_SECONDS):

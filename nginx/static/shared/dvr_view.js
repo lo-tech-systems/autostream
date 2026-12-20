@@ -7,18 +7,20 @@ export const dvrSegments = (d) => (Array.isArray(d.segments) ? d.segments : []);
 
 // The next track once the last segment is believed done -- programme
 // continuing past its predicted end (crossfade / too-short gap), so
-// no segment exists for it yet. A gap-closed last segment needs no
-// virtual entry: the detector opens the next segment on programme,
-// and until then it is silence, not a track. Null when the side has
-// ended (trailing silence is not a new track either).
+// no segment exists for it yet. Closed or open, side ended or not:
+// recorded programme past the predicted end is an unidentified tail
+// track, not silence. Pausing the input closes the segment; the
+// tail row must not vanish with it.
 function pendingNextSegment(p, d, segments) {
   const last = segments[segments.length - 1];
   const liveEdge = Number(d.live_edge_seconds) || 0;
   const predictedEnd = last ? Number(last.predicted_end_seconds) || 0 : 0;
-  if (!d.enabled || !last || last.closed || !(predictedEnd > 0)
-      || liveEdge <= predictedEnd || sideEnded(p)) return null;
+  const recordedEnd = last && last.closed
+    ? Number(last.end_seconds) || 0 : liveEdge;
+  if (!d.enabled || !last || !(predictedEnd > (Number(last.start_seconds) || 0))
+      || recordedEnd <= predictedEnd) return null;
   return {
-    start_seconds: predictedEnd, end_seconds: liveEdge, closed: false,
+    start_seconds: predictedEnd, end_seconds: recordedEnd, closed: false,
     name_state: 'pending', title: null, artist: null, artwork_url: '',
     duration_seconds: null, virtual: true,
   };

@@ -166,9 +166,14 @@ class RecordedManifest:
             last_name.predicted_end_seconds
             if last_name is not None
             and last_name.predicted_end_seconds else 0.0)
-        pending = (not last.get("closed") and predicted > 0
-                   and live_edge > predicted
-                   and block.get("state") != "ended")
+        # Closed or open, ended or not: recorded programme past the
+        # predicted end is an unidentified tail track, not silence.
+        # Pausing the input closes the segment; the tail must not
+        # vanish from playback selection with it.
+        recorded_end = (num(last.get("end_seconds"))
+                        if last.get("closed") else live_edge)
+        pending = (predicted > num(last.get("start_seconds"))
+                   and recorded_end > predicted)
         # Only once playback reaches the open segment it splits: a
         # stale predicted end must not hijack an earlier closed
         # track still playing behind live.
