@@ -27,7 +27,6 @@ struct Side {
         };
         run(3, false); run(180, true); run(4, false); run(200, true); run(5, false);
         tracks.finish();
-        tr.set_recording_finished(true);
     }
 };
 
@@ -51,29 +50,17 @@ int main()
 {
     using namespace dvr;
 
-    // Pause freezes position while live edge grows; play resumes behind.
+    // State follows the mirrored position and pause flag.
     {
-        dvr::TrackSegmenter tracks; dvr::Transport tr;
-        tr.tick(60, 60, tracks);
-        CHECK_NEAR(tr.position_s(), 60);
+        dvr::Transport tr;
+        tr.seek(60, 60);
         CHECK(tr.state(60) == dvr::TransportState::Live);
         tr.pause();
-        tr.tick(30, 90, tracks);               // 30 s pass, paused
-        CHECK_NEAR(tr.position_s(), 60);
-        CHECK_NEAR(tr.behind_live_s(90), 30);
         CHECK(tr.state(90) == dvr::TransportState::Paused);
         tr.play();
-        tr.tick(10, 100, tracks);
-        CHECK_NEAR(tr.position_s(), 70);     // resumed where it left off
-        CHECK(tr.state(100) == dvr::TransportState::Playing);
-        tr.go_live(100);
+        CHECK(tr.state(90) == dvr::TransportState::Playing);
+        tr.seek(100, 100);
         CHECK(tr.state(100) == dvr::TransportState::Live);
-    }
-    // Position never passes live edge.
-    {
-        dvr::TrackSegmenter tracks; dvr::Transport tr;
-        tr.tick(1000, 120, tracks);
-        CHECK_NEAR(tr.position_s(), 120);
     }
     // Seek clamps both ways.
     {
@@ -94,33 +81,34 @@ int main()
         s.tr.seek(4, s.live);   s.tr.previous(s.tracks, s.live);
         CHECK_NEAR(s.tr.position_s(), 0);          // first track: start
     }
-    // Loop modes at end of finished side.
+    // Repeat Track anchor: current track only, refreshed across a
+    // crossing into the next track, a split, and a merge.
     {
-        Side s;
-        s.tr.seek(s.live - 1, s.live);
-        CHECK(!s.tr.tick(2, s.live, s.tracks));      // Once: ends
-        CHECK(s.tr.ended());
-        s.tr.play();                               // play revives
-        CHECK(!s.tr.ended());
-
-        s.tr.set_loop_mode(dvr::LoopMode::RepeatSide);
-        s.tr.seek(s.live - 1, s.live);
-        CHECK(s.tr.tick(2, s.live, s.tracks));       // wrapped
-        CHECK_NEAR(s.tr.position_s(), 3);          // first track start
-
-        s.tr.set_loop_mode(dvr::LoopMode::RepeatTrack);
-        s.tr.seek(s.live - 1, s.live);
-        CHECK(s.tr.tick(2, s.live, s.tracks));
-        CHECK_NEAR(s.tr.position_s(), 187);        // last track start
+        std::vector<Track> snapshot = {
+            {0, 180, true}, {183, 383, true}, {386, 589, false}};
+        RepeatTrack repeat = repeat_track_at(snapshot, 200);
+        CHECK_NEAR(repeat.start_s, 183);
+        CHECK_NEAR(repeat.boundary_s, 383);
+        repeat = refresh_repeat_track(snapshot, repeat.start_s, 400);
+        CHECK_NEAR(repeat.start_s, 183);
+        CHECK_NEAR(repeat.boundary_s, 383);
+        CHECK(repeat_track_at(snapshot, 384).start_s < 0);
+        repeat = repeat_track_at(snapshot, 400);
+        CHECK_NEAR(repeat.start_s, 386);
+        CHECK(repeat.boundary_s < 0);       // still recording
+        snapshot[1].end_s = 300;            // split at 300
+        snapshot.insert(snapshot.begin() + 2, {300, 383, true});
+        repeat = refresh_repeat_track(snapshot, 183, 250);
+        CHECK_NEAR(repeat.boundary_s, 300);
+        snapshot.erase(snapshot.begin() + 2);
+        snapshot[1].end_s = 383;
+        snapshot[0].end_s = 383;            // merged into Track 1
+        snapshot.erase(snapshot.begin() + 1);
+        repeat = refresh_repeat_track(snapshot, 183, 250);
+        CHECK_NEAR(repeat.start_s, 0);
+        CHECK_NEAR(repeat.boundary_s, 383);
     }
-    // No loop wrap while recording still in progress.
-    {
-        Side s; s.tr.set_recording_finished(false);
-        s.tr.set_loop_mode(dvr::LoopMode::RepeatSide);
-        s.tr.seek(s.live - 1, s.live);
-        CHECK(!s.tr.tick(2, s.live, s.tracks));
-        CHECK_NEAR(s.tr.position_s(), s.live);
-    }
+
     // Loop selector cycles Once -> RepeatSide -> RepeatTrack -> Once.
     {
         dvr::Transport tr;

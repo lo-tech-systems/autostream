@@ -49,10 +49,10 @@ class World:
              row(2, selected=True, volume_percent=30)],
             boot="b0", now=T0)
 
-    def deliver(self, verb, at, speaker="1"):
+    def deliver(self, verb, at, speaker="1", value=None):
         self.clock[0] = at
         ev = DeviceEvent("receiver_command", speaker, f"Speaker {speaker}",
-                         verb, None, 1, at, None)
+                         verb, value, 1, at, None)
         self.authority.on_device_event(ev)
         self.authority.step(now=at)
 
@@ -125,13 +125,42 @@ def test_dvr_daemon_unreachable_still_holds_speakers():
     _world(True, run)
 
 
-def test_all_outputs_disconnected_clears_buffer():
+def test_dvr_on_scrub_seeks_from_current_track():
+    from autostream_current_track import Capabilities, CurrentTrack
+
     def run(w):
-        outputs = w.authority.snapshot().outputs if hasattr(w.authority, "snapshot") else None
-        from autostream_state import store
-        w.policy.on_timer(T0 + 1, store().snapshot().outputs)
-        w.authority.merge_for_tests(
-            [row(1, selected=False), row(2, selected=False)], boot="b0", now=T0 + 2)
-        w.policy.on_timer(T0 + 2, store().snapshot().outputs)
-        assert w.sent == ["clear"]
+        sent = []
+        current = CurrentTrack(
+            identity=(1, 98.0, "Song"), position=67.0, length=407.0,
+            seek_base=98.0,
+            capabilities=Capabilities(
+                seek=True, skip=True, transport=True, owns_metadata=True))
+        w.policy.bind_dvr(
+            lambda: True,
+            lambda command, position=None: sent.append(
+                (command, position)) or {"ok": True, "state": "x"},
+            current_track_fn=lambda: current)
+        w.deliver("spos", T0 + 1, value="12.5")
+        assert sent == [("seek", 110.5)]
+        assert w.policy.paused_units() == ()
     _world(True, run)
+
+
+def test_dvr_off_scrub_is_inactive_on_live_track():
+    from autostream_current_track import CurrentTrack, TrackMetadata
+
+    def run(w):
+        live = CurrentTrack(
+            identity=("live", "111"),
+            metadata=TrackMetadata(title="Song"),
+            position=65.0, length=407.0)
+        w.policy.bind_dvr(
+            lambda: False,
+            lambda command, position=None: w.sent.append(command)
+            or {"ok": True, "state": "x"},
+            current_track_fn=lambda: live)
+        w.deliver("spos", T0 + 1, value="12.5")
+        w.deliver("nitm", T0 + 2)
+        assert w.sent == []
+        assert w.policy.paused_units() == ()
+    _world(False, run)

@@ -33,12 +33,12 @@ from autostream_settings_schema import register_field
 _OWNER = "autostream_monitor_control"
 
 _eq_writer = autostream_state.store().claim("eq", _OWNER)
-_dvr_namer_provider = None
+_dvr_debug_provider = None
 
 
-def set_dvr_namer_provider(provider) -> None:
-    global _dvr_namer_provider
-    _dvr_namer_provider = provider
+def set_dvr_debug_provider(provider) -> None:
+    global _dvr_debug_provider
+    _dvr_debug_provider = provider
 
 
 def set_live_repeat_enabled(
@@ -753,8 +753,7 @@ def _dvr_transport(intent: Intent, wait: float) -> Outcome:
 
 
 def _dvr_loop(intent: Intent, wait: float) -> Outcome:
-    """Set the loop mode on the daemon and persist it, so the selector
-    survives restarts. "cycle" persists the mode the daemon landed on."""
+    """Set the loop mode on the daemon and persist it, so it survives restarts. "cycle" persists the mode the daemon landed on."""
     from autostream_config import normalize_buffered_playback_loop_mode
     from autostream_settings import process_store
 
@@ -778,8 +777,8 @@ def _dvr_loop(intent: Intent, wait: float) -> Outcome:
 def _dvr_debug(intent: Intent, wait: float) -> Outcome:
     action = str(intent.args["action"])
     name = str(intent.args.get("name") or "")
-    namer = _dvr_namer_provider() if _dvr_namer_provider else None
-    names_json = namer.debug_export() if action == "save" and namer else ""
+    debug = _dvr_debug_provider() if _dvr_debug_provider else None
+    names_json = debug.export() if action == "save" and debug else ""
     with monitor_client._connected_monitor() as client:
         ack = client.dvr_debug(action, name, names_json) if client else None
     if action == "restore-state" and ack and ack.get("ok"):
@@ -789,8 +788,8 @@ def _dvr_debug(intent: Intent, wait: float) -> Outcome:
             bool(ack.get("paused", True)),
             autostream_state.store().snapshot().outputs, time.monotonic())
         runtime.request_nowplaying_republish()
-    if action == "restore" and ack and ack.get("ok") and namer:
-        if not namer.debug_import(str(ack.get("names_json") or "{}")):
+    if action == "restore" and ack and ack.get("ok") and debug:
+        if not debug.import_(str(ack.get("names_json") or "{}")):
             return Outcome(ok=False, error="names_corrupt", result={"ack": ack})
     return _ack_outcome(ack)
 

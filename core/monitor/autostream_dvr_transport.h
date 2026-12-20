@@ -7,14 +7,13 @@
 // rendering (FIFO writes); this module owns playback-position policy
 // and what a transport command means:
 //
-//   - position_s advances in real time while playing, never past live edge
-//   - pause freezes position; the recording keeps growing behind it
-//   - play resumes from position (behind live by the pause duration)
+//   - pause/play state and playback position for command decisions
 //   - next/previous jump track boundaries (previous restarts the current
 //     track when well into it, conventional CD behaviour)
 //   - seek clamps to [0, live edge]
-//   - end of side: once recording is finished and position reaches the end,
-//     loop mode decides: stop, repeat side, repeat current track
+//   - repeat track loops at the current track's end, whether or not
+//     later tracks are already recorded; at the end of a finished
+//     recording, loop mode decides: stop, repeat side, repeat track
 //   - a command's meaning given the situation (live / paused-holding /
 //     rendering-behind / finished), what reaching the end of the buffer
 //     means, and when a rendering session has caught up to live
@@ -25,8 +24,8 @@
 // transport position; the recording keeps appending behind it.
 // Catching up to the live edge stops the session and unmutes live.
 //
-// The caller ticks with elapsed wall time and the current live edge
-// (recording duration), and reads position/state to drive the Reader.
+// The controller owns the live recording/rendering positions; this
+// module decides what commands and loop boundaries mean.
 // =============================================================================
 #pragma once
 
@@ -34,8 +33,68 @@
 #include "autostream_dvr_segmentation.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <vector>
 
 namespace dvr {
+
+// The track Repeat Track is anchored to: loop back to start_s when
+// playback reaches boundary_s (the track's programme end). A still
+// recording track has no known boundary yet (boundary_s < 0).
+struct RepeatTrack
+{
+    double start_s    = -1.0;
+    double boundary_s = -1.0;
+};
+
+inline RepeatTrack repeat_track_boundary(const std::vector<Track>& tracks,
+                                         size_t index)
+{
+    const Track& track = tracks[index];
+    return {track.start_s, track.closed ? track.end_s : -1.0};
+}
+
+// Anchor for a playback position inside a track. A position in the
+// gap after a track has no anchor: the next track becomes the
+// repeated track when playback enters it.
+inline RepeatTrack repeat_track_at(const std::vector<Track>& tracks,
+                                   double position_s)
+{
+    for (size_t i = 0; i < tracks.size(); ++i)
+    {
+        const Track& track = tracks[i];
+        if (position_s >= track.start_s
+            && (position_s < track.end_s
+                || std::abs(position_s - track.end_s)
+                       <= TrackSegmenter::kEpsilonS))
+            return repeat_track_boundary(tracks, i);
+    }
+    return {};
+}
+
+// Refresh an existing anchor against a newer track snapshot. The
+// anchor survives playback crossing into the next track, a boundary
+// move, a split, and a merge; only losing the anchored track itself
+// (delete/evict/clear) re-anchors at the current position.
+inline RepeatTrack refresh_repeat_track(const std::vector<Track>& tracks,
+                                        double anchor_start_s,
+                                        double position_s)
+{
+    if (anchor_start_s < 0.0)
+        return repeat_track_at(tracks, position_s);
+    for (size_t i = 0; i < tracks.size(); ++i)
+    {
+        const Track& track = tracks[i];
+        if (anchor_start_s >= track.start_s
+            && anchor_start_s < track.end_s)
+            return repeat_track_boundary(tracks, i);
+        if (std::abs(anchor_start_s - track.start_s)
+                <= TrackSegmenter::kBoundaryToleranceS)
+            return repeat_track_boundary(tracks, i);
+    }
+    return repeat_track_at(tracks, position_s);
+}
 
 class Transport
 {
@@ -57,8 +116,6 @@ public:
     {
         _position_s = 0.0;
         _paused = false;
-        _ended = false;
-        _recording_finished = false;
     }
 
     void set_loop_mode(LoopMode m) { _loop = m; }
@@ -73,39 +130,22 @@ public:
     }
 
     double position_s() const { return _position_s; }
-    bool paused() const { return _paused; }
-    bool ended() const { return _ended; }
 
-    double behind_live_s(double live_edge_s) const
-    {
-        return std::max(0.0, live_edge_s - _position_s);
-    }
-    bool at_live_edge(double live_edge_s) const
-    {
-        return behind_live_s(live_edge_s) <= kLiveEpsilonS;
-    }
     TransportState state(double live_edge_s) const
     {
-        if (_ended)
-            return TransportState::Ended;
         if (_paused)
             return TransportState::Paused;
-        return at_live_edge(live_edge_s) ? TransportState::Live
-                                         : TransportState::Playing;
+        return live_edge_s - _position_s <= kLiveEpsilonS
+            ? TransportState::Live : TransportState::Playing;
     }
 
-    void pause() { if (!_ended) _paused = true; }
-    void play()  { _paused = false; _ended = false; }
-    void toggle() { _paused ? play() : pause(); }
+    void pause() { _paused = true; }
+    void play()  { _paused = false; }
 
     void seek(double position_s, double live_edge_s)
     {
         _position_s = std::clamp(position_s, 0.0, live_edge_s);
-        _ended = false;
     }
-
-    // Jump to live edge (catch up), staying in play state.
-    void go_live(double live_edge_s) { seek(live_edge_s, live_edge_s); }
 
     // Next track start; if none recorded yet, jump to live edge.
     void next(const TrackSegmenter& tracks, double live_edge_s)
@@ -133,50 +173,9 @@ public:
         seek(target, live_edge_s);
     }
 
-    void set_recording_finished(bool finished)
-    {
-        _recording_finished = finished;
-    }
-    bool recording_finished() const { return _recording_finished; }
-
-    // Advance playback by dt wall seconds. live_edge_s is the current
-    // recording duration. Returns true if the position wrapped (loop
-    // restart) so the caller can re-seek its Reader.
-    bool tick(double dt_s, double live_edge_s, const TrackSegmenter& tracks)
-    {
-        if (_paused || _ended || dt_s <= 0.0)
-            return false;
-        _position_s = std::min(_position_s + dt_s, live_edge_s);
-
-        if (!_recording_finished || _position_s < live_edge_s - 1e-9)
-            return false;
-
-        // Reached the end of a finished recording.
-        switch (_loop)
-        {
-        case LoopMode::Once:
-            _ended = true;
-            return false;
-        case LoopMode::RepeatSide:
-            _position_s = tracks.first_closed_track_start();
-            return true;
-        case LoopMode::RepeatTrack:
-        {
-            // The track just finished: last one at/before the end.
-            const double start = tracks.track_start_at_or_before(
-                live_edge_s - TrackSegmenter::kEpsilonS);
-            _position_s = start >= 0.0 ? start : 0.0;
-            return true;
-        }
-        }
-        return false;
-    }
-
 private:
     double _position_s = 0.0;
     bool   _paused = false;
-    bool   _ended = false;
-    bool   _recording_finished = false;
     LoopMode _loop = LoopMode::Once;
 };
 
@@ -299,7 +298,9 @@ inline Decision decide_command(Command cmd, const Situation& s,
 // for the live edge to grow (the controller's catch-up check hands
 // back to live first if position reaches the edge). Once finished,
 // loop mode decides; loop targets are track starts, 0 when none
-// are known.
+// are known. Repeat Track normally loops earlier, at its anchored
+// track boundary; this is the fallback when that boundary is past
+// the recorded end (a short tail) or no anchor is known.
 enum class BufferEnd { WaitForLive, EndSession, LoopTo };
 
 struct BufferEndDecision

@@ -42,10 +42,7 @@ _REPEAT_ACK_STATES = (
 _DVR_ACK_COMMANDS = ("dvr_transport", "dvr_loop")
 _DVR_ACK_STATES = ("live", "playing", "paused")
 _DVR_LOOP_MODES = ("once", "repeat_side", "repeat_track")
-# A DVR ack is sequenced against coordinator status snapshots by
-# generation, not held for a fixed time: a snapshot whose read began
-# before the ack may predate the command, while the first snapshot
-# whose read began after it is authoritative even if it disagrees.
+# Sequence DVR acks against coordinator status snapshots by generation.
 _dvr_ack_generation = 0
 _dvr_ack_overlay: Optional[tuple[int, dict]] = None
 
@@ -234,16 +231,9 @@ def _overlay_dvr_status_from_ack(status: dict, ack: dict) -> Optional[dict]:
 def apply_dvr_ack(ack: Optional[dict], *, requester: Optional[str] = None) -> Optional[dict]:
     """Fold an accepted DVR ack into the published repeat block at once.
 
-    The daemon ack already carries the authoritative transport state,
-    position, live edge and loop mode. Publishing it here makes the intent
-    reply version include the change and lets the state stream confirm the
-    web control immediately, instead of leaving clients to wait for the
-    coordinator's next daemon poll. A status snapshot that was already in
-    flight when the command landed is prevented from reverting the ack by
-    generation sequencing; the first daemon block read after the ack, or
-    one that agrees with it, returns authority to the daemon report.
-    The change is tagged "ack" so state streams deliver it without the
-    coalescing window applied to ordinary changes.
+    Publish the ack's transport state at once, tagged "ack" for immediate
+    stream delivery. Generation sequencing keeps an older status snapshot
+    from reverting it.
     """
     global _dvr_ack_generation, _dvr_ack_overlay
     if not (isinstance(ack, dict) and ack.get("ok")):

@@ -14,7 +14,6 @@ enrich() returns the block untouched.
 from __future__ import annotations
 
 import logging
-import threading
 from typing import Optional
 
 # Sample recipe is mainline track identification's, not DVR's: the
@@ -29,12 +28,14 @@ from autostream_config import (  # noqa: E402
 from track_id.models import (  # noqa: E402
     STATE_ERROR, STATE_IDENTIFIED, STATE_NOT_FOUND,
 )
+from track_id.catalog import normalize_text  # noqa: E402
 from track_id.service import retry_delay_seconds  # noqa: E402
 
-from .album import AlbumVoting
-from .debug import DebugState
-from .manifest import ManifestView, _epoch, _key, _num, _segments
-from .model import RecognitionJob, TrackName as SegmentName
+from .album import AlbumVoter
+from .manifest import (
+    RecordedManifest, epoch_of, num, track_key, tracks_of,
+)
+from .model import RecognitionJob, TrackName
 
 LOG = logging.getLogger(__name__)
 
@@ -47,21 +48,25 @@ MAX_PROBE_ATTEMPTS = 3
 REFINED_START_TOLERANCE_SECONDS = 45.0
 
 
-class TrackNamer(AlbumVoting, ManifestView, DebugState):
-    """Segment-name cache + recognition scheduler for one DVR session.
+class TrackNamer:
+    """Recognition scheduler and boundary reconciliation.
 
-    Thread-safe: observe()/enrich() run on the coordinator thread,
-    complete() on the recognition worker.
+    Works with track identification to decide boundaries, merges and
+    gaps, and records the outcome in the manifest; album voting is a
+    separate object over the same manifest. Thread-safe: observe()
+    runs on the coordinator thread, complete() on the recognition
+    worker, both guarded by the manifest lock.
     """
 
-    def __init__(self, lead_in_seconds=TRACK_ID_DEFAULT_ANALYSIS_LEAD_IN_SECONDS,
+    def __init__(self, manifest: RecordedManifest, album: AlbumVoter,
+                 lead_in_seconds=TRACK_ID_DEFAULT_ANALYSIS_LEAD_IN_SECONDS,
                  snapshot_seconds=TRACK_ID_DEFAULT_SNAPSHOT_SECONDS,
                  retry_seconds=TRACK_ID_DEFAULT_RETRY_SECONDS) -> None:
+        self.manifest = manifest
+        self.album = album
         self.lead_in_seconds = float(lead_in_seconds)
         self.snapshot_seconds = int(snapshot_seconds)
         self.retry_seconds = float(retry_seconds)
-        self._lock = threading.Lock()
-        self._names: dict[float, SegmentName] = {}
         self._inflight: set = set()
         self._epoch: Optional[int] = None
         self._prev_live_edge: Optional[float] = None
@@ -71,13 +76,6 @@ class TrackNamer(AlbumVoting, ManifestView, DebugState):
         self._pending_boundaries: list = []  # (from_s|None, to_s)
         self._pending_merges: list = []
         self._pending_predicted_switches: list = []  # recognition results
-        # Album voting: fetched track lists by (norm artist, norm
-        # album), lookups in flight, last observed segment programme
-        # spans by segment key, and the signature votes last ran on.
-        self._album_tracklists: dict = {}
-        self._album_inflight: set = set()
-        self._programme: dict = {}
-        self._vote_signature = None
 
     def configure(self, lead_in_seconds, snapshot_seconds,
                   retry_seconds) -> None:
@@ -87,12 +85,16 @@ class TrackNamer(AlbumVoting, ManifestView, DebugState):
         self.retry_seconds = float(retry_seconds)
 
     def reset(self) -> None:
-        with self._lock:
+        with self.manifest.lock:
             self._epoch = None
-            self._clear_locked()
+            self.clear_locked()
 
-    def _clear_locked(self) -> None:
-        self._names.clear()
+    def clear_locked(self) -> None:
+        """Reset scheduler, manifest and album state. Caller holds
+        the manifest lock (debug restore reuses this)."""
+        self.manifest.names.clear()
+        self.manifest.programme.clear()
+        self.album.reset()
         self._inflight.clear()
         self._prev_live_edge = None
         self._prev_segment_count = 0
@@ -101,14 +103,6 @@ class TrackNamer(AlbumVoting, ManifestView, DebugState):
         self._pending_boundaries.clear()
         self._pending_merges.clear()
         self._pending_predicted_switches.clear()
-        # Track lists themselves survive a buffer reset (catalog
-        # facts, already cached in catalog too); failed
-        # lookups do not, so a new buffer may retry them once.
-        self._album_tracklists = {
-            k: v for k, v in self._album_tracklists.items() if v}
-        self._album_inflight.clear()
-        self._programme.clear()
-        self._vote_signature = None
 
     # ── scheduling ────────────────────────────────────────────────────
 
@@ -120,10 +114,10 @@ class TrackNamer(AlbumVoting, ManifestView, DebugState):
             if isinstance(block, dict) and not block.get("enabled"):
                 self.reset()
             return []
-        live_edge = _num(block.get("live_edge_seconds"))
-        segments = _segments(block)
-        epoch = _epoch(block)
-        with self._lock:
+        live_edge = num(block.get("live_edge_seconds"))
+        segments = tracks_of(block)
+        epoch = epoch_of(block)
+        with self.manifest.lock:
             if epoch is not None:
                 # Buffer reset / clear-all bumps the epoch: cached
                 # names belong to the old buffer. Append, eviction
@@ -131,37 +125,37 @@ class TrackNamer(AlbumVoting, ManifestView, DebugState):
                 # surviving segments), so no heuristic runs here --
                 # a shrinking segment list is normal lifecycle now.
                 if self._epoch is not None and epoch != self._epoch:
-                    self._clear_locked()
+                    self.clear_locked()
                 self._epoch = epoch
             elif (self._prev_live_edge is not None
                     and (live_edge < self._prev_live_edge - 1.0
                          or len(segments) < self._prev_segment_count)):
                 # No epoch (older monitor): a new recording session
                 # is live edge rewound or the segment list shrank.
-                self._names.clear()
+                self.manifest.names.clear()
                 self._inflight.clear()
             self._prev_live_edge = live_edge
             self._prev_segment_count = len(segments)
 
-            self._programme = {
-                _key(seg): (_num(seg.get("start_seconds")),
-                            _num(seg.get("end_seconds")),
+            self.manifest.programme = {
+                track_key(seg): (num(seg.get("start_seconds")),
+                            num(seg.get("end_seconds")),
                             bool(seg.get("closed")))
                 for seg in segments if isinstance(seg, dict)}
-            self._apply_album_votes()
+            self.album.apply_votes(self.manifest)
             for index in range(1, len(segments)):
                 seg, prior_seg = segments[index], segments[index - 1]
                 if not isinstance(seg, dict) or not isinstance(prior_seg, dict):
                     continue
-                name, prior = self._names.get(_key(seg)), self._names.get(_key(prior_seg))
+                name, prior = self.manifest.names.get(track_key(seg)), self.manifest.names.get(track_key(prior_seg))
                 if name is None or prior is None or not name.identified or not prior.identified:
                     continue
                 job = RecognitionJob(
-                    key=_key(seg), segment_index=index,
-                    sample_start_seconds=name.sample_start_seconds or _num(seg.get("start_seconds")),
+                    key=track_key(seg), segment_index=index,
+                    sample_start_seconds=name.sample_start_seconds or num(seg.get("start_seconds")),
                     sample_seconds=self.snapshot_seconds, attempt=name.attempts,
-                    segment_start_seconds=_num(seg.get("start_seconds")),
-                    prior_segment_start_seconds=_num(prior_seg.get("start_seconds")))
+                    segment_start_seconds=num(seg.get("start_seconds")),
+                    prior_segment_start_seconds=num(prior_seg.get("start_seconds")))
                 self._queue_false_gap_merge(job, name)
             jobs = []
             for index, seg in enumerate(segments):
@@ -186,8 +180,8 @@ class TrackNamer(AlbumVoting, ManifestView, DebugState):
         seg = segments[-1]
         if seg.get("closed"):
             return None  # gap/session end already bounded it
-        key = _key(seg)
-        name = self._names.get(key)
+        key = track_key(seg)
+        name = self.manifest.names.get(key)
         if name is None or not name.identified:
             return None
         predicted_end = name.predicted_end_seconds
@@ -226,25 +220,25 @@ class TrackNamer(AlbumVoting, ManifestView, DebugState):
         """(from_s, to_s) boundary work for the monitor: from_s None
         splits at to_s (probe-confirmed predicted end); otherwise the
         existing boundary at from_s moves to to_s (recognised start)."""
-        with self._lock:
+        with self.manifest.lock:
             out, self._pending_boundaries = self._pending_boundaries, []
             return out
 
     def take_pending_merges(self) -> list:
-        with self._lock:
+        with self.manifest.lock:
             out, self._pending_merges = self._pending_merges, []
             return out
 
-    def merge_rejected(self, start_s: float, name: SegmentName) -> None:
-        with self._lock:
-            self._names[round(start_s, 1)] = name
+    def merge_rejected(self, start_s: float, name: TrackName) -> None:
+        with self.manifest.lock:
+            self.manifest.names[round(start_s, 1)] = name
 
     def take_pending_predicted_switches(self) -> list:
         """Recognition results for probe-confirmed track switches, so
         the coordinator can reset the live periodic re-check timer:
         the probe just identified the current track, exactly what a
         gap-triggered identification would have done."""
-        with self._lock:
+        with self.manifest.lock:
             out = self._pending_predicted_switches
             self._pending_predicted_switches = []
             return out
@@ -252,17 +246,17 @@ class TrackNamer(AlbumVoting, ManifestView, DebugState):
     def _job_for(self, index: int, seg: dict, live_edge: float,
                  now: float, prior: Optional[dict] = None
                  ) -> Optional[RecognitionJob]:
-        start = _num(seg.get("start_seconds"))
+        start = num(seg.get("start_seconds"))
         closed = bool(seg.get("closed"))
-        end = _num(seg.get("end_seconds"), live_edge) if closed else live_edge
+        end = num(seg.get("end_seconds"), live_edge) if closed else live_edge
         duration = end - start
         # The segment must hold the mainline sample window (lead-in
         # + snapshot, the existing knobs) before it can be named,
         # closed or still recording.
         if duration < self.lead_in_seconds + self.snapshot_seconds:
             return None
-        key = _key(seg)
-        name = self._names.get(key)
+        key = track_key(seg)
+        name = self.manifest.names.get(key)
         if name is not None:
             if name.identified or name.attempts >= MAX_ATTEMPTS:
                 return None
@@ -277,7 +271,7 @@ class TrackNamer(AlbumVoting, ManifestView, DebugState):
         offset = min(offset, max(0.0, duration - self.snapshot_seconds))
         self._inflight.add(key)
         if name is None:
-            self._names[key] = SegmentName()
+            self.manifest.names[key] = TrackName()
         return RecognitionJob(
             key=key,
             segment_index=index,
@@ -285,9 +279,9 @@ class TrackNamer(AlbumVoting, ManifestView, DebugState):
             sample_seconds=self.snapshot_seconds,
             attempt=attempt,
             segment_start_seconds=start,
-            heard_gap_seconds=max(0.0, start - _num(prior.get("end_seconds")))
+            heard_gap_seconds=max(0.0, start - num(prior.get("end_seconds")))
             if isinstance(prior, dict) and prior.get("closed") else 0.0,
-            prior_segment_start_seconds=_num(prior.get("start_seconds"))
+            prior_segment_start_seconds=num(prior.get("start_seconds"))
             if isinstance(prior, dict) else None,
             epoch=self._epoch,
         )
@@ -296,7 +290,7 @@ class TrackNamer(AlbumVoting, ManifestView, DebugState):
         """Un-mark a job in flight without burning an attempt: the
         failure was transient infrastructure (no service, daemon
         reconnect, gate busy), not a recognition outcome."""
-        with self._lock:
+        with self.manifest.lock:
             self._inflight.discard(job.key)
 
     # ── outcomes ──────────────────────────────────────────────────────
@@ -304,7 +298,7 @@ class TrackNamer(AlbumVoting, ManifestView, DebugState):
     def complete(self, job: RecognitionJob, result, now: float) -> None:
         """Record a recognition outcome. *result* is a
         TrackIdentificationResult-like object, or an Exception."""
-        with self._lock:
+        with self.manifest.lock:
             self._inflight.discard(job.key)
             if (job.epoch is not None and self._epoch is not None
                     and job.epoch != self._epoch):
@@ -312,7 +306,7 @@ class TrackNamer(AlbumVoting, ManifestView, DebugState):
             if job.probe:
                 self._complete_probe(job, result, now)
                 return
-            name = self._names.setdefault(job.key, SegmentName())
+            name = self.manifest.names.setdefault(job.key, TrackName())
             name.attempts = max(name.attempts, job.attempt)
             if isinstance(result, Exception) or result is None:
                 name.state = STATE_ERROR
@@ -341,24 +335,21 @@ class TrackNamer(AlbumVoting, ManifestView, DebugState):
                          name.attempts, MAX_ATTEMPTS)
 
     @staticmethod
-    def _apply_offset_duration(job, name: SegmentName, result) -> None:
+    def _apply_offset_duration(job, name: TrackName, result) -> None:
         """Offset at a known sample position gives a precise track
-        start; catalog duration then predicts the end. Sanity-checked:
-        duration in a plausible song range, offset within the track.
-        The refined start normally sits near the gap-detected start,
+        start; catalog duration then predicts the end. The result's
+        offset/duration were validated by track identification; what
+        remains is placement. The refined start normally sits near
+        the gap-detected start,
         but a stream started mid-track is a partial segment: its
         refined start legitimately lands before the recording (even
         negative), and a large offset consistent with the duration
         (offset < duration) is authoritative for position-in-track
         and predicted end = sample + (duration - offset)."""
         offset = result.offset_s
-        duration = result.duration_s
-        if isinstance(duration, (int, float)) and not isinstance(duration, bool) \
-                and 30.0 <= float(duration) <= 1800.0:
-            name.duration_s = float(duration)
-        if isinstance(offset, (int, float)) and not isinstance(offset, bool) \
-                and 0.0 <= float(offset) <= 1800.0:
-            offset = float(offset)
+        if result.duration_s is not None:
+            name.duration_s = result.duration_s
+        if offset is not None:
             refined = job.sample_start_seconds - offset
             near_gap = abs(refined - job.segment_start_seconds) \
                 <= REFINED_START_TOLERANCE_SECONDS
@@ -387,7 +378,7 @@ class TrackNamer(AlbumVoting, ManifestView, DebugState):
         predicted end, name cached for the segment the monitor split
         creates. Same track: prediction short, extend and probe again.
         No match/error: bounded retry with backoff."""
-        prior = self._names.get(job.prior_key)
+        prior = self.manifest.names.get(job.prior_key)
         attempts = self._probe_attempts.get(job.prior_key, 0) + 1
         self._probe_attempts[job.prior_key] = attempts
         if isinstance(result, Exception) or result is None \
@@ -414,7 +405,7 @@ class TrackNamer(AlbumVoting, ManifestView, DebugState):
         self._pending_boundaries.append((None, job.boundary_seconds))
         self._pending_predicted_switches.append(result)
         new_key = round(job.boundary_seconds, 1)
-        name = self._names.setdefault(new_key, SegmentName())
+        name = self.manifest.names.setdefault(new_key, TrackName())
         name.state = STATE_IDENTIFIED
         name.result = result
         name.recognized_album = result.album
@@ -431,18 +422,18 @@ class TrackNamer(AlbumVoting, ManifestView, DebugState):
         LOG.info("dvr naming: probe found new track %r at predicted "
                  "boundary %.1fs", title, job.boundary_seconds)
 
-    def _queue_false_gap_merge(self, job, name: SegmentName) -> bool:
+    def _queue_false_gap_merge(self, job, name: TrackName) -> bool:
         if job.prior_segment_start_seconds is None:
             return False
-        prior = self._names.get(round(job.prior_segment_start_seconds, 1))
+        prior = self.manifest.names.get(round(job.prior_segment_start_seconds, 1))
         if prior is None or not prior.identified:
             return False
         same = ((name.track_id and prior.track_id
                  and name.track_id == prior.track_id)
-                or (self._album_norm(name.title)
-                    == self._album_norm(prior.title)
-                    and self._album_norm(name.artist)
-                    == self._album_norm(prior.artist)))
+                or (normalize_text(name.title)
+                    == normalize_text(prior.title)
+                    and normalize_text(name.artist)
+                    == normalize_text(prior.artist)))
         refined = name.refined_start_seconds
         prior_start = prior.refined_start_seconds
         if prior_start is None:
@@ -452,13 +443,13 @@ class TrackNamer(AlbumVoting, ManifestView, DebugState):
                 or job.segment_start_seconds >= prior.predicted_end_seconds
                 or abs(refined - prior_start) > REFINED_START_TOLERANCE_SECONDS):
             return False
-        self._names.pop(job.key, None)
+        self.manifest.names.pop(job.key, None)
         self._pending_merges.append((job.segment_start_seconds, name))
         LOG.info("dvr naming: false gap at %.1fs joins prior track %r",
                  job.segment_start_seconds, prior.title)
         return True
 
-    def _queue_boundary_move(self, job, name: SegmentName) -> None:
+    def _queue_boundary_move(self, job, name: TrackName) -> None:
         """Reconcile the segment boundary to the recognised track
         start. The offset-derived refined start and the boundary
         (gap or prior predicted end) should agree within a second or
@@ -481,8 +472,8 @@ class TrackNamer(AlbumVoting, ManifestView, DebugState):
         # Name cache is keyed by segment start; follow the move, and
         # boundary_rejected() rekeys back if the monitor guard refuses.
         refined = round(refined, 1)  # segment-start precision (_key)
-        self._names.pop(job.key, None)
-        self._names[refined] = name
+        self.manifest.names.pop(job.key, None)
+        self.manifest.names[refined] = name
         self._pending_boundaries.append(
             (job.segment_start_seconds, refined))
         LOG.info("dvr naming: segment %d boundary %.1fs -> recognised "
@@ -492,23 +483,18 @@ class TrackNamer(AlbumVoting, ManifestView, DebugState):
     def boundary_rejected(self, from_s: float, to_s: float) -> None:
         """Monitor guard refused a boundary move: the segment keeps
         its old start, so rekey its cached name back to match."""
-        with self._lock:
-            for key, name in list(self._names.items()):
+        with self.manifest.lock:
+            for key, name in list(self.manifest.names.items()):
                 if key == round(to_s, 1) and \
                         name.refined_start_seconds is not None and \
                         abs(name.refined_start_seconds - to_s) < 0.05:
-                    del self._names[key]
-                    self._names[round(from_s, 1)] = name
+                    del self.manifest.names[key]
+                    self.manifest.names[round(from_s, 1)] = name
                     return
 
-    def _schedule_retry(self, name: SegmentName, now: float,
+    def _schedule_retry(self, name: TrackName, now: float,
                         result=None) -> None:
         if name.attempts >= MAX_ATTEMPTS:
             name.next_retry_at = float("inf")
             return
         name.next_retry_at = now + retry_delay_seconds(result, self.retry_seconds)[0]
-
-
-
-DvrSegmentNamer = TrackNamer
-DvrTrackNamer = TrackNamer

@@ -23,7 +23,6 @@ from typing import Optional
 import autostream_intents as intents
 import autostream_state
 from autostream_intents import Intent
-from autostream_dvr.apple import publish_delayed_nowplaying
 from autostream_nowplaying import (
     NowPlayingMetadata, _load_placeholder_artwork,
 )
@@ -223,21 +222,15 @@ def republish_current_nowplaying(monitor: Optional["AudioMonitor"], session_acti
     active: a future session opens with its own publish_start()."""
     if not session_active or monitor is None:
         return
-    # A republish means a new output/backend may have missed earlier
-    # metadata (e.g. published while its session was dropped): clear
-    # the DVR dedupe key so publish_dvr_delayed_nowplaying() re-sends
-    # the segment at the playback position over this live bundle.
-    dvr_owned = getattr(monitor, "_dvr_delayed_np_key", None) is not None
-    monitor._dvr_delayed_np_key = None
+    # Clear the current-track dedupe key so its bundle is resent.
+    track_owned = getattr(monitor, "_current_track_key", None) is not None
+    monitor._current_track_key = None
     cur = monitor._current_nowplaying
     if cur is None:
         return
     monitor._nowplaying_publisher.resend_progress()
-    if dvr_owned:
-        # A DVR segment owns the tile: publishing the held live bundle
-        # here, then the segment bundle later this cycle, flashes
-        # Turntable <-> Identifying on the receiver. Just allow the
-        # segment bundle through the publisher dedupe once.
+    if track_owned:
+        # The current track owns the tile; allow it through dedupe.
         forget = getattr(monitor._nowplaying_publisher,
                          "forget_last_refresh", None)
         if forget is not None:
@@ -253,16 +246,55 @@ def republish_current_nowplaying(monitor: Optional["AudioMonitor"], session_acti
     )
 
 
-def publish_dvr_delayed_nowplaying(monitor, namer, dvr_block) -> None:
-    publish_delayed_nowplaying(
-        monitor, namer, dvr_block, NowPlayingMetadata,
-        _load_placeholder_artwork)
+def publish_current_track(monitor, current) -> None:
+    """Publish the selected current track as Now Playing.
+
+    A selection that owns metadata (a DVR track, named or still being
+    identified) replaces the live bundle once per identity. No such
+    selection restores the live bundle once, then stays quiet.
+    """
+    if monitor is None:
+        return
+    if current is None or not current.capabilities.owns_metadata:
+        if getattr(monitor, "_current_track_key", None) is None:
+            return
+        monitor._current_track_key = None
+        cur = monitor._current_nowplaying
+        if cur is not None:
+            monitor._nowplaying_publisher.publish_refresh(
+                NowPlayingMetadata(title=cur.title, artist=cur.artist,
+                                   album=cur.album, artwork=cur.artwork))
+        return
+    if getattr(monitor, "_current_track_key", None) == current.identity:
+        return
+    monitor._current_track_key = current.identity
+    if current.metadata is not None:
+        artwork = None
+        if current.metadata.artwork_url:
+            artwork = monitor._artwork_cache.get(
+                current.metadata.artwork_url)
+        meta = NowPlayingMetadata(
+            title=current.metadata.title or "Vinyl",
+            artist=current.metadata.artist or "autostream",
+            album=current.metadata.album or "Unknown Album",
+            artwork=artwork,
+        )
+    else:
+        default = monitor._default_nowplaying_metadata()
+        meta = NowPlayingMetadata(
+            title=default.title + " \u2013 Identifying Track\u2026",
+            artist=default.artist,
+            album=default.album,
+            artwork=_load_placeholder_artwork(),
+        )
+    monitor._nowplaying_publisher.publish_refresh(meta)
 
 def update_nowplaying_progress(
     monitor: Optional["AudioMonitor"],
     source: Optional[str],
     repeat_status: Optional[dict],
     sample_rate,
+    current=None,
 ) -> None:
     """Keep the receiver's now-playing clock on the session's position; see
     OwntoneMetadataPipePublisher.update_progress(). Called every poll cycle,
@@ -270,7 +302,8 @@ def update_nowplaying_progress(
     session."""
     if monitor is None or source is None:
         return
-    monitor._nowplaying_publisher.update_progress(source, repeat_status, sample_rate)
+    monitor._nowplaying_publisher.update_progress(
+        source, repeat_status, sample_rate, current)
 
 
 def _session_nowplaying_end(monitor: Optional["AudioMonitor"]) -> None:

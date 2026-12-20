@@ -89,24 +89,47 @@ from autostream_sysutils import (
 
 _monitor_writer = autostream_state.store().claim("monitor", "autostream_core")
 
-# DVR segment naming: one runner for the process. Inert while
+# DVR controller: one for the process. Inert while
 # buffered playback controls are off (the dvr block's enabled flag
 # gates scheduling and enrichment in the naming core).
-_dvr_naming_runner = None
+_dvr_controller = None
 
 
-def _get_dvr_naming_runner():
-    global _dvr_naming_runner
-    if _dvr_naming_runner is None:
+def _get_dvr_controller():
+    global _dvr_controller
+    if _dvr_controller is None:
         import autostream_monitor_control as monitor_control
-        _dvr_naming_runner = dvr_controller.DvrNamingRunner(
+        _dvr_controller = dvr_controller.DvrController(
             service_getter=lambda: runtime._track_id_service,
             gate=runtime._track_id_request_gate,
             submit=runtime._task_pool.submit,
         )
-        monitor_control.set_dvr_namer_provider(
-            lambda: _dvr_naming_runner.namer)
-    return _dvr_naming_runner
+        monitor_control.set_dvr_debug_provider(
+            lambda: _dvr_controller.debug)
+    return _dvr_controller
+
+
+def _current_track_from_state():
+    """Current-track selection over the published repeat block, for
+    receiver commands arriving between poll cycles. The ack overlay
+    keeps that block's position and segment current, so selection
+    here sees the same state a scrub would act on."""
+    snap = autostream_state.store().snapshot()
+    block = snap.repeat.block or {}
+    dvr = block.get("dvr") if isinstance(block, dict) else None
+    dvr = dvr if isinstance(dvr, dict) else None
+    source = snap.session.source
+    monitor = None
+    if (source or "").startswith("input"):
+        try:
+            index = int(source[len("input"):])
+        except ValueError:
+            index = None
+        monitor = next(
+            (m for m in runtime.monitors_snapshot()
+             if m.input_index == index), None)
+    return _get_dvr_controller().select_current_track(
+        monitor, source, dvr)
 
 
 _OUTPUT_HEALTH_BLOCKS = ("fifo", "underruns", "ring_drops", "output_thread", "realtime")
@@ -335,7 +358,9 @@ def _start_output_authority(cfg, settings) -> None:
     import autostream_output_policy
     policy = autostream_output_policy.get_policy()
     policy.bind_settings(autostream_live_config.output_policy_settings)
-    policy.bind_dvr(lambda: autostream_live_config.buffered_playback_settings().enabled)
+    policy.bind_dvr(
+        lambda: autostream_live_config.buffered_playback_settings().enabled,
+        current_track_fn=_current_track_from_state)
     get_authority().set_policy(policy)
     get_authority().set_include_tv_reader(autostream_live_config.include_tv_for)
     get_authority().set_spread_reader(autostream_live_config.speaker_volume_applies_to_all)
@@ -405,7 +430,7 @@ def _bootstrap(config_path: str, start_webui, settings) -> _BootstrapResult:
         ))
 
     socket_path = monitor_client.get_monitor_socket_path()
-    poll_interval = runtime.COORDINATOR_POLL_INTERVAL_S
+    poll_interval = 0.5          # seconds between get_status() polls
     switch_silence_seconds = 5.0 # how long current input must be silent before switching
 
     # Remove a stale session flag left by a crash of the previous process.
@@ -644,7 +669,7 @@ def run_autostream(config_path: str, start_webui=None, settings=None) -> None:
                     if _m.input_index == _dvr_origin:
                         _dvr_artwork_cache = _m._artwork_cache
                         break
-                dvr_block = _get_dvr_naming_runner().poll(
+                dvr_block = _get_dvr_controller().poll(
                     status.get("dvr"), client,
                     origin_input=_dvr_origin or 0,
                     artwork_cache=_dvr_artwork_cache,
@@ -652,7 +677,7 @@ def run_autostream(config_path: str, start_webui=None, settings=None) -> None:
                 # A probe-confirmed predicted switch identified the
                 # current track without a silence gap; reset the live
                 # periodic re-check timer on the origin monitor.
-                for _switch in (_get_dvr_naming_runner().namer
+                for _switch in (_get_dvr_controller().namer
                                 .take_pending_predicted_switches()):
                     for _m in monitors:
                         if _m.input_index == _dvr_origin:
@@ -771,23 +796,18 @@ def run_autostream(config_path: str, start_webui=None, settings=None) -> None:
                     autostream_session.republish_current_nowplaying(
                         session_new_monitor, session_source is not None,
                     )
-                # DVR: delayed playback in a named segment owns
-                # Now Playing; back at the live edge the live track is
-                # republished. No-op while DVR is off / at live edge.
-                autostream_session.publish_dvr_delayed_nowplaying(
-                    session_new_monitor,
-                    _get_dvr_naming_runner().namer,
-                    dvr_block,
-                )
+                # One current-track selection drives Now Playing
+                # metadata, receiver progress and scrubbing.
+                current_track = _get_dvr_controller() \
+                    .select_current_track(
+                        session_new_monitor, session_source, dvr_block)
+                autostream_session.publish_current_track(
+                    session_new_monitor, current_track)
                 autostream_session.update_nowplaying_progress(
                     session_new_monitor, session_source,
-                    # session_progress reads the DVR block inside the
-                    # repeat block, as publish_from_daemon merges it.
-                    {**tick_snapshot.repeat_status, "dvr": dvr_block}
-                    if isinstance(tick_snapshot.repeat_status, dict)
-                    and isinstance(dvr_block, dict)
-                    else tick_snapshot.repeat_status,
+                    tick_snapshot.repeat_status,
                     status.get("output_rate"),
+                    current_track,
                 )
                 selfheal.maybe_run_owntone_hang_watchdog(
                     owntone_hang_watchdog,

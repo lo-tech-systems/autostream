@@ -78,7 +78,6 @@ class TrackName:
             self.result and self.result.has_identity)
 
 
-SegmentName = TrackName
 
 
 @dataclass(frozen=True)

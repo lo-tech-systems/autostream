@@ -226,7 +226,6 @@ def test_a_dvr_ack_publishes_transport_state_immediately():
 def test_a_stale_daemon_block_does_not_revert_a_dvr_ack():
     repeat.publish_from_daemon(dvr_block())
     repeat.apply_dvr_ack(dvr_ack())
-    # A status snapshot taken before the command can publish after its ack.
     stale = dvr_block(state_name="playing", paused=False, position=81.0)
     stale["dvr"]["loop_mode"] = "once"
     repeat.publish_from_daemon(stale)
@@ -236,7 +235,6 @@ def test_a_stale_daemon_block_does_not_revert_a_dvr_ack():
     assert dvr["loop_mode"] == "repeat_side"
     assert dvr["position_seconds"] == 80.0
     assert dvr["live_edge_seconds"] == 121.0
-    # Once the daemon agrees with the ack, its report is authoritative.
     current = dvr_block(state_name="paused", paused=True, position=80.0)
     current["dvr"]["loop_mode"] = "repeat_side"
     repeat.publish_from_daemon(current)
@@ -257,13 +255,9 @@ def test_a_daemon_snapshot_read_after_a_dvr_ack_is_authoritative():
     repeat.publish_from_daemon(dvr_block())
     before_ack = repeat.dvr_ack_generation()
     repeat.apply_dvr_ack(dvr_ack())
-    # A snapshot whose read began before the ack cannot revert it,
-    # however long it takes to publish: sequencing, not a hold time.
     stale = dvr_block(state_name="playing", paused=False, position=81.0)
     repeat.publish_from_daemon(stale, ack_generation=before_ack)
     assert snap().repeat.block["dvr"]["paused"] is True
-    # The first snapshot whose read began after the ack wins even when
-    # it disagrees (another surface changed playback meanwhile).
     after_ack = repeat.dvr_ack_generation()
     current = dvr_block(state_name="playing", paused=False, position=82.0)
     repeat.publish_from_daemon(current, ack_generation=after_ack)
@@ -277,5 +271,4 @@ def test_dvr_ack_live_epsilon_follows_shared_constant():
     ack = dvr_ack(position=120.75)
     with patch.object(repeat, "LIVE_EPSILON_SECONDS", 0.5):
         repeat.apply_dvr_ack(ack)
-    # Behind by 0.25 s, inside the patched live epsilon.
     assert snap().repeat.block["dvr"]["rendering"] is False

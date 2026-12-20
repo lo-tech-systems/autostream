@@ -131,6 +131,7 @@ class OutputPolicy:
         self._touched = False
         self._dvr_enabled: Callable[[], bool] = lambda: False
         self._dvr_transport: Callable[[str], Optional[dict]] = _default_dvr_transport
+        self._current_track: Callable[[], object] = lambda: None
         self._dvr_paused = False
         self._had_selected = False
 
@@ -142,13 +143,18 @@ class OutputPolicy:
         self,
         enabled_fn: Callable[[], bool],
         transport_fn: Optional[Callable[[str], Optional[dict]]] = None,
+        current_track_fn: Optional[Callable[[], object]] = None,
     ) -> None:
-        """Wire buffered playback controls: whether they are on, and how a
-        transport command reaches the monitor daemon (injectable in tests)."""
+        """Wire buffered playback controls: whether they are on, how a
+        transport command reaches the monitor daemon, and how the
+        current track is selected for receiver scrubbing (injectable
+        in tests)."""
         self._touched = True
         self._dvr_enabled = enabled_fn
         if transport_fn is not None:
             self._dvr_transport = transport_fn
+        if current_track_fn is not None:
+            self._current_track = current_track_fn
 
     def reset_for_tests(self) -> None:
         """Forget every entry and the bound settings. Returns at once when
@@ -159,6 +165,7 @@ class OutputPolicy:
         self._settings = OutputsConfig
         self._dvr_enabled = lambda: False
         self._dvr_transport = _default_dvr_transport
+        self._current_track = lambda: None
         self._dvr_paused = False
         self._had_selected = False
         self._touched = False
@@ -184,14 +191,15 @@ class OutputPolicy:
         if dvr and verb in ("nitm", "pitm"):
             self._send_dvr(RECEIVER_COMMANDS[verb], who)
             return
-        if dvr and verb == "spos":
-            import autostream_state
-            block = autostream_state.store().snapshot().repeat.block or {}
-            transport = receiver_transport(verb, ev.value, block.get("dvr") or {})
-            if transport is None:
-                return
-            self._send_dvr(transport[0], who, transport[1])
-            runtime.request_nowplaying_republish()
+        if verb == "spos":
+            # Scrubbing follows the current track's capability: a
+            # live track (DVR off) cannot be scrubbed, so the
+            # command is inactive rather than a transport seek.
+            transport = receiver_transport(verb, ev.value,
+                                           self._current_track())
+            if dvr and transport is not None:
+                self._send_dvr(transport[0], who, transport[1])
+                runtime.request_nowplaying_republish()
             return
         name = {"paus": "receiver.pause", "play": "receiver.play", "wake": "receiver.wake"}.get(verb)
         if name is None:

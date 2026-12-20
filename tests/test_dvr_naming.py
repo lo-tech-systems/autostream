@@ -15,9 +15,18 @@ _CORE = str(Path(__file__).resolve().parent.parent / "core")
 if _CORE not in sys.path:
     sys.path.insert(0, _CORE)
 
-from autostream_dvr.naming import (  # noqa: E402
-    MAX_ATTEMPTS, TrackNamer as DvrSegmentNamer,
-)
+from autostream_dvr.album import AlbumVoter  # noqa: E402
+from autostream_dvr.debug import DebugState  # noqa: E402
+from autostream_dvr.manifest import RecordedManifest  # noqa: E402
+from autostream_dvr.naming import MAX_ATTEMPTS, TrackNamer  # noqa: E402
+
+
+def make_namer(**kwargs):
+    return TrackNamer(RecordedManifest(), AlbumVoter(), **kwargs)
+
+
+def debug_of(namer):
+    return DebugState(namer.manifest, namer.clear_locked)
 from track_id.models import TrackArtwork, TrackIdentificationResult  # noqa: E402
 
 
@@ -55,7 +64,7 @@ def no_match():
 
 
 def test_closed_segment_schedules_one_job():
-    n = DvrSegmentNamer()
+    n = make_namer()
     b = block([seg(0, 180), seg(290, 300, closed=False)])
     jobs = n.observe(b, now=1000.0)
     assert len(jobs) == 1
@@ -66,7 +75,7 @@ def test_closed_segment_schedules_one_job():
 
 
 def test_open_segment_waits_for_enough_programme():
-    n = DvrSegmentNamer()
+    n = make_namer()
     short = block([seg(0, 20, closed=False)], live_edge=20.0)
     assert n.observe(short, now=0.0) == []
     enough = block([seg(0, 30, closed=False)], live_edge=30.0)
@@ -75,18 +84,18 @@ def test_open_segment_waits_for_enough_programme():
 
 
 def test_short_closed_segment_never_scheduled():
-    n = DvrSegmentNamer()
+    n = make_namer()
     assert n.observe(block([seg(0, 8)]), now=0.0) == []
 
 
 def test_identified_name_cached_and_enriched():
-    n = DvrSegmentNamer()
+    n = make_namer()
     b = block([seg(0, 180)])
     job = n.observe(b, now=0.0)[0]
     n.complete(job, match(), now=1.0)
     # No re-recognition on later polls.
     assert n.observe(b, now=2.0) == []
-    enriched = n.enrich(b)
+    enriched = n.manifest.enrich(b)
     s = enriched["segments"][0]
     assert s["name_state"] == "identified"
     assert (s["title"], s["artist"], s["album"]) == ("Song", "Artist", "Album")
@@ -96,7 +105,7 @@ def test_identified_name_cached_and_enriched():
 
 
 def test_failure_retries_bounded_with_shifted_window():
-    n = DvrSegmentNamer()
+    n = make_namer()
     b = block([seg(0, 180)])
     now = 0.0
     starts = []
@@ -109,54 +118,54 @@ def test_failure_retries_bounded_with_shifted_window():
     assert starts == [10.0, 25.0, 40.0]
     # Exhausted: unnamed forever, no more jobs.
     assert n.observe(b, now=now + 100000.0) == []
-    assert n.enrich(b)["segments"][0]["name_state"] == "not_found"
+    assert n.manifest.enrich(b)["segments"][0]["name_state"] == "not_found"
 
 
 def test_error_backoff_not_immediate():
-    n = DvrSegmentNamer()
+    n = make_namer()
     b = block([seg(0, 180)])
     job = n.observe(b, now=0.0)[0]
     n.complete(job, RuntimeError("boom"), now=0.0)
     # Mainline error retry delay (TRACK_ID_ERROR_RETRY_SECONDS=30).
     assert n.observe(b, now=29.0) == []
     assert len(n.observe(b, now=31.0)) == 1
-    assert n.enrich(b)["segments"][0]["name_state"] == "error"
+    assert n.manifest.enrich(b)["segments"][0]["name_state"] == "error"
 
 
 def test_delayed_segment_name_only_behind_live():
-    n = DvrSegmentNamer()
+    n = make_namer()
     b = block([seg(0, 180), seg(182, 300, closed=False)])
     job = n.observe(b, now=0.0)[0]
     n.complete(job, match(), now=1.0)
     # At live edge: live identification owns Now Playing.
-    assert n.delayed_segment_name(block(b["segments"], behind=0.0)) is None
-    assert n.delayed_segment_name(block(b["segments"], behind=2.0)) is None
+    assert n.manifest.delayed_segment_name(block(b["segments"], behind=0.0)) is None
+    assert n.manifest.delayed_segment_name(block(b["segments"], behind=2.0)) is None
     # Behind live in the named segment.
-    got = n.delayed_segment_name(block(b["segments"], behind=120.0, index=0))
+    got = n.manifest.delayed_segment_name(block(b["segments"], behind=120.0, index=0))
     assert got is not None and got[0] == 0 and got[1].title == "Song"
     # Behind live in the unnamed open segment: nothing to publish.
-    assert n.delayed_segment_name(
+    assert n.manifest.delayed_segment_name(
         block(b["segments"], behind=10.0, index=1)) is None
 
 
 def test_new_session_clears_cache():
-    n = DvrSegmentNamer()
+    n = make_namer()
     b = block([seg(0, 180)])
     job = n.observe(b, now=0.0)[0]
     n.complete(job, match(), now=1.0)
     # Next side: live edge rewound, segment list restarted.
     b2 = block([seg(0, 60, closed=False)], live_edge=60.0)
     n.observe(b2, now=2.0)
-    assert n.enrich(b2)["segments"][0]["name_state"] == "pending"
+    assert n.manifest.enrich(b2)["segments"][0]["name_state"] == "pending"
 
 
 def _named_two(epoch=1):
     """Two named segments in epoch *epoch*; returns (namer, block)."""
-    n = DvrSegmentNamer()
+    n = make_namer()
     b = block([seg(0, 180), seg(182, 362)], live_edge=362.0, epoch=epoch)
     for job in n.observe(b, now=0.0):
         n.complete(job, match(title=f"T{job.segment_index}"), now=1.0)
-    assert [s["title"] for s in n.enrich(b)["segments"]] == ["T0", "T1"]
+    assert [s["title"] for s in n.manifest.enrich(b)["segments"]] == ["T0", "T1"]
     return n, b
 
 
@@ -167,7 +176,7 @@ def test_epoch_change_resets_names():
     b2 = block([seg(0, 180), seg(182, 362)], live_edge=362.0, epoch=2)
     jobs = n.observe(b2, now=2.0)
     assert len(jobs) == 2  # both schedulable again
-    assert [s["name_state"] for s in n.enrich(b2)["segments"]] == [
+    assert [s["name_state"] for s in n.manifest.enrich(b2)["segments"]] == [
         "pending", "pending"]
 
 
@@ -180,10 +189,10 @@ def test_eviction_and_clear_before_keep_survivor_names():
     b2 = block([seg(182, 362)], live_edge=362.0, epoch=1,
                evicted_tracks=1)
     assert n.observe(b2, now=2.0) == []
-    enriched = n.enrich(b2)["segments"]
+    enriched = n.manifest.enrich(b2)["segments"]
     assert [(s["title"], s["name_state"]) for s in enriched] == [
         ("T1", "identified")]
-    got = n.current_segment_name(b2)
+    got = n.manifest.current_segment_name(b2)
     assert got is not None and got[0] == 0 and got[1].title == "T1"
 
 
@@ -196,29 +205,29 @@ def test_append_after_side_break_keeps_names():
                side_breaks=[{"at_seconds": 900.0, "gap_seconds": 538.0}])
     jobs = n.observe(b2, now=2.0)
     assert [j.segment_index for j in jobs] == [2]
-    assert [s.get("title") or None for s in n.enrich(b2)["segments"]] == [
+    assert [s.get("title") or None for s in n.manifest.enrich(b2)["segments"]] == [
         "T0", "T1", None]
 
 
 def test_stale_job_completion_after_epoch_change_dropped():
-    n = DvrSegmentNamer()
+    n = make_namer()
     b = block([seg(0, 180)], live_edge=180.0, epoch=1)
     job = n.observe(b, now=0.0)[0]
     n.observe(block([seg(0, 60, closed=False)], live_edge=60.0, epoch=2),
               now=1.0)
     n.complete(job, match(), now=2.0)
     b2 = block([seg(0, 180)], live_edge=180.0, epoch=2)
-    assert n.enrich(b2)["segments"][0]["name_state"] == "pending"
+    assert n.manifest.enrich(b2)["segments"][0]["name_state"] == "pending"
 
 
 def test_disabled_gate_is_mainline_identical():
-    n = DvrSegmentNamer()
+    n = make_namer()
     b = block([seg(0, 180)], enabled=False)
     assert n.observe(b, now=0.0) == []
-    assert n.enrich(b) is b
-    assert n.delayed_segment_name({**b, "behind_live_seconds": 100.0}) is None
+    assert n.manifest.enrich(b) is b
+    assert n.manifest.delayed_segment_name({**b, "behind_live_seconds": 100.0}) is None
     assert n.observe(None, now=0.0) == []
-    assert n.enrich(None) is None
+    assert n.manifest.enrich(None) is None
 
 
 class FakeGate:
@@ -263,7 +272,7 @@ class FakeClient:
 
 
 def make_runner(service, gate=None):
-    from autostream_dvr.controller import DvrNamingRunner
+    from autostream_dvr.controller import DvrController
     submitted = []
 
     def submit(key, fn, *args):
@@ -271,7 +280,7 @@ def make_runner(service, gate=None):
         fn(*args)  # run inline: deterministic tests
         return True
 
-    runner = DvrNamingRunner(
+    runner = DvrController(
         service_getter=lambda: service, gate=gate or FakeGate(),
         submit=submit, clock=lambda: 1000.0)
     return runner, submitted
@@ -333,7 +342,7 @@ def test_runner_disabled_block_untouched():
 def _publish_monitor(published):
     from autostream_nowplaying import NowPlayingMetadata
     return SimpleNamespace(
-        _dvr_delayed_np_key=None,
+        _current_track_key=None,
         _current_nowplaying=NowPlayingMetadata(
             title="Live Song", artist="Live Artist", album="Live Album"),
         _default_nowplaying_metadata=lambda: NowPlayingMetadata(
@@ -345,12 +354,17 @@ def _publish_monitor(published):
     )
 
 
+def _publish_current(monitor, namer, b):
+    import autostream_session
+    autostream_session.publish_current_track(monitor, namer.manifest.current_track(b))
+
+
 def test_delayed_nowplaying_publish_and_restore():
     import autostream_session
 
     published = []
     monitor = _publish_monitor(published)
-    namer = DvrSegmentNamer()
+    namer = make_namer()
     b = block([seg(0, 180), seg(182, 300, closed=False)])
     jobs = namer.observe(b, now=0.0)
     namer.complete(jobs[0], match(), now=1.0)
@@ -360,40 +374,40 @@ def test_delayed_nowplaying_publish_and_restore():
     # Named current segment publishes at the live edge too: live ID
     # only refreshes on a monitor gap / ~300 s timer, so a short gap
     # otherwise leaves the tile stale (2026-12-10 regression).
-    autostream_session.publish_dvr_delayed_nowplaying(
+    _publish_current(
         monitor, namer, block(b["segments"], behind=0.0, index=0))
-    autostream_session.publish_dvr_delayed_nowplaying(
+    _publish_current(
         monitor, namer, block(b["segments"], behind=0.0, index=0))
     assert len(published) == 1
     assert published[0].title == "Song" and published[0].artist == "Artist"
     assert published[0].artwork == ("art", "https://x/y.jpg")
     # Behind live in same named segment: no duplicate publish.
-    autostream_session.publish_dvr_delayed_nowplaying(
+    _publish_current(
         monitor, namer, block(b["segments"], behind=90.0, index=0))
     assert len(published) == 1
     # Behind live in the unnamed next segment: the identifying
     # listing replaces the previous track at once (no sticking, no
     # live bundle), once per segment.
-    autostream_session.publish_dvr_delayed_nowplaying(
+    _publish_current(
         monitor, namer, block(b["segments"], behind=90.0, index=1))
-    autostream_session.publish_dvr_delayed_nowplaying(
+    _publish_current(
         monitor, namer, block(b["segments"], behind=80.0, index=1))
     assert len(published) == 2
     assert published[1].title == "Turntable \u2013 Identifying Track\u2026"
     assert published[1].artist == "autostream"
-    assert monitor._dvr_delayed_np_key is not None  # live suppressed
+    assert monitor._current_track_key is not None  # live suppressed
     # Naming lands for that segment: republish with the name.
     job = namer.observe(b, now=2.0)[0]
     namer.complete(job, match(title="Next Song"), now=3.0)
-    autostream_session.publish_dvr_delayed_nowplaying(
+    _publish_current(
         monitor, namer, block(b["segments"], behind=80.0, index=1))
     assert len(published) == 3 and published[2].title == "Next Song"
     # DVR off: live bundle restored once, then no-op (mainline).
-    autostream_session.publish_dvr_delayed_nowplaying(
+    _publish_current(
         monitor, namer,
         block(b["segments"], behind=0.0, index=0, enabled=False))
     assert len(published) == 4 and published[3].title == "Live Song"
-    autostream_session.publish_dvr_delayed_nowplaying(
+    _publish_current(
         monitor, namer,
         block(b["segments"], behind=0.0, index=0, enabled=False))
     assert len(published) == 4
@@ -404,39 +418,39 @@ def test_nowplaying_identifying_at_live_edge_and_past_predicted():
 
     published = []
     monitor = _publish_monitor(published)
-    namer = DvrSegmentNamer()
+    namer = make_namer()
     # No segment yet (session start): nothing published.
-    autostream_session.publish_dvr_delayed_nowplaying(
+    _publish_current(
         monitor, namer, block([], live_edge=0.0, index=-1))
     assert published == []
     # Live edge in an unnamed segment past a boundary: identifying,
     # not the stale live bundle.
     b = block([seg(0, 180), seg(182, 300, closed=False)],
               live_edge=300.0, index=1)
-    autostream_session.publish_dvr_delayed_nowplaying(monitor, namer, b)
+    _publish_current(monitor, namer, b)
     assert len(published) == 1
     assert "Identifying Track" in published[0].title
     # Past the named segment's predicted end with programme
     # continuing: the pending virtual track identifies at once, and
     # crossing back before the predicted end restores the name.
-    namer2 = DvrSegmentNamer()
+    namer2 = make_namer()
     published2 = []
     monitor2 = _publish_monitor(published2)
     b2 = block([seg(3, 200, closed=False)], live_edge=200.0, index=0)
     job = namer2.observe(b2, now=0.0)[0]
     namer2.complete(job, match2(), now=1.0)  # predicted end 181
-    autostream_session.publish_dvr_delayed_nowplaying(
+    _publish_current(
         monitor2, namer2,
         block(b2["segments"], live_edge=190.0, behind=0.0, index=0))
     assert len(published2) == 1
     assert "Identifying Track" in published2[0].title
-    autostream_session.publish_dvr_delayed_nowplaying(
+    _publish_current(
         monitor2, namer2,
         block(b2["segments"], live_edge=190.0, behind=60.0, index=0))
     assert len(published2) == 2 and published2[1].title == "Song"
     # In the gap before an unnamed segment (index -1): identifying
     # for the next track, not the previous name.
-    autostream_session.publish_dvr_delayed_nowplaying(
+    _publish_current(
         monitor2, namer2,
         block([seg(0, 180), seg(182, 300, closed=False)],
               live_edge=300.0, behind=119.0, index=-1))
@@ -451,7 +465,7 @@ def test_enrich_gap_suppressed_across_deleted_range():
     b = block([seg(0, 180), seg(364, 544)], live_edge=544.0, epoch=1,
               deleted_ranges=[{"start_seconds": 182.0,
                                "end_seconds": 362.0}])
-    first = n.enrich(b)["segments"][0]
+    first = n.manifest.enrich(b)["segments"][0]
     assert first["gap_seconds"] is None
     assert first["title"] == "T0"
 
@@ -464,14 +478,14 @@ def match2(title="Song", track_id="111", offset=12.0, duration=180.0):
 
 
 def test_offset_refines_start_and_predicts_end():
-    n = DvrSegmentNamer()
+    n = make_namer()
     b = block([seg(3, 100, closed=False)], live_edge=100.0)
     jobs = n.observe(b, now=0.0)
     assert len(jobs) == 1
     # Sample at 13s (3+10 lead-in), offset 12 -> refined start 1s,
     # predicted end 1 + 180 = 181.
     n.complete(jobs[0], match2(), now=1.0)
-    enriched = n.enrich(b)
+    enriched = n.manifest.enrich(b)
     s = enriched["segments"][0]
     assert s["refined_start_seconds"] == 1.0
     assert s["predicted_end_seconds"] == 181.0
@@ -480,18 +494,18 @@ def test_offset_refines_start_and_predicts_end():
 
 
 def test_implausible_offset_ignored():
-    n = DvrSegmentNamer()
+    n = make_namer()
     b = block([seg(3, 100, closed=False)], live_edge=100.0)
     jobs = n.observe(b, now=0.0)
     n.complete(jobs[0], match2(offset=900.0), now=1.0)
-    s = n.enrich(b)["segments"][0]
+    s = n.manifest.enrich(b)["segments"][0]
     assert s["refined_start_seconds"] is None
     # Prediction falls back to gap start + duration.
     assert s["predicted_end_seconds"] == 183.0
 
 
 def _named_open_segment():
-    n = DvrSegmentNamer()
+    n = make_namer()
     b = block([seg(3, 100, closed=False)], live_edge=100.0)
     jobs = n.observe(b, now=0.0)
     n.complete(jobs[0], match2(), now=1.0)
@@ -545,7 +559,7 @@ def test_probe_new_track_splits_at_predicted_end():
     assert n.take_pending_predicted_switches() == []
     # Name cached under the moved segment key (index 1, start 176).
     b = block([seg(3, 176), seg(176, 200, closed=False)], live_edge=200.0)
-    enriched = n.enrich(b)
+    enriched = n.manifest.enrich(b)
     assert enriched["segments"][1]["title"] == "Next"
     # Sample at 191 (boundary + lead-in), offset 15 -> refined start
     # 176, predicted end 176 + 180.
@@ -559,7 +573,7 @@ def test_probe_same_track_extends_prediction():
     n.complete(jobs[0], match2(), now=4.0)  # same track id
     assert n.take_pending_boundaries() == []
     assert n.take_pending_predicted_switches() == []
-    s = n.enrich(block([seg(3, 206, closed=False)], live_edge=206.0))
+    s = n.manifest.enrich(block([seg(3, 206, closed=False)], live_edge=206.0))
     # Extended by one recipe cycle (lead-in + snapshot = 25).
     assert s["segments"][0]["predicted_end_seconds"] == 206.0
 
@@ -576,14 +590,14 @@ def test_mid_track_start_offset_and_duration_accepted():
     # sample at recording t=35, offset 300, catalog duration 407.
     # Refined start is before the recording (partial segment) and must
     # still be accepted: predicted end = 35 + (407 - 300) = 142.
-    n = DvrSegmentNamer()
+    n = make_namer()
     b = block([seg(25, 60, closed=False)], live_edge=60.0)
     jobs = n.observe(b, now=0.0)
     assert len(jobs) == 1
     assert jobs[0].sample_start_seconds == 35.0
     n.complete(jobs[0], match2(title="Schism", offset=300.0, duration=407.0),
                now=1.0)
-    s = n.enrich(b)["segments"][0]
+    s = n.manifest.enrich(b)["segments"][0]
     assert s["duration_seconds"] == 407.0
     assert s["refined_start_seconds"] == -265.0
     assert s["predicted_end_seconds"] == 142.0
@@ -592,11 +606,11 @@ def test_mid_track_start_offset_and_duration_accepted():
 
 
 def test_offset_beyond_duration_rejected():
-    n = DvrSegmentNamer()
+    n = make_namer()
     b = block([seg(25, 60, closed=False)], live_edge=60.0)
     jobs = n.observe(b, now=0.0)
     n.complete(jobs[0], match2(offset=500.0, duration=407.0), now=1.0)
-    s = n.enrich(b)["segments"][0]
+    s = n.manifest.enrich(b)["segments"][0]
     assert s["refined_start_seconds"] is None
 
 
@@ -604,13 +618,13 @@ def test_end_of_track_start_offset_kept_without_duration():
     # Started towards the end of Schism and catalog duration was
     # unavailable: offset must still be kept for position display
     # instead of being discarded with the missing duration.
-    n = DvrSegmentNamer()
+    n = make_namer()
     b = block([seg(0, 60, closed=False)], live_edge=60.0)
     jobs = n.observe(b, now=0.0)
     assert jobs[0].sample_start_seconds == 10.0
     n.complete(jobs[0], match2(title="Schism", offset=360.0,
                                duration=None), now=1.0)
-    s = n.enrich(b)["segments"][0]
+    s = n.manifest.enrich(b)["segments"][0]
     assert s["offset_seconds"] == 360.0
     assert s["sample_start_seconds"] == 10.0
     assert s["refined_start_seconds"] == -350.0
@@ -620,7 +634,7 @@ def test_end_of_track_start_offset_kept_without_duration():
 
 def test_custom_knobs_respected():
     # Non-default mainline knobs govern segment and probe sampling.
-    n = DvrSegmentNamer(lead_in_seconds=4, snapshot_seconds=6,
+    n = make_namer(lead_in_seconds=4, snapshot_seconds=6,
                         retry_seconds=7)
     b = block([seg(0, 12, closed=False)], live_edge=12.0)
     jobs = n.observe(b, now=0.0)
@@ -650,7 +664,7 @@ def test_runner_adopts_service_knobs_live():
 
 def test_rate_limit_uses_mainline_backoff():
     from track_id.models import TrackIDRateLimitedError
-    n = DvrSegmentNamer()
+    n = make_namer()
     b = block([seg(0, 180)])
     job = n.observe(b, now=0.0)[0]
     n.complete(job, TrackIDRateLimitedError("slow down"), now=0.0)
@@ -662,7 +676,7 @@ def test_rate_limit_uses_mainline_backoff():
 def test_boundary_moves_to_recognised_start():
     # Lose Control case: boundary forced at prior predicted end 77.6,
     # recognition offset puts the true start at 71.9.
-    n = DvrSegmentNamer()
+    n = make_namer()
     b = block([seg(0, 77.6), seg(77.6, 200, closed=False)], live_edge=200.0)
     jobs = n.observe(b, now=0.0)
     job = [j for j in jobs if j.segment_index == 1][0]
@@ -673,33 +687,33 @@ def test_boundary_moves_to_recognised_start():
     # Name follows the moved start; restart seeks there, display 0:00.
     moved = block([seg(0, 71.9), seg(71.9, 200, closed=False)],
                   live_edge=200.0)
-    assert n.enrich(moved)["segments"][1]["title"] == "Lose Control"
+    assert n.manifest.enrich(moved)["segments"][1]["title"] == "Lose Control"
 
 
 def test_boundary_move_rejected_rekeys_name():
-    n = DvrSegmentNamer()
+    n = make_namer()
     b = block([seg(0, 77.6), seg(77.6, 200, closed=False)], live_edge=200.0)
     job = [j for j in n.observe(b, now=0.0) if j.segment_index == 1][0]
     n.complete(job, match2(offset=15.7, duration=210.0), now=1.0)
     assert n.take_pending_boundaries() == [(77.6, 71.9)]
     n.boundary_rejected(77.6, 71.9)
-    assert n.enrich(b)["segments"][1]["title"] == "Song"
+    assert n.manifest.enrich(b)["segments"][1]["title"] == "Song"
 
 
 def test_large_boundary_disagreement_kept():
     # Refined start 60 s before the boundary: partial/segue or bad
     # offset, beyond the refined-start tolerance. Keep the boundary.
-    n = DvrSegmentNamer()
+    n = make_namer()
     b = block([seg(0, 100), seg(100, 300, closed=False)], live_edge=300.0)
     job = [j for j in n.observe(b, now=0.0) if j.segment_index == 1][0]
     # Sample 110, offset 70 -> refined 40, delta -60.
     n.complete(job, match2(offset=70.0, duration=210.0), now=1.0)
     assert n.take_pending_boundaries() == []
-    assert n.enrich(b)["segments"][1]["title"] == "Song"
+    assert n.manifest.enrich(b)["segments"][1]["title"] == "Song"
 
 
 def test_first_segment_partial_start_never_moves():
-    n = DvrSegmentNamer()
+    n = make_namer()
     b = block([seg(25, 60, closed=False)], live_edge=60.0)
     job = n.observe(b, now=0.0)[0]
     n.complete(job, match2(title="Schism", offset=300.0, duration=407.0),
@@ -710,20 +724,20 @@ def test_first_segment_partial_start_never_moves():
 def test_heard_gap_wins_over_offset_and_displays():
     # Silence heard 100 -> 102.5. Recognition offset would place the
     # start at 97, but a heard gap is placement evidence: no move.
-    n = DvrSegmentNamer()
+    n = make_namer()
     b = block([seg(0, 100), seg(102.5, 300, closed=False)], live_edge=300.0)
     job = [j for j in n.observe(b, now=0.0) if j.segment_index == 1][0]
     assert job.heard_gap_seconds == 2.5
     n.complete(job, match2(offset=15.5, duration=210.0), now=1.0)
     assert n.take_pending_boundaries() == []
-    first = n.enrich(b)["segments"][0]
+    first = n.manifest.enrich(b)["segments"][0]
     # Prior track has no predicted end; heard gap still shown.
     assert first["gap_seconds"] == 2.5
     assert first["gap_source"] == "heard"
 
 
 def test_overlap_gap_negative_from_predicted_and_refined():
-    n = DvrSegmentNamer()
+    n = make_namer()
     b = block([seg(0, 77.6), seg(77.6, 200, closed=False)], live_edge=200.0)
     jobs = n.observe(b, now=0.0)
     n.complete([j for j in jobs if j.segment_index == 0][0],
@@ -734,15 +748,15 @@ def test_overlap_gap_negative_from_predicted_and_refined():
     assert n.take_pending_boundaries() == [(77.6, 71.9)]
     moved = block([seg(0, 71.9), seg(71.9, 200, closed=False)],
                   live_edge=200.0)
-    first = n.enrich(moved)["segments"][0]
+    first = n.manifest.enrich(moved)["segments"][0]
     assert first["gap_seconds"] == -5.7
     assert first["gap_source"] == "predicted"
 
 
 def test_gap_omitted_without_evidence():
-    n = DvrSegmentNamer()
+    n = make_namer()
     b = block([seg(0, 100), seg(100, 300, closed=False)], live_edge=300.0)
-    first = n.enrich(b)["segments"][0]
+    first = n.manifest.enrich(b)["segments"][0]
     assert first["gap_seconds"] is None
     assert first["gap_source"] is None
 
@@ -753,13 +767,13 @@ def test_republish_clears_dvr_nowplaying_dedupe():
     published = []
     monitor = _publish_monitor(published)
     monitor._nowplaying_publisher.resend_progress = lambda: None
-    namer = DvrSegmentNamer()
+    namer = make_namer()
     b = block([seg(0, 180), seg(182, 300, closed=False)])
     jobs = namer.observe(b, now=0.0)
     namer.complete(jobs[0], match(), now=1.0)
     for extra in jobs[1:]:
         namer.release(extra)
-    autostream_session.publish_dvr_delayed_nowplaying(
+    _publish_current(
         monitor, namer, block(b["segments"], behind=0.0, index=0))
     assert len(published) == 1 and published[0].title == "Song"
     # Speaker re-enabled after a dropout: the DVR segment re-sends
@@ -767,7 +781,7 @@ def test_republish_clears_dvr_nowplaying_dedupe():
     # was dropped, without interleaving the live bundle (flashing).
     monitor._nowplaying_publisher.forget_last_refresh = lambda: None
     autostream_session.republish_current_nowplaying(monitor, True)
-    autostream_session.publish_dvr_delayed_nowplaying(
+    _publish_current(
         monitor, namer, block(b["segments"], behind=0.0, index=0))
     assert [m.title for m in published] == ["Song", "Song"]
 
@@ -784,7 +798,7 @@ def _named_namer(specs):
     """specs: [(start, end, title, album, duration_s)] closed segments
     recognised accordingly; returns (namer, block)."""
     import dataclasses
-    n = DvrSegmentNamer()
+    n = make_namer()
     segments = [seg(start, end) for start, end, *_ in specs]
     b = block(segments, live_edge=specs[-1][1])
     jobs = n.observe(b, now=0.0)
@@ -803,20 +817,20 @@ def test_album_vote_corrects_live_outlier_retroactively():
         (182, 382, "Two", "Studio", 200.0),
         (384, 604, "Three", "Live Album", 300.0),
     ])
-    assert set(n.pending_album_lookups()) == {
+    assert set(n.album.pending_lookups(n.manifest)) == {
         ("Artist", "Studio"), ("Artist", "Live Album")}
-    n.record_album_tracklist("Artist", "Studio", [
+    n.album.record_tracklist(n.manifest, "Artist", "Studio", [
         _album_track("One", 180.0, "Studio"),
         _album_track("Two", 200.0, "Studio"),
         _album_track("Three", 220.0, "Studio"),
     ])
-    n.record_album_tracklist("Artist", "Live Album", [
+    n.album.record_tracklist(n.manifest, "Artist", "Live Album", [
         _album_track("Three", 300.0, "Live Album",
                      url="https://x/live.jpg"),
         _album_track("Encore", 240.0, "Live Album",
                      url="https://x/live.jpg"),
     ])
-    enriched = n.enrich(b)["segments"]
+    enriched = n.manifest.enrich(b)["segments"]
     # Outlier adopted the studio album, artwork and duration; title
     # and artist unchanged, predicted end recomputed.
     assert enriched[2]["album"] == "Studio"
@@ -832,11 +846,11 @@ def test_album_vote_shuffle_no_change():
         (0, 180, "One", "Album A", 180.0),
         (182, 382, "Two", "Album B", 200.0),
     ])
-    n.record_album_tracklist("Artist", "Album A", [
+    n.album.record_tracklist(n.manifest, "Artist", "Album A", [
         _album_track("One", 180.0, "Album A")])
-    n.record_album_tracklist("Artist", "Album B", [
+    n.album.record_tracklist(n.manifest, "Artist", "Album B", [
         _album_track("Two", 200.0, "Album B")])
-    enriched = n.enrich(b)["segments"]
+    enriched = n.manifest.enrich(b)["segments"]
     assert [s["album"] for s in enriched] == ["Album A", "Album B"]
 
 
@@ -847,15 +861,15 @@ def test_album_vote_tie_keeps_recognised():
         (384, 604, "Three", "Album A", 220.0),
     ])
     # Both albums contain One plus exactly one other recorded track.
-    n.record_album_tracklist("Artist", "Album A", [
+    n.album.record_tracklist(n.manifest, "Artist", "Album A", [
         _album_track("One", 180.0, "Album A"),
         _album_track("Three", 220.0, "Album A"),
     ])
-    n.record_album_tracklist("Artist", "Album B", [
+    n.album.record_tracklist(n.manifest, "Artist", "Album B", [
         _album_track("One", 180.0, "Album B"),
         _album_track("Two", 200.0, "Album B"),
     ])
-    assert n.enrich(b)["segments"][0]["album"] == "Album A"
+    assert n.manifest.enrich(b)["segments"][0]["album"] == "Album A"
 
 
 def test_album_vote_duration_mismatch_no_vote():
@@ -866,14 +880,14 @@ def test_album_vote_duration_mismatch_no_vote():
     ])
     # Studio "Three" is a different-length recording: title matches
     # but length does not, so it cannot claim the segment.
-    n.record_album_tracklist("Artist", "Studio", [
+    n.album.record_tracklist(n.manifest, "Artist", "Studio", [
         _album_track("One", 180.0, "Studio"),
         _album_track("Two", 200.0, "Studio"),
         _album_track("Three", 400.0, "Studio"),
     ])
-    n.record_album_tracklist("Artist", "Live Album", [
+    n.album.record_tracklist(n.manifest, "Artist", "Live Album", [
         _album_track("Three", 300.0, "Live Album")])
-    assert n.enrich(b)["segments"][2]["album"] == "Live Album"
+    assert n.manifest.enrich(b)["segments"][2]["album"] == "Live Album"
 
 
 def test_album_mass_influences_new_segment():
@@ -882,7 +896,7 @@ def test_album_mass_influences_new_segment():
         (0, 180, "One", "Studio", 180.0),
         (182, 382, "Two", "Studio", 200.0),
     ])
-    n.record_album_tracklist("Artist", "Studio", [
+    n.album.record_tracklist(n.manifest, "Artist", "Studio", [
         _album_track("One", 180.0, "Studio"),
         _album_track("Two", 200.0, "Studio"),
         _album_track("Three", 220.0, "Studio"),
@@ -899,11 +913,11 @@ def test_album_mass_influences_new_segment():
         match(title="Three", album="Live Album"), duration_s=300.0),
         now=4.0)
     n.observe(b, now=5.0)
-    assert n.pending_album_lookups() == [("Artist", "Live Album")]
-    n.record_album_tracklist("Artist", "Live Album", [
+    assert n.album.pending_lookups(n.manifest) == [("Artist", "Live Album")]
+    n.album.record_tracklist(n.manifest, "Artist", "Live Album", [
         _album_track("Three", 300.0, "Live Album",
                      url="https://x/live.jpg")])
-    enriched = n.enrich(b)["segments"]
+    enriched = n.manifest.enrich(b)["segments"]
     assert enriched[2]["album"] == "Studio"
     assert enriched[2]["duration_seconds"] == 220.0
     # The pull is only the recorded mass: after a buffer reset the
@@ -911,23 +925,23 @@ def test_album_mass_influences_new_segment():
     # segment away from its recognised album.
     n.observe(block([seg(0, 180)], epoch=1), now=6.0)
     n.observe(block([seg(0, 180)], epoch=2), now=7.0)
-    assert n.pending_album_lookups() == []
+    assert n.album.pending_lookups(n.manifest) == []
 
 
 def test_debug_export_import_roundtrip():
     n, b = _named_namer([(0, 180, "One", "Studio", 180.0)])
-    restored = DvrSegmentNamer()
-    assert restored.debug_import(n.debug_export())
-    assert restored.enrich(b)["segments"][0]["title"] == "One"
-    assert not restored.debug_import("{corrupt")
+    restored = make_namer()
+    assert debug_of(restored).import_(debug_of(n).export())
+    assert restored.manifest.enrich(b)["segments"][0]["title"] == "One"
+    assert not debug_of(restored).import_("{corrupt")
 
 
 def test_false_gap_same_track_joins_prior():
     n = _named_open_segment()
     b = block([seg(3, 119.75), seg(120, 180, closed=False)],
               live_edge=180.0, index=1)
-    assert n.enrich(b)["segments"][1]["title"] == "Song"
-    assert n.playback_segment(b)[2].title == "Song"
+    assert n.manifest.enrich(b)["segments"][1]["title"] == "Song"
+    assert n.manifest.playback_segment(b)[2].title == "Song"
     jobs = n.observe(b, now=2.0)
     assert len(jobs) == 1
     n.complete(jobs[0], match2(offset=129.0), now=3.0)
@@ -962,16 +976,16 @@ def test_identifying_stable_across_polls_and_republish():
     monitor = _publish_monitor(published)
     monitor._nowplaying_publisher.resend_progress = lambda: None
     monitor._nowplaying_publisher.forget_last_refresh = lambda: None
-    namer = DvrSegmentNamer()
+    namer = make_namer()
     # Family Man shape: unnamed segment starting before the prior
     # predicted end; polls and republish requests must not flash
     # Turntable <-> Identifying or re-send the identifying bundle.
     for start in (291.3, 291.4, 291.2):
         b = block([seg(19.5, 288.3), seg(start, 320.0, closed=False)],
                   live_edge=320.0, behind=0.0, index=1)
-        autostream_session.publish_dvr_delayed_nowplaying(monitor, namer, b)
+        _publish_current(monitor, namer, b)
         autostream_session.republish_current_nowplaying(monitor, True)
-        autostream_session.publish_dvr_delayed_nowplaying(monitor, namer, b)
+        _publish_current(monitor, namer, b)
     titles = [m.title for m in published]
     assert titles[0].endswith("Identifying Track\u2026")
     assert "Turntable" not in titles  # live bundle never interleaved

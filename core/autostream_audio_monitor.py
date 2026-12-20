@@ -142,10 +142,13 @@ class AudioMonitor:
         # reject a large source before that resampling gets a chance to run.
         self._artwork_cache = ArtworkMemoryCache()
         self._current_nowplaying = self._default_nowplaying_metadata()
-        # DVR: (segment, title, artist, artwork_url) of the delayed
-        # segment currently owning Now Playing, or None at the live edge.
-        # Set by autostream_session.publish_dvr_delayed_nowplaying().
-        self._dvr_delayed_np_key = None
+        # Identity of the selected current track owning Now Playing,
+        # or None when the live bundle does. Set by
+        # autostream_session.publish_current_track().
+        self._current_track_key = None
+        # Live identification anchor for receiver track progress
+        # while DVR is off; see track_id.live.LiveTrackAnchor.
+        self._live_track_anchor = None
 
         # --- Track identification scheduling ---
         from track_id.models import disabled_snapshot as _ds
@@ -415,7 +418,7 @@ class AudioMonitor:
         self._current_nowplaying = replace(
             self._current_nowplaying, artwork=_load_placeholder_artwork()
         )
-        if self._dvr_delayed_np_key is None:
+        if self._current_track_key is None:
             self._nowplaying_publisher.publish_refresh(self._current_nowplaying)
 
     def _default_nowplaying_metadata(self) -> "NowPlayingMetadata":
@@ -442,6 +445,21 @@ class AudioMonitor:
         (see _on_possible_track_change() above, and _ti_worker() below for
         where a completed identification then replaces it)."""
         self._current_nowplaying = self._default_nowplaying_metadata()
+
+    def live_current_track(self, now: float = None):
+        """The live current track for receiver progress, or None.
+
+        None when no identification anchor is held, its generation
+        has moved (track change, session reset, service swap), or
+        the track has run past its catalog length."""
+        anchor = self._live_track_anchor
+        if anchor is None:
+            return None
+        current = anchor.current(
+            time.time() if now is None else now, self._ti_generation)
+        if current is None:
+            self._live_track_anchor = None
+        return current
 
     def apply_allow_capture(self, client: "monitor_client.MonitorClient") -> None:
         """Send set_allow_capture to the daemon if the value has changed."""
@@ -994,7 +1012,9 @@ class AudioMonitor:
         # detected by the recheck below.
         dispatch_gen = self._ti_generation
 
+        snapshot_requested_at = time.time()
         snapshot = client.get_id_snapshot(self.input_index, max_seconds=svc.snapshot_seconds)
+        snapshot_returned_at = time.time()
 
         # _ti_state_lock makes the post-snapshot recheck and all state mutations
         # atomic with respect to _apply_track_id_service(), which also holds this
@@ -1087,10 +1107,17 @@ class AudioMonitor:
             # _ti_inflight/_ti_inflight_token in its `finally`) is untouched.
             submitted = False
             try:
+                # The snapshot is the most recent audio: it ends as
+                # the daemon copies it, between request and return,
+                # and begins one snapshot duration before that.
+                sample_start_at = (
+                    (snapshot_requested_at + snapshot_returned_at) / 2.0
+                    - len(pcm_bytes) / (rate * 2))
                 submitted = runtime._task_pool.submit(
                     f"track-id-{self.input_index}",
                     self._ti_worker,
                     bytes(pcm_bytes), rate, worker_token, dispatch_gen, held,
+                    sample_start_at,
                 )
             except Exception:
                 logging.warning(
@@ -1131,7 +1158,7 @@ class AudioMonitor:
 
     def _ti_worker(
         self, pcm16_mono: bytes, sample_rate: int, worker_token: object, dispatch_gen: int,
-        held=None,
+        held=None, sample_start_at: float = None,
     ) -> None:
         """Run identification in the background and schedule the next attempt.
 
@@ -1200,7 +1227,7 @@ class AudioMonitor:
                         # playback owns Now Playing, a live match updates
                         # the held live metadata but must not publish over
                         # the delayed segment's track.
-                        if self._dvr_delayed_np_key is None:
+                        if self._current_track_key is None:
                             self._nowplaying_publisher.publish_refresh(new_meta)
                 with self._ti_locked():
                     self._set_ti_snapshot(TrackIdentificationSnapshot(
@@ -1219,6 +1246,36 @@ class AudioMonitor:
                         next_attempt_at=self._ti_next_attempt,
                         next_attempt_reason=self._ti_next_attempt_reason,
                     ))
+                # Anchor the live track clock to the snapshot, with
+                # the catalog duration DVR naming shares. Metadata
+                # above is already published, so catalog latency
+                # delays only the clock, never the title. The
+                # generation/token recheck under the lock keeps a
+                # stale match from anchoring over a newer cycle.
+                from track_id.live import LiveTrackAnchor
+                from track_id.catalog import with_duration
+                anchored = with_duration(result) \
+                    if result.offset_s is not None else result
+                anchor = LiveTrackAnchor.from_result(
+                    anchored,
+                    sample_start_at if sample_start_at is not None
+                    else now - len(pcm16_mono) / (sample_rate * 2),
+                    my_gen)
+                with self._ti_locked():
+                    if self._ti_generation == my_gen \
+                            and self._ti_inflight_token is worker_token:
+                        if anchor is not None:
+                            self._live_track_anchor = anchor
+                        elif self._live_track_anchor is not None and (
+                                self._live_track_anchor.generation
+                                != my_gen
+                                or not result.has_identity
+                                or self._live_track_anchor.identity
+                                != LiveTrackAnchor.identity_of(result)):
+                            # A different track with no usable
+                            # offset/duration pair clears the old
+                            # clock; the same track keeps its anchor.
+                            self._live_track_anchor = None
             elif result.is_configuration_error:
                 delay, reason = retry_delay_seconds(result, svc.retry_seconds)
                 self._schedule_track_id_after(now, delay, reason)

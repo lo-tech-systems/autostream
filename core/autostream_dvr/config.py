@@ -12,7 +12,7 @@ from typing import Optional
 from .model import LoopMode
 
 
-# DVR (Buffered Playback Controls): loop modes, in selector order.
+# DVR (Buffered Playback Controls): loop modes in cycle order.
 BUFFERED_PLAYBACK_LOOP_MODES = tuple(mode.value for mode in LoopMode)
 BUFFERED_PLAYBACK_LOOP_DEFAULT = "once"
 

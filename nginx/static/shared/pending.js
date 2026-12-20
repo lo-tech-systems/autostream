@@ -6,13 +6,15 @@ export class Pending {
   constructor(now = Date.now) { this._now = now; this._held = new Map(); }
 
   // Hold value for key until the state copy reaches replyVersion (null while
-  // the reply is not in yet), or for ms (2 s unless given; null holds until
-  // sequenced verification arrives, with no fixed expiry). part names the
-  // state part whose part-version verifies the reply, when a fast-field
-  // poll can confirm it before the whole-copy version moves.
-  mark(key, value, replyVersion, ms = HOLD_MS, part = null) {
-    this._held.set(key, { value, version: replyVersion, part,
-      until: ms == null ? Infinity : this._now() + ms });
+  // the reply is not in yet), or for ms (2 s unless given).
+  mark(key, value, replyVersion, ms = HOLD_MS) {
+    this._held.set(key, { value, version: replyVersion, part: null,
+      until: this._now() + ms });
+  }
+
+  // Hold value until part's version reaches replyVersion.
+  markSequenced(key, value, replyVersion, part) {
+    this._held.set(key, { value, version: replyVersion, part, until: Infinity });
   }
 
   // The held value for key, else live.

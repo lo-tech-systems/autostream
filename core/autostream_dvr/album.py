@@ -11,9 +11,10 @@ from __future__ import annotations
 import dataclasses
 import logging
 
+from track_id.catalog import normalize_text
 from track_id.models import TrackArtwork
 
-from .model import TrackName as SegmentName
+from .model import TrackName
 
 LOG = logging.getLogger(__name__)
 
@@ -25,57 +26,72 @@ ALBUM_DURATION_TOLERANCE_SECONDS = 10.0
 ALBUM_DURATION_TOLERANCE_FRACTION = 0.03
 
 
-class AlbumVoting:
+class AlbumVoter:
+    """Album-consistency votes over a RecordedManifest.
+
+    Owns the fetched track lists and vote signature; the manifest
+    owns the names being voted on. Methods take the manifest
+    explicitly and guard shared state with its lock.
+    """
+
+    def __init__(self) -> None:
+        self._tracklists: dict = {}
+        self._inflight: set = set()
+        self._vote_signature = None
+
+    def reset(self) -> None:
+        """Buffer reset: track lists survive (catalog facts, already
+        cached in catalog too); failed lookups do not, so a new
+        buffer may retry them once. Caller holds the manifest lock."""
+        self._tracklists = {
+            k: v for k, v in self._tracklists.items() if v}
+        self._inflight.clear()
+        self._vote_signature = None
+
     @staticmethod
-    def _album_norm(text) -> str:
-        # Same normalisation as catalog._norm.
-        return "".join(ch for ch in str(text or "").lower()
-                       if ch.isalnum())
+    def _album_key(artist, album):
+        return (normalize_text(artist), normalize_text(album))
 
-    @classmethod
-    def _album_key(cls, artist, album):
-        return (cls._album_norm(artist), cls._album_norm(album))
-
-    def pending_album_lookups(self) -> list:
+    def pending_lookups(self, manifest) -> list:
         """(artist, album) track lists voting still needs: every
         identified segment's recognised album. Marks them in flight;
         the runner fetches off-thread and reports via
-        record_album_tracklist()."""
-        with self._lock:
+        record_tracklist()."""
+        with manifest.lock:
             wanted = {}
-            for name in self._names.values():
+            for name in manifest.names.values():
                 if name.identified and name.recognized_album:
                     wanted[self._album_key(name.artist,
                                            name.recognized_album)] = (
                         name.artist, name.recognized_album)
             out = []
             for key, pair in wanted.items():
-                if key not in self._album_tracklists \
-                        and key not in self._album_inflight:
-                    self._album_inflight.add(key)
+                if key not in self._tracklists \
+                        and key not in self._inflight:
+                    self._inflight.add(key)
                     out.append(pair)
             return out
 
-    def release_album_lookup(self, artist, album) -> None:
-        with self._lock:
-            self._album_inflight.discard(self._album_key(artist, album))
+    def release_lookup(self, manifest, artist, album) -> None:
+        with manifest.lock:
+            self._inflight.discard(self._album_key(artist, album))
 
-    def record_album_tracklist(self, artist, album, tracklist) -> None:
+    def record_tracklist(self, manifest, artist, album, tracklist) -> None:
         """Store a fetched track list (None = lookup failed; voting
         degrades to no vote for that album this buffer) and vote."""
-        with self._lock:
+        with manifest.lock:
             key = self._album_key(artist, album)
-            self._album_inflight.discard(key)
-            self._album_tracklists[key] = tracklist or None
+            self._inflight.discard(key)
+            self._tracklists[key] = tracklist or None
             self._vote_signature = None
-            self._apply_album_votes()
+            self.apply_votes(manifest)
 
-    def _evidence_duration(self, key, name: SegmentName):
+    def _evidence_duration(self, manifest, key, name: TrackName):
         """Best recorded-length evidence for a segment: closed
         programme span when the whole track was recorded, else the
         recognised catalog duration. A partial (mid-track start)
         programme is only a tail, so it evidences nothing."""
-        prog = self._programme.get(key)
+        prog = manifest.programme.get(key)
         if prog is not None and prog[2]:  # closed
             start, end, _closed = prog
             refined = name.refined_start_seconds
@@ -88,7 +104,7 @@ class AlbumVoting:
 
     @classmethod
     def _title_matches(cls, catalog_title, segment_title) -> bool:
-        if cls._album_norm(catalog_title) == cls._album_norm(segment_title):
+        if normalize_text(catalog_title) == normalize_text(segment_title):
             return True
         # Parenthetical variant on the same album (Beck "Dreams" vs
         # catalog "Dreams (Colors Mix)"), as in the duration lookup.
@@ -96,19 +112,18 @@ class AlbumVoting:
         seg = str(segment_title or "").lower()
         return cat.startswith(seg + " (") or seg.startswith(cat + " (")
 
-    def _album_track_match(self, tracklist, name: SegmentName, evidence):
+    def _album_track_match(self, tracklist, name: TrackName, evidence):
         """(track, duration_diff) if the album contains this segment's
         track by title + artist + length, else None."""
         best = None
         for track in tracklist or []:
-            if self._album_norm(track.get("artist")) \
-                    != self._album_norm(name.artist):
+            if normalize_text(track.get("artist")) \
+                    != normalize_text(name.artist):
                 continue
             if not self._title_matches(track.get("title"), name.title):
                 continue
             duration = track.get("duration_s")
-            if not isinstance(duration, (int, float)) \
-                    or isinstance(duration, bool):
+            if duration is None:
                 continue
             if evidence is not None:
                 diff = abs(float(duration) - evidence)
@@ -126,20 +141,21 @@ class AlbumVoting:
                 best = (track, diff)
         return best
 
-    def _apply_album_votes(self) -> None:
-        identified = [(key, name) for key, name in self._names.items()
+    def apply_votes(self, manifest) -> None:
+        """Vote with the manifest lock held by the caller."""
+        identified = [(key, name) for key, name in manifest.names.items()
                       if name.identified and name.title and name.artist
-                      and key in self._programme]
+                      and key in manifest.programme]
         if len(identified) < 2:
             return
-        evidence = {key: self._evidence_duration(key, name)
+        evidence = {key: self._evidence_duration(manifest, key, name)
                     for key, name in identified}
         signature = (
             tuple(sorted(
                 (key, name.title, name.artist, name.recognized_album,
                  round(evidence[key], 1) if evidence[key] else None)
                 for key, name in identified)),
-            tuple(sorted(k for k, v in self._album_tracklists.items()
+            tuple(sorted(k for k, v in self._tracklists.items()
                          if v)),
         )
         if signature == self._vote_signature:
@@ -161,21 +177,21 @@ class AlbumVoting:
                         name.artist, name.recognized_album)
         candidates = {
             key: pair for key, pair in candidates.items()
-            if self._album_tracklists.get(key)}
+            if self._tracklists.get(key)}
 
         for key, name in identified:
             recognised_key = self._album_key(
                 name.artist, name.recognized_album) \
                 if name.recognized_album else None
             if recognised_key is not None and (
-                    recognised_key not in self._album_tracklists
-                    or not self._album_tracklists[recognised_key]):
+                    recognised_key not in self._tracklists
+                    or not self._tracklists[recognised_key]):
                 continue  # baseline unknown/failed: no vote
             scores = {}
             for cand_key, (artist, album) in candidates.items():
-                if self._album_norm(artist) != self._album_norm(name.artist):
+                if normalize_text(artist) != normalize_text(name.artist):
                     continue
-                tracklist = self._album_tracklists[cand_key]
+                tracklist = self._tracklists[cand_key]
                 own = self._album_track_match(
                     tracklist, name, evidence[key])
                 if own is None:
@@ -198,7 +214,7 @@ class AlbumVoting:
             if winner_key != recognised_key \
                     and score <= recognised_score:
                 continue  # must beat the recognised album strictly
-            if self._album_norm(album) == self._album_norm(name.album):
+            if normalize_text(album) == normalize_text(name.album):
                 continue
             # Retroactive reassignment: album/artwork/duration from
             # the winning album's track row; title/artist unchanged.
@@ -214,7 +230,7 @@ class AlbumVoting:
             name.duration_s = duration
             base = name.refined_start_seconds
             if base is None:
-                base = self._programme[key][0]
+                base = manifest.programme[key][0]
             name.predicted_end_seconds = base + duration
             LOG.info("dvr naming: album vote segment %.1fs %r: %r -> "
                      "%r (score %d vs recognised %d)",

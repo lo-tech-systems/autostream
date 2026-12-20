@@ -1,6 +1,7 @@
 """track_id.models — normalized dataclasses for track identification."""
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -51,9 +52,28 @@ class TrackArtwork:
     # actually retrieved.
 
 
+# Sanity range for a song duration; outside it the value is not trusted
+# as a track clock or boundary predictor (interludes, DJ mixes, bad
+# catalog rows). Producers validate against it once, here, so every
+# consumer can trust the fields it reads.
+MIN_TRACK_DURATION_SECONDS = 30.0
+MAX_TRACK_DURATION_SECONDS = 1800.0
+
+
+def _validated_seconds(value, low, high):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) \
+            or not math.isfinite(value) or not low <= value <= high:
+        return None
+    return float(value)
+
+
 @dataclass(frozen=True)
 class TrackIdentificationResult:
-    """Normalized result returned by a provider's identify() call."""
+    """Normalized, validated result from a provider's identify() call.
+
+    offset_s and duration_s are sanity-checked on construction:
+    implausible values become None rather than reaching consumers.
+    """
     matched: bool
     title: str = ""
     artist: str = ""
@@ -61,15 +81,22 @@ class TrackIdentificationResult:
     artwork: Optional[TrackArtwork] = None
     provider: str = ""
     confidence: Optional[float] = None
-    # DVR: match position within the track (Shazam matches[].offset),
+    # Match position within the track (Shazam matches[].offset),
     # catalog track id, and catalog duration when known. Optional so
-    # mainline providers/results are unchanged.
+    # providers without them are unchanged.
     offset_s: Optional[float] = None
     track_id: str = ""
     duration_s: Optional[float] = None
     external_ids: dict = field(default_factory=dict)
     source_detail: str = ""
     is_configuration_error: bool = False
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "offset_s", _validated_seconds(
+            self.offset_s, 0.0, MAX_TRACK_DURATION_SECONDS))
+        object.__setattr__(self, "duration_s", _validated_seconds(
+            self.duration_s, MIN_TRACK_DURATION_SECONDS,
+            MAX_TRACK_DURATION_SECONDS))
 
     @property
     def artwork_url(self) -> str:

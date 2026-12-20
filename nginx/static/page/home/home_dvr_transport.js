@@ -17,21 +17,13 @@ export const LOOP_ICONS = {
   repeat_track: _repeatIcon(true),
 };
 
-// Loop selector state: one source of truth. A tap advances the target at
-// once and the button shows the target until the server copy confirms that
-// exact value; stale polls carrying the previous mode are ignored, so the
-// label cannot flicker new -> prev -> new. Submits are serialised: taps
-// during a flight only advance the target, and the final target is sent
-// when the flight lands, so N taps always land N cycle steps from the
-// confirmed mode. The command ack itself confirms the sent mode; a
-// failed submit with no newer tap reverts. A 6 s timeout returns
-// authority to the server copy if no ack ever arrives.
+// Serialised loop-mode taps: the target advances immediately, queued taps
+// send in order, and each ack confirms the mode it sent.
 export class LoopSelector {
-  constructor(submitFn, redraw, setTimer = setTimeout, clearTimer = clearTimeout) {
+  constructor(submitFn, redraw) {
     this._submit = submitFn; this._redraw = redraw;
-    this._setTimer = setTimer; this._clearTimer = clearTimer;
     this.confirmed = 'once'; this.confirmedVersion = null;
-    this.target = null; this.inFlight = false; this._timer = null;
+    this.target = null; this.inFlight = false;
   }
   // What to display, given the server copy's mode. Confirms the target
   // when the copy catches up to it.
@@ -43,14 +35,14 @@ export class LoopSelector {
       if (serverVersion != null) this.confirmedVersion = serverVersion;
     }
     if (this.target && !this.inFlight && this.confirmed === this.target) {
-      this.target = null; this._disarm();
+      this.target = null;
     }
     return this.target || this.confirmed;
   }
   tap() {
     const base = this.target || this.confirmed;
     this.target = LOOP_ORDER[(LOOP_ORDER.indexOf(base) + 1) % LOOP_ORDER.length];
-    this._arm(); this._redraw();
+    this._redraw();
     if (!this.inFlight) this._send();
   }
   async _send() {
@@ -66,14 +58,9 @@ export class LoopSelector {
       this.confirmedVersion = reply.version;
     }
     if (this.target !== sending) { this._send(); return; }  // newer taps queued
-    this.target = null; this._disarm();
+    this.target = null;
     this._redraw();
   }
-  _arm() {
-    this._disarm();
-    this._timer = this._setTimer(() => { this.target = null; this._redraw(); }, 6000);
-  }
-  _disarm() { if (this._timer) { this._clearTimer(this._timer); this._timer = null; } }
 }
 
 export function drawTransport(parts, pending, view = null) {
@@ -104,23 +91,20 @@ export function drawTransport(parts, pending, view = null) {
   return dc;
 }
 
-// Immediate optimistic feedback, then the ack is authoritative:
-// its state replaces the optimistic value at once and is held only
-// until a state read at or past the reply version verifies it.
-// No fixed expiry: ordering, not time, settles the control.
+// Optimistic feedback, then the ack state until sequenced verification.
 export async function dvrSubmit(pending, redraw, name, args, held) {
-  pending.mark('dvr', held, null, null, 'repeat');
+  pending.markSequenced('dvr', held, null, 'repeat');
   redraw();
   let reply = null;
   try { reply = await submit(name, args); } catch (e) { /* shown as a failure below */ }
   const ack = reply && reply.ok ? (reply.result || {}).ack : null;
   if (ack && ack.ok) {
-    pending.mark('dvr', {
+    pending.markSequenced('dvr', {
       state: ack.state, paused: ack.paused, loopMode: ack.loop_mode,
       positionSeconds: ack.position_seconds,
       liveEdgeSeconds: ack.live_edge_seconds,
       receivedAt: Date.now() / 1000,
-    }, reply.version, null, 'repeat');
+    }, reply.version, 'repeat');
   } else pending.drop('dvr');
   redraw();
 }

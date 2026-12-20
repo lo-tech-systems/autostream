@@ -2248,7 +2248,7 @@ class TestReplaySeekRearm:
 
     def test_seek_while_dvr_segment_owns_nowplaying_keeps_it(self):
         mon, _ = self._armed_origin()
-        mon._dvr_delayed_np_key = (1, 0.0, "Song", "Artist", "art")
+        mon._current_track_key = (1, 0.0, "Song", "Artist", "art")
         mon.on_replay_seek_accepted(in_session=True)
         mon._nowplaying_publisher.publish_refresh.assert_not_called()
         assert mon._current_nowplaying.title == \

@@ -467,11 +467,7 @@ const coordinator = await import('../nginx/static/page/home/home_dvr.js');
 assert.equal(typeof coordinator.drawDvr, 'function');
 assert.equal(typeof coordinator.initDvr, 'function');
 
-// Ack-authoritative held state and clock extrapolation: the ack
-// position/paused/loop replace the stale server copy at once;
-// playing+recording advances both clocks (behind constant),
-// paused+recording advances only the live edge, and extrapolation
-// caps at two verification polls.
+// Held ack state and bounded clock extrapolation.
 {
   const ackHeld = { state: 'paused', paused: true, loopMode: 'repeat_side',
     positionSeconds: 60, liveEdgeSeconds: 100 };
@@ -493,13 +489,12 @@ assert.equal(typeof coordinator.initDvr, 'function');
   assert.equal(scrubAck.valueSeconds, 325);
 }
 
-// Pending DVR ack: no fixed expiry, settles only when the repeat
-// part-version reaches the reply version (stream or fast poll).
+// Sequenced pending state settles at the reply part-version.
 {
   const { Pending } = await import('../nginx/static/shared/pending.js');
   let now = 1000;
   const pending = new Pending(() => now);
-  pending.mark('dvr', { paused: true }, 12, null, 'repeat');
+  pending.markSequenced('dvr', { paused: true }, 12, 'repeat');
   now += 60000;
   pending.settle(11, false, { repeat: 11 });
   assert.deepEqual(pending.value('dvr', null), { paused: true });
@@ -507,22 +502,20 @@ assert.equal(typeof coordinator.initDvr, 'function');
   assert.equal(pending.value('dvr', null), null);
 }
 
-// Loop ack confirms at once; a stale server copy at an older
-// part-version cannot flicker it back, a newer one can.
+// Loop ack confirmation is sequenced by part-version.
 {
   const { LoopSelector } = await import(
     '../nginx/static/page/home/home_dvr_transport.js');
   const selector = new LoopSelector(
     async () => ({ ok: true, version: 12, result: { ack: { ok: true } } }),
-    () => {}, () => 1, () => {});
+    () => {});
   selector.tap();
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(selector.display('once', 11), 'repeat_side');
   assert.equal(selector.display('repeat_track', 13), 'repeat_track');
 }
 
-// A poll landing after a newer change-stream part must not
-// overwrite it; an equal-version poll still merges fast fields.
+// Polls merge by part-version; equal versions merge fast fields.
 {
   const { StateStream } = await import('../nginx/static/shared/state_stream.js');
   const stream = Object.create(StateStream.prototype);
@@ -547,8 +540,6 @@ assert.equal(typeof coordinator.initDvr, 'function');
   await new Promise((r) => setTimeout(r, 10));
   stop();
   assert.equal(stream.view.parts.repeat.block.dvr.position_seconds, 5);
-  // A newer poll merges and advances the part version, so a stale
-  // poll landing after it is discarded.
   globalThis.fetch = async () => ({ ok: true, json: async () => ({
     boot: 'b', version: 12, part_versions: { repeat: 11 },
     parts: { repeat: { block: { dvr: { paused: false, position_seconds: 6 } } } } }) });

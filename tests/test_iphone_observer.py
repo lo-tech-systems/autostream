@@ -67,11 +67,8 @@ def test_pause_resume_keeps_artwork_and_elapsed_anchor():
     phone.metadata("Sister", "The Black Keys", "El Camino", "art")
     phone.progress(10, 205, False, 100)
     phone.hold(100)
-    # A long pause: elapsed stays at the hold, artwork untouched.
     assert phone.view(220)["elapsed_s"] == 10
     phone.resume(220)
-    # Resume continues from the frozen elapsed, not from where the
-    # track would have been had it kept playing through the pause.
     assert phone.view(220)["elapsed_s"] == 10
     assert phone.view(225)["elapsed_s"] == 15
     assert phone.metadata_publishes == 1

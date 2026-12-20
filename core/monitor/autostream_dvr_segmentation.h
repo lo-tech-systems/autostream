@@ -247,7 +247,8 @@ public:
     // whole; one with nothing kept after it skips to live_edge_s
     // (the buffer end decides loop/stop), or -1 when unknown.
     double silence_skip_target(double position_s, double max_silence_s = 3.0,
-                               double live_edge_s = -1.0) const
+                               double live_edge_s = -1.0,
+                               bool deleted_only = false) const
     {
         for (const auto& r : _deleted)
         {
@@ -259,6 +260,8 @@ public:
                 return live_edge_s > position_s ? live_edge_s : -1.0;
             }
         }
+        if (deleted_only)
+            return -1.0;
         const auto gap_skip = [&](double prev_end, double next_start)
         {
             return prev_end >= 0.0 && next_start - prev_end > max_silence_s

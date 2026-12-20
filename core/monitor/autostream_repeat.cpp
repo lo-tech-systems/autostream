@@ -1529,7 +1529,6 @@ void RepeatController::perform_pending_start()
         _dvr_side_breaks.push_back({edge, gap});
         _dvr_silence_run_s = 0.0;
         _dvr_recorded_s = edge;
-        _dvr_transport.set_recording_finished(false);
         _dvr_ended = false;
         if (_dvr_rendering) _replay.request_dvr_finished(false);
         LOG_INFO("[dvr] appending new side at %.1f s (gap ~%.0f s)", edge, gap);
@@ -2175,11 +2174,10 @@ void RepeatController::handle_capture_stopped(int input_index)
         if (!dvr_playback_active_locked())
             _dvr_idle_since = _dvr_capture_stopped_at;
         _dvr_tracks.finish();
-        _dvr_transport.set_recording_finished(true);
         if (_dvr_rendering)
         {
             _replay.request_dvr_finished(true);
-            dvr_push_track_starts_locked();
+            dvr_push_tracks_locked();
         }
     }
     if (_armed && !(_dvr_enabled && (_dvr_rendering || _dvr_paused)))
@@ -2922,6 +2920,8 @@ dvr::Situation RepeatController::dvr_situation_locked() const
 const char* RepeatController::dvr_state_name_locked(double position_s,
                                                     double live_edge_s) const
 {
+    if (_dvr_ended)
+        return dvr::transport_state_name(dvr::TransportState::Ended);
     // The transport mirror may lag the rendering position; probe a
     // copy seeked to the position being reported.
     dvr::Transport probe = _dvr_transport;
@@ -2955,14 +2955,18 @@ RepeatController::DvrAck RepeatController::dvr_ack_locked(
     return a;
 }
 
-void RepeatController::dvr_push_track_starts_locked()
+std::vector<dvr::Track> RepeatController::dvr_tracks_snapshot_locked() const
 {
-    std::vector<double> starts;
-    for (const auto& track : _dvr_tracks.tracks())
-        starts.push_back(track.start_s);
+    std::vector<dvr::Track> tracks = _dvr_tracks.tracks();
     if (_dvr_tracks.in_track())
-        starts.push_back(_dvr_tracks.open_track_start());
-    _replay.request_dvr_track_starts(std::move(starts));
+        tracks.push_back({_dvr_tracks.open_track_start(),
+                          dvr_live_edge_locked(), false});
+    return tracks;
+}
+
+void RepeatController::dvr_push_tracks_locked()
+{
+    _replay.request_dvr_tracks(dvr_tracks_snapshot_locked());
 }
 
 void RepeatController::dvr_reset_session_locked()
@@ -2979,6 +2983,7 @@ void RepeatController::dvr_reset_session_locked()
     _dvr_silence_run_s = 0.0;
     _dvr_recorded_s = 0.0;
     _dvr_position_s = 0.0;
+    _dvr_repeat_track_start_s = -1.0;
     _dvr_paused = false;
     _dvr_going_live = false;
 }
@@ -3004,6 +3009,7 @@ void RepeatController::dvr_clear_locked(double before_s)
         _dvr_silence_run_s = 0.0;
         _dvr_recorded_s = edge;
         _dvr_position_s = edge;
+        _dvr_repeat_track_start_s = -1.0;
         _dvr_evicted_tracks = 0;
         _dvr_ended = false;
         _dvr_paused = false;
@@ -3026,7 +3032,7 @@ void RepeatController::dvr_clear_locked(double before_s)
         _dvr_ended = false;
         if (_dvr_rendering) _replay.request_seek(_replay_seq, before_s);
     }
-    dvr_push_track_starts_locked();
+    dvr_push_tracks_locked();
     LOG_INFO("[dvr] cleared before %.1f s", before_s);
 }
 
@@ -3074,7 +3080,7 @@ bool RepeatController::dvr_delete_locked(double start_s)
                 _replay.request_seek(_replay_seq, target);
         }
     }
-    dvr_push_track_starts_locked();
+    dvr_push_tracks_locked();
     LOG_INFO("[dvr] deleted track %.1f-%.1f s", gone.start_s, gone.end_s);
     return true;
 }
@@ -3098,7 +3104,7 @@ void RepeatController::dvr_evict_locked()
         _dvr_origin_s = drop_to;
         _dvr_tracks.remove_before(drop_to);
         ++_dvr_evicted_tracks;
-        dvr_push_track_starts_locked();
+        dvr_push_tracks_locked();
         LOG_INFO("[dvr] evicted oldest track (total %d)", _dvr_evicted_tracks);
     }
 }
@@ -3117,7 +3123,7 @@ void RepeatController::dvr_start_rendering_locked(double target_s)
     _dvr_rendering = true;
     _dvr_going_live = false;
     _dvr_ended = false;
-    dvr_push_track_starts_locked();
+    dvr_push_tracks_locked();
     _replay.request_start_dvr(_replay_seq, _active_codec, _sample_rate_hz,
                               &_buffer, _origin_input,
                               _origin_silence_threshold_sample,
@@ -3133,6 +3139,7 @@ void RepeatController::dvr_start_rendering_locked(double target_s)
 
 void RepeatController::dvr_go_live_locked()
 {
+    _dvr_repeat_track_start_s = -1.0;
     _dvr_paused = false;
     _dvr_transport.play();
     if (_dvr_rendering)
@@ -3155,6 +3162,7 @@ void RepeatController::dvr_go_live_locked()
 
 void RepeatController::dvr_stop_locked()
 {
+    _dvr_repeat_track_start_s = -1.0;
     if (_dvr_rendering)
         _replay.request_abort(_replay_seq);
     _dvr_rendering = false;
@@ -3272,7 +3280,7 @@ RepeatController::DvrAck RepeatController::dvr_transport(
     {
         const bool done = _dvr_tracks.merge_boundary(seek_position_seconds);
         if (done)
-            dvr_push_track_starts_locked();
+            dvr_push_tracks_locked();
         return dvr_ack_locked(done, done ? "" : "merge_rejected");
     }
     else if (command == "boundary")
@@ -3290,7 +3298,7 @@ RepeatController::DvrAck RepeatController::dvr_transport(
                                           dvr_position_locked())
             : _dvr_tracks.force_boundary(seek_position_seconds);
         if (done)
-            dvr_push_track_starts_locked();
+            dvr_push_tracks_locked();
         LOG_INFO("[dvr] boundary %s %.1fs %s",
                  move ? "move to" : "at", seek_position_seconds,
                  done ? (move ? "moved" : "split")
@@ -3344,7 +3352,7 @@ RepeatController::DvrAck RepeatController::dvr_transport(
             break;
         case dvr::Action::SeekRendering:
             _dvr_transport.seek(d.target_s, sit.live_edge_s);
-            dvr_push_track_starts_locked();
+            dvr_push_tracks_locked();
             _replay.request_seek(_replay_seq, d.target_s);
             break;
         case dvr::Action::GoLive:
@@ -3373,8 +3381,21 @@ RepeatController::DvrAck RepeatController::dvr_set_loop(const std::string& mode)
             return dvr_ack_locked(false, "invalid_loop_mode");
         _dvr_transport.set_loop_mode(m);
     }
+    if (_dvr_transport.loop_mode() == dvr::LoopMode::RepeatTrack)
+    {
+        const double position = dvr_position_locked();
+        _dvr_repeat_track_start_s = dvr::repeat_track_at(
+            dvr_tracks_snapshot_locked(), position).start_s;
+    }
+    else
+    {
+        _dvr_repeat_track_start_s = -1.0;
+    }
     if (_dvr_rendering)
+    {
+        dvr_push_tracks_locked();
         _replay.request_dvr_loop(_dvr_transport.loop_mode());
+    }
     LOG_INFO("[dvr] loop mode %s",
              dvr::loop_mode_name(_dvr_transport.loop_mode()));
     return dvr_ack_locked(true, "");
@@ -3789,16 +3810,9 @@ RepeatController::DvrDebugAck RepeatController::dvr_debug_restore(
         _dvr_idle_since = get_monotonic_time();
         _dvr_capture_stopped_at = 0.0;
         ++_dvr_epoch;
-        if (_state == RepeatState::Recording
-            || _state == RepeatState::Pending)
-        {
-            _dvr_transport.set_recording_finished(false);
-        }
-        else
-        {
-            _dvr_transport.set_recording_finished(true);
+        if (_state != RepeatState::Recording
+            && _state != RepeatState::Pending)
             transition_locked(RepeatState::Hold);
-        }
         ack.position_seconds = _dvr_position_s;
         ack.live_edge_seconds = edge;
         ack.paused = _dvr_paused;
@@ -3834,11 +3848,36 @@ void RepeatController::dvr_tick()
         _dvr_idle_since = 0.0;
         return;
     }
+    if (_dvr_transport.loop_mode() == dvr::LoopMode::RepeatTrack
+        && !_dvr_rendering && !_dvr_going_live && !_dvr_paused
+        && _buffer.total_bytes() > 0
+        && (_state == RepeatState::Recording
+            || _state == RepeatState::Hold))
+    {
+        const double live_edge = dvr_live_edge_locked();
+        const dvr::RepeatTrack repeat = dvr::refresh_repeat_track(
+            dvr_tracks_snapshot_locked(), _dvr_repeat_track_start_s,
+            live_edge);
+        _dvr_repeat_track_start_s = repeat.start_s;
+        if (repeat.boundary_s >= 0.0 && live_edge >= repeat.boundary_s)
+        {
+            LOG_INFO("[dvr] repeat track %.1f s; rendering from %.1f s",
+                     repeat.boundary_s, repeat.start_s);
+            _dvr_position_s = repeat.start_s;
+            dvr_sync_transport_locked(repeat.start_s, live_edge);
+            dvr_start_rendering_locked(repeat.start_s);
+            return;
+        }
+    }
     if (!_dvr_rendering || _dvr_going_live || _dvr_paused)
         return;
+    dvr_push_tracks_locked();
+    // Repeat Track's engine boundary decides gap crossings; only a
+    // deleted range still skips from here.
     const double skip = _dvr_tracks.silence_skip_target(
         dvr_position_locked(), _dvr_max_recorded_silence_s,
-        dvr_live_edge_locked());
+        dvr_live_edge_locked(),
+        _dvr_transport.loop_mode() == dvr::LoopMode::RepeatTrack);
     if (skip > 0.0)
     {
         _replay.request_seek(_replay_seq, skip);
@@ -3960,10 +3999,10 @@ void ReplayEngine::request_dvr_loop(dvr::LoopMode loop_mode)
     _dvr_loop.store(static_cast<int>(loop_mode), std::memory_order_release);
 }
 
-void ReplayEngine::request_dvr_track_starts(std::vector<double> track_starts_s)
+void ReplayEngine::request_dvr_tracks(std::vector<dvr::Track> tracks)
 {
-    std::lock_guard<std::mutex> lk(_dvr_track_starts_mutex);
-    _dvr_track_starts = std::move(track_starts_s);
+    std::lock_guard<std::mutex> lk(_dvr_tracks_mutex);
+    _dvr_tracks_snapshot = std::move(tracks);
 }
 
 void ReplayEngine::request_seek(uint32_t session, double position_seconds)
@@ -4094,6 +4133,7 @@ struct ReplayEngine::ReplaySessionCtx
                                                  // staging refill -- see decode_next_slice()
 
     double frames_played = 0.0;
+    dvr::RepeatTrack repeat_track;   // Repeat Track anchor for this session
 
     // Scratch, sized once per session (never per-slice) to avoid heap churn.
     std::vector<uint8_t>  raw_buf = std::vector<uint8_t>(65536);
@@ -4151,6 +4191,7 @@ ReplayEngine::decode_next_slice(ReplaySessionCtx& ctx, CodecChoice codec)
     if (aborted())
         return SliceBatchOutcome::Aborted;
 
+    size_t want = ctx.raw_buf.size();
     if (_session_dvr)
     {
         // Live edge for the status snapshot: the recording may still grow.
@@ -4161,6 +4202,24 @@ ReplayEngine::decode_next_slice(ReplaySessionCtx& ctx, CodecChoice codec)
                 static_cast<double>(_session_buffer->total_bytes()) /
                     static_cast<double>(rate),
                 std::memory_order_relaxed);
+        const dvr::LoopMode loop = static_cast<dvr::LoopMode>(
+            _dvr_loop.load(std::memory_order_acquire));
+        if (loop == dvr::LoopMode::RepeatTrack)
+        {
+            std::vector<dvr::Track> tracks;
+            {
+                std::lock_guard<std::mutex> lk(_dvr_tracks_mutex);
+                tracks = _dvr_tracks_snapshot;
+            }
+            const double position =
+                ctx.frames_played / _session_rate_hz;
+            ctx.repeat_track = dvr::refresh_repeat_track(
+                tracks, ctx.repeat_track.start_s, position);
+        }
+        else
+        {
+            ctx.repeat_track = {};
+        }
         if (_dvr_paused.load(std::memory_order_acquire))
         {
             // Held: push nothing (the mixer pads silence; live is muted).
@@ -4168,24 +4227,48 @@ ReplayEngine::decode_next_slice(ReplaySessionCtx& ctx, CodecChoice codec)
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
             return SliceBatchOutcome::Retry;
         }
+        if (ctx.repeat_track.boundary_s >= 0.0)
+        {
+            const double position =
+                ctx.frames_played / _session_rate_hz;
+            const double remaining_s =
+                ctx.repeat_track.boundary_s - position;
+            if (remaining_s <= dvr::TrackSegmenter::kEpsilonS)
+            {
+                _loop_count.fetch_add(1, std::memory_order_relaxed);
+                if (!seek_session(ctx, codec, _session_rate_hz,
+                                  ctx.repeat_track.start_s))
+                    return SliceBatchOutcome::DecodeError;
+                return SliceBatchOutcome::Retry;
+            }
+            if (rate > 0)
+            {
+                const size_t boundary_bytes = static_cast<size_t>(
+                    remaining_s * static_cast<double>(rate));
+                want = std::min(want, std::max<size_t>(boundary_bytes, 1));
+            }
+        }
     }
 
-    size_t n = ctx.reader->next(ctx.raw_buf.data(), ctx.raw_buf.size());
+    size_t n = ctx.reader->next(ctx.raw_buf.data(), want);
     if (n == 0 && _session_dvr)
     {
         double first = -1.0, last = -1.0;
         {
-            std::lock_guard<std::mutex> lk(_dvr_track_starts_mutex);
-            if (!_dvr_track_starts.empty())
+            std::lock_guard<std::mutex> lk(_dvr_tracks_mutex);
+            if (!_dvr_tracks_snapshot.empty())
             {
-                first = _dvr_track_starts.front();
-                last  = _dvr_track_starts.back();
+                first = _dvr_tracks_snapshot.front().start_s;
+                last  = _dvr_tracks_snapshot.back().start_s;
             }
         }
-        const dvr::BufferEndDecision d = dvr::decide_buffer_end(
+        dvr::BufferEndDecision d = dvr::decide_buffer_end(
             _dvr_finished.load(std::memory_order_acquire),
             static_cast<dvr::LoopMode>(_dvr_loop.load(std::memory_order_acquire)),
             first, last, _duration_seconds.load(std::memory_order_relaxed));
+        if (d.action == dvr::BufferEnd::LoopTo
+            && ctx.repeat_track.start_s >= 0.0)
+            d.target_s = ctx.repeat_track.start_s;
         switch (d.action)
         {
             case dvr::BufferEnd::WaitForLive:
@@ -4430,6 +4513,7 @@ ReplayEnd ReplayEngine::run_one_session()
             {
                 double position = 0.0;
                 last = ReplayLast::SliceOk;
+                ctx.repeat_track = {};
                 if (take_seek(position)
                     && !seek_session(ctx, _session_codec, _session_rate_hz, position))
                     last = ReplayLast::SliceError;
@@ -4510,6 +4594,14 @@ ReplayLast ReplayEngine::play_batch(ReplaySessionCtx& ctx)
     }
 
     size_t total_samples = ctx.pcm_staging.size() - (ctx.pcm_staging.size() % 2);   // stereo-align
+    if (_session_dvr && ctx.repeat_track.boundary_s >= 0.0)
+    {
+        const double remaining_s = ctx.repeat_track.boundary_s
+            - ctx.frames_played / rate_hz;
+        const size_t boundary_samples = remaining_s > 0.0
+            ? static_cast<size_t>(remaining_s * rate_hz) * 2 : 0;
+        total_samples = std::min(total_samples, boundary_samples);
+    }
     size_t offset = 0;
 
     while (offset < total_samples)

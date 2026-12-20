@@ -9,7 +9,7 @@ _CORE = str(Path(__file__).resolve().parent.parent / "core")
 if _CORE not in sys.path:
     sys.path.insert(0, _CORE)
 
-from autostream_dvr import catalog  # noqa: E402
+from track_id import catalog  # noqa: E402
 
 
 def fetch_ok(url, timeout):

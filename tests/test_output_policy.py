@@ -467,8 +467,6 @@ class TestDvrOutputsGone:
 
 
 class TestPausePlayRepublishesNowPlaying:
-    """Pause/play republishes Now Playing so the receiver tile
-    resyncs its paused state, artwork, and scrubber."""
 
     def test_sync_dvr_paused_both_ways(self, w, monkeypatch):
         import autostream_runtime as runtime

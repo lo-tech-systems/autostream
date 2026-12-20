@@ -267,11 +267,8 @@ export function repeatControls(p) {
 }
 
 export const LOOP_LABELS = { once: 'Play once', repeat_side: 'Repeat side', repeat_track: 'Repeat track' };
-// UI behind-live label threshold, invented for DVR display: sub-
-// second lag reads Live so the label does not flicker. Wider than
-// transport live epsilon (0.25 s), tighter than metadata (3 s);
-// each guards a different layer, deliberately not unified.
 const BEHIND_LIVE_LABEL_SECONDS = 1;
+const CLOCK_EXTRAPOLATION_SECONDS = 2;
 
 // Playback/recording clocks between sequenced state reads. held may
 // carry the command ack's authoritative position/live edge; elapsed
@@ -288,9 +285,8 @@ function dvrClock(p, held = null, elapsed = 0) {
   const paused = held && held.paused !== undefined
     ? !!held.paused : !!d.paused || d.state === 'paused';
   const recording = !!((block(p).recording || {}).active);
-  // Two 1 s verification polls: past that, hold the last sequenced
-  // reading rather than extrapolating a possibly dead stream.
-  const step = Math.min(2, Math.max(0, Number(elapsed) || 0));
+  const step = Math.min(CLOCK_EXTRAPOLATION_SECONDS,
+    Math.max(0, Number(elapsed) || 0));
   const baseBehind = finite(held && held.positionSeconds)
     && finite(held && held.liveEdgeSeconds)
     ? Math.max(0, liveEdge - position)
@@ -302,13 +298,7 @@ function dvrClock(p, held = null, elapsed = 0) {
   return { position, liveEdge, behind, paused };
 }
 
-// { shown, state, paused, loopMode, loopLabel, positionLabel,
-// liveLabel, liveDisabled, pendingCommand } for the buffered
-// playback controls (DVR), from block.dvr. held is the
-// optimistic value for a transport tap, replaced by the command
-// ack's authoritative state when it lands and held only until a
-// sequenced state read verifies that ack: Go Live shows Going
-// live until the ack confirms behind ~0.
+// Buffered playback controls (DVR), from block.dvr and any held ack state.
 export function dvrControls(p, held = null, elapsed = 0) {
   const d = block(p).dvr || {};
   const { position, liveEdge, behind } = dvrClock(p, held, elapsed);

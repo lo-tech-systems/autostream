@@ -1,14 +1,20 @@
-"""Recorded-track manifest view.
+"""Recorded-track manifest.
 
-Enriches a monitor DVR status block with cached track names, gaps and
-crossfade evidence, and resolves which recorded track is at the playback
-position. State (the name cache and its lock) belongs to the namer that
-mixes this in; everything here is a read over that cache.
+Owns the naming metadata for the recorded buffer -- one TrackName per
+recorded track, keyed by absolute start -- and reads over it: enrich a
+monitor DVR status block with names, gaps and crossfade evidence, and
+resolve which recorded track is at the playback position. Naming and
+album voting update the manifest; the controller and web/Apple
+surfaces only read it. It knows nothing about where names came from.
 """
 from __future__ import annotations
 
+import threading
 from typing import Optional
 
+from autostream_current_track import (
+    Capabilities, CurrentTrack, TrackMetadata,
+)
 from .model import STATE_PENDING
 
 # Playback counts as behind live (delayed metadata applies) past this;
@@ -25,7 +31,7 @@ def num(value, default=0.0) -> float:
 
 def tracks_of(block: dict) -> list:
     segs = block.get("segments") if isinstance(block, dict) else None
-    return segs if isinstance(segs, list) else []
+    return list(segs) if isinstance(segs, (list, tuple)) else []
 
 
 def track_key(seg: dict) -> float:
@@ -42,33 +48,44 @@ def epoch_of(block: dict) -> Optional[int]:
 
 
 
-_num = num
-_segments = tracks_of
-_key = track_key
-_epoch = epoch_of
 
+class RecordedManifest:
+    """Naming metadata for the recorded buffer, plus reads over it.
 
-class ManifestView:
+    Thread-safe: naming completes on a worker while the coordinator
+    enriches and selects. *names* and *programme* (last observed
+    recorded spans, for album voting) are guarded by *lock*; writers
+    in naming/album/debug take it explicitly.
+    """
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.names: dict = {}
+        self.programme: dict = {}
+
+    def names_snapshot(self) -> dict:
+        with self.lock:
+            return dict(self.names)
+
     def enrich(self, block: Optional[dict]) -> Optional[dict]:
         """Copy of *block* with cached names attached to its segments.
         Disabled/absent block passes through untouched (mainline)."""
         if not isinstance(block, dict) or not block.get("enabled"):
             return block
-        segments = _segments(block)
+        segments = tracks_of(block)
         if not segments:
             return block
-        with self._lock:
-            names = dict(self._names)
+        names = self.names_snapshot()
         enriched = []
         for index, seg in enumerate(segments):
             if not isinstance(seg, dict):
                 enriched.append(seg)
                 continue
-            name = names.get(_key(seg))
-            prior = names.get(_key(segments[index - 1])) if index else None
+            name = names.get(track_key(seg))
+            prior = names.get(track_key(segments[index - 1])) if index else None
             held = (prior if prior is not None and prior.identified
                     and prior.predicted_end_seconds is not None
-                    and _num(seg.get("start_seconds"))
+                    and num(seg.get("start_seconds"))
                     < prior.predicted_end_seconds else None)
             if name is None or not name.identified:
                 if held is not None:
@@ -100,16 +117,16 @@ class ManifestView:
             if index + 1 < len(segments) \
                     and isinstance(segments[index + 1], dict) \
                     and not any(isinstance(r, dict)
-                                and _num(seg.get("end_seconds"))
-                                <= _num(r.get("start_seconds"))
-                                and _num(r.get("end_seconds"))
-                                <= _num(segments[index + 1]
+                                and num(seg.get("end_seconds"))
+                                <= num(r.get("start_seconds"))
+                                and num(r.get("end_seconds"))
+                                <= num(segments[index + 1]
                                         .get("start_seconds"))
                                 for r in deleted):
                 nxt = segments[index + 1]
-                heard = _num(nxt.get("start_seconds")) \
-                    - _num(seg.get("end_seconds"))
-                next_name = names.get(_key(nxt))
+                heard = num(nxt.get("start_seconds")) \
+                    - num(seg.get("end_seconds"))
+                next_name = names.get(track_key(nxt))
                 if seg.get("closed") and heard > 0.05:
                     entry["gap_seconds"] = round(heard, 1)
                     entry["gap_source"] = "heard"
@@ -125,28 +142,27 @@ class ManifestView:
         return {**block, "segments": enriched}
 
     def playback_segment(self, block: Optional[dict]):
-        """(index, start_seconds, SegmentName|None) at the playback
+        """(index, start_seconds, TrackName|None) at the playback
         position, mirroring the web tile's playbackSegment(): the
         segment containing the position, the next segment while in
         the gap before it, or the pending virtual segment past the
         last segment's predicted end (start = predicted end, name
         None). None before the first segment / past the last with
         nothing pending / DVR off. An unnamed real segment returns
-        its start with name None (or an unidentified SegmentName),
+        its start with name None (or an unidentified TrackName),
         so callers can publish the identifying listing for exactly
         that segment instead of sticking on the previous track."""
         if not isinstance(block, dict) or not block.get("enabled"):
             return None
-        segments = [s for s in _segments(block) if isinstance(s, dict)]
+        segments = [s for s in tracks_of(block) if isinstance(s, dict)]
         if not segments:
             return None
-        position = _num(block.get("position_seconds"))
-        live_edge = _num(block.get("live_edge_seconds"))
-        with self._lock:
-            names = dict(self._names)
+        position = num(block.get("position_seconds"))
+        live_edge = num(block.get("live_edge_seconds"))
+        names = self.names_snapshot()
         last = segments[-1]
-        last_name = names.get(_key(last))
-        predicted = _num(last.get("predicted_end_seconds")) or (
+        last_name = names.get(track_key(last))
+        predicted = num(last.get("predicted_end_seconds")) or (
             last_name.predicted_end_seconds
             if last_name is not None
             and last_name.predicted_end_seconds else 0.0)
@@ -159,29 +175,76 @@ class ManifestView:
         if isinstance(index, int) and not isinstance(index, bool) \
                 and 0 <= index < len(segments):
             seg = segments[index]
-            name = names.get(_key(seg))
+            name = names.get(track_key(seg))
             if (name is None or not name.identified) and index:
-                prior = names.get(_key(segments[index - 1]))
+                prior = names.get(track_key(segments[index - 1]))
                 if (prior is not None and prior.identified
                         and prior.predicted_end_seconds is not None
                         and position < prior.predicted_end_seconds):
-                    return index - 1, _num(
+                    return index - 1, num(
                         segments[index - 1].get("start_seconds")), prior
-            return index, _num(seg.get("start_seconds")), name
+            return index, num(seg.get("start_seconds")), name
         for i, seg in enumerate(segments):
-            if position < _num(seg.get("end_seconds")) \
-                    or position < _num(seg.get("start_seconds")):
-                if i > 0 and position >= _num(
+            if position < num(seg.get("end_seconds")) \
+                    or position < num(seg.get("start_seconds")):
+                if i > 0 and position >= num(
                         segments[i - 1].get("end_seconds")):
-                    return i, _num(seg.get("start_seconds")), \
-                        names.get(_key(seg))
+                    return i, num(seg.get("start_seconds")), \
+                        names.get(track_key(seg))
                 return None
-        if pending and position >= _num(last.get("end_seconds")):
+        if pending and position >= num(last.get("end_seconds")):
             return len(segments), predicted, None
         return None
 
+    def current_track(self, block: Optional[dict]) -> Optional[CurrentTrack]:
+        """The one current-track selection for metadata, progress and
+        receiver scrubbing.
+
+        playback_segment() decides which track is current, including
+        the predicted-overlap case: an unnamed segment that starts
+        before the prior track's predicted end still shows the prior
+        track until playback reaches that end, then the unnamed track
+        takes over. Metadata, position, length and seek base all come
+        from that same selection, so they cannot disagree about which
+        track is playing. None when DVR is off or no track is current.
+        """
+        got = self.playback_segment(block)
+        if got is None:
+            return None
+        _index, start, name = got
+        position = num(block.get("position_seconds"))
+        refined = name.refined_start_seconds if name is not None else None
+        seek_base = refined if refined is not None else start
+        duration = name.duration_s if name is not None else None
+        if name is not None and name.offset_s is not None \
+                and name.sample_start_seconds is not None:
+            within = name.offset_s + (position - name.sample_start_seconds)
+        else:
+            within = position - seek_base
+        if duration is not None:
+            within = min(max(0.0, within), float(duration))
+        else:
+            within = max(0.0, within)
+        identified = name is not None and name.identified
+        metadata = TrackMetadata(
+            title=name.title, artist=name.artist, album=name.album,
+            artwork_url=name.artwork_url) if identified else None
+        identity = (epoch_of(block), round(start, 1),
+                    name.title, name.artist, name.artwork_url) \
+            if identified else (epoch_of(block), round(start, 1), None)
+        return CurrentTrack(
+            identity=identity,
+            metadata=metadata,
+            position=within,
+            length=float(duration) if duration is not None else None,
+            seek_base=seek_base,
+            capabilities=Capabilities(
+                seek=True, skip=True, transport=True, owns_metadata=True),
+            paused=bool(block.get("paused")),
+        )
+
     def current_segment_name(self, block: Optional[dict]):
-        """(segment_index, SegmentName) for the segment at the playback
+        """(segment_index, TrackName) for the segment at the playback
         position when it is named, regardless of behind-live distance.
 
         Segment naming is boundary-driven (gap / predicted end), while
@@ -207,8 +270,6 @@ class ManifestView:
         case."""
         if not isinstance(block, dict):
             return None
-        if _num(block.get("behind_live_seconds")) <= BEHIND_LIVE_THRESHOLD_SECONDS:
+        if num(block.get("behind_live_seconds")) <= BEHIND_LIVE_THRESHOLD_SECONDS:
             return None
         return self.current_segment_name(block)
-
-

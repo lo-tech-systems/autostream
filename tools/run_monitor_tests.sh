@@ -81,6 +81,7 @@ SUITES=(
     "test_dvr_model|||no|"
     "test_dvr_segmentation|||no|"
     "test_dvr_transport|||no|"
+    "test_dvr_repeat_track|||no|"
     "test_dvr_recording|||no|"
     "test_dvr_debug_store|||no|"
     "test_repeat_transitions||-lpthread|no|"

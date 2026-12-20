@@ -1,27 +1,39 @@
-"""Debug save/restore of the track-name cache.
+"""Debug save/restore of the manifest's naming metadata.
 
 Named playlist save/restore and current-state save/restore are separate
-operations at the monitor; this module only serialises the supervisor's
-name cache so a restore brings names back with the audio. Disk writes
-happen only on an explicit debug intent, never from here.
+operations at the monitor; this module only serialises the manifest's
+names so a restore brings them back with the audio. Disk writes happen
+only on an explicit debug intent, never from here.
 """
 from __future__ import annotations
 
 import dataclasses
 import json
+from typing import Callable
 
 from track_id.models import TrackArtwork, TrackIdentificationResult
 
-from .model import TrackName as SegmentName
+from .manifest import RecordedManifest
+from .model import TrackName
 
 
 class DebugState:
-    def debug_export(self) -> str:
-        with self._lock:
-            return json.dumps({str(key): dataclasses.asdict(name)
-                               for key, name in self._names.items()})
+    """Serialises one manifest's names; *reset* clears the naming and
+    album state that a restore must not leave behind. It runs with
+    the manifest lock held, before the restored names land."""
 
-    def debug_import(self, text: str) -> bool:
+    def __init__(self, manifest: RecordedManifest,
+                 reset: Callable[[], None]) -> None:
+        self._manifest = manifest
+        self._reset = reset
+
+    def export(self) -> str:
+        with self._manifest.lock:
+            return json.dumps({str(key): dataclasses.asdict(name)
+                               for key, name in
+                               self._manifest.names.items()})
+
+    def import_(self, text: str) -> bool:
         try:
             raw = json.loads(text or "{}")
             names = {}
@@ -32,13 +44,11 @@ class DebugState:
                     result = TrackIdentificationResult(
                         **{**result,
                            "artwork": TrackArtwork(**artwork) if artwork else None})
-                names[float(key)] = SegmentName(
+                names[float(key)] = TrackName(
                     **{**value, "result": result, "next_retry_at": 0.0})
         except Exception:
             return False
-        with self._lock:
-            self._clear_locked()
-            self._epoch = None
-            self._names = names
+        with self._manifest.lock:
+            self._reset()
+            self._manifest.names = names
         return True
-

@@ -1391,9 +1391,10 @@ public:
     // be appending. At the current end the engine waits for the live edge
     // to grow instead of wrapping; once request_dvr_finished() marks the
     // recording final, the loop mode decides (end / repeat side / repeat
-    // track, targets from the track-start snapshot). Pause gates
-    // decoding/pushing without ending the session. All request_dvr_*()
-    // calls only set atomics / a small snapshot copy, never block.
+    // track). Repeat Track also loops at its anchored track boundary
+    // mid-buffer, from the track snapshot. Pause gates decoding/pushing
+    // without ending the session. All request_dvr_*() calls only set
+    // atomics / a small snapshot copy, never block.
     void request_start_dvr(uint32_t session, CodecChoice codec, int sample_rate_hz,
                            const RepeatBuffer* buffer,
                            int origin_input,
@@ -1405,7 +1406,7 @@ public:
     void request_dvr_pause(bool paused);
     void request_dvr_finished(bool finished);
     void request_dvr_loop(dvr::LoopMode loop_mode);
-    void request_dvr_track_starts(std::vector<double> track_starts_s);
+    void request_dvr_tracks(std::vector<dvr::Track> tracks);
 
     void request_fade_out(uint32_t session);
     void request_abort(uint32_t session);   // hard stop, no fade (disable/reload/stop_input)
@@ -1602,8 +1603,8 @@ private:
     std::atomic<bool>    _dvr_paused{false};
     std::atomic<bool>    _dvr_finished{false};
     std::atomic<int>     _dvr_loop{0};          // dvr::LoopMode
-    mutable std::mutex   _dvr_track_starts_mutex;
-    std::vector<double>  _dvr_track_starts;   // snapshot for loop targets
+    mutable std::mutex        _dvr_tracks_mutex;
+    std::vector<dvr::Track>   _dvr_tracks_snapshot;  // loop boundaries
 
     // Live session state, updated by the replay thread, read by
     // get_snapshot()/track_change_seq()/get_id_snapshot() from other threads.
@@ -3524,6 +3525,7 @@ private:
     bool                 _dvr_paused = false;
     bool                 _dvr_going_live = false;         // catch-up fade in flight
     double               _dvr_position_s = 0.0;           // hold position (not rendering)
+    double               _dvr_repeat_track_start_s = -1.0;  // live Repeat Track anchor
     double               _dvr_recorded_s = 0.0;           // frames committed / rate
     dvr::Transport       _dvr_transport;
     dvr::TrackSegmenter _dvr_tracks;
@@ -3552,7 +3554,8 @@ private:
                                const std::string& names_json);
     DvrDebugAck dvr_debug_restore(const std::string& dir,
                                   const std::string& name);
-    void dvr_push_track_starts_locked();
+    std::vector<dvr::Track> dvr_tracks_snapshot_locked() const;
+    void dvr_push_tracks_locked();
     void dvr_start_rendering_locked(double target_s);
     void dvr_go_live_locked();
     void dvr_stop_locked();        // abort rendering, unmute live, clear pause

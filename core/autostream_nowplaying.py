@@ -21,7 +21,6 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Optional
 
-from autostream_dvr.apple import dvr_progress
 from autostream_dvr.model import LIVE_EPSILON_SECONDS
 from autostream_artwork import ArtworkImage, ARTWORK_TARGET_BYTES, normalise_artwork
 
@@ -59,8 +58,6 @@ FALLBACK_LENGTH_SECONDS = 99 * 60
 # session reports this far from where that count has got to is a jump (a
 # replay starting, a seek, a loop) and is sent again.
 PROGRESS_JUMP_SECONDS = 2.0
-# A paused position move past the live epsilon is a seek, not poll jitter.
-PAUSED_POSITION_EPSILON_SECONDS = LIVE_EPSILON_SECONDS
 
 
 @dataclass(frozen=True)
@@ -75,18 +72,20 @@ def _positive(value) -> Optional[float]:
     return float(value)
 
 
-def session_progress(source: str, repeat_block: Optional[dict], session_elapsed_s: float) -> Progress:
+def session_progress(source: str, repeat_block: Optional[dict],
+                     session_elapsed_s: float, current=None) -> Progress:
     """The position and length of the session playing from *source*
     ("input1", "input2" or "replay"), one clock for the whole session.
 
-    A replay runs over its recording. A live input being recorded runs over
-    the most the recording can hold (past that the position runs beyond the
-    length, and the receiver's clock stops at the end). Anything else is
-    counted from the session start against FALLBACK_LENGTH_SECONDS."""
+    A selected current track with a known length runs over that track.
+    Otherwise a replay runs over its recording, a live input being
+    recorded runs over the most the recording can hold (past that the
+    position runs beyond the length, and the receiver's clock stops at
+    the end), and anything else is counted from the session start
+    against FALLBACK_LENGTH_SECONDS."""
     block = repeat_block if isinstance(repeat_block, dict) else {}
-    progress = dvr_progress(block.get("dvr") or {}, FALLBACK_LENGTH_SECONDS)
-    if progress is not None:
-        return Progress(*progress)
+    if current is not None and current.progress is not None:
+        return Progress(*current.progress)
     replay = block.get("replay") if isinstance(block.get("replay"), dict) else {}
     recording = block.get("recording") if isinstance(block.get("recording"), dict) else {}
 
@@ -407,7 +406,8 @@ class OwntoneMetadataPipePublisher:
         self._last_refresh_key = None
         self._publish("start", meta)
 
-    def update_progress(self, source: str, repeat_block: Optional[dict], sample_rate) -> None:
+    def update_progress(self, source: str, repeat_block: Optional[dict],
+                        sample_rate, current=None) -> None:
         """Keep the receiver's clock on the session's position (see
         session_progress()). Called by the coordinator every poll cycle while
         a session plays. A progress item goes out for the session's first
@@ -419,29 +419,33 @@ class OwntoneMetadataPipePublisher:
         if not self._enabled or rate is None:
             return
         now = time.monotonic()
-        progress = session_progress(source, repeat_block, now - self._session_started_at)
-        dvr = repeat_block.get("dvr") if isinstance(repeat_block, dict) else None
-        paused = isinstance(dvr, dict) and bool(dvr.get("paused"))
-        segment = dvr.get("segment_index") if isinstance(dvr, dict) \
-            and dvr.get("enabled") else None
+        progress = session_progress(
+            source, repeat_block, now - self._session_started_at, current)
+        paused = bool(current.paused) if current is not None else False
+        identity = current.identity if current is not None else None
         sent = self._progress_sent
         if sent is not None:
-            position, length, at, was_paused, was_segment = sent
+            position, length, at, was_paused, was_identity = sent
             if (position == progress.position_s
                     and length == progress.length_s
-                    and segment == was_segment
+                    and identity == was_identity
                     and paused == was_paused):
                 return
             expected = position if was_paused else position + (now - at)
-            if (length == progress.length_s and segment == was_segment
+            if (length == progress.length_s and identity == was_identity
                     and abs(expected - progress.position_s) < PROGRESS_JUMP_SECONDS
                     and not (paused and was_paused
                              and abs(expected - progress.position_s)
-                             > PAUSED_POSITION_EPSILON_SECONDS)):
-                if was_paused == paused:
-                    return
+                             > LIVE_EPSILON_SECONDS)):
+                if paused != was_paused:
+                    # Pause/resume alone sends nothing; re-anchor so
+                    # the frozen (or resumed) position stays expected.
+                    self._progress_sent = (
+                        progress.position_s, progress.length_s, now,
+                        paused, identity)
+                return
         self._progress_sent = (
-            progress.position_s, progress.length_s, now, paused, segment)
+            progress.position_s, progress.length_s, now, paused, identity)
         self._queue.put(("progress", (progress, rate)))
 
     def resend_progress(self) -> None:
@@ -494,8 +498,7 @@ class OwntoneMetadataPipePublisher:
             self._queue.put(("start", replace(meta, artwork=resolved)))
         elif kind == "refresh":
             resolved = self._resolve_refresh_artwork(meta.artwork)
-            # Identical bundle re-sent (boundary start jitter, repeated
-            # republish requests) makes receivers flash artwork/title.
+            # Identical bundles are not resent.
             key = (meta.title, meta.artist, meta.album,
                    resolved.ident if resolved is not None else None)
             if key == self._last_refresh_key:

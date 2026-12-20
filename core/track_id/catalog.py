@@ -1,16 +1,17 @@
-"""Apple catalog duration and album track-list lookup for DVR.
+"""Apple catalog duration and album track-list lookup.
 
 Shazam (Apple) recognition gives a track key, but that key is not an
 iTunes trackId, so lookup-by-id alone usually finds nothing. The public
 iTunes Search API needs no key: try lookup by id, then search by
 artist/title and take trackTimeMillis from the exact title+artist
 match (preferring the recognised album). Used only to predict a
-track's end for boundary scheduling; any failure returns None and DVR
-degrades to gap detection alone. Successes cache per track key for the
+track's end and to clock live playback; any failure returns None and
+callers degrade to gap detection / session progress alone. Successes cache per track key for the
 process lifetime (durations do not change).
 """
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 import threading
@@ -18,14 +19,14 @@ import urllib.parse
 import urllib.request
 from typing import Callable, Optional
 
+from track_id.models import (
+    MAX_TRACK_DURATION_SECONDS, MIN_TRACK_DURATION_SECONDS,
+)
+
 LOG = logging.getLogger(__name__)
 
 LOOKUP_URL = "https://itunes.apple.com/lookup"
 SEARCH_URL = "https://itunes.apple.com/search"
-# Sanity range for a song duration; outside it the value is not trusted
-# as a boundary predictor (interludes, DJ mixes, bad catalog rows).
-MIN_DURATION_SECONDS = 30.0
-MAX_DURATION_SECONDS = 1800.0
 
 _cache: dict[str, Optional[float]] = {}
 _album_cache: dict[str, Optional[list]] = {}
@@ -42,12 +43,12 @@ def _duration_of(row) -> Optional[float]:
     millis = row.get("trackTimeMillis") if isinstance(row, dict) else None
     if isinstance(millis, (int, float)) and not isinstance(millis, bool):
         seconds = float(millis) / 1000.0
-        if MIN_DURATION_SECONDS <= seconds <= MAX_DURATION_SECONDS:
+        if MIN_TRACK_DURATION_SECONDS <= seconds <= MAX_TRACK_DURATION_SECONDS:
             return seconds
     return None
 
 
-def _norm(text) -> str:
+def normalize_text(text) -> str:
     return "".join(ch for ch in str(text or "").lower() if ch.isalnum())
 
 
@@ -68,7 +69,7 @@ def lookup_duration_seconds(
 ) -> Optional[float]:
     """Catalog duration for a recognised track, or None."""
     tid = str(track_id or "").strip()
-    cache_key = tid if tid.isdigit() else _norm(artist) + "|" + _norm(title)
+    cache_key = tid if tid.isdigit() else normalize_text(artist) + "|" + normalize_text(title)
     if cache_key == "|":
         return None
     with _lock:
@@ -90,13 +91,13 @@ def lookup_duration_seconds(
             matches = [
                 row for row in rows
                 if isinstance(row, dict)
-                and _norm(row.get("trackName")) == _norm(title)
-                and _norm(row.get("artistName")) == _norm(artist)
+                and normalize_text(row.get("trackName")) == normalize_text(title)
+                and normalize_text(row.get("artistName")) == normalize_text(artist)
                 and _duration_of(row) is not None]
             # Same song on several albums: the recognised album wins,
             # otherwise the first exact title+artist match.
-            matches.sort(key=lambda row: _norm(row.get("collectionName"))
-                         != _norm(album))
+            matches.sort(key=lambda row: normalize_text(row.get("collectionName"))
+                         != normalize_text(album))
             if not matches and album:
                 # Shazam title vs catalog title can differ by a
                 # "Dreams" on Colors, catalog row "Dreams (Colors
@@ -107,13 +108,13 @@ def lookup_duration_seconds(
                 matches = [
                     row for row in rows
                     if isinstance(row, dict)
-                    and _norm(row.get("artistName")) == _norm(artist)
-                    and _norm(row.get("collectionName")) == _norm(album)
+                    and normalize_text(row.get("artistName")) == normalize_text(artist)
+                    and normalize_text(row.get("collectionName")) == normalize_text(album)
                     and _duration_of(row) is not None
-                    and (_norm(row.get("trackName")).startswith(_norm(title))
-                         or _norm(title).startswith(
-                             _norm(row.get("trackName"))))
-                    and _norm(row.get("trackName")) != _norm(title)]
+                    and (normalize_text(row.get("trackName")).startswith(normalize_text(title))
+                         or normalize_text(title).startswith(
+                             normalize_text(row.get("trackName"))))
+                    and normalize_text(row.get("trackName")) != normalize_text(title)]
             if matches:
                 duration = _duration_of(matches[0])
     except Exception:
@@ -125,6 +126,32 @@ def lookup_duration_seconds(
         with _lock:
             _cache[cache_key] = duration
     return duration
+
+
+def with_duration(result):
+    """*result* with its catalog duration filled in when missing.
+
+    Shared by DVR segment naming and live identification, so both
+    track clocks use the same catalog duration for the same match.
+    Failure returns the result unchanged.
+    """
+    if result is None:
+        return result
+    if getattr(result, "duration_s", None) is not None:
+        # A duration already on the result was validated when the
+        # result was constructed; nothing to fill in.
+        return result
+    if not (getattr(result, "track_id", "") or getattr(result, "title", "")):
+        return result
+    try:
+        duration = lookup_duration_seconds(
+            result.track_id, title=result.title,
+            artist=result.artist, album=result.album)
+    except Exception:
+        duration = None
+    if duration is None:
+        return result
+    return dataclasses.replace(result, duration_s=duration)
 
 
 def lookup_album_tracklist(
@@ -147,7 +174,7 @@ def lookup_album_tracklist(
     cached, so voting simply does not happen for that album."""
     if not artist or not album:
         return None
-    cache_key = _norm(artist) + "|" + _norm(album)
+    cache_key = normalize_text(artist) + "|" + normalize_text(album)
     with _lock:
         if cache_key in _album_cache:
             return _album_cache[cache_key]
@@ -158,8 +185,8 @@ def lookup_album_tracklist(
         collection_id = None
         for row in _fetch_results(url, fetch, timeout):
             if isinstance(row, dict) \
-                    and _norm(row.get("artistName")) == _norm(artist) \
-                    and _norm(row.get("collectionName")) == _norm(album) \
+                    and normalize_text(row.get("artistName")) == normalize_text(artist) \
+                    and normalize_text(row.get("collectionName")) == normalize_text(album) \
                     and isinstance(row.get("collectionId"), int):
                 collection_id = row["collectionId"]
                 break

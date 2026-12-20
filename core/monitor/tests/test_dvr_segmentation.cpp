@@ -145,6 +145,7 @@ int main()
         p.det.finish();
         CHECK(p.det.silence_skip_target(182) < 0);  // within 3s allowance
         CHECK_NEAR(p.det.silence_skip_target(185), 210.0);
+        CHECK(p.det.silence_skip_target(185, 3.0, -1.0, true) < 0);
         CHECK(p.det.silence_skip_target(185, 10.0) < 0);  // knob raises allowance
         CHECK(p.det.silence_skip_target(100) < 0);
         CHECK(p.det.silence_skip_target(412) < 0);  // 3s gap not skipped
@@ -169,6 +170,7 @@ int main()
         CHECK_NEAR(p.det.next_track_start(200), 386.0);
         CHECK_NEAR(p.det.track_start_at_or_before(400), 386.0);
         CHECK_NEAR(p.det.silence_skip_target(200, 5.0, 486.0), 386.0);
+        CHECK_NEAR(p.det.silence_skip_target(200, 5.0, 486.0, true), 386.0);
         CHECK_NEAR(p.det.silence_skip_target(384, 5.0, 486.0), 386.0);
         CHECK(p.det.deleted_ranges().size() == 1);
         // First track deletable too; then no kept track before the

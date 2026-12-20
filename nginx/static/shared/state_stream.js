@@ -58,10 +58,7 @@ export class StateStream {
       try {
         const b = await this._fetchState('?parts=' + names.join(','));
         if (this._view.boot && b.boot !== this._view.boot) return;
-        // A poll that started before a change-stream update can land
-        // after it carrying the older part; never let it overwrite a
-        // newer part version. Equal versions merge: fast fields such
-        // as DVR position move without bumping the part version.
+        // Keep the newest part version; equal versions merge fast fields.
         const receivedAt = Date.now() / 1000;
         for (const n of names) {
           const got = (b.part_versions || {})[n];

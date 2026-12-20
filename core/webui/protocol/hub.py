@@ -88,7 +88,7 @@ class StreamHub:
         self._memo_generation = -1
         self._cond = threading.Condition()
         self._generation = 0
-        self._urgent_generation = 0
+        self._ack_generation = 0
         self._stopped = False
         self._stop_event = threading.Event()
         self._handle: Optional[int] = None
@@ -138,10 +138,10 @@ class StreamHub:
                 return self._generation
         return None
 
-    def urgent_past(self, generation: int) -> bool:
+    def ack_past(self, generation: int) -> bool:
         """Whether an ack-tagged change landed after *generation*."""
         with self._cond:
-            return self._urgent_generation > generation
+            return self._ack_generation > generation
 
     def pause(self, seconds: float, generation: Optional[int] = None) -> bool:
         """Wait *seconds*, or less when the hub stops or an ack-tagged
@@ -150,7 +150,7 @@ class StreamHub:
             return self._stop_event.wait(seconds)
         with self._cond:
             self._cond.wait_for(
-                lambda: self._stopped or self._urgent_generation > generation,
+                lambda: self._stopped or self._ack_generation > generation,
                 seconds)
             return self._stopped
 
@@ -229,7 +229,7 @@ class StreamHub:
         with self._cond:
             self._generation += 1
             if "ack" in change.tags:
-                self._urgent_generation = self._generation
+                self._ack_generation = self._generation
             self._cond.notify_all()
 
     def part_bytes(self, snap, name: str) -> bytes:

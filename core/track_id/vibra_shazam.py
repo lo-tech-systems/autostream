@@ -148,8 +148,7 @@ class VibraShazamProvider:
             album=resp.get("album", "") or "",
             artwork=artwork,
             provider=PROVIDER_ID,
-            offset_s=(float(offset) if isinstance(offset, (int, float))
-                      and not isinstance(offset, bool) and offset >= 0
-                      else None),
+            # Validated (finite, plausible range) by the result type.
+            offset_s=offset if isinstance(offset, (int, float)) else None,
             track_id=str(resp.get("track_id", "") or ""),
         )

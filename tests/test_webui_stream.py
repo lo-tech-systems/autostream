@@ -320,7 +320,7 @@ def test_an_ack_change_bypasses_the_coalescing_window(store, pub, hub):
     source = proto_stream.HubSource(hub)
     assert source.pause_s(0) == proto_stream.COALESCE_S
     pub("repeat")
-    assert hub.urgent_past(0) is False
+    assert hub.ack_past(0) is False
     assert source.pause_s(0) == proto_stream.COALESCE_S
     _publish_ack(store, 1)
     assert source.pause_s(0) == 0.0

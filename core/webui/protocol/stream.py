@@ -190,7 +190,7 @@ class HubSource:
         return _HubView(self._hub, self._hub.store.snapshot())
 
     def pause_s(self, mark: int) -> float:
-        return 0.0 if self._hub.urgent_past(mark) else COALESCE_S
+        return 0.0 if self._hub.ack_past(mark) else COALESCE_S
 
     def pause(self, seconds: float, mark: int) -> bool:
         return self._hub.pause(seconds, mark)

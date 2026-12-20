@@ -1,25 +1,27 @@
-"""DVR controller wiring.
+"""DVR controller.
 
-Ties monitor status, the naming runner, catalog lookups and the
-enriched web status block together. Output hold/yield, session edges
-and the Now Playing publisher keep their own modules; this controller
-supplies them the enriched block and the namer, and forwards boundary
-and merge work back to the monitor.
+Owns the recorded manifest, naming, album voting and debug state as
+explicit objects, polls monitor status into them, forwards boundary
+and merge work back to the monitor, and selects the one current
+track. Session code publishes that selection as Now Playing; the
+Apple and web surfaces consume it and the enriched block.
 """
 from __future__ import annotations
 
-import dataclasses
 import logging
 import time
 from typing import Callable, Optional
 
+from .album import AlbumVoter
+from .debug import DebugState
+from .manifest import RecordedManifest
 from .model import RecognitionJob
-from .naming import TrackNamer as DvrSegmentNamer
+from .naming import TrackNamer
 
 LOG = logging.getLogger(__name__)
 
 
-class DvrNamingRunner:
+class DvrController:
     """Coordinator-facing glue: poll() schedules due jobs on a worker
     pool; each worker pulls the segment audio snapshot from the daemon
     and runs the shared track_id service under the same admission gate
@@ -32,14 +34,40 @@ class DvrNamingRunner:
         service_getter: Callable,
         gate,
         submit: Callable,
-        namer: Optional[DvrSegmentNamer] = None,
         clock: Callable = time.time,
     ) -> None:
-        self.namer = namer or DvrSegmentNamer()
+        self.manifest = RecordedManifest()
+        self.album = AlbumVoter()
+        self.namer = TrackNamer(self.manifest, self.album)
+        self.debug = DebugState(self.manifest, self._reset_for_debug)
         self._service_getter = service_getter
         self._gate = gate
         self._submit = submit
         self._clock = clock
+
+    def _reset_for_debug(self) -> None:
+        # Manifest lock held by DebugState.
+        self.namer.clear_locked()
+        self.namer._epoch = None
+
+    def current_track(self, block: Optional[dict]):
+        """The manifest's current-track selection for *block*."""
+        return self.manifest.current_track(block)
+
+    def select_current_track(self, monitor, source,
+                             block: Optional[dict]):
+        """The one current track for metadata, progress and controls.
+
+        DVR enabled: the manifest selection, or None while no
+        recorded track is current. DVR off: the live identification
+        anchor on a live input source, whose clock runs with the
+        record and cannot be scrubbed. A replay source has no live
+        anchor."""
+        if isinstance(block, dict) and block.get("enabled"):
+            return self.manifest.current_track(block)
+        if monitor is None or not (source or "").startswith("input"):
+            return None
+        return monitor.live_current_track()
 
     def poll(self, block: Optional[dict], client, *,
              origin_input: int = 0, artwork_cache=None) -> Optional[dict]:
@@ -91,7 +119,7 @@ class DvrNamingRunner:
         # pool (no identification gate: catalog HTTP must not block
         # or be blocked by a Shazam attempt).
         if isinstance(block, dict) and block.get("enabled"):
-            for artist, album in self.namer.pending_album_lookups():
+            for artist, album in self.album.pending_lookups(self.manifest):
                 submitted = False
                 try:
                     submitted = bool(self._submit(
@@ -103,18 +131,18 @@ class DvrNamingRunner:
                                 "failed for %r / %r", artist, album,
                                 exc_info=True)
                 if not submitted:
-                    self.namer.release_album_lookup(artist, album)
-        return self.namer.enrich(block)
+                    self.album.release_lookup(self.manifest, artist, album)
+        return self.manifest.enrich(block)
 
     def _run_album_lookup(self, artist, album, artwork_cache) -> None:
         try:
-            from .catalog import lookup_album_tracklist
+            from track_id.catalog import lookup_album_tracklist
             tracklist = lookup_album_tracklist(artist, album)
         except Exception:
             LOG.warning("dvr naming: album lookup failed for %r / %r",
                         artist, album, exc_info=True)
             tracklist = None
-        self.namer.record_album_tracklist(artist, album, tracklist)
+        self.album.record_tracklist(self.manifest, artist, album, tracklist)
         # Prefetch the album artwork (one URL shared by its tracks)
         # so a vote reassignment never blocks publish on a fetch.
         if tracklist and artwork_cache is not None:
@@ -161,17 +189,9 @@ class DvrNamingRunner:
             self._gate.release()
         # Catalog duration for the predicted-end chain (worker thread;
         # failure degrades to gap detection alone).
-        if not isinstance(result, Exception) and result is not None \
-                and result.duration_s is None and (result.track_id or result.title):
-            try:
-                from .catalog import lookup_duration_seconds
-                duration = lookup_duration_seconds(
-                    result.track_id, title=result.title,
-                    artist=result.artist, album=result.album)
-            except Exception:
-                duration = None
-            if duration is not None:
-                result = dataclasses.replace(result, duration_s=duration)
+        if not isinstance(result, Exception) and result is not None:
+            from track_id.catalog import with_duration
+            result = with_duration(result)
         self.namer.complete(job, result, self._clock())
         # Prefetch artwork on the worker so the coordinator's delayed
         # Now Playing publish never blocks on a network fetch.
@@ -183,6 +203,3 @@ class DvrNamingRunner:
             except Exception:
                 LOG.debug("dvr naming: artwork prefetch failed",
                           exc_info=True)
-
-NamingRunner = DvrNamingRunner
-Controller = DvrNamingRunner

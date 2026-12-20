@@ -1,19 +1,44 @@
-from autostream_dvr.apple import receiver_transport_for_tracks, track_progress
-from autostream_dvr.model import LoopMode, Track
+from autostream_current_track import (
+    Capabilities, CurrentTrack, TrackMetadata,
+)
+from autostream_dvr.apple import receiver_transport
+from autostream_dvr.model import LoopMode
 
 
-def test_receiver_transport_for_tracks():
-    tracks = [Track(start=100.0, refined_start=98.0)]
-    assert receiver_transport_for_tracks("nitm", None, tracks, 0) == ("next", None)
-    assert receiver_transport_for_tracks("spos", "12.5", tracks, 0) == ("seek", 110.5)
-    assert receiver_transport_for_tracks("spos", "bad", tracks, 0) is None
+def _dvr_track():
+    return CurrentTrack(
+        identity=(1, 98.0, "Song"),
+        metadata=TrackMetadata(title="Song", artist="Artist"),
+        position=67.0, length=407.0, seek_base=98.0,
+        capabilities=Capabilities(
+            seek=True, skip=True, transport=True, owns_metadata=True))
 
 
-def test_track_progress():
-    assert track_progress(Track(100.0, duration=407.0), 165.0, 5940.0) == (65.0, 407.0)
-    partial = Track(100.0, duration=407.0, offset=300.0, sample_start=135.0)
-    assert track_progress(partial, 165.0, 5940.0) == (330.0, 407.0)
-    assert track_progress(Track(100.0), 165.0, 5940.0) == (65.0, 5940.0)
+def test_receiver_transport_uses_current_track_capabilities():
+    current = _dvr_track()
+    assert receiver_transport("nitm", None, current) == ("next", None)
+    assert receiver_transport("pitm", None, current) == ("previous", None)
+    assert receiver_transport("paus", None, current) == ("pause", None)
+    assert receiver_transport("play", None, current) == ("play", None)
+    assert receiver_transport("spos", "12.5", current) == ("seek", 110.5)
+    assert receiver_transport("spos", "bad", current) is None
+    assert receiver_transport("spos", "nan", current) is None
+    assert receiver_transport("spos", "1", None) is None
+
+
+def test_live_track_cannot_be_scrubbed_skipped_or_transport_paused():
+    current = CurrentTrack(
+        identity=("live", "Song"),
+        metadata=TrackMetadata(title="Song"),
+        position=65.0, length=407.0)
+    assert current.progress == (65.0, 407.0)
+    for verb in ("spos", "nitm", "pitm", "paus", "play"):
+        assert receiver_transport(verb, "12.5", current) is None
+
+
+def test_unknown_length_has_no_track_progress():
+    current = CurrentTrack(identity=(1, 0.0, None), position=65.0)
+    assert current.progress is None
 
 
 def test_loop_mode_cycle():
