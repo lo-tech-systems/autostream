@@ -716,7 +716,7 @@ class TestSessionTrackerVector:
         assert new is None
 
     def test_capture_stop_while_dvr_behind_live_keeps_session(self):
-        """Vinyl DVR: recording ends while playback is behind live.
+        """Digital Vinyl Recorder: recording ends while playback is behind live.
         DVR rendering is not repeat.replay.active, so without the dvr
         block this read as no source: session_ended deselected outputs
         and blanked Now Playing with recorded tracks still to play.

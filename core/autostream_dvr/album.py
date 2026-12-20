@@ -236,4 +236,3 @@ class AlbumVoter:
                      "%r (score %d vs recognised %d)",
                      key, name.title, name.recognized_album, album,
                      score, recognised_score)
-

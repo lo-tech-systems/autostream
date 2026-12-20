@@ -1,6 +1,6 @@
 """tests/test_buffered_playback_config.py
 
-Vinyl DVR config: buffered_playback.* parsing/normalisation and the
+Digital Vinyl Recorder config: buffered_playback.* parsing/normalisation and the
 unified repeat+DVR enable push (set_repeat_enabled(false) disables DVR
 in the daemon, so the enables must be driven together, in order).
 """

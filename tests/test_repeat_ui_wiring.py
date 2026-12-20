@@ -700,7 +700,7 @@ class TestSilenceSliderHoldGuidance:
 
 
 class TestBufferedPlaybackControls:
-    """Vinyl DVR: Setup toggle + Home transport/loop controls."""
+    """Digital Vinyl Recorder: Setup toggle + Home transport/loop controls."""
 
     def test_setup_toggle_present_unchecked_by_default(self, tmp_path):
         html = _render_setup_page(tmp_path)

@@ -484,7 +484,7 @@ class TestFailedRecheckAftermath:
 
 
 class TestPredictedSwitchResetsRecheck:
-    """Vinyl DVR probe identifies a new track at a predicted end with
+    """Digital Vinyl Recorder probe identifies a new track at a predicted end with
     no silence gap: the periodic re-check timer resets to a full
     refresh interval, as a gap-triggered match would leave it."""
 

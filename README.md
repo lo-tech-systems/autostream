@@ -33,6 +33,7 @@ See [GETTING-STARTED.md](docs/GETTING-STARTED.md) for full setup instructions an
 * Optional track identification - shows artist, title, album, and artwork on the Home screen
 * Switches between two connected sources automatically (e.g. turntable and CD player)
 * Repeat mode plays the last record or CD or repeat
+* Optional buffered playback controls (Digital Vinyl Recorder): pause, scrub, skip and repeat recorded tracks from the web app or a HomePod, while recording continues
 * 6-band output equaliser and per-input 3-band equaliser
 * Stylus, belt, and bearing maintenance tracking for turntable inputs
 * Multi-appliance aware - deploy multiple **autostream** appliances in your home and control them all together, either using the web app or the **autostream dial**

@@ -855,7 +855,7 @@ class TestThreadSafety:
 
 
 # ---------------------------------------------------------------------------
-# Vinyl DVR commands
+# Digital Vinyl Recorder commands
 # ---------------------------------------------------------------------------
 
 class TestDvrCommands:

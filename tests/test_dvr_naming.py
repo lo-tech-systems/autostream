@@ -1,6 +1,6 @@
 """tests/test_dvr_naming.py
 
-Vinyl DVR segment naming core: eligibility (closed / enough programme),
+Digital Vinyl Recorder segment naming core: eligibility (closed / enough programme),
 cache, bounded retry with shifted sample window, enrich, epoch
 reset, and the disabled gate. Recognition is
 faked; no live Shazam calls.
