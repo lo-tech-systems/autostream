@@ -262,8 +262,8 @@ int main()
     }
 
     // Live-mode provenance: explicit transport is behind; auto-repeat
-    // remains live-waiting; Go Live without recording waits at the
-    // recorded end; Next at live respects loop mode.
+    // remains live-waiting; Go Live without recording follows the
+    // paused/loop matrix below; Next at live respects loop mode.
     {
         Situation s;
         s.enabled = true; s.recording = true; s.has_recording = true;
@@ -294,13 +294,15 @@ int main()
         CHECK(d.action == Action::GoLive);
         CHECK(d.live_mode == LiveMode::Live);
 
-        // Go Live behind without recording: jump to the end and wait
-        // for new input, whether playback was playing or paused.
+        // Go Live behind without recording: playing keeps position;
+        // paused Repeat resumes there; paused Play Once jumps to
+        // the end and waits silently. All become live-waiting.
         s.recording = false; s.finished = true; s.position_s = 100;
         s.live_mode = LiveMode::Behind; s.paused = false;
+        tr.set_loop_mode(LoopMode::Once);
         d = decide_command(Command::GoLive, s, tr, tracks);
-        CHECK(d.action == Action::GoLive);
-        CHECK_NEAR(d.target_s, 392);
+        CHECK(d.action == Action::None);
+        CHECK_NEAR(d.target_s, 100);
         CHECK(d.live_mode == LiveMode::LiveWaiting);
         s.paused = true;
         d = decide_command(Command::GoLive, s, tr, tracks);
@@ -312,6 +314,21 @@ int main()
         CHECK(d.action == Action::GoLive);
         CHECK_NEAR(d.target_s, 392);
         CHECK(d.live_mode == LiveMode::LiveWaiting);
+        for (LoopMode loop : {LoopMode::RepeatAll,
+                              LoopMode::RepeatTrack})
+        {
+            tr.set_loop_mode(loop);
+            d = decide_command(Command::GoLive, s, tr, tracks);
+            CHECK(d.action == Action::StartRendering);
+            CHECK_NEAR(d.target_s, 100);
+            CHECK(d.live_mode == LiveMode::LiveWaiting);
+            s.rendering = true;
+            d = decide_command(Command::GoLive, s, tr, tracks);
+            CHECK(d.action == Action::ResumeRendering);
+            CHECK_NEAR(d.target_s, 100);
+            CHECK(d.live_mode == LiveMode::LiveWaiting);
+            s.rendering = false;
+        }
         s.rendering = true;
 
         // Next/scrub past last without recording -> live-waiting.

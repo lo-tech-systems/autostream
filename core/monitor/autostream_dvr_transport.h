@@ -335,12 +335,20 @@ inline Decision decide_command(Command cmd, const Situation& s,
         if (s.recording)
             return {(s.rendering || s.paused) ? Action::GoLive : Action::None,
                     s.live_edge_s, LiveMode::Live};
-        // No live input yet: leave explicit behind playback at the
-        // recorded end and wait for new input to break the silence.
-        if (s.rendering || s.paused)
+        // No live input yet: become live-waiting at the current
+        // position, resuming it if paused so Repeat follows its
+        // loop. Paused Play Once is the exception: jump to the
+        // recorded end and wait silently for new input.
+        if (s.paused && transport.loop_mode() == LoopMode::Once)
             return {Action::GoLive, s.live_edge_s,
                     LiveMode::LiveWaiting};
-        return {Action::None, s.live_edge_s, LiveMode::LiveWaiting};
+        if (!s.paused)
+            return {Action::None,
+                    s.rendering ? s.position_s : s.live_edge_s,
+                    LiveMode::LiveWaiting};
+        return {s.rendering ? Action::ResumeRendering
+                            : Action::StartRendering,
+                s.position_s, LiveMode::LiveWaiting};
     }
     return {Action::Reject, 0.0, s.live_mode};
 }
