@@ -2,7 +2,8 @@
 // Run: node tests/test_dvr_recording_tile.mjs
 import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
-import { nowRecording, recordedTracks, nowPlaying, dvrControls, dvrScrub, dvrSeekIntent } from '../nginx/static/shared/state_view.js';
+import { nowPlaying } from '../nginx/static/shared/state_view.js';
+import { nowRecording, recordedTracks, dvrControls, dvrScrub, dvrSeekIntent } from '../nginx/static/shared/dvr_view.js';
 
 const seg = (over = {}) => ({
   start_seconds: 0, end_seconds: 200, closed: false,

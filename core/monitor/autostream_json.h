@@ -431,3 +431,33 @@ inline const JsonValue* json_array(const JsonValue& obj, std::string_view key)
     const JsonValue* v = obj.find(key);
     return (v && v->type == JsonValue::Type::Array) ? v : nullptr;
 }
+
+// =============================================================================
+// Command readers
+//
+// A command line is parsed once (autostream_json.h) and its members read from
+// the top-level object by these. Each takes the default the protocol has
+// always used for a missing member; a member of the wrong type counts as
+// missing.
+// =============================================================================
+
+inline std::string json_get_string(const JsonValue& obj, const char* key)
+{
+    return json_string(obj, key).value_or("");
+}
+
+inline int json_get_int(const JsonValue& obj, const char* key, int default_val = 0)
+{
+    return json_int(obj, key).value_or(default_val);
+}
+
+inline float json_get_float(const JsonValue& obj, const char* key, float default_val = 0.0f)
+{
+    const std::optional<double> d = json_number(obj, key);
+    return d ? static_cast<float>(*d) : default_val;
+}
+
+inline bool json_get_bool(const JsonValue& obj, const char* key, bool default_val = false)
+{
+    return json_bool(obj, key).value_or(default_val);
+}

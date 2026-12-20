@@ -225,7 +225,7 @@ class TestDdcAccess:
 
 
 class TestSharedModules:
-    @pytest.mark.parametrize("name", ["state_stream", "state_view", "texts", "pending"])
+    @pytest.mark.parametrize("name", ["state_stream", "state_view", "dvr_view", "state_view_helpers", "texts", "pending"])
     def test_each_shared_module_goes_to_the_hd_shared_directory(self, name):
         body = _function_body(HELPERS.read_text(encoding="utf-8"), "install_code_tree")
         assert f'"$DEPLOY/nginx/static/shared/{name}.js" "${{dest}}/hd/shared/{name}.js"' in body

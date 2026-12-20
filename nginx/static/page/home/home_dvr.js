@@ -1,6 +1,6 @@
 // Buffered playback controls (DVR): coordinator composing the
 // transport, scrub, Now Recording and Recorded tiles.
-import { dvrControls } from '../../shared/state_view.js';
+import { dvrControls } from '../../shared/dvr_view.js';
 import { drawTransport, dvrSubmit, initTransport } from './home_dvr_transport.js';
 import { drawRecorded, initRecorded } from './home_dvr_manifest.js';
 import { drawNowRecording } from './home_dvr_recording.js';

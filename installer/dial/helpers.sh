@@ -1811,6 +1811,8 @@ install_code_tree() {
     mkdir -p "${dest}/hd/shared"
     install -m 0644 ${own[@]+"${own[@]}"} "$DEPLOY/nginx/static/shared/state_stream.js" "${dest}/hd/shared/state_stream.js"
     install -m 0644 ${own[@]+"${own[@]}"} "$DEPLOY/nginx/static/shared/state_view.js" "${dest}/hd/shared/state_view.js"
+    install -m 0644 ${own[@]+"${own[@]}"} "$DEPLOY/nginx/static/shared/dvr_view.js" "${dest}/hd/shared/dvr_view.js"
+    install -m 0644 ${own[@]+"${own[@]}"} "$DEPLOY/nginx/static/shared/state_view_helpers.js" "${dest}/hd/shared/state_view_helpers.js"
     install -m 0644 ${own[@]+"${own[@]}"} "$DEPLOY/nginx/static/shared/texts.js" "${dest}/hd/shared/texts.js"
     install -m 0644 ${own[@]+"${own[@]}"} "$DEPLOY/nginx/static/shared/pending.js" "${dest}/hd/shared/pending.js"
     install -m 0755 ${own[@]+"${own[@]}"} "$DEPLOY/platform/wifi_watcher.py" \

@@ -1,5 +1,5 @@
-// Now Recording tile, drawn from state_view's nowRecording.
-import { nowRecording } from '../../shared/state_view.js';
+// Now Recording tile, drawn from dvr_view's nowRecording.
+import { nowRecording } from '../../shared/dvr_view.js';
 import { drawIcon } from './home_now_playing.js';
 
 export function drawNowRecording(parts, icons) {

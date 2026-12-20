@@ -2,7 +2,8 @@
 // and asks each module to draw it.
 import { StateStream } from '../../shared/state_stream.js';
 import { Pending } from '../../shared/pending.js';
-import { live, dvrControls } from '../../shared/state_view.js';
+import { live } from '../../shared/state_view.js';
+import { dvrControls } from '../../shared/dvr_view.js';
 import { initSelector } from '../selector_menu.js';
 import { RELAY } from '../../shared/texts.js';
 import { setBase } from './home_intents.js';

@@ -218,7 +218,7 @@ class TestStaticFiles:
         assert response.status == 200
         assert data == (hs.REPO_ROOT / "nginx" / "static" / "theme.css").read_bytes()
 
-    @pytest.mark.parametrize("name", ["state_stream", "state_view", "texts", "pending"])
+    @pytest.mark.parametrize("name", ["state_stream", "state_view", "dvr_view", "state_view_helpers", "texts", "pending"])
     def test_a_shared_module_falls_back_to_the_repository_copy(self, server, static_root, name):
         assert not (static_root / "shared").exists()
         response, data = request(server, "GET", f"/static/shared/{name}.js")

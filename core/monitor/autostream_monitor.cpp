@@ -59,36 +59,6 @@ static void signal_handler(int /*signum*/)
 }
 
 
-// =============================================================================
-// Command readers
-//
-// A command line is parsed once (autostream_json.h) and its members read from
-// the top-level object by these. Each takes the default the protocol has
-// always used for a missing member; a member of the wrong type counts as
-// missing.
-// =============================================================================
-
-static std::string json_get_string(const JsonValue& obj, const char* key)
-{
-    return json_string(obj, key).value_or("");
-}
-
-static int json_get_int(const JsonValue& obj, const char* key, int default_val = 0)
-{
-    return json_int(obj, key).value_or(default_val);
-}
-
-static float json_get_float(const JsonValue& obj, const char* key, float default_val = 0.0f)
-{
-    const std::optional<double> d = json_number(obj, key);
-    return d ? static_cast<float>(*d) : default_val;
-}
-
-static bool json_get_bool(const JsonValue& obj, const char* key, bool default_val = false)
-{
-    return json_bool(obj, key).value_or(default_val);
-}
-
 // Convert an EqBand type string to the enum value.
 // Returns std::nullopt for unrecognised strings so callers can reject them
 // rather than silently treating them as Peak.
@@ -685,53 +655,9 @@ std::string ControlServer::dispatch_command(const std::string& line,
         float pos = json_get_float(cmd, "position_seconds", -1.0f); // clear-all
         return _monitor.api_repeat_seek(static_cast<double>(pos));
     }
-    else if (type == "set_dvr_enabled")
+    else if (auto dvr_ack = _monitor.api_dvr_command(type, cmd, snapshot_out))
     {
-        bool enabled = json_get_bool(cmd, "enabled", false);
-        // Optional; -1 sentinel means "not provided" (keep current).
-        float max_silence = json_get_float(
-            cmd, "max_recorded_silence_seconds", -1.0f);
-        // auto_clear_seconds: omitted keeps current (-1), null is
-        // never (+infinity), a number is the interval; anything
-        // else is NaN, which the controller rejects.
-        double auto_clear = -1.0;
-        if (const JsonValue* v = cmd.find("auto_clear_seconds"))
-        {
-            if (v->type == JsonValue::Type::Null)
-                auto_clear = std::numeric_limits<double>::infinity();
-            else if (v->type == JsonValue::Type::Number)
-                auto_clear = v->num;
-            else
-                auto_clear = std::numeric_limits<double>::quiet_NaN();
-        }
-        return _monitor.api_set_dvr_enabled(
-            enabled, static_cast<double>(max_silence), auto_clear);
-    }
-    else if (type == "dvr_transport")
-    {
-        std::string command = json_get_string(cmd, "command");
-        float pos = json_get_float(cmd, "position_seconds", -1.0f); // clear-all
-        float from = json_get_float(cmd, "from_position_seconds", -1.0f);
-        return _monitor.api_dvr_transport(command, static_cast<double>(pos),
-                                          static_cast<double>(from));
-    }
-    else if (type == "dvr_loop")
-    {
-        std::string mode = json_get_string(cmd, "mode");
-        return _monitor.api_dvr_loop(mode);
-    }
-    else if (type == "dvr_debug")
-    {
-        return _monitor.api_dvr_debug(json_get_string(cmd, "action"),
-                                      json_get_string(cmd, "name"),
-                                      json_get_string(cmd, "names_json"));
-    }
-    else if (type == "get_dvr_segment_snapshot")
-    {
-        float start_seconds = json_get_float(cmd, "start_seconds", 0.0f);
-        int max_seconds     = json_get_int(cmd, "max_seconds", 20);
-        return _monitor.api_get_dvr_track_snapshot(
-            static_cast<double>(start_seconds), max_seconds, snapshot_out);
+        return *dvr_ack;
     }
     else if (type == "debug_fail_input")
     {
@@ -1261,45 +1187,7 @@ std::string AudioMonitor::api_get_status(bool reset_peaks, bool vu_history)
             << "\"edge_latency_max_us\":" << rs.queue.edge_latency_max_us << "}"
             << "}";
 
-        // DVR block (additive; inert while disabled).
-        oss << ",\"dvr\":{"
-            << "\"enabled\":"    << (rs.dvr.enabled ? "true" : "false") << ","
-            << "\"rendering\":"  << (rs.dvr.rendering ? "true" : "false") << ","
-            << "\"paused\":"     << (rs.dvr.paused ? "true" : "false") << ","
-            << "\"live_mode\":\"" << rs.dvr.live_mode << "\","
-            << "\"state\":\""    << rs.dvr.state << "\","
-            << "\"loop_mode\":\"" << rs.dvr.loop_mode << "\","
-            << "\"position_seconds\":"    << rs.dvr.position_seconds << ","
-            << "\"live_edge_seconds\":"   << rs.dvr.live_edge_seconds << ","
-            << "\"behind_live_seconds\":" << rs.dvr.behind_live_seconds << ","
-            << "\"segment_index\":"       << rs.dvr.track_index << ","
-            << "\"epoch\":"               << rs.dvr.epoch << ","
-            << "\"evicted_tracks\":"      << rs.dvr.evicted_tracks << ","
-            << "\"side_breaks\":[";
-        for (size_t i = 0; i < rs.dvr.side_breaks.size(); ++i)
-        {
-            if (i > 0) oss << ",";
-            oss << "{\"at_seconds\":" << rs.dvr.side_breaks[i].at_seconds
-                << ",\"gap_seconds\":" << rs.dvr.side_breaks[i].gap_seconds << "}";
-        }
-        oss << "],\"deleted_ranges\":[";
-        for (size_t i = 0; i < rs.dvr.deleted_ranges.size(); ++i)
-        {
-            if (i > 0) oss << ",";
-            const auto& r = rs.dvr.deleted_ranges[i];
-            oss << "{\"start_seconds\":" << r.start_seconds
-                << ",\"end_seconds\":" << r.end_seconds << "}";
-        }
-        oss << "],\"segments\":[";
-        for (size_t i = 0; i < rs.dvr.tracks.size(); ++i)
-        {
-            if (i > 0) oss << ",";
-            const auto& track = rs.dvr.tracks[i];
-            oss << "{\"start_seconds\":" << track.start_seconds
-                << ",\"end_seconds\":"   << track.end_seconds
-                << ",\"closed\":"        << (track.closed ? "true" : "false") << "}";
-        }
-        oss << "]}";
+        dvr_status_json(oss, rs.dvr);
     }
 
     oss << ",\"inputs\":[";
@@ -2117,117 +2005,6 @@ std::string AudioMonitor::api_repeat_seek(double position_seconds)
         LOG_INFO("[monitor] repeat_seek(%.1f) applied (state=%s, armed=%s)",
                  position_seconds, repeat_state_name(a.state), a.armed ? "true" : "false");
     return transport_ack_json("repeat_seek", a);
-}
-
-std::string AudioMonitor::dvr_ack_json(const char* command,
-                                       const RepeatController::DvrAck& a)
-{
-    std::ostringstream oss;
-    oss << std::fixed << std::setprecision(1);
-    oss << "{\"type\":\"ack\",\"command\":\"" << command << "\","
-        << "\"ok\":" << (a.ok ? "true" : "false") << ",";
-    if (!a.ok)
-        oss << "\"error\":\"" << json_escape(a.error) << "\",";
-    oss << "\"state\":\"" << a.state << "\","
-        << "\"loop_mode\":\"" << a.loop_mode << "\","
-        << "\"paused\":" << (a.paused ? "true" : "false") << ","
-        << "\"live_mode\":\"" << a.live_mode << "\","
-        << "\"position_seconds\":" << a.position_seconds << ","
-        << "\"live_edge_seconds\":" << a.live_edge_seconds << "}";
-    return oss.str();
-}
-
-std::string AudioMonitor::api_set_dvr_enabled(
-    bool enabled, double max_recorded_silence_seconds,
-    double auto_clear_seconds)
-{
-    std::string err = _repeat_controller.set_dvr_enabled(
-        enabled, max_recorded_silence_seconds, auto_clear_seconds);
-    if (!err.empty())
-    {
-        LOG_WARN("[monitor] set_dvr_enabled rejected: %s", err.c_str());
-        std::ostringstream oss;
-        oss << "{\"type\":\"ack\",\"command\":\"set_dvr_enabled\","
-            << "\"ok\":false,\"error\":\"" << json_escape(err) << "\"}";
-        return oss.str();
-    }
-    LOG_INFO("[monitor] set_dvr_enabled(enabled=%s) applied",
-             enabled ? "true" : "false");
-    return "{\"type\":\"ack\",\"command\":\"set_dvr_enabled\",\"ok\":true}";
-}
-
-std::string AudioMonitor::api_dvr_transport(const std::string& command,
-                                            double position_seconds,
-                                            double from_position_seconds)
-{
-    auto a = _repeat_controller.dvr_transport(command, position_seconds,
-                                              from_position_seconds);
-    LOG_INFO("[monitor] dvr_transport(%s) %s (state=%s pos=%.1f/%.1f)",
-             command.c_str(), a.ok ? "applied" : a.error.c_str(),
-             a.state.c_str(), a.position_seconds, a.live_edge_seconds);
-    return dvr_ack_json("dvr_transport", a);
-}
-
-std::string AudioMonitor::api_dvr_loop(const std::string& mode)
-{
-    auto a = _repeat_controller.dvr_set_loop(mode);
-    LOG_INFO("[monitor] dvr_loop(%s) %s (loop=%s)", mode.c_str(),
-             a.ok ? "applied" : a.error.c_str(), a.loop_mode.c_str());
-    return dvr_ack_json("dvr_loop", a);
-}
-
-std::string AudioMonitor::api_dvr_debug(const std::string& action,
-                                        const std::string& name,
-                                        const std::string& names_json)
-{
-    auto a = _repeat_controller.dvr_debug(action, name, names_json);
-    std::ostringstream oss;
-    oss << std::fixed << std::setprecision(1);
-    oss << "{\"type\":\"ack\",\"command\":\"dvr_debug\",\"ok\":"
-        << (a.ok ? "true" : "false") << ",";
-    if (!a.ok)
-        oss << "\"error\":\"" << json_escape(a.error) << "\",";
-    oss << "\"names\":[";
-    bool first = true;
-    for (const auto& item : a.names)
-    {
-        if (!first)
-            oss << ",";
-        first = false;
-        oss << "\"" << json_escape(item) << "\"";
-    }
-    oss << "],\"names_json\":\"" << json_escape(a.names_json) << "\""
-        << ",\"paused\":" << (a.paused ? "true" : "false")
-        << ",\"audio_bytes\":" << a.audio_bytes
-        << ",\"position_seconds\":" << a.position_seconds
-        << ",\"live_edge_seconds\":" << a.live_edge_seconds << "}";
-    return oss.str();
-}
-
-std::string AudioMonitor::api_get_dvr_track_snapshot(
-    double start_seconds, int max_seconds,
-    std::vector<int16_t>* binary_out)
-{
-    max_seconds = std::clamp(max_seconds, 1, 32);
-    const unsigned max_frames =
-        static_cast<unsigned>(max_seconds) * InputChannel::ID_BUF_RATE;
-    binary_out->assign(max_frames, 0);
-    const unsigned frames = _repeat_controller.dvr_track_snapshot(
-        start_seconds, max_frames, binary_out->data());
-    binary_out->resize(frames);
-    if (frames == 0)
-    {
-        return "{\"type\":\"ack\",\"command\":\"get_dvr_segment_snapshot\","
-               "\"ok\":false,\"error\":\"no segment audio available\"}";
-    }
-    std::ostringstream oss;
-    oss << "{\"type\":\"ack\",\"command\":\"get_dvr_segment_snapshot\","
-        << "\"ok\":true,"
-        << "\"format\":\"s16le\","
-        << "\"rate\":"   << InputChannel::ID_BUF_RATE << ","
-        << "\"channels\":1,"
-        << "\"frames\":" << frames << "}";
-    return oss.str();
 }
 
 std::string AudioMonitor::api_debug_fail_input(int input_index)

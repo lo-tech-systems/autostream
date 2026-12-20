@@ -1,4 +1,4 @@
-import { dvrScrub, dvrSeekIntent } from '../../shared/state_view.js';
+import { dvrScrub, dvrSeekIntent } from '../../shared/dvr_view.js';
 
 // Track scrub bar in the Now Playing card (DVR): the recorded
 // portion of the track is filled, the rest is not yet recorded and

@@ -1,6 +1,6 @@
 // DVR transport controls: previous/pause/next/go-live and the loop
-// selector, drawn from state_view's dvrControls.
-import { dvrControls, LOOP_LABELS, normalizeLoopMode } from '../../shared/state_view.js';
+// selector, drawn from dvr_view's dvrControls.
+import { dvrControls, LOOP_LABELS, normalizeLoopMode } from '../../shared/dvr_view.js';
 import { submit } from './home_intents.js';
 
 let loopSelector = null;

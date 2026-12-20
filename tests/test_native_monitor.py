@@ -411,6 +411,7 @@ def test_all_monitor_sources_compile(tmp_path):
         MONITOR_DIR / "autostream_monitor_io.cpp",
         MONITOR_DIR / "autostream_monitor_utils.cpp",
         MONITOR_DIR / "autostream_repeat.cpp",
+        MONITOR_DIR / "autostream_dvr.cpp",
         MONITOR_DIR / "autostream_fifo_writer.cpp",
         MONITOR_DIR / "autostream_output_stage.cpp",
     ]

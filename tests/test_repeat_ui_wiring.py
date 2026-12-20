@@ -759,7 +759,7 @@ class TestBufferedPlaybackControls:
         js = (REPO_ROOT
               / "nginx/static/page/home/home_dvr_transport.js").read_text()
         loop_js = js
-        view_js = (REPO_ROOT / "nginx/static/shared/state_view.js").read_text()
+        view_js = (REPO_ROOT / "nginx/static/shared/dvr_view.js").read_text()
         assert "'dvr.transport'" in js
         assert "'dvr.loop'" in loop_js
         assert "behind live" in view_js

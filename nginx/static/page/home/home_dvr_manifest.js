@@ -1,6 +1,6 @@
 // Recorded list (manifest): lines, delete/clear, click-to-seek,
-// drawn from state_view's recordedTracks.
-import { recordedTracks } from '../../shared/state_view.js';
+// drawn from dvr_view's recordedTracks.
+import { recordedTracks } from '../../shared/dvr_view.js';
 
 export let recordedKey = '';
 

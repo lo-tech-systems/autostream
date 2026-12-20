@@ -3577,6 +3577,25 @@ private:
     bool dvr_delete_locked(double start_s);  // one track, by start
     void dvr_evict_locked();
     bool dvr_playback_active_locked() const;
+    // Lifecycle hooks called from repeat playback paths; defined in
+    // autostream_dvr.cpp.
+    void dvr_on_discard_locked();
+    bool dvr_keeps_live_muted_locked(OutputSource src) const;
+    void dvr_on_repeat_disabled();
+    void dvr_on_capture_started_locked(int input_index, RepeatEventCtx& ctx);
+    bool dvr_preserve_recording_locked() const;
+    void dvr_note_track_change_silence_locked(double seconds);
+    bool dvr_append_pending_locked() const;
+    void dvr_on_pending_start_locked(bool dvr_append);
+    void dvr_on_capture_stopped_locked();
+    bool dvr_playback_holds_replay_locked() const;
+    void dvr_on_input_stopped_locked();
+    bool dvr_rendering_locked() const;
+    bool dvr_on_replay_session_ended_locked(ReplayEnd end);
+    bool dvr_buffer_full_locked(size_t n);
+    int dvr_record_frames_locked(bool above_threshold, int frames);
+    void dvr_evict_if_enabled_locked();
+    void dvr_fill_status_locked(RepeatStatus::Dvr& dvr) const;
 
     // Fast lock-free mirrors of _enabled_cfg/_state/_origin_input, updated
     // under _repeat_mutex whenever those change, read without a lock by
@@ -4381,6 +4400,7 @@ private:
 // =============================================================================
 
 class AudioMonitor;
+struct JsonValue;
 
 
 // =============================================================================
@@ -4603,6 +4623,11 @@ public:
     // TransportAck to the wire ack shape.
     std::string api_repeat_stop();
     std::string api_repeat_seek(double position_seconds);
+    // DVR socket commands; nullopt when type is not a DVR command.
+    // Defined in autostream_dvr.cpp.
+    std::optional<std::string> api_dvr_command(
+        const std::string& type, const JsonValue& cmd,
+        std::vector<int16_t>* snapshot_out);
     std::string api_set_dvr_enabled(bool enabled,
                                     double max_recorded_silence_seconds = -1.0,
                                     double auto_clear_seconds = -1.0);
@@ -4685,6 +4710,8 @@ private:
     // when !a.ok. Numbers are formatted the same way api_get_status()'s
     // "repeat" block is (std::ostringstream, std::fixed,
     // std::setprecision(1)).
+    static void dvr_status_json(std::ostringstream& oss,
+                                const RepeatStatus::Dvr& dvr);
     static std::string dvr_ack_json(const char* command,
                                     const RepeatController::DvrAck& a);
     static std::string transport_ack_json(const char* command,

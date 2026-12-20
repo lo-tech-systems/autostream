@@ -867,6 +867,44 @@ inline constexpr int kDefaultRepeatTargetMinutes = 33;
 inline constexpr int kMinRepeatTargetMinutes     = 10;
 inline constexpr int kMaxRepeatTargetMinutes     = 600;
 
+// "auto" maps to CodecChoice::Unavailable -- the sentinel plan_arena()
+// (autostream_repeat_buffer.h) documents for "let the ladder decide" (it
+// resolves that sentinel internally via pick_codec_for_target(), so this
+// function never needs available_mib/target_minutes/sample_rate_hz itself).
+// Any other valid config string skips the ladder outright, across all six
+// pinned tiers. is_valid_codec_config_string() (autostream_repeat.cpp) is what
+// actually rejects a malformed config string, at set_enabled() time --
+// this function assumes it has already been validated.
+inline CodecChoice pinned_codec_from_config(const std::string& codec_cfg)
+{
+    if (codec_cfg == "auto")     return CodecChoice::Unavailable;
+    if (codec_cfg == "mp2_160")  return CodecChoice::Mp2_160;
+    if (codec_cfg == "mp2_192")  return CodecChoice::Mp2_192;
+    if (codec_cfg == "mp2_224")  return CodecChoice::Mp2_224;
+    if (codec_cfg == "mp2_256")  return CodecChoice::Mp2_256;
+    if (codec_cfg == "mp2_320")  return CodecChoice::Mp2_320;
+    if (codec_cfg == "mp2_384")  return CodecChoice::Mp2_384;
+    if (codec_cfg == "pcm")      return CodecChoice::PcmS16;
+    return CodecChoice::Unavailable;
+}
+
+
+inline const char* codec_choice_to_string(CodecChoice c)
+{
+    switch (c)
+    {
+        case CodecChoice::Mp2_160: return "mp2_160";
+        case CodecChoice::Mp2_192: return "mp2_192";
+        case CodecChoice::Mp2_224: return "mp2_224";
+        case CodecChoice::Mp2_256: return "mp2_256";
+        case CodecChoice::Mp2_320: return "mp2_320";
+        case CodecChoice::Mp2_384: return "mp2_384";
+        case CodecChoice::PcmS16:  return "pcm";
+        case CodecChoice::Unavailable:
+        default:                   return "unavailable";
+    }
+}
+
 inline CodecChoice codec_choice_for_bitrate_kbps(int kbps)
 {
     switch (kbps)
