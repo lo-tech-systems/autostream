@@ -335,15 +335,12 @@ inline Decision decide_command(Command cmd, const Situation& s,
         if (s.recording)
             return {(s.rendering || s.paused) ? Action::GoLive : Action::None,
                     s.live_edge_s, LiveMode::Live};
-        // No live input to jump to: keep playing where it is, but
-        // new input will jump live. Resume a held session.
-        if (s.rendering && s.paused)
-            return {Action::ResumeRendering, s.position_s,
+        // No live input yet: leave explicit behind playback at the
+        // recorded end and wait for new input to break the silence.
+        if (s.rendering || s.paused)
+            return {Action::GoLive, s.live_edge_s,
                     LiveMode::LiveWaiting};
-        if (s.paused && s.has_recording && !s.ended)
-            return {Action::StartRendering, s.position_s,
-                    LiveMode::LiveWaiting};
-        return {Action::None, s.position_s, LiveMode::LiveWaiting};
+        return {Action::None, s.live_edge_s, LiveMode::LiveWaiting};
     }
     return {Action::Reject, 0.0, s.live_mode};
 }

@@ -36,8 +36,9 @@ struct SideBreak
 enum class LoopMode { Once, RepeatAll, RepeatTrack };
 enum class TransportState { Live, Playing, Paused, Ended };
 // Playback provenance: Live follows input; LiveWaiting is automatic
-// repeat/ended playback awaiting input; Behind is explicit user
-// pause/navigation/selection. New input jumps live except in Behind.
+// repeat/ended playback or explicit Go Live awaiting input; Behind is
+// explicit user pause/navigation/selection. New input jumps live
+// except in Behind.
 enum class LiveMode { Live, LiveWaiting, Behind };
 
 // Wire names for the enums above (status/ack JSON, debug manifest).
