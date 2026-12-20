@@ -50,10 +50,6 @@ class DvrController:
         self.namer.clear_locked()
         self.namer._epoch = None
 
-    def current_track(self, block: Optional[dict]):
-        """The manifest's current-track selection for *block*."""
-        return self.manifest.current_track(block)
-
     def select_current_track(self, monitor, source,
                              block: Optional[dict]):
         """The one current track for metadata, progress and controls.
@@ -83,7 +79,7 @@ class DvrController:
         # transport next/previous see the split segment too.
         for from_s, to_s in self.namer.take_pending_boundaries():
             try:
-                if client is not None and hasattr(client, "dvr_boundary"):
+                if client is not None:
                     ack = client.dvr_boundary(to_s, from_seconds=from_s)
                     if from_s is not None and not (ack and ack.get("ok")):
                         self.namer.boundary_rejected(from_s, to_s)
@@ -94,8 +90,8 @@ class DvrController:
                     self.namer.boundary_rejected(from_s, to_s)
         for start_s, merged_name in self.namer.take_pending_merges():
             try:
-                ack = client.dvr_merge(start_s) if client is not None \
-                    and hasattr(client, "dvr_merge") else None
+                ack = client.dvr_merge(start_s) \
+                    if client is not None else None
                 if not (ack and ack.get("ok")):
                     self.namer.merge_rejected(start_s, merged_name)
             except Exception:
@@ -194,8 +190,8 @@ class DvrController:
             from track_id.catalog import with_duration
             result = with_duration(result)
         self.namer.complete(job, result, self._clock())
-        # Prefetch artwork on the worker so the coordinator's delayed
-        # Now Playing publish never blocks on a network fetch.
+        # Prefetch artwork on the worker so the coordinator's
+        # behind-live Now Playing publish never blocks on a fetch.
         url = "" if isinstance(result, Exception) or result is None \
             else result.artwork_url
         if url and artwork_cache is not None:

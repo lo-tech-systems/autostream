@@ -114,6 +114,8 @@ public:
     // guard different layers.
     static constexpr double kLiveEpsilonS = 0.25;
 
+    // Position and pause only: loop mode is a setting and survives
+    // a session reset, so callers need not save/restore it.
     void reset()
     {
         _position_s = 0.0;
@@ -147,13 +149,6 @@ public:
     void seek(double position_s, double live_edge_s)
     {
         _position_s = std::clamp(position_s, 0.0, live_edge_s);
-    }
-
-    // Next track start; if none recorded yet, jump to live edge.
-    void next(const TrackSegmenter& tracks, double live_edge_s)
-    {
-        const double target = tracks.next_track_start(_position_s);
-        seek(target >= 0.0 ? target : live_edge_s, live_edge_s);
     }
 
     void previous(const TrackSegmenter& tracks, double live_edge_s)
@@ -391,19 +386,6 @@ inline BufferEndDecision decide_buffer_end(bool recording_finished,
                 last_track_start_s >= 0.0 ? last_track_start_s : 0.0};
     }
     return {BufferEnd::EndSession, duration_s};
-}
-
-inline BufferEndDecision decide_buffer_end(bool recording_finished,
-                                           LoopMode loop,
-                                           const TrackSegmenter& tracks,
-                                           double duration_s)
-{
-    const double first = tracks.tracks().empty()
-        ? -1.0 : tracks.first_closed_track_start();
-    const double last = tracks.track_start_at_or_before(
-        duration_s - TrackSegmenter::kEpsilonS);
-    return decide_buffer_end(recording_finished, loop, first, last,
-                             duration_s);
 }
 
 // Capture stopping is the buffer end arriving under whatever playback

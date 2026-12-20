@@ -55,7 +55,7 @@ int main()
         Proxy p; p.track(60); p.gap(1.0); p.track(60); p.gap(4); p.det.finish();
         CHECK(p.det.tracks().size() == 1);
     }
-    // Short interlude merges into previous segment.
+    // Short interlude merges into previous track.
     {
         Proxy p; p.track(120); p.gap(3); p.track(8); p.gap(3); p.track(120);
         p.gap(4); p.det.finish();
@@ -63,19 +63,19 @@ int main()
         CHECK_NEAR(p.det.tracks()[0].end_s, 131.0);
         CHECK_NEAR(p.det.tracks()[1].start_s, 134.0);
     }
-    // Open segment is visible while recording; lookups behave.
+    // Open track is visible while recording; lookups behave.
     {
         Proxy p; p.track(100); p.gap(4); p.track(50);
         CHECK(p.det.in_track());
         CHECK(p.det.track_at(50) == 0);
         CHECK(p.det.track_at(102) == -1);        // in the gap
-        CHECK(p.det.track_at(120) == 1);         // open segment
+        CHECK(p.det.track_at(120) == 1);         // open track
         CHECK_NEAR(p.det.next_track_start(50), 104.0);
         CHECK(p.det.next_track_start(120) == -1.0);
         CHECK_NEAR(p.det.track_start_at_or_before(120), 104.0);
         CHECK_NEAR(p.det.track_start_at_or_before(102), 0.0);
     }
-    // finish() with no programme: no segments.
+    // finish() with no programme: no tracks.
     {
         Proxy p; p.leadin(10); p.det.finish();
         CHECK(p.det.tracks().empty());
@@ -88,7 +88,7 @@ int main()
         CHECK(p.det.tracks().empty());
         CHECK(!p.det.in_track());
     }
-    // force_boundary splits the open segment (missed gap).
+    // force_boundary splits the open track (missed gap).
     {
         Proxy p; p.track(300);
         CHECK(p.det.force_boundary(180.0));
@@ -100,7 +100,7 @@ int main()
         CHECK(!p.det.force_boundary(180.4));
         CHECK(!p.det.force_boundary(0.0));
     }
-    // force_boundary splits a closed segment.
+    // force_boundary splits a closed track.
     {
         Proxy p; p.track(300); p.gap(4); p.det.finish();
         CHECK(p.det.force_boundary(150.0));
@@ -109,7 +109,7 @@ int main()
         CHECK_NEAR(p.det.tracks()[1].end_s, 300.0);
     }
     // move_boundary reconciles a forced boundary to the recognised
-    // start: prior end and segment start move together.
+    // start: prior end and track start move together.
     {
         Proxy p; p.track(300);
         CHECK(p.det.force_boundary(180.0));
@@ -158,7 +158,7 @@ int main()
     {
         Proxy p; p.track(180); p.gap(3); p.track(200); p.gap(3);
         p.track(100);  // open, still recording
-        // Middle track deletable; open track is not in segments.
+        // Middle track deletable; open track is not in tracks().
         CHECK(p.det.remove_track(999.0).start_s < 0);
         auto gone = p.det.remove_track(183.0);
         CHECK_NEAR(gone.start_s, 183.0);
@@ -166,7 +166,7 @@ int main()
         CHECK(p.det.tracks().size() == 1);
         CHECK_NEAR(p.det.tracks()[0].start_s, 0.0);
         CHECK(p.det.track_at(200) == -1);        // in the hole
-        CHECK(p.det.track_at(400) == 1);         // open segment
+        CHECK(p.det.track_at(400) == 1);         // open track
         CHECK_NEAR(p.det.next_track_start(200), 386.0);
         CHECK_NEAR(p.det.track_start_at_or_before(400), 386.0);
         CHECK_NEAR(p.det.silence_skip_target(200, 5.0, 486.0), 386.0);

@@ -664,6 +664,31 @@ class AudioMonitor:
         self._ti_pending.append(_track_writer.update(lambda cur: replace(
             cur, entries=autostream_state.FrozenDict({**cur.entries, index: value}))))
 
+    def _identified_snapshot(self, result, svc, now: float):
+        """The identified snapshot for a match *result*, carrying the
+        refresh deadline the caller just scheduled. Caller holds
+        _ti_state_lock (the next-attempt fields are read here)."""
+        from track_id.models import (
+            STATE_IDENTIFIED, state_status_text,
+            TrackIdentificationSnapshot,
+        )
+        return TrackIdentificationSnapshot(
+            enabled=True,
+            state=STATE_IDENTIFIED,
+            status_text=state_status_text(STATE_IDENTIFIED),
+            input_index=self.input_index,
+            provider=result.provider or svc.provider_id,
+            title=result.title,
+            artist=result.artist,
+            album=result.album,
+            artwork_url=result.artwork_url,
+            confidence=result.confidence,
+            updated_at=now,
+            last_attempt_at=now,
+            next_attempt_at=self._ti_next_attempt,
+            next_attempt_reason=self._ti_next_attempt_reason,
+        )
+
     def _arm_identification_cycle_locked(self, reason: str) -> None:
         """Restart this monitor's identification cycle; caller holds _ti_state_lock.
 
@@ -924,10 +949,6 @@ class AudioMonitor:
         svc = runtime._track_id_service
         if svc is None or result is None or not result.has_identity:
             return
-        from track_id.models import (
-            STATE_IDENTIFIED, state_status_text,
-            TrackIdentificationSnapshot,
-        )
         now = time.time() if now is None else now
         with self._ti_locked():
             self._ti_generation += 1
@@ -940,22 +961,8 @@ class AudioMonitor:
                     album=result.album or self._current_nowplaying.album,
                     artwork=self._current_nowplaying.artwork,
                 )
-            self._set_ti_snapshot(TrackIdentificationSnapshot(
-                enabled=True,
-                state=STATE_IDENTIFIED,
-                status_text=state_status_text(STATE_IDENTIFIED),
-                input_index=self.input_index,
-                provider=result.provider or svc.provider_id,
-                title=result.title,
-                artist=result.artist,
-                album=result.album,
-                artwork_url=result.artwork_url,
-                confidence=result.confidence,
-                updated_at=now,
-                last_attempt_at=now,
-                next_attempt_at=self._ti_next_attempt,
-                next_attempt_reason=self._ti_next_attempt_reason,
-            ))
+            self._set_ti_snapshot(
+                self._identified_snapshot(result, svc, now))
         logging.info(
             "track_id[%d]: predicted switch identified %r; periodic "
             "re-check reset, refresh in %.0fs.",
@@ -1179,7 +1186,7 @@ class AudioMonitor:
         replaces it as usual.
         """
         from track_id.models import (
-            STATE_ERROR, STATE_IDENTIFIED, STATE_NOT_FOUND,
+            STATE_ERROR, STATE_NOT_FOUND,
             state_status_text,
             TrackIdentificationSnapshot,
         )
@@ -1240,22 +1247,8 @@ class AudioMonitor:
                         if self._current_track_key is None:
                             self._nowplaying_publisher.publish_refresh(new_meta)
                 with self._ti_locked():
-                    self._set_ti_snapshot(TrackIdentificationSnapshot(
-                        enabled=True,
-                        state=STATE_IDENTIFIED,
-                        status_text=state_status_text(STATE_IDENTIFIED),
-                        input_index=self.input_index,
-                        provider=result.provider or svc.provider_id,
-                        title=result.title,
-                        artist=result.artist,
-                        album=result.album,
-                        artwork_url=(result.artwork_url),
-                        confidence=result.confidence,
-                        updated_at=now,
-                        last_attempt_at=now,
-                        next_attempt_at=self._ti_next_attempt,
-                        next_attempt_reason=self._ti_next_attempt_reason,
-                    ))
+                    self._set_ti_snapshot(
+                        self._identified_snapshot(result, svc, now))
                 # Anchor the live track clock to the snapshot, with
                 # the catalog duration DVR naming shares. Metadata
                 # above is already published, so catalog latency

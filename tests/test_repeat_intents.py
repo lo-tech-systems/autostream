@@ -137,3 +137,24 @@ def test_the_lock_on_the_monitor_connection_is_released_before_the_change_is_pub
                side_effect=lambda ack, requester=None: published_while_open.append(open_[0]) or ack):
         control.send_live_repeat_transport("stop", requester="webui")
     assert published_while_open == [False]
+
+
+def test_restore_state_syncs_the_paused_state_it_lands_on():
+    client = MagicMock()
+    client.dvr_debug.return_value = {"ok": True, "paused": True}
+    with patch("autostream_monitor_client._connected_monitor",
+               lambda path=None: _daemon(client)), \
+         patch("autostream_monitor_control._sync_dvr_paused") as sync:
+        reply = submit(Intent(
+            "dvr.debug", {"action": "restore_state"}, Origin.USER, "webui"))
+    assert reply.ok is True
+    client.dvr_debug.assert_called_once_with("restore_state", "", "")
+    sync.assert_called_once_with(True)
+
+
+def test_the_pre_rename_loop_mode_is_not_an_intent():
+    with patch("autostream_monitor_control.send_live_dvr_loop") as send:
+        reply = submit(Intent(
+            "dvr.loop", {"mode": "repeat_side"}, Origin.USER, "webui"))
+    assert (reply.ok, reply.error) == (False, "invalid_mode")
+    send.assert_not_called()

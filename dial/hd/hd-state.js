@@ -99,7 +99,7 @@ export const press = {
 // rejected, so it never stays down. Each gets { press, focus, offline, r (the
 // appliance's record with a replay row), t (the dial's latest request of the
 // press's kind), own (t is this press's) }.
-export const PRESS_RELEASES = [
+const PRESS_RELEASES = [
     // the appliance is no longer the one being followed, or the dial is gone
     (c) => c.offline || !c.focus || c.focus.id !== c.press.id,
     // the appliance stopped what it was replaying, or has no record

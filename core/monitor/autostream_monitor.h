@@ -2850,15 +2850,16 @@ public:
         double      position_seconds = 0.0;
         double      live_edge_seconds = 0.0;
         std::string transport_command;
-        int         segment_count    = 0;
+        int         track_count      = 0;  // wire: segment_count
         int         epoch            = 0;
     };
     // command: pause|play|toggle|next|previous|seek|go_live|stop|
     // clear|delete|merge|boundary
     DvrAck dvr_transport(const std::string& command, double seek_position_seconds = 0.0,
                          double from_position_seconds = -1.0);
-    // mode: once|repeat_all|repeat_track ("repeat_side" accepted as the
-    // pre-rename alias), or "cycle" for the Home selector.
+    // mode: once|repeat_all|repeat_track, or "cycle" for the Home
+    // selector. (Clients canonicalise the pre-rename "repeat_side"
+    // before it reaches the daemon.)
     DvrAck dvr_set_loop(const std::string& mode);
     struct DvrDebugAck
     {

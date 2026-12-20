@@ -2,7 +2,7 @@
 // drawn from dvr_view's recordedTracks.
 import { recordedTracks } from '../../shared/dvr_view.js';
 
-export let recordedKey = '';
+let recordedKey = '';
 
 export function drawRecorded(parts) {
   const rec = recordedTracks(parts);

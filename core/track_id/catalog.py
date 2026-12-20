@@ -69,7 +69,9 @@ def lookup_duration_seconds(
 ) -> Optional[float]:
     """Catalog duration for a recognised track, or None."""
     tid = str(track_id or "").strip()
-    cache_key = tid if tid.isdigit() else normalize_text(artist) + "|" + normalize_text(title)
+    ntitle, nartist, nalbum = (normalize_text(title), normalize_text(artist),
+                               normalize_text(album))
+    cache_key = tid if tid.isdigit() else nartist + "|" + ntitle
     if cache_key == "|":
         return None
     with _lock:
@@ -91,30 +93,30 @@ def lookup_duration_seconds(
             matches = [
                 row for row in rows
                 if isinstance(row, dict)
-                and normalize_text(row.get("trackName")) == normalize_text(title)
-                and normalize_text(row.get("artistName")) == normalize_text(artist)
+                and normalize_text(row.get("trackName")) == ntitle
+                and normalize_text(row.get("artistName")) == nartist
                 and _duration_of(row) is not None]
             # Same song on several albums: the recognised album wins,
             # otherwise the first exact title+artist match.
-            matches.sort(key=lambda row: normalize_text(row.get("collectionName"))
-                         != normalize_text(album))
+            matches.sort(key=lambda row: normalize_text(
+                row.get("collectionName")) != nalbum)
             if not matches and album:
-                # Shazam title vs catalog title can differ by a
-                # "Dreams" on Colors, catalog row "Dreams (Colors
-                # Mix)", 296.996s; exact match found nothing and
-                # duration stayed null). Accept a prefix variant only
-                # when artist and recognised album both match exactly,
-                # so a live/remix row on another album cannot win.
+                # Shazam and catalog titles can differ by a suffix
+                # ("Dreams" on Colors vs the catalog row "Dreams
+                # (Colors Mix)"), so exact matching finds nothing.
+                # Accept a prefix variant only when artist and
+                # recognised album both match exactly, so a live or
+                # remix row on another album cannot win.
                 matches = [
                     row for row in rows
                     if isinstance(row, dict)
-                    and normalize_text(row.get("artistName")) == normalize_text(artist)
-                    and normalize_text(row.get("collectionName")) == normalize_text(album)
+                    and normalize_text(row.get("artistName")) == nartist
+                    and normalize_text(row.get("collectionName")) == nalbum
                     and _duration_of(row) is not None
-                    and (normalize_text(row.get("trackName")).startswith(normalize_text(title))
-                         or normalize_text(title).startswith(
-                             normalize_text(row.get("trackName"))))
-                    and normalize_text(row.get("trackName")) != normalize_text(title)]
+                    and normalize_text(row.get("trackName")) != ntitle
+                    and (normalize_text(row.get("trackName")).startswith(ntitle)
+                         or ntitle.startswith(
+                             normalize_text(row.get("trackName"))))]
             if matches:
                 duration = _duration_of(matches[0])
     except Exception:
@@ -216,9 +218,3 @@ def lookup_album_tracklist(
         with _lock:
             _album_cache[cache_key] = tracklist
     return tracklist
-
-
-def clear_cache() -> None:
-    with _lock:
-        _cache.clear()
-        _album_cache.clear()

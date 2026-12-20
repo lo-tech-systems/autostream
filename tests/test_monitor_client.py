@@ -929,10 +929,10 @@ class TestDvrCommands:
         sent = json.loads(sock.sent[0])
         assert sent == {"type": "dvr_loop", "mode": "cycle"}
 
-    def test_dvr_loop_alias_sent_canonical(self):
+    def test_dvr_loop_mode_sent_canonical(self):
         ack = {"ok": True, "loop_mode": "repeat_all"}
         c, sock = self._ack_client(ack)
-        assert c.dvr_loop("repeat_side") == ack
+        assert c.dvr_loop(" Repeat_All ") == ack
         sent = json.loads(sock.sent[0])
         assert sent == {"type": "dvr_loop", "mode": "repeat_all"}
 

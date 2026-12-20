@@ -729,6 +729,17 @@ def _repeat_seek(intent: Intent, wait: float) -> Outcome:
     return _ack_outcome(ack)
 
 
+def _sync_dvr_paused(paused: bool) -> None:
+    """Tell the output policy the DVR paused state an ack landed on,
+    and republish Now Playing against it."""
+    import time
+    import autostream_output_policy
+    autostream_output_policy.get_policy().sync_dvr_paused(
+        paused, autostream_state.store().snapshot().outputs,
+        time.monotonic())
+    runtime.request_nowplaying_republish()
+
+
 def _dvr_transport(intent: Intent, wait: float) -> Outcome:
     position = intent.args.get("position")
     # position -1 is clear-all; no other command takes a negative.
@@ -741,16 +752,9 @@ def _dvr_transport(intent: Intent, wait: float) -> Outcome:
         float(position) if position is not None else None,
     )
     if isinstance(ack, dict) and ack.get("ok"):
-        import time
-        import autostream_output_policy
         paused = bool(ack.get("paused")) if "paused" in ack else \
             str(intent.args["command"]) == "pause"
-        if str(intent.args["command"]) in (
-                "pause", "play", "go_live", "toggle", "stop",
-                "next", "previous", "seek", "clear", "delete"):
-            autostream_output_policy.get_policy().sync_dvr_paused(
-                paused, autostream_state.store().snapshot().outputs, time.monotonic())
-        runtime.request_nowplaying_republish()
+        _sync_dvr_paused(paused)
     return _ack_outcome(ack)
 
 
@@ -783,13 +787,8 @@ def _dvr_debug(intent: Intent, wait: float) -> Outcome:
     names_json = debug.export() if action == "save" and debug else ""
     with monitor_client._connected_monitor() as client:
         ack = client.dvr_debug(action, name, names_json) if client else None
-    if action == "restore-state" and ack and ack.get("ok"):
-        import time
-        import autostream_output_policy
-        autostream_output_policy.get_policy().sync_dvr_paused(
-            bool(ack.get("paused", True)),
-            autostream_state.store().snapshot().outputs, time.monotonic())
-        runtime.request_nowplaying_republish()
+    if action == "restore_state" and ack and ack.get("ok"):
+        _sync_dvr_paused(bool(ack.get("paused", True)))
     if action == "restore" and ack and ack.get("ok") and debug:
         if not debug.import_(str(ack.get("names_json") or "{}")):
             return Outcome(ok=False, error="names_corrupt", result={"ack": ack})

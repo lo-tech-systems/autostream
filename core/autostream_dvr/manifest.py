@@ -17,12 +17,6 @@ from autostream_current_track import (
 )
 from .model import STATE_PENDING
 
-# Playback counts as behind live (delayed metadata applies) past this;
-# wider than the transport live epsilon and the UI label on purpose,
-# each guards a different layer.
-BEHIND_LIVE_THRESHOLD_SECONDS = 3.0
-
-
 def num(value, default=0.0) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return default
@@ -251,34 +245,3 @@ class RecordedManifest:
                 seek=True, skip=True, transport=True, owns_metadata=True),
             paused=bool(block.get("paused")),
         )
-
-    def current_segment_name(self, block: Optional[dict]):
-        """(segment_index, TrackName) for the segment at the playback
-        position when it is named, regardless of behind-live distance.
-
-        Segment naming is boundary-driven (gap / predicted end), while
-        live identification only re-runs on a monitor track-change gap
-        or its periodic refresh (~300 s). A short inter-track gap can
-        split a DVR segment without advancing the monitor's
-        track_change_seq, leaving the Now Playing tile on the previous
-        track for minutes while the DVR line already shows the new
-        one. So when DVR is enabled, a
-        named current segment is authoritative for Now Playing at the
-        live edge too, not only when behind."""
-        got = self.playback_segment(block)
-        if got is None:
-            return None
-        index, _start, name = got
-        if name is None or not name.identified:
-            return None
-        return index, name
-
-    def delayed_segment_name(self, block: Optional[dict]):
-        """current_segment_name() restricted to genuinely behind-live
-        playback; kept for callers that only care about the delayed
-        case."""
-        if not isinstance(block, dict):
-            return None
-        if num(block.get("behind_live_seconds")) <= BEHIND_LIVE_THRESHOLD_SECONDS:
-            return None
-        return self.current_segment_name(block)

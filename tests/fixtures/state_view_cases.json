@@ -4413,12 +4413,12 @@
     "iconKind": "line",
     "artUrl": "https://example.com/sammy.jpg",
     "title": "Whatever We Feel (Sun Version)",
-    "subtitle": "Sammy Rae & The Friends",
+    "subtitle": "Sammy Rae & The Friends \u00b7 Track 3",
     "muted": false
    }
   },
   {
-   "name": "nowPlaying: DVR unnamed segment keeps live identification",
+   "name": "nowPlaying: DVR unnamed segment does not keep the previous track",
    "fn": "nowPlaying",
    "parts": {
     "session": {
@@ -4484,9 +4484,9 @@
    "expect": {
     "header": "Now Playing",
     "iconKind": "line",
-    "artUrl": "https://example.com/lose.jpg",
-    "title": "Lose Control",
-    "subtitle": "Teddy Swims",
+    "artUrl": "",
+    "title": "Line \u2013 Identifying Track\u2026",
+    "subtitle": "Track 4",
     "muted": false
    }
   }

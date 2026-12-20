@@ -58,8 +58,7 @@ inline bool loop_mode_from_name(const char* name, LoopMode& out)
         return false;
     const std::string_view s(name);
     if (s == "once")         { out = LoopMode::Once;        return true; }
-    // "repeat_side" is the pre-rename name; accepted, never emitted.
-    if (s == "repeat_all" || s == "repeat_side")
+    if (s == "repeat_all")
                              { out = LoopMode::RepeatAll;   return true; }
     if (s == "repeat_track") { out = LoopMode::RepeatTrack; return true; }
     return false;

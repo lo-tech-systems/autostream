@@ -28,11 +28,7 @@ from autostream_bluetooth_client import BLUETOOTH_CAPTURE_DEVICE, classify_loopb
 from autostream_dvr.config import (  # noqa: F401  (re-exported)
     BUFFERED_PLAYBACK_AUTO_CLEAR_DEFAULT,
     BUFFERED_PLAYBACK_AUTO_CLEAR_STEPS,
-    BUFFERED_PLAYBACK_LOOP_DEFAULT,
     BUFFERED_PLAYBACK_LOOP_MODES,
-    BUFFERED_PLAYBACK_MAX_RECORDED_SILENCE_DEFAULT,
-    BUFFERED_PLAYBACK_MAX_RECORDED_SILENCE_MAX,
-    BUFFERED_PLAYBACK_MAX_RECORDED_SILENCE_MIN,
     BufferedPlaybackConfig,
     canonical_loop_mode_name,
     normalize_buffered_playback_auto_clear_seconds,

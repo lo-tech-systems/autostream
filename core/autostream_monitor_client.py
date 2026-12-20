@@ -371,8 +371,8 @@ class MonitorClient:
     def dvr_loop(self, mode: str) -> Optional[dict]:
         """once|repeat_all|repeat_track|cycle. Returns the daemon ack.
 
-        The pre-rename "repeat_side" is accepted and sent canonical;
-        anything else passes through for the daemon to reject.
+        A recognised mode is sent canonical; anything else passes
+        through for the daemon to reject.
         """
         canonical = canonical_loop_mode_name(mode)
         with self._lock:

@@ -37,7 +37,7 @@ const send = (url, body) => call(url, {
     [response.ok && reply.ok !== false, Object.assign({ error: "http_" + response.status }, reply)])));
 
 // What a refusal says: the dial's own words, else the appliance's, else the fallback.
-export const refusalText = (reason) => texts().refusals[reason]
+const refusalText = (reason) => texts().refusals[reason]
     || (typeof REFUSAL[reason] === "function" ? REFUSAL[reason]().text : REFUSAL[reason]) || FALLBACK_REFUSAL;
 
 // A request that did not go through: says so unless *quiet*, and lets go of *keys*.
@@ -83,7 +83,7 @@ export function submit(name, args, keys) {
 // most once per gap (the newest wins), and the final one always goes. A lane
 // has one request [how (post or submit), name, body, keys] in flight, since
 // two on the wire can reach the dial in either order.
-export const lanes = {};
+const lanes = {};
 
 function flush(lane) {
     if (lane.busy || !lane.queued) { return; }

@@ -2,7 +2,7 @@ from autostream_current_track import (
     Capabilities, CurrentTrack, TrackMetadata,
 )
 from autostream_dvr.apple import receiver_transport
-from autostream_dvr.model import LoopMode
+from autostream_dvr.model import LoopMode, canonical_loop_mode_name
 
 
 def _dvr_track():
@@ -41,10 +41,11 @@ def test_unknown_length_has_no_track_progress():
     assert current.progress is None
 
 
-def test_loop_mode_cycle():
-    assert LoopMode.ONCE.next() is LoopMode.ALL
-    assert LoopMode.ALL.next() is LoopMode.TRACK
-    assert LoopMode.TRACK.next() is LoopMode.ONCE
-    assert LoopMode.ALL.value == "repeat_all"
-    # Pre-rename alias parses to the canonical mode.
-    assert LoopMode("repeat_side") is LoopMode.ALL
+def test_loop_mode_values_and_cycle_order():
+    # Declaration order is the cycle order the daemon walks.
+    assert [mode.value for mode in LoopMode] == [
+        "once", "repeat_all", "repeat_track"]
+    assert canonical_loop_mode_name(" Repeat_All ") == "repeat_all"
+    # The pre-rename name is only accepted at the persisted-config
+    # boundary, not on the wire.
+    assert canonical_loop_mode_name("repeat_side") is None

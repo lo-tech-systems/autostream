@@ -453,7 +453,7 @@ assert.equal(dvrScrub(parts(dvr({ live_edge_seconds: 100 })), 0).valueSeconds, 2
 assert.equal(dvrScrub(parts(dvr({ live_edge_seconds: 100 })), 408).valueSeconds, 365);
 assert.equal(dvrSeekIntent(parts(dvr({ live_edge_seconds: 100 })), 0).args.position, 0);
 assert.equal(dvrSeekIntent(parts(dvr({ live_edge_seconds: 100 })), 408).args.command, 'go_live');
-// Screenshot regression (2026-12-10 Better Together): segment
+// Screenshot regression: segment
 // starts 82.5 s into the recording, offset anchor puts that at
 // 1:05 within the 3:28 track; live at 1:46, so the recorded
 // region is 31.5%..51.0% of the bar and the thumb sits at 51.0%,
@@ -595,8 +595,8 @@ assert.equal(typeof coordinator.initDvr, 'function');
 
 // Held ack state and bounded clock extrapolation.
 {
-  // Pre-rename alias in a held ack displays canonical.
-  const ackHeld = { state: 'paused', paused: true, loopMode: 'repeat_side',
+  // A held ack's loop mode displays as-is.
+  const ackHeld = { state: 'paused', paused: true, loopMode: 'repeat_all',
     positionSeconds: 60, liveEdgeSeconds: 100 };
   const acked = dvrControls(parts(dvr()), ackHeld, 1);
   assert.equal(acked.paused, true);
@@ -645,7 +645,7 @@ assert.equal(typeof coordinator.initDvr, 'function');
   selector.tap();
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(selector.display('once', 11), 'repeat_all');
-  assert.equal(selector.display('repeat_side', 12), 'repeat_all');
+  assert.equal(selector.display('repeat_all', 12), 'repeat_all');
   assert.equal(selector.display('repeat_track', 13), 'repeat_track');
 }
 

@@ -59,7 +59,10 @@ inline bool debug_name_valid(const std::string& name)
     return name.find("..") == std::string::npos;
 }
 
-// FNV-1a 64: catches a truncated or edited snapshot, nothing more.
+// FNV-1a-style 64-bit checksum (the seed is not the FNV offset
+// basis; do not "correct" it -- saved snapshots carry checksums
+// computed with these exact constants). Catches a truncated or
+// edited snapshot, nothing more.
 inline uint64_t debug_checksum(const uint8_t* data, size_t len)
 {
     uint64_t hash = 1469598103934665603ull;
@@ -193,12 +196,12 @@ inline bool debug_manifest_parse(const std::string& text, DebugManifest& m,
                 || item.items[0].type != JsonValue::Type::Number
                 || item.items[1].type != JsonValue::Type::Number)
                 return false;
-            Track s{item.items[0].num, item.items[1].num, true};
-            if (!std::isfinite(s.start_s) || !std::isfinite(s.end_s)
-                || s.start_s < 0.0 || s.end_s < 0.0
-                || (ordered && s.end_s < s.start_s))
+            Track range{item.items[0].num, item.items[1].num, true};
+            if (!std::isfinite(range.start_s) || !std::isfinite(range.end_s)
+                || range.start_s < 0.0 || range.end_s < 0.0
+                || (ordered && range.end_s < range.start_s))
                 return false;
-            out.push_back(s);
+            out.push_back(range);
         }
         return true;
     };
@@ -269,16 +272,9 @@ inline bool current_state_parse(const std::string& text, CurrentState& s)
         || !boolean("ended", s.ended))
         return false;
     const JsonValue* mode = parsed->find("live_mode");
-    if (mode)
-    {
-        if (mode->type != JsonValue::Type::String
-            || !live_mode_from_name(mode->str.c_str(), s.live_mode))
-            return false;
-    }
-    else if (s.paused)
-        s.live_mode = LiveMode::Behind;
-    else if (s.ended)
-        s.live_mode = LiveMode::LiveWaiting;
+    if (!mode || mode->type != JsonValue::Type::String
+        || !live_mode_from_name(mode->str.c_str(), s.live_mode))
+        return false;
     return true;
 }
 

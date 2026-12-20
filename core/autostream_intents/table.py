@@ -279,8 +279,7 @@ def _build_rows() -> dict:
         _row(
             "dvr.loop",
             {"mode": v.choice(
-                # "repeat_side" is the pre-rename alias for repeat_all.
-                "once", "repeat_all", "repeat_side", "repeat_track", "cycle",
+                "once", "repeat_all", "repeat_track", "cycle",
                 error="invalid_mode")},
             {"mode"},
             {Origin.USER},

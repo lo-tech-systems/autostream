@@ -7,7 +7,8 @@ dial implements and how each Python result is put into the case's shape. A
 case for any other derivation is skipped by name; a case for one of these
 that the Python side does not pass fails. The derivations and the option
 that only the browser has (startFailure, repeatControls, includeOffline) are
-checked against the same cases by the Playwright case runner.
+checked against the same cases by the Node case runner
+(tests/test_state_view_cases.mjs).
 """
 from __future__ import annotations
 

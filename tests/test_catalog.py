@@ -12,6 +12,11 @@ if _CORE not in sys.path:
 from track_id import catalog  # noqa: E402
 
 
+def clear_cache():
+    catalog._cache.clear()
+    catalog._album_cache.clear()
+
+
 def fetch_ok(url, timeout):
     assert "id=687198309" in url
     return json.dumps({"resultCount": 1, "results": [
@@ -19,7 +24,7 @@ def fetch_ok(url, timeout):
 
 
 def test_lookup_duration_and_cache():
-    catalog.clear_cache()
+    clear_cache()
     calls = []
     def fetch(url, timeout):
         calls.append(url)
@@ -30,7 +35,7 @@ def test_lookup_duration_and_cache():
 
 
 def test_lookup_failures_degrade_to_none():
-    catalog.clear_cache()
+    clear_cache()
     def boom(url, timeout):
         raise OSError("down")
     assert catalog.lookup_duration_seconds("123", fetch=boom) is None
@@ -39,14 +44,14 @@ def test_lookup_failures_degrade_to_none():
 
 
 def test_implausible_duration_rejected():
-    catalog.clear_cache()
+    clear_cache()
     def short(url, timeout):
         return json.dumps({"results": [{"trackTimeMillis": 5000}]}).encode()
     assert catalog.lookup_duration_seconds("999", fetch=short) is None
 
 
 def test_failed_lookup_not_cached():
-    catalog.clear_cache()
+    clear_cache()
     def boom(url, timeout):
         raise OSError("down")
     assert catalog.lookup_duration_seconds("687198309", fetch=boom) is None
@@ -60,7 +65,7 @@ def test_shazam_key_lookup_empty_falls_back_to_search():
     # Live 2026-12-10: Shazam track.key 5231871 (Schism) is not an
     # iTunes trackId; /lookup?id=5231871 returns zero results, so
     # duration was null and no predicted-end probe ever armed.
-    catalog.clear_cache()
+    clear_cache()
     calls = []
     def fetch(url, timeout):
         calls.append(url)
@@ -90,7 +95,7 @@ def test_parenthetical_variant_on_recognised_album():
     # Live 2026-12-10: Beck "Dreams" (Colors), Shazam key 269068892;
     # catalog row is "Dreams (Colors Mix)" 296996ms on Colors, so the
     # exact title match found nothing and duration stayed null.
-    catalog.clear_cache()
+    clear_cache()
     def fetch(url, timeout):
         if "/lookup" in url:
             return json.dumps({"resultCount": 0, "results": []}).encode()
@@ -106,14 +111,14 @@ def test_parenthetical_variant_on_recognised_album():
         "269068892", title="Dreams", artist="Beck", album="Colors",
         fetch=fetch) == 296.996
     # Without the recognised album the variant must not be trusted.
-    catalog.clear_cache()
+    clear_cache()
     assert catalog.lookup_duration_seconds(
         "269068892", title="Dreams", artist="Beck", album="",
         fetch=fetch) is None
 
 
 def test_album_tracklist_search_then_lookup_and_cache():
-    catalog.clear_cache()
+    clear_cache()
     calls = []
     def fetch(url, timeout):
         calls.append(url)

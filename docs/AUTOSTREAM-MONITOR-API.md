@@ -20,8 +20,8 @@ The daemon listens on a Unix domain socket and speaks newline-delimited JSON.
   is expected) counts as absent, and an integer field must be a whole number
 - Each request receives exactly one response
 - Most responses are a single JSON line
-- `get_id_snapshot` is the only command that may send binary data after the JSON
-  response line
+- `get_id_snapshot` and `get_dvr_segment_snapshot` are the only commands that
+  may send binary data after the JSON response line
 - engineering dump commands (`start_output_dump`, `stop_output_dump`) can be
   driven from the Linux command line using `socat` or `nc -U`:
 
@@ -1096,50 +1096,152 @@ engine, unchanged by the rejected call):
  "state":"recording","armed":false,"position_seconds":0.0}
 ```
 
-### Vinyl DVR (Buffered Playback Controls)
+### Digital Vinyl Recorder (Buffered Playback Controls)
 
-Fork-only extension; a mainline daemon rejects these as unknown commands.
+Fork-only extension; a mainline daemon rejects these commands as unknown.
 While disabled (the default) behaviour is identical to mainline. Enabling
 turns repeat recording always-on; pause/seek behind live renders from the
 recording while capture keeps appending, and catching up to the live edge
 hands back to the live source. Capture stopping under live listening
 acts on the loop mode at once: `repeat_all` starts rendering the first
 track, `once` marks the transport `ended` (Play then restarts from the
-first track); paused or behind-live playback is preserved as-is.
-`get_status` gains an additive `dvr` block
-(`enabled`, `rendering`, `paused`, `state` live|playing|paused|ended,
-`loop_mode`, `position_seconds`, `live_edge_seconds`,
-`behind_live_seconds`, `segment_index`, `segments[]` with
-start/end/closed).
+first track); paused or behind-live playback is preserved as-is, and new
+input appends to the buffer instead of jumping live. Positions are
+seconds on the recording's absolute timeline: deleting or evicting
+earlier tracks never renumbers later ones.
+
+#### `set_dvr_enabled`
 
 ```json
-{"type":"set_dvr_enabled","enabled":true}
+{"type":"set_dvr_enabled","enabled":true,
+ "max_recorded_silence_seconds":3,"auto_clear_seconds":7200}
+```
+
+- `enabled`: turns the buffered controls on or off. Turning it off stops
+  any DVR rendering and, if DVR was what turned repeat recording on,
+  turns that back off; a recording the repeat feature had already
+  enabled is left alone.
+- `max_recorded_silence_seconds` (optional, `[0, 30]`, default `3`): the
+  most of a consecutive below-threshold run the recorder encodes, so a
+  long inter-track gap is capped in the recorded timeline. Omitted keeps
+  the current value.
+- `auto_clear_seconds` (optional): how long the buffer may sit with
+  neither input nor playback before it resets, and within which a new
+  side appends to the held recording instead of replacing it. One of
+  `120`, `180`, `300`, `600`, `900`, `1800`, `3600`, `5400`, `7200`
+  (the default), or `null` for never. Omitted keeps the current value.
+
+Both knobs are validated before either is applied, and may be updated
+with `enabled` unchanged. The ack is the plain ack shape; a rejected
+knob answers `ok:false` with
+`max_recorded_silence_seconds must be in [0, 30]` or
+`auto_clear_seconds must be a step in [120, 7200] or null`.
+
+#### `dvr_transport` and `dvr_loop`
+
+```json
 {"type":"dvr_transport","command":"pause"}
 {"type":"dvr_transport","command":"seek","position_seconds":42.5}
 {"type":"dvr_loop","mode":"cycle"}
 ```
 
 `dvr_transport` commands: `pause`, `play`, `toggle`, `next`, `previous`
-(segment boundaries), `seek`, `go_live`, `stop`. `dvr_loop` modes:
-`once`, `repeat_all`, `repeat_track`, `cycle` (`repeat_side` is accepted
-as the pre-rename alias for `repeat_all`; status and acks always emit
-`repeat_all`). Acks carry `ok`, `state`,
-`loop_mode`, `position_seconds`, `live_edge_seconds` (plus `error` on
-rejection: `dvr_unavailable`, `replay_active`, `invalid_position`,
-`invalid_loop_mode`, `unknown_command`, `not_available`).
+(segment boundaries), `seek`, `go_live`, `stop`, plus the buffer edits
+below. `position_seconds` carries the target for `seek` and the edits;
+`from_position_seconds` is used only by `boundary`.
 
-Segment naming (coordinator-side): when a segment closes, or has
+- `clear`: with no `position_seconds` (or a negative one, or one
+  at/past the live edge), empties the buffer and starts a new epoch;
+  recording in progress keeps capturing into the fresh buffer. With a
+  position before the edge, drops everything before it.
+- `delete`: removes the one closed track starting at `position_seconds`;
+  its range stays as a hole playback skips, and later tracks keep their
+  times. The still-recording track cannot be deleted
+  (`not_deletable`); deleting the only kept track clears the buffer.
+- `merge`: joins the track starting at `position_seconds` to the
+  previous one (`merge_rejected` when there is no such boundary, or a
+  deleted range lies between them).
+- `boundary`: splits a track at `position_seconds`, as recognition
+  confirms a predicted end. With `from_position_seconds`, moves that
+  existing boundary to `position_seconds` instead. Guarded splits and
+  moves answer `boundary_rejected`.
+
+`dvr_loop` modes: `once`, `repeat_all`, `repeat_track`, and `cycle`
+(advance to the next of the three). Only the canonical names are
+accepted on the socket: the pre-rename `repeat_side` answers
+`invalid_loop_mode` here (a persisted config carrying it is
+canonicalised by the coordinator before it reaches the daemon), and
+status and acks always emit the canonical name.
+
+Both commands ack with `ok`, `state`
+(`live`|`playing`|`paused`|`ended`), `loop_mode`, `paused`, `live_mode`
+(`live`|`live_waiting`|`behind`: following the input, automatic
+repeat/ended playback awaiting input, or explicit behind-live playback),
+`position_seconds`, `live_edge_seconds`, `transport_command` (the
+command as sent; empty for `dvr_loop`), `segment_count`, and `epoch`.
+The ack position is where the command put playback, not where the
+rendering snapshot still is. Rejections carry `error`:
+`dvr_unavailable` (DVR off), `replay_active` (a plain repeat replay is
+running), `invalid_position`, `invalid_loop_mode`, `unknown_command`,
+`not_available`, `not_deletable`, `merge_rejected`, or
+`boundary_rejected`.
+
+#### `get_status`: the `dvr` block
+
+`get_status` gains an additive top-level `dvr` block, beside `repeat`,
+inert while DVR is off:
+
+- `enabled`, `rendering`, `paused`, `state`, `live_mode`, `loop_mode`:
+  as in the transport ack above.
+- `position_seconds`, `live_edge_seconds`, `behind_live_seconds`: the
+  playback position, the recorded edge, and their difference.
+- `segment_index`: the segment at the playback position, or `-1` in a
+  gap or before the first segment.
+- `epoch`: bumped whenever the buffer resets, so clients can tell a
+  fresh timeline from the held one.
+- `evicted_tracks`: whole oldest tracks dropped to fit the buffer.
+- `side_breaks[]`: `{at_seconds, gap_seconds}` where one side ended and
+  the next was appended.
+- `deleted_ranges[]`: `{start_seconds, end_seconds}` holes left by
+  `delete`.
+- `segments[]`: `{start_seconds, end_seconds, closed}` per track; the
+  still-recording track is last with `closed:false` and its end at the
+  live edge.
+
+Segment naming is coordinator-side: when a segment closes, or has
 recorded enough programme, the coordinator recognises it via the
 track_id service and caches title/artist/album/artwork on the segment
-in the published `dvr` block (`name_state`
-pending|identified|not_found|error, plus the name fields). The audio
-comes from `get_dvr_segment_snapshot` (`start_seconds`, `max_seconds`
-1..32), which decodes that slice of the recording to 16 kHz mono s16le
-with the same binary-payload ack shape as `get_id_snapshot`; it
-rejects with `no segment audio available` while DVR is off or the
-offset is past the live edge. Behind live in a named segment, Now
-Playing shows that segment's track; at the live edge the live
-identification owns it, unchanged.
+in the published state block (`name_state`
+pending|identified|not_found|error, plus the name fields). Those fields
+are not in the monitor's own `dvr` block above. Behind live in a named
+segment, Now Playing shows that segment's track; at the live edge the
+live identification owns it, unchanged.
+
+#### `get_dvr_segment_snapshot`
+
+```json
+{"type":"get_dvr_segment_snapshot","start_seconds":42.5,"max_seconds":20}
+```
+
+Decodes that slice of the recording to 16 kHz mono s16le, with the same
+binary-payload ack shape as `get_id_snapshot` (`format`, `rate`,
+`channels`, `frames`, then `frames * 2` bytes). `max_seconds` defaults
+to `20` and is clamped to `1..32`. It rejects with
+`no segment audio available` while DVR is off, before anything is
+recorded, or when the offset is at or past the live edge.
+
+#### `dvr_debug` (developer only)
+
+Saves and restores named DVR debug captures (buffer, segments, names)
+under `AUTOSTREAM_DVR_DEBUG_DIR`, or `/var/lib/autostream/dvr-debug`
+when that is unset. Actions: `list`, `save`, `restore`, `delete`
+(each but `list` takes a `name` of letters, digits, `.`, `_`, `-`, at
+most 64 characters; `save` also takes the coordinator's `names_json`),
+and `save_state` / `restore_state` for the transport position alone.
+The ack carries `ok`, `names`, `names_json`, `paused`, `audio_bytes`,
+`position_seconds`, and `live_edge_seconds`, plus `error`
+(`invalid_name`, `invalid_action`, `not_found`, or the filesystem
+error) on rejection.
 
 ### `debug_fail_input` (test-only)
 
@@ -1386,6 +1488,23 @@ Success response:
       "edges_dropped":0,
       "edge_latency_max_us":1830
     }
+  },
+  "dvr":{
+    "enabled":false,
+    "rendering":false,
+    "paused":false,
+    "live_mode":"live",
+    "state":"live",
+    "loop_mode":"once",
+    "position_seconds":0.0,
+    "live_edge_seconds":0.0,
+    "behind_live_seconds":0.0,
+    "segment_index":-1,
+    "epoch":0,
+    "evicted_tracks":0,
+    "side_breaks":[],
+    "deleted_ranges":[],
+    "segments":[]
   },
   "inputs":[
     {
@@ -1659,6 +1778,10 @@ Top-level fields:
   - while `replay.active` is `true`, the origin input's `track_change_seq` in
     the `inputs[]` array below (and its `get_id_snapshot` response) are
     served from the replay path's own tap, not the (now-silent) InputChannel
+- `dvr`
+  - the Digital Vinyl Recorder block, beside `repeat`; see
+    "Digital Vinyl Recorder (Buffered Playback Controls)" above for its
+    fields. Present (and inert) whether or not DVR is enabled
 
 Per-input fields:
 
@@ -1850,4 +1973,3 @@ Typical errors:
 
 - `input index must be 1 to 3`
 - `no snapshot data available`
-

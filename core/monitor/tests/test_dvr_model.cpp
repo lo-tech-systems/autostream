@@ -33,8 +33,10 @@ int main()
     CHECK(!loop_mode_from_name("repeat", m));
     CHECK(!loop_mode_from_name(nullptr, m));
     CHECK(m == LoopMode::RepeatAll);   // untouched on failure
-    // Pre-rename alias parses; the emitted name is canonical.
-    CHECK(loop_mode_from_name("repeat_side", m) && m == LoopMode::RepeatAll);
+    // The pre-rename alias is canonicalised client-side; the daemon
+    // rejects it, and the emitted name is canonical.
+    CHECK(!loop_mode_from_name("repeat_side", m));
+    CHECK(m == LoopMode::RepeatAll);   // untouched on failure
     CHECK(std::string(loop_mode_name(m)) == "repeat_all");
 
     // Transport-state wire names.

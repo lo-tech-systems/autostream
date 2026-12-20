@@ -202,11 +202,17 @@ def _push_buffer_policy(snap, *, codec=None, target_minutes=None) -> bool:
     ))
 
 
-def _live_repeat_enabled(state: object, value: object) -> bool:
+def _live_buffer_policy(state: object, value: object) -> bool:
+    """repeat.enabled / buffered_playback.enabled: push the whole
+    buffer policy from the stored snapshot (the new value is already
+    committed when a live handler runs)."""
     settings = writable_store(getattr(state, "settings", None))
     if settings is None:
         return False
     return _push_buffer_policy(settings.snapshot())
+
+
+_live_repeat_enabled = _live_buffer_policy
 
 
 def _validate_buffered_loop_mode(value: object) -> str:
@@ -216,11 +222,7 @@ def _validate_buffered_loop_mode(value: object) -> str:
     return canonical
 
 
-def _live_buffered_enabled(state: object, value: object) -> bool:
-    settings = writable_store(getattr(state, "settings", None))
-    if settings is None:
-        return False
-    return _push_buffer_policy(settings.snapshot())
+_live_buffered_enabled = _live_buffer_policy
 
 
 def _validate_buffered_max_recorded_silence(value: object) -> float:
@@ -229,10 +231,11 @@ def _validate_buffered_max_recorded_silence(value: object) -> float:
     return normalize_buffered_playback_max_recorded_silence_seconds(value)
 
 
-def _live_buffered_max_recorded_silence(state: object, value: object) -> bool:
-    # Rides the existing policy push (set_dvr_enabled carries it), so
-    # a change while DVR is on reaches the rendering skip at once;
-    # while off it persists and the enable push forwards it.
+def _live_buffered_policy_value(state: object, value: object) -> bool:
+    """A buffered-playback value that rides the policy push
+    (set_dvr_enabled carries max-recorded-silence and auto-clear, null
+    included): a change while DVR is on reaches the daemon at once;
+    while off it persists and the enable push forwards it."""
     settings = writable_store(getattr(state, "settings", None))
     if settings is None:
         return False
@@ -240,6 +243,9 @@ def _live_buffered_max_recorded_silence(state: object, value: object) -> bool:
     if not snap.buffered_playback.enabled:
         return True
     return _push_buffer_policy(snap)
+
+
+_live_buffered_max_recorded_silence = _live_buffered_policy_value
 
 
 def _validate_buffered_auto_clear(value: object) -> Optional[int]:
@@ -255,16 +261,7 @@ def _validate_buffered_auto_clear(value: object) -> Optional[int]:
     return int(value)
 
 
-def _live_buffered_auto_clear(state: object, value: object) -> bool:
-    # Rides the existing policy push (set_dvr_enabled carries it, null
-    # included), like _live_buffered_max_recorded_silence above.
-    settings = writable_store(getattr(state, "settings", None))
-    if settings is None:
-        return False
-    snap = settings.snapshot()
-    if not snap.buffered_playback.enabled:
-        return True
-    return _push_buffer_policy(snap)
+_live_buffered_auto_clear = _live_buffered_policy_value
 
 
 def _live_buffered_loop_mode(state: object, value: object) -> bool:

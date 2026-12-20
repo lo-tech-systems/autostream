@@ -45,6 +45,8 @@ jobs:
   # build tests.
   # Tests marked node_available, nginx_available, systemd_available,
   # visudo_available, shellcheck_available, and bash_capable now run.
+  # The Node module tests (tests/test_*.mjs) run here too, through
+  # tests/test_js_modules.py; `npm test` runs them without pytest.
   # -----------------------------------------------------------------------
   env-dependent-tests:
     name: Environment-dependent tests (Linux tools)

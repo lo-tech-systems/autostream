@@ -1,7 +1,8 @@
 """Buffered playback controls settings and validation.
 
 The JSON section is ``buffered_playback``; mainline config parsing
-delegates that section here and re-exports these names.
+delegates that section here and re-exports the names its other
+callers use.
 """
 from __future__ import annotations
 
@@ -18,7 +19,15 @@ BUFFERED_PLAYBACK_LOOP_DEFAULT = "once"
 
 
 def normalize_buffered_playback_loop_mode(value: object) -> str:
-    """Canonical loop mode for *value*, else the default."""
+    """Canonical loop mode for *value*, else the default.
+
+    The persistence boundary: a config saved before the rename may
+    still carry "repeat_side", which reads as repeat_all here and is
+    written back canonical on the next save. The wire and intent
+    boundaries no longer accept it.
+    """
+    if isinstance(value, str) and value.strip().lower() == "repeat_side":
+        return LoopMode.ALL.value
     return canonical_loop_mode_name(value) or BUFFERED_PLAYBACK_LOOP_DEFAULT
 
 

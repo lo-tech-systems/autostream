@@ -1,8 +1,8 @@
 from dataclasses import dataclass
+from enum import Enum
 from typing import Optional
 
 from track_id.models import STATE_IDENTIFIED, TrackIdentificationResult
-from enum import Enum
 
 # Mirrors Transport::kLiveEpsilonS in autostream_dvr_transport.h.
 LIVE_EPSILON_SECONDS = 0.25
@@ -13,24 +13,14 @@ class LoopMode(str, Enum):
     ALL = "repeat_all"
     TRACK = "repeat_track"
 
-    @classmethod
-    def _missing_(cls, value):
-        # "repeat_side" is the pre-rename name; accepted, never emitted.
-        if value == "repeat_side":
-            return cls.ALL
-        return None
-
-    def next(self):
-        modes = list(type(self))
-        return modes[(modes.index(self) + 1) % len(modes)]
-
 
 def canonical_loop_mode_name(value: object) -> Optional[str]:
     """Canonical wire name for *value*, or None if not a loop mode.
 
     The one parse boundary for loop-mode strings: every caller that
-    accepts a mode from config, an ack, or a status block routes it
-    through here and emits the canonical name.
+    accepts a mode from an ack or a status block routes it through
+    here and emits the canonical name. (Persisted config additionally
+    accepts the pre-rename name; see autostream_dvr.config.)
     """
     if not isinstance(value, str):
         return None
@@ -39,19 +29,6 @@ def canonical_loop_mode_name(value: object) -> Optional[str]:
     except ValueError:
         return None
 
-
-@dataclass(frozen=True)
-class Track:
-    start: float
-    end: float | None = None
-    refined_start: float | None = None
-    duration: float | None = None
-    offset: float | None = None
-    sample_start: float | None = None
-
-    @property
-    def playback_start(self) -> float:
-        return self.refined_start if self.refined_start is not None else self.start
 
 STATE_PENDING = "pending"  # recorded, not yet attempted
 
@@ -100,8 +77,6 @@ class TrackName:
             self.result and self.result.has_identity)
 
 
-
-
 @dataclass(frozen=True)
 class RecognitionJob:
     # Cache key: the segment's absolute start (float), or a probe tuple.
@@ -111,7 +86,8 @@ class RecognitionJob:
     sample_seconds: int
     attempt: int
     segment_start_seconds: float = 0.0
-    # track when no gap boundary appeared. boundary_seconds is the
+    # Probe jobs look for a track change inside a segment when no
+    # gap boundary appeared. boundary_seconds is the
     # predicted prior-track end to split at on a different-track match.
     probe: bool = False
     boundary_seconds: float = 0.0
@@ -124,5 +100,3 @@ class RecognitionJob:
     # recognised offset does not move such a boundary.
     heard_gap_seconds: float = 0.0
     prior_segment_start_seconds: Optional[float] = None
-
-

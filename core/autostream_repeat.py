@@ -159,19 +159,10 @@ def apply_repeat_ack(ack: Optional[dict], *, requester: Optional[str] = None) ->
     if ack.get("command") not in _REPEAT_ACK_COMMANDS:
         return ack
 
-    cleared = ack.get("transport_command") in ("clear", "delete") \
-        and ack.get("segment_count") == 0 \
-        and not isinstance(ack.get("segment_count"), bool)
-    origin_input = None
-    session_active = False
     with _overlay_lock:
-        snapshot = autostream_state.store().snapshot()
-        block = snapshot.repeat.block
-        origin_input = autostream_state.repeat_recording_origin(block)
-        session_active = snapshot.session.active
-        # Nothing to overlay (older daemon, or not yet polled), and no
-        # recording origin to resolve. No change was published, so there is
-        # nothing to deliver.
+        block = autostream_state.store().snapshot().repeat.block
+        # Nothing to overlay (not yet polled): no change was
+        # published, so there is nothing to deliver.
         if not isinstance(block, dict):
             return ack
         new_block, started, sought = _overlay_repeat_status_from_ack(block, ack)
@@ -191,6 +182,13 @@ def apply_repeat_ack(ack: Optional[dict], *, requester: Optional[str] = None) ->
     if started:
         _flag_replay_playing()
     return ack
+
+
+def _is_clear_ack(ack: dict) -> bool:
+    """A clear/delete ack that emptied the buffer."""
+    return ack.get("transport_command") in ("clear", "delete") \
+        and ack.get("segment_count") == 0 \
+        and not isinstance(ack.get("segment_count"), bool)
 
 
 def _finite_nonnegative(value: object) -> Optional[float]:
@@ -213,7 +211,7 @@ def _overlay_dvr_status_from_ack(status: dict, ack: dict) -> Optional[dict]:
     new_dvr = new["dvr"]
     new_dvr.update({
         "state": ack["state"],
-        "live_mode": ack.get("live_mode") or "live",
+        "live_mode": ack["live_mode"],
         "loop_mode": canonical_loop_mode_name(ack["loop_mode"]),
         "paused": ack["paused"],
         "position_seconds": position,
@@ -221,9 +219,7 @@ def _overlay_dvr_status_from_ack(status: dict, ack: dict) -> Optional[dict]:
         "behind_live_seconds": behind,
         "rendering": ack["state"] == "playing" or behind > LIVE_EPSILON_SECONDS,
     })
-    if ack.get("transport_command") in ("clear", "delete") \
-            and ack.get("segment_count") == 0 \
-            and not isinstance(ack.get("segment_count"), bool):
+    if _is_clear_ack(ack):
         new_dvr.update({"segments": [], "side_breaks": [],
                         "deleted_ranges": [], "segment_index": -1})
         if isinstance(ack.get("epoch"), int):
@@ -245,7 +241,7 @@ def _overlay_dvr_status_from_ack(status: dict, ack: dict) -> Optional[dict]:
     return new
 
 
-def apply_dvr_ack(ack: Optional[dict], *, requester: Optional[str] = None) -> Optional[dict]:
+def apply_dvr_ack(ack: Optional[dict]) -> Optional[dict]:
     """Fold an accepted DVR ack into the published repeat block at once.
 
     Publish the ack's transport state at once, tagged "ack" for immediate
@@ -263,13 +259,10 @@ def apply_dvr_ack(ack: Optional[dict], *, requester: Optional[str] = None) -> Op
         return ack
     if not isinstance(ack.get("paused"), bool):
         return ack
-    if ack.get("live_mode") is not None \
-            and ack.get("live_mode") not in _DVR_LIVE_MODES:
+    if ack.get("live_mode") not in _DVR_LIVE_MODES:
         return ack
 
-    cleared = ack.get("transport_command") in ("clear", "delete") \
-        and ack.get("segment_count") == 0 \
-        and not isinstance(ack.get("segment_count"), bool)
+    cleared = _is_clear_ack(ack)
     origin_input = None
     session_active = False
     with _overlay_lock:
@@ -294,8 +287,7 @@ def apply_dvr_ack(ack: Optional[dict], *, requester: Optional[str] = None) -> Op
             key: dvr[key] for key in overlay_keys if key in dvr
         })
         pending = _writer.publish(
-            RepeatPart(new_block), requester=requester,
-            tags=("repeat", "ack"))
+            RepeatPart(new_block), tags=("repeat", "ack"))
     pending.notify()
     if cleared and origin_input is not None:
         with runtime._monitors_lock:
@@ -319,7 +311,7 @@ def publish_from_daemon(block: Optional[dict], dvr: Optional[dict] = None,
     if isinstance(block, dict) and isinstance(dvr, dict):
         block = {**block, "dvr": dvr}
     if isinstance(block, dict) and isinstance(block.get("dvr"), dict):
-        # Emit the canonical loop name even from an older daemon.
+        # Emit the canonical loop name.
         canonical = canonical_loop_mode_name(block["dvr"].get("loop_mode"))
         if canonical is not None and canonical != block["dvr"].get("loop_mode"):
             block = {**block, "dvr": {**block["dvr"], "loop_mode": canonical}}

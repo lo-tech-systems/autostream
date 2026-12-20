@@ -167,9 +167,8 @@ def test_dvr_status_block_rides_inside_repeat_part():
     import autostream_repeat as repeat
     import autostream_state as state
 
-    # Pre-rename alias from an older daemon; published canonical.
-    dvr = {"enabled": True, "state": "paused", "loop_mode": "repeat_side",
-           "paused": True, "position_seconds": 42.0,
+    dvr = {"enabled": True, "state": "paused", "loop_mode": "repeat_all",
+           "paused": True, "live_mode": "behind", "position_seconds": 42.0,
            "live_edge_seconds": 100.0, "behind_live_seconds": 58.0,
            "segment_index": 1, "segments": [{}, {}]}
     repeat.publish_from_daemon({"enabled": True}, dvr)

@@ -8,8 +8,7 @@ the outcome via complete(). Recognition failure is bounded: a track
 gets at most MAX_ATTEMPTS tries, backing off between them and shifting
 the sample window each time; after that it stays unnamed for the
 session. Everything is gated on the block's enabled flag: with
-buffered playback controls off, observe() schedules nothing and
-enrich() returns the block untouched.
+buffered playback controls off, observe() schedules nothing.
 """
 from __future__ import annotations
 
@@ -72,8 +71,6 @@ class TrackNamer:
         self.refresh_seconds = float(refresh_seconds)
         self._inflight: set = set()
         self._epoch: Optional[int] = None
-        self._prev_live_edge: Optional[float] = None
-        self._prev_segment_count = 0
         self._probe_attempts: dict[float, int] = {}
         self._probe_next_at: dict[float, float] = {}
         self._pending_boundaries: list = []  # (from_s|None, to_s)
@@ -101,8 +98,6 @@ class TrackNamer:
         self.manifest.programme.clear()
         self.album.reset()
         self._inflight.clear()
-        self._prev_live_edge = None
-        self._prev_segment_count = 0
         self._probe_attempts.clear()
         self._probe_next_at.clear()
         self._pending_boundaries.clear()
@@ -123,24 +118,15 @@ class TrackNamer:
         segments = tracks_of(block)
         epoch = epoch_of(block)
         with self.manifest.lock:
+            # Buffer reset / clear-all bumps the epoch: cached names
+            # belong to the old buffer. Append, eviction and
+            # clear-before keep the epoch (and the names of surviving
+            # segments), so a shrinking segment list is normal
+            # lifecycle, not a new session.
             if epoch is not None:
-                # Buffer reset / clear-all bumps the epoch: cached
-                # names belong to the old buffer. Append, eviction
-                # and clear-before keep the epoch (and the names of
-                # surviving segments), so no heuristic runs here --
-                # a shrinking segment list is normal lifecycle now.
                 if self._epoch is not None and epoch != self._epoch:
                     self.clear_locked()
                 self._epoch = epoch
-            elif (self._prev_live_edge is not None
-                    and (live_edge < self._prev_live_edge - 1.0
-                         or len(segments) < self._prev_segment_count)):
-                # No epoch (older monitor): a new recording session
-                # is live edge rewound or the segment list shrank.
-                self.manifest.names.clear()
-                self._inflight.clear()
-            self._prev_live_edge = live_edge
-            self._prev_segment_count = len(segments)
 
             self.manifest.programme = {
                 track_key(seg): (num(seg.get("start_seconds")),
@@ -464,12 +450,13 @@ class TrackNamer:
         prior = self.manifest.names.get(round(job.prior_segment_start_seconds, 1))
         if prior is None or not prior.identified:
             return False
+        same_title_artist = (
+            normalize_text(name.title) == normalize_text(prior.title)
+            and normalize_text(name.artist)
+            == normalize_text(prior.artist))
         same = ((name.track_id and prior.track_id
                  and name.track_id == prior.track_id)
-                or (normalize_text(name.title)
-                    == normalize_text(prior.title)
-                    and normalize_text(name.artist)
-                    == normalize_text(prior.artist)))
+                or same_title_artist)
         refined = name.refined_start_seconds
         prior_start = prior.refined_start_seconds
         if prior_start is None:
@@ -477,10 +464,8 @@ class TrackNamer:
         # Contiguous segments with the same identity are one track
         # split falsely (probe/boundary race), whatever the
         # prediction said; a heard gap keeps a genuine repeat apart.
-        contiguous_same = (
-            job.heard_gap_seconds <= 0.05
-            and normalize_text(name.title) == normalize_text(prior.title)
-            and normalize_text(name.artist) == normalize_text(prior.artist))
+        contiguous_same = job.heard_gap_seconds <= 0.05 \
+            and same_title_artist
         if not contiguous_same and (
                 not same or refined is None
                 or prior.predicted_end_seconds is None
@@ -515,7 +500,7 @@ class TrackNamer:
             return
         # Name cache is keyed by segment start; follow the move, and
         # boundary_rejected() rekeys back if the monitor guard refuses.
-        refined = round(refined, 1)  # segment-start precision (_key)
+        refined = round(refined, 1)  # segment-start precision (track_key)
         self.manifest.names.pop(job.key, None)
         self.manifest.names[refined] = name
         self._pending_boundaries.append(

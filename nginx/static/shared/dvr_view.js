@@ -101,10 +101,6 @@ export function sideEnded(p) {
 }
 
 export const LOOP_LABELS = { once: 'Play once', repeat_all: 'Repeat all', repeat_track: 'Repeat track' };
-// "repeat_side" is the pre-rename name; accepted, never emitted.
-export function normalizeLoopMode(mode) {
-  return mode === 'repeat_side' ? 'repeat_all' : mode;
-}
 const BEHIND_LIVE_LABEL_SECONDS = 1;
 // Mirrors Transport::kLiveEpsilonS in the monitor.
 const LIVE_EDGE_EPSILON_SECONDS = 0.25;
@@ -178,8 +174,7 @@ export function dvrControls(p, held = null, elapsed = 0) {
     : liveMode === 'behind'
       ? ' \u00b7 \u2212' + clock(behind) + ' behind live'
       : liveMode === 'live_waiting' ? ' \u00b7 Live waiting' : ' \u00b7 Live';
-  const loopMode = normalizeLoopMode(
-    (held && held.loopMode) || d.loop_mode) || 'once';
+  const loopMode = (held && held.loopMode) || d.loop_mode || 'once';
   return {
     shown: !!d.enabled,
     state: (held && held.state) || d.state || 'live',
@@ -282,7 +277,7 @@ export function dvrSeekIntent(p, withinSeconds) {
     return goLive();
   }
   if (dropped > scrub.recordedSeconds && seg.closed) {
-    const loopMode = normalizeLoopMode(d.loop_mode) || 'once';
+    const loopMode = d.loop_mode || 'once';
     const seek = (position) => ({ name: 'dvr.transport',
       args: { command: 'seek', position }, held: heldAt(position) });
     if (loopMode === 'repeat_track') return seek(segStart);

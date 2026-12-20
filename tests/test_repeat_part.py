@@ -98,7 +98,7 @@ def test_an_ack_overlay_publishes_one_change_tagged_repeat_with_its_requester():
     result, rearm, flag = apply(ack("set_repeat_armed", armed=True), requester="dial:abc")
     assert result is not None
     assert [c.parts for c in seen] == [frozenset({"repeat"}), frozenset({"session"})]
-    assert seen[0].tags == frozenset({"repeat", "ack"}) and seen[0].requester == "dial:abc"
+    assert seen[0].tags == frozenset({"repeat"}) and seen[0].requester == "dial:abc"
     assert snap().repeat.block["replay"]["active"] is True
     rearm.assert_called_once_with(1, in_session=False)
     flag.assert_called_once_with()
@@ -199,10 +199,9 @@ def dvr_block(*, state_name="playing", paused=False, position=80.0):
 
 
 def dvr_ack(*, state_name="paused", paused=True, position=80.0):
-    # Pre-rename alias from the daemon; published canonical.
     return {
         "type": "ack", "command": "dvr_transport", "ok": True,
-        "state": state_name, "loop_mode": "repeat_side", "paused": paused,
+        "state": state_name, "loop_mode": "repeat_all", "paused": paused,
         "live_mode": "behind",
         "position_seconds": position, "live_edge_seconds": 121.0,
     }
@@ -211,11 +210,10 @@ def dvr_ack(*, state_name="paused", paused=True, position=80.0):
 def test_a_dvr_ack_publishes_transport_state_immediately():
     repeat.publish_from_daemon(dvr_block())
     seen = collect()
-    result = repeat.apply_dvr_ack(dvr_ack(), requester="web")
+    result = repeat.apply_dvr_ack(dvr_ack())
     assert result["ok"] is True
     assert [c.parts for c in seen] == [frozenset({"repeat"})]
-    assert seen[0].tags == frozenset({"repeat", "ack"})
-    assert seen[0].requester == "web"
+    assert seen[0].tags == frozenset({"repeat"})
     dvr = snap().repeat.block["dvr"]
     assert dvr["state"] == "paused"
     assert dvr["paused"] is True
@@ -238,7 +236,7 @@ def test_a_same_segment_seek_ack_still_bumps_the_version():
     seen = collect()
     seek = dvr_ack(state_name="playing", paused=False, position=100.0)
     seek["loop_mode"] = "once"
-    repeat.apply_dvr_ack(seek, requester="web")
+    repeat.apply_dvr_ack(seek)
     assert snap().version == before + 1
     assert dict(snap().part_versions)["repeat"] == before + 1
     assert [c.parts for c in seen] == [frozenset({"repeat"})]
@@ -256,7 +254,7 @@ def test_a_stale_daemon_block_does_not_revert_a_seek_ack():
     before_ack = repeat.dvr_ack_generation()
     seek = dvr_ack(state_name="playing", paused=False, position=100.0)
     seek["loop_mode"] = "once"
-    repeat.apply_dvr_ack(seek, requester="web")
+    repeat.apply_dvr_ack(seek)
     stale = dvr_block(position=81.0)
     repeat.publish_from_daemon(stale, ack_generation=before_ack)
     assert snap().repeat.block["dvr"]["position_seconds"] == 100.0
@@ -279,7 +277,7 @@ def test_a_stale_daemon_block_does_not_revert_a_dvr_ack():
     assert dvr["position_seconds"] == 80.0
     assert dvr["live_edge_seconds"] == 121.0
     current = dvr_block(state_name="paused", paused=True, position=80.0)
-    current["dvr"]["loop_mode"] = "repeat_side"
+    current["dvr"]["loop_mode"] = "repeat_all"
     repeat.publish_from_daemon(current)
     assert snap().repeat.block["dvr"]["state"] == "paused"
 
@@ -287,9 +285,12 @@ def test_a_stale_daemon_block_does_not_revert_a_dvr_ack():
 def test_a_rejected_or_malformed_dvr_ack_changes_nothing():
     repeat.publish_from_daemon(dvr_block())
     seen = collect()
+    no_live_mode = dvr_ack()
+    del no_live_mode["live_mode"]
     for bad in (dict(dvr_ack(), ok=False), dict(dvr_ack(), state="bogus"),
                 dict(dvr_ack(), paused="yes"),
-                dict(dvr_ack(), live_mode="bogus"),
+                dict(dvr_ack(), live_mode="bogus"), no_live_mode,
+                dict(dvr_ack(), loop_mode="repeat_side"),
                 dict(dvr_ack(), position_seconds=float("nan")), None):
         assert repeat.apply_dvr_ack(bad) is bad
     assert seen == []

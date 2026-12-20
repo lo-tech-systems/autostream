@@ -25,7 +25,6 @@
 #include <optional>
 #include <sstream>
 
-
 void RepeatController::dvr_on_discard_locked()
 {
     if (_dvr_rendering)
@@ -434,7 +433,7 @@ RepeatController::DvrAck RepeatController::dvr_ack_locked(
     a.live_edge_seconds = dvr_live_edge_locked();
     a.position_seconds = position_s >= 0.0 ? position_s
                                            : dvr_position_locked();
-    a.segment_count = static_cast<int>(_dvr_tracks.tracks().size())
+    a.track_count = static_cast<int>(_dvr_tracks.tracks().size())
         + (_dvr_tracks.in_track() ? 1 : 0);
     a.epoch = _dvr_epoch;
     a.state = dvr_state_name_locked(a.position_seconds, a.live_edge_seconds);
@@ -463,9 +462,7 @@ void RepeatController::dvr_reset_session_locked()
     _dvr_ended = false;
     _dvr_side_breaks.clear();
     ++_dvr_epoch;
-    const dvr::LoopMode loop = _dvr_transport.loop_mode();
-    _dvr_transport.reset();
-    _dvr_transport.set_loop_mode(loop);
+    _dvr_transport.reset();  // loop mode survives (Transport::reset)
     _dvr_silence_run_s = 0.0;
     _dvr_recorded_s = 0.0;
     _dvr_position_s = 0.0;
@@ -474,7 +471,6 @@ void RepeatController::dvr_reset_session_locked()
     _dvr_going_live = false;
     _dvr_live_mode = dvr::LiveMode::Live;
 }
-
 
 bool RepeatController::dvr_playback_active_locked() const
 {
@@ -1402,7 +1398,6 @@ void RepeatController::dvr_tick()
     }
 }
 
-
 // =============================================================================
 // AudioMonitor DVR command API, dispatch and status
 // =============================================================================
@@ -1522,7 +1517,7 @@ std::string AudioMonitor::dvr_ack_json(const char* command,
         << "\"position_seconds\":" << a.position_seconds << ","
         << "\"live_edge_seconds\":" << a.live_edge_seconds << ","
         << "\"transport_command\":\"" << json_escape(a.transport_command)
-        << "\",\"segment_count\":" << a.segment_count
+        << "\",\"segment_count\":" << a.track_count
         << ",\"epoch\":" << a.epoch << "}";
     return oss.str();
 }
@@ -1620,4 +1615,3 @@ std::string AudioMonitor::api_get_dvr_track_snapshot(
         << "\"frames\":" << frames << "}";
     return oss.str();
 }
-

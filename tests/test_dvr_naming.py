@@ -1,8 +1,8 @@
 """tests/test_dvr_naming.py
 
 Vinyl DVR segment naming core: eligibility (closed / enough programme),
-cache, bounded retry with shifted sample window, enrich, delayed
-segment lookup, session reset, and the disabled gate. Recognition is
+cache, bounded retry with shifted sample window, enrich, epoch
+reset, and the disabled gate. Recognition is
 faked; no live Shazam calls.
 """
 from __future__ import annotations
@@ -31,8 +31,10 @@ from track_id.models import TrackArtwork, TrackIdentificationResult  # noqa: E40
 
 
 def block(segments, live_edge=300.0, behind=0.0, index=0, enabled=True,
-          epoch=None, **extra):
-    b = {
+          epoch=1, **extra):
+    # The daemon always reports a buffer epoch; tests bump it to
+    # model a reset / clear-all.
+    return {
         "enabled": enabled,
         "state": "playing",
         "loop_mode": "once",
@@ -42,11 +44,9 @@ def block(segments, live_edge=300.0, behind=0.0, index=0, enabled=True,
         "behind_live_seconds": behind,
         "segment_index": index,
         "segments": segments,
+        "epoch": epoch,
         **extra,
     }
-    if epoch is not None:
-        b["epoch"] = epoch
-    return b
 
 
 def seg(start, end, closed=True):
@@ -132,33 +132,6 @@ def test_error_backoff_not_immediate():
     assert n.manifest.enrich(b)["segments"][0]["name_state"] == "error"
 
 
-def test_delayed_segment_name_only_behind_live():
-    n = make_namer()
-    b = block([seg(0, 180), seg(182, 300, closed=False)])
-    job = n.observe(b, now=0.0)[0]
-    n.complete(job, match(), now=1.0)
-    # At live edge: live identification owns Now Playing.
-    assert n.manifest.delayed_segment_name(block(b["segments"], behind=0.0)) is None
-    assert n.manifest.delayed_segment_name(block(b["segments"], behind=2.0)) is None
-    # Behind live in the named segment.
-    got = n.manifest.delayed_segment_name(block(b["segments"], behind=120.0, index=0))
-    assert got is not None and got[0] == 0 and got[1].title == "Song"
-    # Behind live in the unnamed open segment: nothing to publish.
-    assert n.manifest.delayed_segment_name(
-        block(b["segments"], behind=10.0, index=1)) is None
-
-
-def test_new_session_clears_cache():
-    n = make_namer()
-    b = block([seg(0, 180)])
-    job = n.observe(b, now=0.0)[0]
-    n.complete(job, match(), now=1.0)
-    # Next side: live edge rewound, segment list restarted.
-    b2 = block([seg(0, 60, closed=False)], live_edge=60.0)
-    n.observe(b2, now=2.0)
-    assert n.manifest.enrich(b2)["segments"][0]["name_state"] == "pending"
-
-
 def _named_two(epoch=1):
     """Two named segments in epoch *epoch*; returns (namer, block)."""
     n = make_namer()
@@ -192,8 +165,8 @@ def test_eviction_and_clear_before_keep_survivor_names():
     enriched = n.manifest.enrich(b2)["segments"]
     assert [(s["title"], s["name_state"]) for s in enriched] == [
         ("T1", "identified")]
-    got = n.manifest.current_segment_name(b2)
-    assert got is not None and got[0] == 0 and got[1].title == "T1"
+    current = n.manifest.current_track(b2)
+    assert current is not None and current.metadata.title == "T1"
 
 
 def test_append_after_side_break_keeps_names():
@@ -225,7 +198,8 @@ def test_disabled_gate_is_mainline_identical():
     b = block([seg(0, 180)], enabled=False)
     assert n.observe(b, now=0.0) == []
     assert n.manifest.enrich(b) is b
-    assert n.manifest.delayed_segment_name({**b, "behind_live_seconds": 100.0}) is None
+    assert n.manifest.current_track(
+        {**b, "behind_live_seconds": 100.0}) is None
     assert n.observe(None, now=0.0) == []
     assert n.manifest.enrich(None) is None
 
@@ -270,6 +244,14 @@ class FakeClient:
     def get_dvr_segment_snapshot(self, start, max_seconds=20):
         self.calls.append((start, max_seconds))
         return self.snapshot
+
+    def dvr_boundary(self, position, from_seconds=None):
+        self.calls.append(("boundary", position, from_seconds))
+        return {"ok": True}
+
+    def dvr_merge(self, position):
+        self.calls.append(("merge", position))
+        return {"ok": True}
 
 
 def make_runner(service, gate=None):
@@ -1035,7 +1017,6 @@ def test_crossfade_different_track_does_not_join():
 
 def test_identifying_stable_across_polls_and_republish():
     import autostream_session
-    from autostream_iphone_observer import IPhoneObserver
 
     published = []
     monitor = _publish_monitor(published)
@@ -1054,9 +1035,7 @@ def test_identifying_stable_across_polls_and_republish():
     titles = [m.title for m in published]
     assert titles[0].endswith("Identifying Track\u2026")
     assert "Turntable" not in titles  # live bundle never interleaved
-    phone = IPhoneObserver()
-    for meta in published:
-        phone.metadata(meta.title, meta.artist, meta.album, "placeholder")
-    # Observer flags any identical re-publish the session layer let
-    # through (start jitter); publisher dedupe drops them on the wire.
-    assert phone.repeated_metadata == len(published) - 1
+    # Every re-publish is the identical identifying bundle (start
+    # jitter); publisher dedupe drops the repeats on the wire.
+    bundles = {(m.title, m.artist, m.album) for m in published}
+    assert len(bundles) == 1

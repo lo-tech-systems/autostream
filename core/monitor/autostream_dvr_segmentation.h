@@ -144,14 +144,14 @@ public:
     double open_track_start() const { return _track_start; }
 
     // Start of the first closed track, or 0 when none is closed yet:
-    // the repeat-side / restart target.
+    // the repeat-all / restart target.
     double first_closed_track_start() const
     {
         return _tracks.empty() ? 0.0 : _tracks.front().start_s;
     }
 
     // Index of the track containing position_s, or -1 in a gap /
-    // before the first segment. The open (still recording) track
+    // before the first track. The open (still recording) track
     // counts.
     int track_at(double position_s) const
     {
@@ -169,10 +169,10 @@ public:
     // Start of the next track after position_s, or -1 if none yet.
     double next_track_start(double position_s) const
     {
-        for (const auto& s : _tracks)
+        for (const auto& track : _tracks)
         {
-            if (s.start_s > position_s + kEpsilonS)
-                return s.start_s;
+            if (track.start_s > position_s + kEpsilonS)
+                return track.start_s;
         }
         if (_in_track && _track_start > position_s + kEpsilonS)
             return _track_start;
@@ -185,10 +185,10 @@ public:
     double track_start_at_or_before(double position_s) const
     {
         double best = -1.0;
-        for (const auto& s : _tracks)
+        for (const auto& track : _tracks)
         {
-            if (s.start_s <= position_s)
-                best = s.start_s;
+            if (track.start_s <= position_s)
+                best = track.start_s;
         }
         if (_in_track && _track_start <= position_s)
             best = _track_start;
@@ -287,10 +287,10 @@ public:
     // already exists within the tolerance (gap evidence wins).
     bool force_boundary(double at_s)
     {
-        for (const auto& s : _tracks)
+        for (const auto& track : _tracks)
         {
-            if (std::abs(s.start_s - at_s) < kBoundaryToleranceS
-                || std::abs(s.end_s - at_s) < kBoundaryToleranceS)
+            if (std::abs(track.start_s - at_s) < kBoundaryToleranceS
+                || std::abs(track.end_s - at_s) < kBoundaryToleranceS)
                 return false;
         }
         if (_in_track && std::abs(_track_start - at_s) < kBoundaryToleranceS)
@@ -420,7 +420,7 @@ private:
     {
         const Track track{_track_start, end_s, true};
         // Merge implausibly short runs (false gap in a quiet intro,
-        // a spoken interlude) into the previous segment, unless a
+        // a spoken interlude) into the previous track, unless a
         // deleted hole separates them.
         if (!_tracks.empty()
             && !hole_between(_tracks.back().end_s, track.start_s)

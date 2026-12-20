@@ -45,7 +45,6 @@ static dvr::TrackSegmenter make_tracks()
     return tracks;
 }
 
-
 int main()
 {
     using namespace dvr;
@@ -67,13 +66,10 @@ int main()
         Side s; s.tr.seek(-5, s.live);  CHECK_NEAR(s.tr.position_s(), 0);
         s.tr.seek(9999, s.live);        CHECK_NEAR(s.tr.position_s(), s.live);
     }
-    // Next/previous across tracks, previous restart threshold.
+    // Previous across tracks and its restart threshold. (Next is
+    // decide_command's, covered below.)
     {
         Side s;
-        s.tr.seek(50, s.live);  s.tr.next(s.tracks, s.live);
-        CHECK_NEAR(s.tr.position_s(), 187);
-        s.tr.next(s.tracks, s.live);                 // no more tracks
-        CHECK_NEAR(s.tr.position_s(), s.live);
         s.tr.seek(250, s.live); s.tr.previous(s.tracks, s.live);
         CHECK_NEAR(s.tr.position_s(), 187);        // restart current
         s.tr.seek(188, s.live); s.tr.previous(s.tracks, s.live);
@@ -221,21 +217,20 @@ int main()
 
     // Buffer end: wait while recording, loop/end once finished.
     {
-        CHECK(decide_buffer_end(false, LoopMode::Once, tracks, 392).action ==
+        CHECK(decide_buffer_end(false, LoopMode::Once, 3, 187, 392).action ==
               BufferEnd::WaitForLive);
-        CHECK(decide_buffer_end(false, LoopMode::RepeatAll, tracks, 392).action ==
+        CHECK(decide_buffer_end(false, LoopMode::RepeatAll, 3, 187, 392).action ==
               BufferEnd::WaitForLive);
-        CHECK(decide_buffer_end(true, LoopMode::Once, tracks, 392).action ==
+        CHECK(decide_buffer_end(true, LoopMode::Once, 3, 187, 392).action ==
               BufferEnd::EndSession);
         BufferEndDecision d =
-            decide_buffer_end(true, LoopMode::RepeatAll, tracks, 392);
+            decide_buffer_end(true, LoopMode::RepeatAll, 3, 187, 392);
         CHECK(d.action == BufferEnd::LoopTo);
         CHECK_NEAR(d.target_s, 3);
-        d = decide_buffer_end(true, LoopMode::RepeatTrack, tracks, 392);
+        d = decide_buffer_end(true, LoopMode::RepeatTrack, 3, 187, 392);
         CHECK(d.action == BufferEnd::LoopTo);
         CHECK_NEAR(d.target_s, 187);
-        TrackSegmenter none;
-        d = decide_buffer_end(true, LoopMode::RepeatAll, none, 10);
+        d = decide_buffer_end(true, LoopMode::RepeatAll, -1, -1, 10);
         CHECK_NEAR(d.target_s, 0);
     }
 
@@ -261,8 +256,9 @@ int main()
         CHECK(!loop_mode_from_name("bogus", m));
         CHECK(std::string(loop_mode_name(LoopMode::RepeatAll)) ==
               "repeat_all");
-        CHECK(loop_mode_from_name("repeat_side", m) &&
-              m == LoopMode::RepeatAll);
+        // The pre-rename alias is canonicalised client-side; the
+        // daemon rejects it.
+        CHECK(!loop_mode_from_name("repeat_side", m));
     }
 
     // Live-mode provenance: explicit transport is behind; auto-repeat
