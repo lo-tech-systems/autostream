@@ -95,6 +95,16 @@ def test_pending_track_past_predicted_end_is_identifying():
     assert current.seek_base == 181.0
 
 
+def test_stale_predicted_end_does_not_hijack_earlier_closed_track():
+    manifest = RecordedManifest()
+    segments = [_seg(711.1, 895.6),
+                {**_seg(898.6, 965.1, closed=False),
+                 "predicted_end_seconds": 800.0}]
+    index, start, _name = manifest.playback_segment(
+        _block(segments, position=793.7, index=0, live_edge=965.1))
+    assert (index, start) == (0, 711.1)
+
+
 def test_session_publishes_selection_once_and_restores_live():
     import autostream_session
     from autostream_nowplaying import NowPlayingMetadata

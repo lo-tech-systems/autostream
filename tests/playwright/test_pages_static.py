@@ -929,7 +929,7 @@ CEILINGS = {
     "page/home/home_dvr_transport.js": 135,
     "page/home/home_dvr_manifest.js": 100,
     "page/home/home_dvr_recording.js": 25,
-    "page/home/home_dvr_scrub.js": 100,
+    "page/home/home_dvr_scrub.js": 155,
     "page/home/home_warnings.js": 85,
     "page/home/home_autostart.js": 45,
     "page/selector_menu.js": 65,

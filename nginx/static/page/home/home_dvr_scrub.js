@@ -32,7 +32,9 @@ function ensureScrub() {
   recorded.className = 'dvr-scrub-recorded';
   const fill = document.createElement('div');
   fill.className = 'dvr-scrub-recorded-fill';
-  recorded.appendChild(fill);
+  const progress = document.createElement('div');
+  progress.className = 'dvr-scrub-progress-fill';
+  recorded.append(fill, progress);
   const input = Object.assign(document.createElement('input'),
     { type: 'range', id: 'dvr-scrub', min: 0, max: 100, step: 0.1, value: 0 });
   input.setAttribute('aria-label', 'Track position');
@@ -41,7 +43,7 @@ function ensureScrub() {
   const volume = document.getElementById('master-volume-card');
   if (volume && volume.parentNode === card) card.insertBefore(wrap, volume);
   else card.appendChild(wrap);
-  scrubEls = { wrap, label, fill, input };
+  scrubEls = { wrap, label, fill, progress, input };
   return scrubEls;
 }
 
@@ -61,8 +63,11 @@ export function drawScrub(parts, held = null, view = null) {
   els.input.min = 0;
   els.input.max = scrub.maxSeconds;
   els.input.value = scrub.valueSeconds;
-  els.fill.style.marginLeft = (scrub.recordedStartFraction * 100) + '%';
+  els.fill.style.left = (scrub.recordedStartFraction * 100) + '%';
   els.fill.style.width = ((scrub.recordedFraction
+    - scrub.recordedStartFraction) * 100) + '%';
+  els.progress.style.left = (scrub.recordedStartFraction * 100) + '%';
+  els.progress.style.width = (Math.max(0, scrub.valueFraction
     - scrub.recordedStartFraction) * 100) + '%';
   els.label.textContent = scrub.label;
 }
@@ -73,22 +78,66 @@ export function drawScrub(parts, held = null, view = null) {
 export function initScrub(onSeek, redraw) {
   const scrub = ensureScrub();
   if (!scrub) return;
-  scrub.input.addEventListener('input', () => {
-    scrubHeld = true;
-    if (scrubParts) {
-      const view = dvrScrub(scrubParts, Number(scrub.input.value));
-      scrub.input.value = view.valueSeconds;
-      scrub.label.textContent = view.label;
-    }
-  });
-  scrub.input.addEventListener('change', () => {
+  const paint = (withinSeconds) => {
+    if (!scrubParts) return null;
+    const view = dvrScrub(scrubParts, withinSeconds);
+    scrub.input.value = view.valueSeconds;
+    scrub.progress.style.left = (view.recordedStartFraction * 100) + '%';
+    scrub.progress.style.width = (Math.max(0, view.valueFraction
+      - view.recordedStartFraction) * 100) + '%';
+    scrub.label.textContent = view.label;
+    return view;
+  };
+  // Native range dragging captures the pointer; clamp its value
+  // to the recorded extent and do not track pointer movement.
+  // paint() clamps the input to the recorded end, and reading it
+  // back rounds down to the 0.1 step, so the raw overshoot is
+  // remembered here: dropping past the recorded end is how
+  // dvrSeekIntent knows to go live when that end is the live edge.
+  // Commit once, on whichever of pointerup/change arrives: a
+  // release past the clamped value does not reliably fire change
+  // in every browser, and the other event must not commit twice.
+  let pastRecordedEnd = false;
+  let dragged = false;
+  let committed = true;
+  const commit = () => {
+    if (committed) return;
+    committed = true;
     scrubHeld = false;
-    const intent = scrubParts
-      ? dvrSeekIntent(scrubParts, Number(scrub.input.value)) : null;
+    const dropped = Number(scrub.input.value);
+    const view = paint(dropped);
+    const intent = view
+      ? dvrSeekIntent(scrubParts, pastRecordedEnd ? Infinity : dropped)
+      : null;
+    pastRecordedEnd = false;
+    dragged = false;
     if (intent) onSeek(intent);
     else redraw();
+  };
+  scrub.input.addEventListener('pointerdown', () => {
+    scrubHeld = true;
+    pastRecordedEnd = false;
+    dragged = false;
+    committed = false;
   });
-  scrub.input.addEventListener('pointercancel', () => {
-    scrubHeld = false; redraw();
+  scrub.input.addEventListener('input', () => {
+    scrubHeld = true;
+    dragged = true;
+    committed = false;
+    const raw = Number(scrub.input.value);
+    const view = paint(raw);
+    pastRecordedEnd = !!view && raw > view.recordedSeconds;
   });
+  scrub.input.addEventListener('change', commit);
+  scrub.input.addEventListener('pointerup', () => { if (dragged) commit(); });
+  for (const event of ['pointercancel', 'blur']) {
+    scrub.input.addEventListener(event, () => {
+      if (!scrubHeld) return;
+      scrubHeld = false;
+      pastRecordedEnd = false;
+      dragged = false;
+      committed = true;
+      redraw();
+    });
+  }
 }

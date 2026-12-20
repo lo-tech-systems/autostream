@@ -56,8 +56,8 @@ export function initNowPlaying(prefs) {
   if (prefs.show_input_detail) setInterval(() => { const b = queue.shift(); paintBars(b ? b.l : -90, b ? b.r : -90); }, BIN_MS);
 }
 
-export function drawNowPlaying(p, prefs, icons) {
-  const np = nowPlaying(p, prefs);
+export function drawNowPlaying(p, prefs, icons, held = null) {
+  const np = nowPlaying(p, prefs, held);
   const card = $('now-playing-card');
   if (!card) return;
   card.classList.toggle('np-ready', !playing(p));

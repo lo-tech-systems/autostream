@@ -29,7 +29,8 @@ export function drawRepeat(view, pending) {
   btn.setAttribute('data-state', state);
   btn.classList.toggle('active', state !== 'off');
   btn.disabled = state === 'stopping' || (held ? false : rc.disabled);
-  btn.textContent = state === 'stopping' ? STOPPING : rc.label;
+  const label = state === 'stopping' ? STOPPING : rc.label;
+  if (btn.textContent !== label) btn.textContent = label;
   btn.title = held ? held.title : rc.title;
   quiesce(state === 'stopping');
 }

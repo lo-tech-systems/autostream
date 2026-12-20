@@ -2849,6 +2849,9 @@ public:
         bool        paused           = false;
         double      position_seconds = 0.0;
         double      live_edge_seconds = 0.0;
+        std::string transport_command;
+        int         segment_count    = 0;
+        int         epoch            = 0;
     };
     // command: pause|play|toggle|next|previous|seek|go_live|stop|
     // clear|delete|merge|boundary
@@ -3555,7 +3558,11 @@ private:
     double dvr_live_edge_locked() const;
     double dvr_position_locked() const;
     dvr::Situation dvr_situation_locked() const;
-    DvrAck dvr_ack_locked(bool ok, const std::string& error) const;
+    // position_s >= 0 reports that commanded position instead of the
+    // rendering snapshot, which still shows the pre-command position
+    // until the replay thread applies a seek/start.
+    DvrAck dvr_ack_locked(bool ok, const std::string& error,
+                          double position_s = -1.0) const;
     const char* dvr_state_name_locked(double position_s,
                                       double live_edge_s) const;
     void dvr_sync_transport_locked(double position_s, double live_edge_s);

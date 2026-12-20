@@ -47,6 +47,12 @@ assert.equal(recordedTracks(parts(dvr({ live_edge_seconds: 100 }))).shown, true)
 // Behind, recording ahead into a later track: both show.
 assert.equal(nowRecording(parts(dvr({ segments: twoSegs }))).shown, true);
 assert.equal(recordedTracks(parts(dvr({ segments: twoSegs }))).shown, true);
+// Cleared buffer, recording stopped: no phantom Now Recording tile
+// toggling with the behind-live clock.
+assert.equal(nowRecording(parts(dvr({ segments: [], segment_index: -1,
+  live_mode: 'live_waiting', behind_live_seconds: 3,
+  position_seconds: 192.5, live_edge_seconds: 195.5 }),
+  { active: false, seconds: 3 })).shown, false);
 // DVR off: both hidden.
 assert.equal(nowRecording(parts(dvr({ enabled: false, segments: twoSegs }))).shown, false);
 assert.equal(recordedTracks(parts(dvr({ enabled: false, segments: twoSegs }))).shown, false);
@@ -392,13 +398,29 @@ assert.equal(scrub.valueSeconds, 49);
 assert.equal(scrub.recordedSeconds, 100);
 assert.ok(Math.abs(scrub.recordedFraction - 100 / 408) < 1e-9);
 assert.equal(scrub.label, '0:49 / 6:48');
-// Seek intent clamps to the recorded extent both ways.
+// Dropping past the recorded end snaps to it; when that end is
+// the live edge of a still-recording track, the drop goes live
+// instead of seeking to a stale edge snapshot.
 assert.deepEqual(dvrSeekIntent(parts(dvr({
   segments: [seg({ offset_seconds: 0, sample_start_seconds: 0,
                    predicted_end_seconds: 408 })],
   position_seconds: 49, live_edge_seconds: 100,
   behind_live_seconds: 51 })), 300),
-  { name: 'dvr.transport', args: { command: 'seek', position: 100 } });
+  { name: 'dvr.transport', args: { command: 'go_live' },
+    held: { jumping: true, positionSeconds: 100, positionFrozen: true, liveEdgeSeconds: 100,
+      paused: false, liveMode: 'live', goingLive: true } });
+assert.equal(dvrSeekIntent(parts(dvr({
+  segments: [seg({ offset_seconds: 0, sample_start_seconds: 0,
+                   predicted_end_seconds: 408 })],
+  position_seconds: 49, live_edge_seconds: 100,
+  behind_live_seconds: 51 })), 99).args.position, 99);
+// Fractional recorded end: paint clamps the input to it and the
+// 0.1 step reads back below it; that drop still goes live.
+assert.equal(dvrSeekIntent(parts(dvr({
+  segments: [seg({ offset_seconds: 0, sample_start_seconds: 0,
+                   predicted_end_seconds: 408 })],
+  position_seconds: 49, live_edge_seconds: 100.37,
+  behind_live_seconds: 51.37 })), 100.3).args.command, 'go_live');
 assert.equal(dvrSeekIntent(parts(dvr({
   segments: [seg({ offset_seconds: 0, sample_start_seconds: 0,
                    predicted_end_seconds: 408 })],
@@ -422,7 +444,7 @@ assert.ok(Math.abs(scrub.recordedFraction - 365 / 408) < 1e-9);
 assert.equal(dvrScrub(parts(dvr({ live_edge_seconds: 100 })), 0).valueSeconds, 265);
 assert.equal(dvrScrub(parts(dvr({ live_edge_seconds: 100 })), 408).valueSeconds, 365);
 assert.equal(dvrSeekIntent(parts(dvr({ live_edge_seconds: 100 })), 0).args.position, 0);
-assert.equal(dvrSeekIntent(parts(dvr({ live_edge_seconds: 100 })), 408).args.position, 100);
+assert.equal(dvrSeekIntent(parts(dvr({ live_edge_seconds: 100 })), 408).args.command, 'go_live');
 // Screenshot regression (2026-12-10 Better Together): segment
 // starts 82.5 s into the recording, offset anchor puts that at
 // 1:05 within the 3:28 track; live at 1:46, so the recorded
@@ -455,7 +477,13 @@ assert.equal(scrub.recordedSeconds, 57);
 assert.equal(dvrSeekIntent(parts(dvr({
   segments: pendingSecond, segment_index: 1,
   position_seconds: 160, live_edge_seconds: 200,
-  behind_live_seconds: 40 })), 999).args.position, 200);
+  behind_live_seconds: 40 })), 999).args.command, 'go_live');
+// Same drop with recording stopped is a seek snapped to the end:
+// there is no live edge to join.
+assert.equal(dvrSeekIntent(parts(dvr({
+  segments: pendingSecond, segment_index: 1,
+  position_seconds: 160, live_edge_seconds: 200,
+  behind_live_seconds: 40 }), { active: false, seconds: 200 }), 999).args.position, 200);
 // Closed segment: recorded extent ends at programme end, silence
 // after it is not scrub-able track.
 scrub = dvrScrub(parts(dvr({
@@ -465,9 +493,82 @@ scrub = dvrScrub(parts(dvr({
   segment_index: 0, position_seconds: 49, live_edge_seconds: 300,
   behind_live_seconds: 251 })));
 assert.equal(scrub.recordedSeconds, 143);
+// Dropping past a closed track's end advances to the next track,
+// not its programme end (the inter-track silence) and not live:
+// recording has moved on into later tracks.
+assert.deepEqual(dvrSeekIntent(parts(dvr({
+  segments: [seg({ closed: true, end_seconds: 143,
+                   offset_seconds: 0, sample_start_seconds: 0 }),
+             pendingSecond[1]],
+  segment_index: 0, position_seconds: 49, live_edge_seconds: 300,
+  behind_live_seconds: 251 })), Infinity).args,
+  { command: 'seek', position: 143 });
+// The Man regression: closed track, gap, open next track -- past
+// the end lands on the next track's start, past the gap.
+assert.deepEqual(dvrSeekIntent(parts(dvr({
+  segments: [seg({ closed: true, start_seconds: 711.1, end_seconds: 895.6,
+                   offset_seconds: 23.146447,
+                   sample_start_seconds: 734.208937,
+                   duration_seconds: 190.363, title: 'The Man',
+                   track_id: '488840235' }),
+             seg({ start_seconds: 898.6, end_seconds: 965.1,
+                   title: 'Right Now', track_id: '283136' })],
+  segment_index: 0, position_seconds: 793.7, live_edge_seconds: 965.1,
+  behind_live_seconds: 171.3, loop_mode: 'repeat_all' })), Infinity).args,
+  { command: 'seek', position: 898.6 });
+// Repeat Track: past the end loops the track instead.
+assert.deepEqual(dvrSeekIntent(parts(dvr({
+  segments: [seg({ closed: true, end_seconds: 143,
+                   offset_seconds: 0, sample_start_seconds: 0 }),
+             pendingSecond[1]],
+  segment_index: 0, position_seconds: 49, live_edge_seconds: 300,
+  behind_live_seconds: 251, loop_mode: 'repeat_track' })), Infinity).args,
+  { command: 'seek', position: 0 });
+// Past the last closed track while recording continues: go live.
+assert.equal(dvrSeekIntent(parts(dvr({
+  segments: [seg({ closed: true, end_seconds: 143,
+                   offset_seconds: 0, sample_start_seconds: 0 })],
+  segment_index: 0, position_seconds: 49, live_edge_seconds: 300,
+  behind_live_seconds: 251 })), Infinity).args.command, 'go_live');
+// Duplicate open segment of the same track is not the next track:
+// past the closed end goes live while it is still recording.
+assert.equal(dvrSeekIntent(parts(dvr({
+  segments: [seg({ closed: true, end_seconds: 143,
+                   offset_seconds: 0, sample_start_seconds: 0,
+                   track_id: '42' }),
+             seg({ start_seconds: 140, end_seconds: 300, track_id: '42' })],
+  segment_index: 0, position_seconds: 49, live_edge_seconds: 300,
+  behind_live_seconds: 251 })), Infinity).args.command, 'go_live');
+// Finished side, Repeat All, past the last track: loop to first.
+assert.deepEqual(dvrSeekIntent(parts(dvr({
+  segments: [seg({ closed: true, end_seconds: 143,
+                   offset_seconds: 0, sample_start_seconds: 0 }),
+             seg({ start_seconds: 146, end_seconds: 300, closed: true,
+                   offset_seconds: 0, sample_start_seconds: 146 })],
+  segment_index: 1, position_seconds: 200, live_edge_seconds: 300,
+  behind_live_seconds: 100, loop_mode: 'repeat_all' }),
+  { active: false, seconds: 300 }), Infinity).args,
+  { command: 'seek', position: 0 });
 // DVR off: no bar, no intent.
 assert.equal(dvrScrub(parts(dvr({ enabled: false }))).shown, false);
 assert.equal(dvrSeekIntent(parts(dvr({ enabled: false })), 10), null);
+
+// Optimistic scrub drop: the held target, not the stale server
+// copy, drives the bar and stays frozen there until sequenced
+// state converges, rather than extrapolating ahead of delayed
+// playback and snapping back. No timeout is involved.
+{
+  const stale = parts(dvr({
+    segments: [seg({ offset_seconds: 0, sample_start_seconds: 0,
+                     predicted_end_seconds: 408 })],
+    position_seconds: 49, live_edge_seconds: 100,
+    behind_live_seconds: 51 }));
+  const intent = dvrSeekIntent(stale, 80);
+  assert.equal(intent.held.positionSeconds, 80);
+  assert.equal(dvrScrub(stale, null, intent.held, 0).valueSeconds, 80);
+  assert.equal(dvrScrub(stale, null, intent.held, 1).valueSeconds, 80);
+  assert.match(dvrControls(stale, intent.held, 1).positionLabel, /1:20/);
+}
 
 // Red-x isolation: the delegated click handler checks delete
 // first and returns before any seek jump can fire.
@@ -540,6 +641,44 @@ assert.equal(typeof coordinator.initDvr, 'function');
   assert.equal(selector.display('repeat_track', 13), 'repeat_track');
 }
 
+// Clock redraws must not rebuild the loop button's contents: replacing
+// innerHTML between mousedown and mouseup eats the click, so taps
+// landing across a 250 ms repaint intermittently do nothing.
+{
+  const { drawTransport } = await import(
+    '../nginx/static/page/home/home_dvr_transport.js');
+  let htmlSets = 0;
+  const el = () => { const e = { _text: '', textSets: 0, disabled: false, attrs: {},
+    setAttribute(k, v) { this.attrs[k] = v; },
+    getAttribute(k) { return this.attrs[k] ?? null; } };
+    Object.defineProperty(e, 'textContent', {
+      get() { return this._text; },
+      set(v) { this.textSets += 1; this._text = v; } });
+    return e; };
+  const loop = el();
+  Object.defineProperty(loop, 'innerHTML', {
+    get() { return this._html || ''; },
+    set(v) { htmlSets += 1; this._html = v; } });
+  const els = { 'dvr-position': el(), 'dvr-playpause': el(),
+    'dvr-live': el(), 'dvr-prev': el(), 'dvr-next': el(),
+    'dvr-loop': loop };
+  globalThis.document = { getElementById: (id) => els[id] };
+  const pending = { value: () => null };
+  const view = { partVersions: { repeat: 1 }, partReceivedAt: {},
+    receivedAt: Date.now() / 1000 };
+  drawTransport(parts(dvr({ loop_mode: 'once' })), pending, view);
+  drawTransport(parts(dvr({ loop_mode: 'once' })), pending, view);
+  drawTransport(parts(dvr({ loop_mode: 'once' })), pending, view);
+  assert.equal(htmlSets, 1, 'same mode redraws keep button contents');
+  drawTransport(parts(dvr({ loop_mode: 'repeat_all' })), pending, view);
+  assert.equal(htmlSets, 2, 'mode change redraws button contents');
+  assert.equal(loop.getAttribute('data-loop-mode'), 'repeat_all');
+  for (const id of ['dvr-position', 'dvr-playpause', 'dvr-live']) {
+    assert.equal(els[id].textSets, 1, id + ' label set once across redraws');
+  }
+  delete globalThis.document;
+}
+
 // Polls merge by part-version; equal versions merge fast fields.
 {
   const { StateStream } = await import('../nginx/static/shared/state_stream.js');
@@ -585,4 +724,62 @@ assert.equal(typeof coordinator.initDvr, 'function');
 }
 
 
+
+// Scrub wiring: recorded extent/progress are separate fills, while
+// dragging stays native range behavior (input clamps, change seeks
+// on release, including outside the bounds).
+const scrubJs = readFileSync(new URL(
+  '../nginx/static/page/home/home_dvr_scrub.js', import.meta.url), 'utf8');
+const homeCss = readFileSync(new URL(
+  '../nginx/static/page/home.css', import.meta.url), 'utf8');
+assert.ok(scrubJs.includes('els.fill.style.left'));
+assert.ok(!scrubJs.includes('marginLeft'));
+assert.ok(scrubJs.includes("addEventListener('input'"));
+assert.ok(scrubJs.includes("addEventListener('change'"));
+// The raw overshoot reaches the intent so past-the-end can go
+// live; paint alone snaps the thumb to the recorded end and the
+// step-rounded readback would hide the overshoot.
+assert.ok(scrubJs.includes('pastRecordedEnd ? Infinity : dropped'));
+assert.ok(!scrubJs.includes('pointermove'));
+assert.ok(!scrubJs.includes('setPointerCapture'));
+assert.ok(homeCss.includes('.dvr-scrub-recorded{position:absolute;left:0;right:0;top:50%;height:10px;border-radius:999px;background:var(--color-surface-muted);transform:translateY(-50%);pointer-events:none;}'));
+assert.ok(homeCss.includes('.dvr-scrub-recorded-fill{position:absolute;top:0;bottom:0;border-radius:999px;background:var(--color-accent);opacity:.28;}'));
+assert.ok(homeCss.includes('.dvr-scrub-progress-fill{position:absolute'));
+assert.ok(scrubJs.includes('dvr-scrub-progress-fill'));
+assert.ok(scrubJs.includes('els.progress.style.width'));
+assert.ok(homeCss.includes('#dvr-scrub{position:relative;z-index:1;background:transparent;-webkit-appearance:none;appearance:none;}'));
+assert.ok(homeCss.includes('#dvr-scrub::-webkit-slider-runnable-track{background:transparent;-webkit-appearance:none;appearance:none;}'));
+assert.ok(homeCss.includes('#dvr-scrub::-webkit-slider-thumb{'));
+assert.ok(homeCss.includes('background:var(--color-surface);border:1px solid var(--color-border-card)'));
+// Unknown-track dummy art occupies the artwork box, so identifying
+// a track does not resize the card.
+assert.ok(homeCss.includes('.now-playing-icon{width:72px;height:72px;'));
+
 console.log('test_dvr_recording_tile: all passed');
+
+// Same guard for the classic Repeat Play button, redrawn on every
+// state poll: an unchanged label must not replace its text node.
+{
+  const { drawRepeat } = await import(
+    '../nginx/static/page/home/home_repeat.js');
+  let textSets = 0;
+  const btn = { _text: '', hidden: false, disabled: false, title: '',
+    classList: { toggle() {} }, setAttribute() {} };
+  Object.defineProperty(btn, 'textContent', {
+    get() { return this._text; },
+    set(v) { textSets += 1; this._text = v; } });
+  globalThis.document = {
+    getElementById: (id) => id === 'repeat-btn' ? btn : null,
+    querySelector: () => null,
+    body: { classList: { toggle() {} } },
+  };
+  const view = { parts: { session: { active: true },
+    repeat: { block: { enabled: true, recording: { bytes: 10 },
+      replay: {}, dvr: { enabled: false } } } } };
+  const pending = { value: () => null };
+  drawRepeat(view, pending);
+  drawRepeat(view, pending);
+  drawRepeat(view, pending);
+  assert.equal(textSets, 1, 'repeat label set once across redraws');
+  delete globalThis.document;
+}

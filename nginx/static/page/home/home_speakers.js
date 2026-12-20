@@ -26,7 +26,8 @@ const handled = {};            // speaker id -> when its own switch showed the C
 const names = {};              // speaker id -> name, as last drawn
 
 const hold = (key, value, version) => { if (value === undefined) return; ctx.pending.mark(key, value, version); setTimeout(ctx.redraw, 2100); };
-const label = (id, v) => { const s = $('vol_label_' + id); if (s) s.textContent = clamp(v) + '%'; };
+const setText = (el, text) => { if (el && el.textContent !== text) el.textContent = text; };
+const label = (id, v) => setText($('vol_label_' + id), clamp(v) + '%');
 
 // The PIN dialog: resolves with the digits, or null on Cancel. With wait > 0 it
 // counts the seconds down with the input disabled, then resolves true (false on Cancel).
@@ -206,16 +207,16 @@ function paint(card, r) {
   card.setAttribute('data-remote-owner', r.inUseBy);
   card.setAttribute('data-remote-owner-id', r.inUseId);
   const nm = card.querySelector('.output-card-name');
-  nm.firstChild.data = r.name;
+  if (nm.firstChild.data !== r.name) nm.firstChild.data = r.name;
   const lab = $('output_label_' + id);
-  lab.textContent = connecting ? CHIP.connecting : stopping ? CHIP.stopping : offline ? CHIP.offline : '';
+  setText(lab, connecting ? CHIP.connecting : stopping ? CHIP.stopping : offline ? CHIP.offline : '');
   lab.hidden = !lab.textContent;
   card.querySelector('.output-card-default').style.display = r.autoStart ? '' : 'none';
   const chip = $('output_state_' + id);
   const paused = r.paused && on;
   const muted = r.muted && on;
   chip.className = 'output-state-chip ' + (r.inUseBy ? 'in-use' : paused ? 'paused' : muted ? 'muted' : on ? 'on' : 'off');
-  chip.textContent = r.inUseBy ? CHIP.inUse(r.inUseBy) : paused ? CHIP.paused : muted ? CHIP.muted : on ? CHIP.on : CHIP.off;
+  setText(chip, r.inUseBy ? CHIP.inUse(r.inUseBy) : paused ? CHIP.paused : muted ? CHIP.muted : on ? CHIP.on : CHIP.off);
   const cb = $('output_enabled_' + id);
   cb.checked = on;
   cb.disabled = r.disabled;
@@ -270,7 +271,7 @@ export function drawSpeakers(view) {
   for (const c of cards.values()) c.remove();
   const ph = $('outputs-placeholder');
   const text = !p.outputs.connected ? 'Waiting for owntone' : p.outputs.units.some((u) => u.reported) ? '' : 'Waiting for device discovery';
-  ph.textContent = text;
+  setText(ph, text);
   ph.hidden = !text;
   drawMaster(p);
   noteLateWrongPin(view);

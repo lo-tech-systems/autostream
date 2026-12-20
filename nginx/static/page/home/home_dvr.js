@@ -45,6 +45,6 @@ export function initDvr(pending, redraw) {
   if (!shell) return;
   initTransport(pending, redraw);
   initScrub((intent) => dvrSubmit(pending, redraw, intent.name,
-    intent.args, { jumping: true }), redraw);
+    intent.args, intent.held || { jumping: true }), redraw);
   initRecorded((name, args, held) => dvrSubmit(pending, redraw, name, args, held));
 }

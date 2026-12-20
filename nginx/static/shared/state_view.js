@@ -43,7 +43,7 @@ function signal(lv) {
 }
 
 // { header, iconKind, artUrl, title, subtitle, muted } for the Now Playing card.
-export function nowPlaying(p, prefs = {}) {
+export function nowPlaying(p, prefs = {}, held = null) {
   const active = playing(p);
   const found = activeInput(p);
   const n = found === null ? 1 : found;
@@ -61,7 +61,7 @@ export function nowPlaying(p, prefs = {}) {
   // card, at the live edge and behind it. The track part is live
   // identification, which names the live edge, not what is playing
   const dvr = block(p).dvr || {};
-  const playback = playbackSegment(p);
+  const playback = playbackSegment(p, held);
   const seg = playback ? playback.seg : null;
   if (seg && seg.name_state === 'identified' && seg.title) {
     title = seg.title;

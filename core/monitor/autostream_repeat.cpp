@@ -2614,6 +2614,8 @@ void ReplayEngine::begin_session(uint32_t session, CodecChoice codec, int sample
     _session_start_position_seconds       = start_position_seconds;
     _session_dvr                          = dvr;
     _session_origin_seconds               = origin_seconds;
+    _position_seconds.store(start_position_seconds,
+                            std::memory_order_relaxed);
 
     {
         std::lock_guard<std::mutex> lk(_cmd_mutex);
@@ -2656,6 +2658,11 @@ void ReplayEngine::request_seek(uint32_t session, double position_seconds)
         ms = 4294967295.0;
     _seek.store((static_cast<uint64_t>(session) << 32) | static_cast<uint64_t>(ms),
                 std::memory_order_release);
+    // The snapshot reports the commanded position from here on; the
+    // decode thread's next slice stores overwrite it as it renders
+    // from the target. Without this, status reads between the seek
+    // command and its application report the pre-seek position.
+    _position_seconds.store(ms / 1000.0, std::memory_order_relaxed);
 }
 
 void ReplayEngine::request_fade_out(uint32_t session)
@@ -3193,7 +3200,8 @@ bool ReplayEngine::start_session(ReplaySessionCtx& ctx)
         ? static_cast<double>(buffer->total_bytes()) / static_cast<double>(byte_rate) : 0.0);
 
     _duration_seconds.store(duration, std::memory_order_relaxed);
-    _position_seconds.store(0.0, std::memory_order_relaxed);
+    _position_seconds.store(_session_start_position_seconds,
+                            std::memory_order_relaxed);
     _loop_count.store(0, std::memory_order_relaxed);
     _active.store(true, std::memory_order_relaxed);
 

@@ -138,6 +138,16 @@ int main()
                   .action == CaptureStopAction::Preserve);
     }
 
+    // A cleared buffer can still hold the max-recorded-silence tail:
+    // bytes without a track are not a side to repeat or mark ended.
+    {
+        TrackSegmenter empty;
+        empty.finish();
+        for (LoopMode loop : {LoopMode::Once, LoopMode::RepeatAll})
+            CHECK(decide_capture_stop(live_edge(), loop, empty).action ==
+                  CaptureStopAction::Preserve);
+    }
+
     std::printf("%s %d/%d tests passed\n",
                 g_fail ? "FAIL" : "OK", g_pass, g_pass + g_fail);
     return g_fail ? 1 : 0;

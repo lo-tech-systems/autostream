@@ -423,7 +423,7 @@ void RepeatController::dvr_sync_transport_locked(double position_s,
 }
 
 RepeatController::DvrAck RepeatController::dvr_ack_locked(
-    bool ok, const std::string& error) const
+    bool ok, const std::string& error, double position_s) const
 {
     DvrAck a;
     a.ok = ok;
@@ -432,7 +432,11 @@ RepeatController::DvrAck RepeatController::dvr_ack_locked(
     a.live_mode = dvr::live_mode_name(_dvr_live_mode);
     a.paused = _dvr_paused;
     a.live_edge_seconds = dvr_live_edge_locked();
-    a.position_seconds = dvr_position_locked();
+    a.position_seconds = position_s >= 0.0 ? position_s
+                                           : dvr_position_locked();
+    a.segment_count = static_cast<int>(_dvr_tracks.tracks().size())
+        + (_dvr_tracks.in_track() ? 1 : 0);
+    a.epoch = _dvr_epoch;
     a.state = dvr_state_name_locked(a.position_seconds, a.live_edge_seconds);
     return a;
 }
@@ -849,10 +853,22 @@ RepeatController::DvrAck RepeatController::dvr_transport(
             dvr_go_live_locked();
             break;
     }
+    // The ack reports where the command put playback, not where the
+    // rendering snapshot still is: a seek/start is applied by the
+    // replay thread after this returns, and clients sequence their
+    // optimistic position against this ack -- the old position here
+    // snaps their scrub bar back until the next status poll.
+    const double ack_position =
+        (d.action == dvr::Action::SeekRendering
+         || d.action == dvr::Action::StartRendering
+         || d.action == dvr::Action::HoldAtLiveEdge) ? d.target_s
+        : d.action == dvr::Action::GoLive ? dvr_live_edge_locked()
+        : -1.0;
+    const DvrAck ack = dvr_ack_locked(true, "", ack_position);
     LOG_INFO("[dvr] transport %s -> state %s pos %.1f/%.1f",
-             command.c_str(), dvr_ack_locked(true, "").state.c_str(),
-             dvr_position_locked(), dvr_live_edge_locked());
-    return dvr_ack_locked(true, "");
+             command.c_str(), ack.state.c_str(),
+             ack.position_seconds, dvr_live_edge_locked());
+    return ack;
 }
 
 RepeatController::DvrAck RepeatController::dvr_set_loop(const std::string& mode)
@@ -1504,7 +1520,10 @@ std::string AudioMonitor::dvr_ack_json(const char* command,
         << "\"paused\":" << (a.paused ? "true" : "false") << ","
         << "\"live_mode\":\"" << a.live_mode << "\","
         << "\"position_seconds\":" << a.position_seconds << ","
-        << "\"live_edge_seconds\":" << a.live_edge_seconds << "}";
+        << "\"live_edge_seconds\":" << a.live_edge_seconds << ","
+        << "\"transport_command\":\"" << json_escape(a.transport_command)
+        << "\",\"segment_count\":" << a.segment_count
+        << ",\"epoch\":" << a.epoch << "}";
     return oss.str();
 }
 
@@ -1533,6 +1552,7 @@ std::string AudioMonitor::api_dvr_transport(const std::string& command,
 {
     auto a = _repeat_controller.dvr_transport(command, position_seconds,
                                               from_position_seconds);
+    a.transport_command = command;
     LOG_INFO("[monitor] dvr_transport(%s) %s (state=%s pos=%.1f/%.1f)",
              command.c_str(), a.ok ? "applied" : a.error.c_str(),
              a.state.c_str(), a.position_seconds, a.live_edge_seconds);

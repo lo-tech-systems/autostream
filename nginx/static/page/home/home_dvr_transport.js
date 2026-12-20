@@ -75,26 +75,35 @@ export function drawTransport(parts, pending, view = null) {
   const loopMode = loopSelector
     ? loopSelector.display(dc.loopMode, view && view.partVersions.repeat)
     : dc.loopMode;
-  document.getElementById('dvr-position').textContent = dc.positionLabel;
+  // Guard every label like the loop contents below: replacing a
+  // button's text node between mousedown and mouseup can eat taps
+  // straddling the 250 ms clock / 1 s poll repaint.
+  const setText = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+  setText(document.getElementById('dvr-position'), dc.positionLabel);
   const playPause = document.getElementById('dvr-playpause');
-  playPause.textContent = paused ? 'Play' : 'Pause';
+  setText(playPause, paused ? 'Play' : 'Pause');
   playPause.setAttribute('data-state', paused ? 'paused' : dc.state);
   const live = document.getElementById('dvr-live');
   live.disabled = dc.liveDisabled;
-  live.textContent = dc.liveLabel;
+  setText(live, dc.liveLabel);
   // A pending prev/next tap disables its own button until its
   // ack lands or the submit fails, so taps cannot stack.
   document.getElementById('dvr-prev').disabled = dc.pendingCommand === 'previous';
   document.getElementById('dvr-next').disabled = dc.pendingCommand === 'next';
   const loop = document.getElementById('dvr-loop');
-  loop.innerHTML = LOOP_ICONS[loopMode] + '<span>' + (LOOP_LABELS[loopMode] || LOOP_LABELS.once) + '</span>';
-  loop.setAttribute('data-loop-mode', loopMode);
+  // Only rebuild on a mode change: this runs on the 250 ms clock
+  // repaint, and replacing the button's contents between mousedown
+  // and mouseup eats the click.
+  if (loop.getAttribute('data-loop-mode') !== loopMode) {
+    loop.innerHTML = LOOP_ICONS[loopMode] + '<span>' + (LOOP_LABELS[loopMode] || LOOP_LABELS.once) + '</span>';
+    loop.setAttribute('data-loop-mode', loopMode);
+  }
   return dc;
 }
 
 // Optimistic feedback, then the ack state until sequenced verification.
 export async function dvrSubmit(pending, redraw, name, args, held) {
-  pending.markSequenced('dvr', held, null, 'repeat');
+  pending.markSequenced('dvr', { receivedAt: Date.now() / 1000, ...held }, null, 'repeat');
   redraw();
   let reply = null;
   try { reply = await submit(name, args); } catch (e) { /* shown as a failure below */ }
@@ -103,7 +112,7 @@ export async function dvrSubmit(pending, redraw, name, args, held) {
     pending.markSequenced('dvr', {
       state: ack.state, paused: ack.paused, liveMode: ack.live_mode,
       loopMode: normalizeLoopMode(ack.loop_mode),
-      positionSeconds: ack.position_seconds,
+      positionSeconds: ack.position_seconds, positionFrozen: true,
       liveEdgeSeconds: ack.live_edge_seconds,
       receivedAt: Date.now() / 1000,
     }, reply.version, 'repeat');

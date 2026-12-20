@@ -227,6 +227,45 @@ def test_a_dvr_ack_publishes_transport_state_immediately():
     assert dvr["live_mode"] == "behind"
 
 
+def test_a_same_segment_seek_ack_still_bumps_the_version():
+    # A seek within one track moves only the position, which the repeat
+    # digest leaves out. The ack must still bump the version: the reply
+    # version is what the page sequences its optimistic scrub position
+    # against, and a version it has already reached settles (drops) the
+    # held position at the next redraw, snapping the bar back.
+    repeat.publish_from_daemon(dvr_block(position=80.0))
+    before = snap().version
+    seen = collect()
+    seek = dvr_ack(state_name="playing", paused=False, position=100.0)
+    seek["loop_mode"] = "once"
+    repeat.apply_dvr_ack(seek, requester="web")
+    assert snap().version == before + 1
+    assert dict(snap().part_versions)["repeat"] == before + 1
+    assert [c.parts for c in seen] == [frozenset({"repeat"})]
+    assert snap().repeat.block["dvr"]["position_seconds"] == 100.0
+
+
+def test_a_stale_daemon_block_does_not_revert_a_seek_ack():
+    # A same-track seek changes no state/live-mode/loop/paused field, so
+    # a daemon snapshot read before the seek matches the ack on all of
+    # them while still carrying the old position. Only the generation
+    # orders it against the ack; matching fields must not clear the
+    # overlay, or the next repeat poll (equal part version, fast fields
+    # merged) snaps the page's scrub bar back to the old position.
+    repeat.publish_from_daemon(dvr_block(position=80.0))
+    before_ack = repeat.dvr_ack_generation()
+    seek = dvr_ack(state_name="playing", paused=False, position=100.0)
+    seek["loop_mode"] = "once"
+    repeat.apply_dvr_ack(seek, requester="web")
+    stale = dvr_block(position=81.0)
+    repeat.publish_from_daemon(stale, ack_generation=before_ack)
+    assert snap().repeat.block["dvr"]["position_seconds"] == 100.0
+    after_ack = repeat.dvr_ack_generation()
+    current = dvr_block(position=101.0)
+    repeat.publish_from_daemon(current, ack_generation=after_ack)
+    assert snap().repeat.block["dvr"]["position_seconds"] == 101.0
+
+
 def test_a_stale_daemon_block_does_not_revert_a_dvr_ack():
     repeat.publish_from_daemon(dvr_block())
     repeat.apply_dvr_ack(dvr_ack())
@@ -277,3 +316,29 @@ def test_dvr_ack_live_epsilon_follows_shared_constant():
     with patch.object(repeat, "LIVE_EPSILON_SECONDS", 0.5):
         repeat.apply_dvr_ack(ack)
     assert snap().repeat.block["dvr"]["rendering"] is False
+
+
+def test_a_clear_ack_empties_segments_and_clears_nowplaying_immediately():
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+    import autostream_runtime as runtime
+    repeat.publish_from_daemon(dvr_block(state_name="paused", paused=True))
+    state.store().publish_for_tests("session", state.SessionPart(True, "input1"))
+    monitor = SimpleNamespace(input_index=1,
+                              clear_track_identification=MagicMock())
+    old = list(runtime.all_monitors)
+    runtime.all_monitors[:] = [monitor]
+    try:
+        ack = dvr_ack(state_name="live", paused=False, position=195.5)
+        ack.update({"transport_command": "clear", "segment_count": 0,
+                    "epoch": 4, "live_mode": "live",
+                    "live_edge_seconds": 195.5})
+        repeat.apply_dvr_ack(ack)
+    finally:
+        runtime.all_monitors[:] = old
+    dvr = snap().repeat.block["dvr"]
+    assert list(dvr["segments"]) == []
+    assert dvr["segment_index"] == -1
+    assert dvr["epoch"] == 4
+    monitor.clear_track_identification.assert_called_once_with(
+        session_active=True)

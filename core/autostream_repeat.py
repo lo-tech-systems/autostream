@@ -159,8 +159,16 @@ def apply_repeat_ack(ack: Optional[dict], *, requester: Optional[str] = None) ->
     if ack.get("command") not in _REPEAT_ACK_COMMANDS:
         return ack
 
+    cleared = ack.get("transport_command") in ("clear", "delete") \
+        and ack.get("segment_count") == 0 \
+        and not isinstance(ack.get("segment_count"), bool)
+    origin_input = None
+    session_active = False
     with _overlay_lock:
-        block = autostream_state.store().snapshot().repeat.block
+        snapshot = autostream_state.store().snapshot()
+        block = snapshot.repeat.block
+        origin_input = autostream_state.repeat_recording_origin(block)
+        session_active = snapshot.session.active
         # Nothing to overlay (older daemon, or not yet polled), and no
         # recording origin to resolve. No change was published, so there is
         # nothing to deliver.
@@ -213,6 +221,14 @@ def _overlay_dvr_status_from_ack(status: dict, ack: dict) -> Optional[dict]:
         "behind_live_seconds": behind,
         "rendering": ack["state"] == "playing" or behind > LIVE_EPSILON_SECONDS,
     })
+    if ack.get("transport_command") in ("clear", "delete") \
+            and ack.get("segment_count") == 0 \
+            and not isinstance(ack.get("segment_count"), bool):
+        new_dvr.update({"segments": [], "side_breaks": [],
+                        "deleted_ranges": [], "segment_index": -1})
+        if isinstance(ack.get("epoch"), int):
+            new_dvr["epoch"] = ack["epoch"]
+        return new
     segments = new_dvr.get("segments")
     if isinstance(segments, list):
         index = -1
@@ -251,8 +267,16 @@ def apply_dvr_ack(ack: Optional[dict], *, requester: Optional[str] = None) -> Op
             and ack.get("live_mode") not in _DVR_LIVE_MODES:
         return ack
 
+    cleared = ack.get("transport_command") in ("clear", "delete") \
+        and ack.get("segment_count") == 0 \
+        and not isinstance(ack.get("segment_count"), bool)
+    origin_input = None
+    session_active = False
     with _overlay_lock:
-        block = autostream_state.store().snapshot().repeat.block
+        snapshot = autostream_state.store().snapshot()
+        block = snapshot.repeat.block
+        origin_input = autostream_state.repeat_recording_origin(block)
+        session_active = snapshot.session.active
         if not isinstance(block, dict):
             return ack
         new_block = _overlay_dvr_status_from_ack(block, ack)
@@ -260,17 +284,26 @@ def apply_dvr_ack(ack: Optional[dict], *, requester: Optional[str] = None) -> Op
             return ack
         dvr = new_block["dvr"]
         _dvr_ack_generation += 1
+        overlay_keys = ["state", "live_mode", "loop_mode", "paused",
+                        "rendering", "position_seconds", "live_edge_seconds",
+                        "behind_live_seconds", "segment_index"]
+        if cleared:
+            overlay_keys += ["segments", "side_breaks", "deleted_ranges",
+                             "epoch"]
         _dvr_ack_overlay = (_dvr_ack_generation, {
-            key: dvr[key]
-            for key in ("state", "live_mode", "loop_mode", "paused", "rendering",
-                        "position_seconds", "live_edge_seconds",
-                        "behind_live_seconds", "segment_index")
-            if key in dvr
+            key: dvr[key] for key in overlay_keys if key in dvr
         })
         pending = _writer.publish(
             RepeatPart(new_block), requester=requester,
             tags=("repeat", "ack"))
     pending.notify()
+    if cleared and origin_input is not None:
+        with runtime._monitors_lock:
+            target = next((m for m in runtime.all_monitors
+                           if m.input_index == origin_input), None)
+        if target is not None:
+            target.clear_track_identification(
+                session_active=session_active)
     return ack
 
 
@@ -298,9 +331,6 @@ def publish_from_daemon(block: Optional[dict], dvr: Optional[dict] = None,
             if not isinstance(daemon_dvr, dict):
                 _dvr_ack_overlay = None
             elif ack_generation is not None and ack_generation >= generation:
-                _dvr_ack_overlay = None
-            elif all(daemon_dvr.get(key) == overlay[key]
-                     for key in ("state", "live_mode", "loop_mode", "paused")):
                 _dvr_ack_overlay = None
             else:
                 block = {**block, "dvr": {**daemon_dvr, **overlay}}

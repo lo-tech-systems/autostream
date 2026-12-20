@@ -30,14 +30,36 @@ function pendingNextSegment(p, d, segments) {
 // pending virtual one past a predicted end) is what is playing
 // next, unidentified until naming lands -- never the previous
 // track's name/artwork sticking over the boundary.
-export function playbackSegment(p) {
+export function playbackSegment(p, held = null) {
   const d = block(p).dvr || {};
   if (!d.enabled) return null;
   const segments = dvrSegments(d);
-  const position = Number(d.position_seconds) || 0;
-  const index = Number.isInteger(d.segment_index) ? d.segment_index : -1;
+  const heldPosition = held && held.positionSeconds;
+  const position = Number.isFinite(Number(heldPosition))
+    && heldPosition !== null && heldPosition !== undefined
+    ? Number(heldPosition) : Number(d.position_seconds) || 0;
+  // A held command position is the local playback truth until its
+  // sequenced state copy arrives, so segment selection follows it
+  // rather than the server copy's segment_index.
+  let index = Number.isInteger(d.segment_index) ? d.segment_index : -1;
+  if (position !== (Number(d.position_seconds) || 0) || heldPosition != null) {
+    index = segments.findIndex((seg) =>
+      position < (Number(seg.end_seconds) || 0)
+      || position < (Number(seg.start_seconds) || 0));
+    if (index === -1 && segments.length) index = segments.length - 1;
+    else if (index > 0
+        && position < (Number(segments[index].start_seconds) || 0)
+        && position < (Number(segments[index - 1].end_seconds) || 0)) {
+      index -= 1;
+    }
+  }
   const pending = pendingNextSegment(p, d, segments);
-  if (pending && position >= pending.start_seconds) {
+  // The virtual next track only takes over once playback reaches
+  // the open segment it splits; a stale predicted end must not
+  // hijack an earlier closed track still playing behind live.
+  const last = segments[segments.length - 1];
+  if (pending && position >= pending.start_seconds
+      && position >= (Number(last.start_seconds) || 0)) {
     return { seg: pending, index: segments.length };
   }
   if (index >= 0 && segments[index]) return { seg: segments[index], index };
@@ -82,13 +104,18 @@ export function normalizeLoopMode(mode) {
   return mode === 'repeat_side' ? 'repeat_all' : mode;
 }
 const BEHIND_LIVE_LABEL_SECONDS = 1;
+// Mirrors Transport::kLiveEpsilonS in the monitor.
+const LIVE_EDGE_EPSILON_SECONDS = 0.25;
 const CLOCK_EXTRAPOLATION_SECONDS = 2;
 
 // Playback/recording clocks between sequenced state reads. held may
 // carry the command ack's authoritative position/live edge; elapsed
-// is seconds since that ack or state copy was received. Position
-// advances only while not paused, the live edge only while recording,
-// and neither passes the other.
+// is seconds since that ack or state copy was received. A frozen held
+// position is a commanded target awaiting its sequenced state copy:
+// it stays put (the live edge still advances) so local extrapolation
+// cannot run ahead of the delayed playback and then snap back when
+// the copy converges. Otherwise position advances only while not
+// paused, the live edge only while recording, neither passing other.
 function dvrClock(p, held = null, elapsed = 0) {
   const d = block(p).dvr || {};
   const finite = (v) => Number.isFinite(Number(v)) && v !== null && v !== undefined;
@@ -106,10 +133,13 @@ function dvrClock(p, held = null, elapsed = 0) {
     && finite(held && held.liveEdgeSeconds)
     ? Math.max(0, liveEdge - position)
     : Number(d.behind_live_seconds) || 0;
+  const frozen = !!(held && held.positionFrozen);
   if (recording) liveEdge += step;
-  if (!paused) position = Math.min(liveEdge, position + step);
-  const behind = Math.max(0,
-    baseBehind + (recording ? step : 0) - (paused ? 0 : step));
+  if (!paused && !frozen) position = Math.min(liveEdge, position + step);
+  const behind = frozen
+    ? Math.max(0, liveEdge - position)
+    : Math.max(0,
+      baseBehind + (recording ? step : 0) - (paused ? 0 : step));
   return { position, liveEdge, behind, paused };
 }
 
@@ -117,7 +147,7 @@ function dvrClock(p, held = null, elapsed = 0) {
 export function dvrControls(p, held = null, elapsed = 0) {
   const d = block(p).dvr || {};
   const { position, liveEdge, behind } = dvrClock(p, held, elapsed);
-  const playback = playbackSegment(p);
+  const playback = playbackSegment(p, held);
   const curSeg = playback ? playback.seg : {};
   // Catalog duration wins when the current segment is named with one:
   // position within the track / track length, not recording-so-far.
@@ -181,7 +211,7 @@ export function dvrScrub(p, valueOverride = null, held = null, elapsed = 0) {
     recordedSeconds: 0, valueFraction: 0, recordedStartFraction: 0,
     recordedFraction: 0, label: '' };
   const d = block(p).dvr || {};
-  const playback = playbackSegment(p);
+  const playback = playbackSegment(p, held);
   if (!playback) return hidden;
   const seg = playback.seg;
   const { position, liveEdge } = dvrClock(p, held, elapsed);
@@ -211,20 +241,67 @@ export function dvrScrub(p, valueOverride = null, held = null, elapsed = 0) {
   };
 }
 
-// The dvr.transport seek intent for a scrub-bar position (seconds
-// within the track), clamped to the recorded extent: never before
+// The dvr.transport intent for a scrub-bar drop (seconds within
+// the track). The drop snaps to the recorded extent: never before
 // the segment's first recorded sample, never past what is recorded.
+// Dropping at or past that end goes live when the end is the live
+// edge of a still-recording track, rather than seeking to a
+// snapshot of an edge that has already moved on. Dropping past a
+// closed track's end advances like Next -- the next track's start,
+// live when recording has moved past the last track, the first
+// track under Repeat All once finished -- except Repeat Track,
+// which loops the track. Seeking to the programme end itself would
+// land in the inter-track silence (or snap back in the UI while
+// the seek ack still reports the old position).
 export function dvrSeekIntent(p, withinSeconds) {
   const scrub = dvrScrub(p);
   if (!scrub.shown) return null;
   const d = block(p).dvr || {};
-  const seg = playbackSegment(p).seg;
+  const playback = playbackSegment(p);
+  const seg = playback.seg;
   const segStart = Number(seg.start_seconds) || 0;
   const anchor = segStart - withinTrack(seg, segStart);
+  const dropped = Number(withinSeconds) || 0;
+  const recordedEnd = anchor + scrub.recordedSeconds;
+  const liveEdge = Number(d.live_edge_seconds) || 0;
+  const recording = !!(block(p).recording || {}).active;
+  const heldAt = (position, extra = {}) => ({
+    jumping: true, positionSeconds: position, positionFrozen: true,
+    liveEdgeSeconds: liveEdge, paused: !!d.paused,
+    liveMode: liveEdge - position <= LIVE_EDGE_EPSILON_SECONDS
+      ? 'live' : 'behind', ...extra,
+  });
+  const goLive = () => ({ name: 'dvr.transport',
+    args: { command: 'go_live' },
+    held: heldAt(liveEdge, { paused: false, goingLive: true }) });
+  if (dropped >= scrub.recordedSeconds - LIVE_EDGE_EPSILON_SECONDS
+      && recording
+      && liveEdge - recordedEnd <= LIVE_EDGE_EPSILON_SECONDS) {
+    return goLive();
+  }
+  if (dropped > scrub.recordedSeconds && seg.closed) {
+    const loopMode = normalizeLoopMode(d.loop_mode) || 'once';
+    const seek = (position) => ({ name: 'dvr.transport',
+      args: { command: 'seek', position }, held: heldAt(position) });
+    if (loopMode === 'repeat_track') return seek(segStart);
+    // Skip a duplicate open segment overlapping this track (same
+    // programme re-opened): it is not the next track.
+    const segments = dvrSegments(d);
+    const segEnd = Number(seg.end_seconds) || recordedEnd;
+    const next = segments.slice(playback.index + 1).find((s) =>
+      (Number(s.start_seconds) || 0) >= segEnd - LIVE_EDGE_EPSILON_SECONDS
+      && !(s.track_id && seg.track_id && s.track_id === seg.track_id));
+    if (next) return seek(Number(next.start_seconds) || 0);
+    if (recording) return goLive();
+    if (loopMode === 'repeat_all' && segments.length) {
+      return seek(Number(segments[0].start_seconds) || 0);
+    }
+  }
   const within = Math.min(scrub.recordedSeconds,
-    Math.max(scrub.minSeconds, Number(withinSeconds) || 0));
+    Math.max(scrub.minSeconds, dropped));
+  const position = anchor + within;
   return { name: 'dvr.transport',
-    args: { command: 'seek', position: anchor + within } };
+    args: { command: 'seek', position }, held: heldAt(position) };
 }
 
 // { shown, title, subtitle, artUrl } for the Now Recording tile
@@ -241,6 +318,8 @@ export function nowRecording(p) {
       && d.live_mode !== 'behind')) return { shown: false, title: '', subtitle: '', artUrl: '' };
   const liveEdge = Number(d.live_edge_seconds) || 0;
   const segments = dvrSegments(d);
+  if (!segments.length && !(block(p).recording || {}).active)
+    return { shown: false, title: '', subtitle: '', artUrl: '' };
   const last = segments[segments.length - 1] || null;
   const ended = sideEnded(p);
   let title = 'Unknown track';

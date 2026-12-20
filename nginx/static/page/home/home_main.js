@@ -37,7 +37,7 @@ function draw(view, names, resync) {
   stopVu = pollWhile(prefs.show_input_detail && live(p), ['inputs'], stopVu);
   stopDvrPoll = pollWhile(dvrControls(p).shown, ['repeat'], stopDvrPoll);
   for (const step of [() => drawSpeakers(view), () => drawAutostart(p), () => drawRepeat(view, pending), () => drawDvr(view, pending, island.icons),
-    () => drawWarnings(p, redraw, own), () => drawNowPlaying(p, prefs, island.icons)]) {
+    () => drawWarnings(p, redraw, own), () => drawNowPlaying(p, prefs, island.icons, pending.value('dvr', null))]) {
     try { step(); } catch (e) { console.error(e); }
   }
 }

@@ -169,7 +169,11 @@ class RecordedManifest:
         pending = (not last.get("closed") and predicted > 0
                    and live_edge > predicted
                    and block.get("state") != "ended")
-        if pending and position >= predicted:
+        # Only once playback reaches the open segment it splits: a
+        # stale predicted end must not hijack an earlier closed
+        # track still playing behind live.
+        if pending and position >= predicted \
+                and position >= num(last.get("start_seconds")):
             return len(segments), predicted, None
         index = block.get("segment_index")
         if isinstance(index, int) and not isinstance(index, bool) \

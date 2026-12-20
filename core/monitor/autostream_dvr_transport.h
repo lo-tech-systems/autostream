@@ -430,7 +430,8 @@ inline CaptureStopDecision decide_capture_stop(const Situation& s,
                                                const TrackSegmenter& tracks,
                                                bool armed = false)
 {
-    if (!s.enabled || !s.has_recording || s.rendering || s.paused
+    if (!s.enabled || !s.has_recording || tracks.tracks().empty()
+        || s.rendering || s.paused
         || s.ended || armed || s.live_mode == LiveMode::Behind
         || s.live_edge_s - s.position_s > Transport::kLiveEpsilonS)
         return {};

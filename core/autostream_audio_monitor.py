@@ -841,6 +841,16 @@ class AudioMonitor:
             self.input_index, self.input_device,
         )
 
+    def clear_track_identification(self, *, session_active: bool) -> None:
+        """Drop identified metadata after the recording buffer clears."""
+        self._teardown_identification_after_replay()
+        self._live_track_anchor = None
+        self._current_track_key = None
+        if session_active:
+            self._publish_interstitial_nowplaying()
+        else:
+            self._reset_nowplaying_for_new_session()
+
     # ── Track identification ──────────────────────────────────────────────────
 
     def _apply_track_id_service(self, service) -> None:
