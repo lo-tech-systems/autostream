@@ -22,10 +22,9 @@ namespace dvr {
 
 // Buffer lifecycle: reset only after the auto-clear interval with
 // neither input nor playback. Paused / play-once-ended count as no
-// playback. The default interval is never (+infinity: no reset, and
-// a new side always appends instead of superseding).
-inline constexpr double kDefaultAutoClearSeconds =
-    std::numeric_limits<double>::infinity();
+// playback. The default interval is 2 hours; explicit never is
+// +infinity (no reset, and a new side always appends).
+inline constexpr double kDefaultAutoClearSeconds = 7200.0;
 
 // A configured auto-clear interval: one of the Setup slider's steps
 // in [120, 7200], or +infinity for never. (The keep-current sentinel

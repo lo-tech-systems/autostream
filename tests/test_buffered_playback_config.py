@@ -31,7 +31,7 @@ def test_defaults_when_section_absent():
     assert parse_config({}).buffered_playback == BufferedPlaybackConfig(
         enabled=False, loop_mode="once",
         max_recorded_silence_seconds=3.0,
-        auto_clear_seconds=None)
+        auto_clear_seconds=7200)
 
 
 def test_section_parsed():
@@ -42,7 +42,7 @@ def test_section_parsed():
     assert cfg.buffered_playback.enabled is True
     assert cfg.buffered_playback.loop_mode == "repeat_track"
     assert cfg.buffered_playback.max_recorded_silence_seconds == 7.5
-    # Explicit null and absent key are both Never (default).
+    # Explicit null is Never; absent key defaults to 2h.
     assert cfg.buffered_playback.auto_clear_seconds is None
 
 
@@ -68,9 +68,9 @@ def test_auto_clear_normalise_steps_nearest_and_invalid():
     assert normalize_buffered_playback_auto_clear_seconds(250) == 300
     assert normalize_buffered_playback_auto_clear_seconds(30) == 120
     assert normalize_buffered_playback_auto_clear_seconds(99999) == 7200
-    # Invalid input falls back to the default (Never).
+    # Invalid input falls back to the default (2h).
     for bad in ("never", "x", True, float("nan"), float("inf"), [300]):
-        assert normalize_buffered_playback_auto_clear_seconds(bad) is None
+        assert normalize_buffered_playback_auto_clear_seconds(bad) == 7200
     cfg = parse_config({"buffered_playback": {"auto_clear_seconds": 200}})
     assert cfg.buffered_playback.auto_clear_seconds == 180
 

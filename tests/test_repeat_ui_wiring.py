@@ -63,7 +63,7 @@ def _minimal_cfg(
     repeat_target_minutes: int = 33,
     minimum_playback_seconds: int = 30,
     buffered_enabled: bool = False,
-    buffered_auto_clear_seconds=120,
+    buffered_auto_clear_seconds="__absent__",
 ) -> Path:
     cfg = tmp_path / "autostream.json"
     cfg.write_text(json.dumps({
@@ -99,7 +99,8 @@ def _minimal_cfg(
             "target_minutes": repeat_target_minutes,
         },
         "buffered_playback": {"enabled": buffered_enabled, "loop_mode": "once",
-                              "auto_clear_seconds": buffered_auto_clear_seconds},
+                              **({} if buffered_auto_clear_seconds == "__absent__"
+                                 else {"auto_clear_seconds": buffered_auto_clear_seconds})},
     }), encoding="utf-8")
     return cfg
 
@@ -112,7 +113,7 @@ def _render_setup_page(
     repeat_target_minutes: int = 33,
     minimum_playback_seconds: int = 30,
     buffered_enabled: bool = False,
-    buffered_auto_clear_seconds=120,
+    buffered_auto_clear_seconds="__absent__",
 ) -> str:
     from autostream_settings import SettingsStore
     from webui.session_state import WebUIState
@@ -685,7 +686,7 @@ class TestSilenceSliderHoldGuidance:
 
     def test_note_present_with_hold_value(self, tmp_path):
         html = _render_setup_page(tmp_path)
-        assert "continues for at least 30s" in html
+        assert "Once recording starts, it continues for at least 30s" in html
         assert "short settings (5-10s)" in html
 
     def test_note_reflects_configured_hold(self, tmp_path):
@@ -722,10 +723,9 @@ class TestBufferedPlaybackControls:
         assert "Silence detection:" not in html
         # Still the same config key underneath.
         assert 'name="silence_seconds" id="silence_seconds"' in html
-        assert "stops sending on AirPlay" in html
-        assert "deselects the outputs" in html
-        assert "no buffered (DVR) or replay source" in html
-        assert "last track is known to be done" in html
+        assert "Silence before the input is treated as ended." in html
+        assert ("Playback then stops unless repeat or buffered playback "
+                "continues it.") in html
 
     def test_max_recorded_silence_help(self, tmp_path):
         html = _render_setup_page(tmp_path)
@@ -735,8 +735,8 @@ class TestBufferedPlaybackControls:
     def test_auto_clear_slider_default_step(self, tmp_path):
         html = _render_setup_page(tmp_path)
         assert "Auto clear buffer:" in html
-        assert 'id="auto_clear_val">2m<' in html
-        assert 'id="auto_clear_seconds" min="0" max="9" step="1" value="0"' in html
+        assert 'id="auto_clear_val">2h<' in html
+        assert 'id="auto_clear_seconds" min="0" max="9" step="1" value="8"' in html
         assert 'oninput="onAutoClear(this.value)"' in html
         assert "function onAutoClear(index)" in html
         assert ("settingsSaveFieldDebounced("

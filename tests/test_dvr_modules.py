@@ -53,7 +53,7 @@ def test_manifest_selects_current_track_for_apple():
 def test_config_parse_defaults_and_clamps():
     cfg = parse_buffered_playback(None)
     assert cfg.enabled is False and cfg.loop_mode == LoopMode.ONCE.value
-    assert cfg.auto_clear_seconds is None
+    assert cfg.auto_clear_seconds == 7200
     cfg = parse_buffered_playback({"enabled": True, "loop_mode": "bogus",
                                    "max_recorded_silence_seconds": 99,
                                    "auto_clear_seconds": 250})

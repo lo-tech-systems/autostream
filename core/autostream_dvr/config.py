@@ -48,7 +48,7 @@ def normalize_buffered_playback_max_recorded_silence_seconds(
 # in-between value normalises to the nearest step (ties to the lower).
 BUFFERED_PLAYBACK_AUTO_CLEAR_STEPS = (
     120, 180, 300, 600, 900, 1800, 3600, 5400, 7200)
-BUFFERED_PLAYBACK_AUTO_CLEAR_DEFAULT = None
+BUFFERED_PLAYBACK_AUTO_CLEAR_DEFAULT = 7200
 
 
 def normalize_buffered_playback_auto_clear_seconds(

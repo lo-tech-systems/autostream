@@ -29,11 +29,14 @@ int main()
         CHECK(should_append(true, true, 999, 120));
         CHECK(should_append(true, false, 60, 120));
         CHECK(!should_append(true, false, 120, 120));
-        // The default interval is never: neither resets nor
-        // supersedes, however long the idle. A configured interval
-        // applies at both call sites.
+        // The default interval is 2h. Explicit never neither resets nor
+        // supersedes, however long the idle.
         const double never = std::numeric_limits<double>::infinity();
-        CHECK(std::isinf(kDefaultAutoClearSeconds));
+        CHECK(kDefaultAutoClearSeconds == 7200);
+        CHECK(!should_reset_buffer(true, false, false, 7199));
+        CHECK(should_reset_buffer(true, false, false, 7200));
+        CHECK(should_append(true, false, 7199));
+        CHECK(!should_append(true, false, 7200));
         CHECK(!should_reset_buffer(true, false, false, 299, 300));
         CHECK(should_reset_buffer(true, false, false, 300, 300));
         CHECK(should_append(true, false, 299, 300));

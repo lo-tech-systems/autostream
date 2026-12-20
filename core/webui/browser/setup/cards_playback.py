@@ -11,7 +11,10 @@ from __future__ import annotations
 
 import html
 
-from autostream_config import BUFFERED_PLAYBACK_AUTO_CLEAR_STEPS
+from autostream_config import (
+    BUFFERED_PLAYBACK_AUTO_CLEAR_DEFAULT,
+    BUFFERED_PLAYBACK_AUTO_CLEAR_STEPS,
+)
 from autostream_system_stats import is_high_performance_pi
 from webui.common import settings_card_html
 from webui.browser.setup import cards_inputs, context
@@ -95,7 +98,7 @@ def _setup_silence_detection_card_html(parsed) -> str:
     # hold is disabled in the config file.
     _min_hold = parsed.general.minimum_playback_seconds
     _silence_hold_note_html = (
-        f'<div class="helptext">Once playback starts it continues for at least '
+        f'<div class="helptext">Once recording starts, it continues for at least '
         f'{_min_hold}s, so short settings (5-10s) work well even for automatic '
         f'turntables.</div>'
     ) if _min_hold > 0 else ""
@@ -104,7 +107,7 @@ def _setup_silence_detection_card_html(parsed) -> str:
           <label><div class="slider-header"><span>End detection:</span><span id="sil_val">{parsed.general.silence_seconds}s</span></div>
           <input type="range" id="sil_range" min="0" max="100" step="0.5" value="{_sil_pos:.1f}" oninput="syncSil(this.value)">
           <input type="hidden" name="silence_seconds" id="silence_seconds" value="{parsed.general.silence_seconds}"></label>
-          <div class="helptext">How long to wait in silence before playback is treated as ended. When no buffered (DVR) or replay source is holding playback, reaching it ends the capture/session, stops sending on AirPlay, and deselects the outputs. With auto replay, it is also how the last track is known to be done.</div>
+          <div class="helptext">Silence before the input is treated as ended. Playback then stops unless repeat or buffered playback continues it.</div>
           {_silence_hold_note_html}
         """
     return settings_card_html(silence_detection_inner_html)
@@ -128,7 +131,9 @@ def _setup_repeat_playback_card_html(parsed) -> str:
     _max_silence = getattr(getattr(parsed, "buffered_playback", None), "max_recorded_silence_seconds", 3.0)
     # Auto-clear stepped slider: index into the config steps, with one
     # extra final position for Never (config null).
-    _auto_clear = getattr(getattr(parsed, "buffered_playback", None), "auto_clear_seconds", None)
+    _auto_clear = getattr(
+        getattr(parsed, "buffered_playback", None),
+        "auto_clear_seconds", BUFFERED_PLAYBACK_AUTO_CLEAR_DEFAULT)
     _auto_clear_labels = ("2m", "3m", "5m", "10m", "15m", "30m", "1h", "1.5h", "2h", "Never")
     _auto_clear_pos = (len(BUFFERED_PLAYBACK_AUTO_CLEAR_STEPS) if _auto_clear is None
                        else BUFFERED_PLAYBACK_AUTO_CLEAR_STEPS.index(_auto_clear)
