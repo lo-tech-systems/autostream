@@ -1105,8 +1105,8 @@ recording while capture keeps appending, and catching up to the live edge
 hands back to the live source. Capture stopping under live listening
 acts on the loop mode at once: `repeat_all` starts rendering the first
 track, `once` marks the transport `ended` (Play then restarts from the
-first track); paused or behind-live playback is preserved as-is, and new
-input appends to the buffer instead of jumping live. Positions are
+first track). Explicit behind playback is preserved and new input
+appends muted; live-waiting playback jumps live on new input. Positions are
 seconds on the recording's absolute timeline: deleting or evicting
 earlier tracks never renumbers later ones.
 
@@ -1175,8 +1175,11 @@ status and acks always emit the canonical name.
 
 Both commands ack with `ok`, `state`
 (`live`|`playing`|`paused`|`ended`), `loop_mode`, `paused`, `live_mode`
-(`live`|`live_waiting`|`behind`: following the input, automatic
-repeat/ended playback awaiting input, or explicit behind-live playback),
+(`live`|`live_waiting`|`behind`: following the input, awaiting input
+while keeping/resuming playback position, or explicit behind-live
+playback). With no input, `go_live` enters `live_waiting` at the
+current position, resuming Repeat playback if paused; paused `once`
+alone jumps to the recorded end and waits silently,
 `position_seconds`, `live_edge_seconds`, `transport_command` (the
 command as sent; empty for `dvr_loop`), `segment_count`, and `epoch`.
 The ack position is where the command put playback, not where the

@@ -195,7 +195,7 @@ struct Situation
     LiveMode live_mode = LiveMode::Live;
 };
 
-enum class Command { Pause, Play, Toggle, Next, Previous, Seek, GoLive, Stop };
+enum class Command { Pause, Play, Toggle, Next, Previous, Seek, GoLive };
 
 enum class Action
 {
@@ -291,7 +291,9 @@ inline Decision decide_command(Command cmd, const Situation& s,
                         target = tracks.first_closed_track_start();
                 }
                 else
-                    return {s.rendering ? Action::GoLive : Action::None,
+                    return {(s.rendering
+                             || s.live_mode == LiveMode::Behind)
+                                ? Action::GoLive : Action::None,
                             s.live_edge_s, LiveMode::Live};
             }
             else
@@ -316,7 +318,9 @@ inline Decision decide_command(Command cmd, const Situation& s,
         if (past_last && !s.paused)
         {
             if (s.recording)
-                return {s.rendering ? Action::GoLive : Action::None,
+                return {(s.rendering
+                         || s.live_mode == LiveMode::Behind)
+                            ? Action::GoLive : Action::None,
                         s.live_edge_s, LiveMode::Live};
             if (s.rendering)
                 return {Action::None, s.position_s, LiveMode::LiveWaiting};
@@ -331,9 +335,10 @@ inline Decision decide_command(Command cmd, const Situation& s,
     }
 
     case Command::GoLive:
-    case Command::Stop:
         if (s.recording)
-            return {(s.rendering || s.paused) ? Action::GoLive : Action::None,
+            return {(s.rendering || s.paused
+                     || s.live_mode == LiveMode::Behind)
+                        ? Action::GoLive : Action::None,
                     s.live_edge_s, LiveMode::Live};
         // No live input yet: become live-waiting at the current
         // position, resuming it if paused so Repeat follows its
@@ -342,10 +347,8 @@ inline Decision decide_command(Command cmd, const Situation& s,
         if (s.paused && transport.loop_mode() == LoopMode::Once)
             return {Action::GoLive, s.live_edge_s,
                     LiveMode::LiveWaiting};
-        if (!s.paused)
-            return {Action::None,
-                    s.rendering ? s.position_s : s.live_edge_s,
-                    LiveMode::LiveWaiting};
+        if (!s.paused || !s.has_recording)
+            return {Action::None, s.position_s, LiveMode::LiveWaiting};
         return {s.rendering ? Action::ResumeRendering
                             : Action::StartRendering,
                 s.position_s, LiveMode::LiveWaiting};

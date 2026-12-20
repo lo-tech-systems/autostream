@@ -79,7 +79,7 @@ void RepeatController::dvr_on_capture_started_locked(int input_index,
         // perform_pending_start().
         _dvr_append_next = dvr::should_append(
             _buffer.total_bytes() > 0,
-            dvr_playback_active_locked() || _dvr_rendering || _dvr_paused,
+            _dvr_rendering || _dvr_paused,
             idle, _dvr_auto_clear_s);
         if (!_dvr_append_next && (_dvr_rendering || _dvr_paused))
             dvr_stop_locked();
@@ -132,16 +132,8 @@ void RepeatController::dvr_on_pending_start_locked(bool dvr_append)
             if (_origin_input > 0)
                 _mixer.set_gain(live_source(_origin_input), 0.0f, 0.0);
         }
-        else if (_dvr_rendering || _dvr_paused)
-        {
-            dvr_go_live_locked();
-        }
         else
-        {
-            _dvr_live_mode = dvr::LiveMode::Live;
-            if (_origin_input > 0)
-                _mixer.set_gain(live_source(_origin_input), 1.0f, 0.1);
-        }
+            dvr_go_live_locked();
         LOG_INFO("[dvr] appending new side at %.1f s (gap ~%.0f s)", edge, gap);
     }
     else if (_dvr_enabled)
@@ -621,13 +613,20 @@ void RepeatController::dvr_start_rendering_locked(double target_s)
              _dvr_paused ? "true" : "false");
 }
 
-void RepeatController::dvr_go_live_locked()
+void RepeatController::dvr_go_live_locked(bool ended_waiting)
 {
     _dvr_repeat_track_start_s = -1.0;
     _dvr_paused = false;
-    _dvr_live_mode = (_state == RepeatState::Recording
-                      || _state == RepeatState::Pending)
-        ? dvr::LiveMode::Live : dvr::LiveMode::LiveWaiting;
+    const bool input_live = _state == RepeatState::Recording
+        || _state == RepeatState::Pending;
+    _dvr_live_mode = input_live ? dvr::LiveMode::Live
+                                : dvr::LiveMode::LiveWaiting;
+    if (ended_waiting)
+    {
+        _dvr_ended = true;
+        _dvr_position_s = dvr_live_edge_locked();
+        dvr_sync_transport_locked(_dvr_position_s, _dvr_position_s);
+    }
     _dvr_transport.play();
     if (_dvr_rendering)
     {
@@ -753,7 +752,7 @@ RepeatController::DvrAck RepeatController::dvr_transport(
     else if (command == "previous") cmd = dvr::Command::Previous;
     else if (command == "seek")     cmd = dvr::Command::Seek;
     else if (command == "go_live")  cmd = dvr::Command::GoLive;
-    else if (command == "stop")     cmd = dvr::Command::Stop;
+    else if (command == "stop")     cmd = dvr::Command::GoLive;
     else if (command == "clear")
     {
         dvr_clear_locked(seek_position_seconds);
@@ -803,12 +802,14 @@ RepeatController::DvrAck RepeatController::dvr_transport(
     _dvr_transport.seek(sit.position_s, sit.live_edge_s);
     const dvr::Decision d = dvr::decide_command(
         cmd, sit, _dvr_transport, _dvr_tracks, seek_position_seconds);
+    if (d.action == dvr::Action::Reject)
+        return dvr_ack_locked(false, "not_available");
     _dvr_live_mode = d.live_mode;
 
     switch (d.action)
     {
         case dvr::Action::Reject:
-            return dvr_ack_locked(false, "not_available");
+            break;  // handled above
         case dvr::Action::None:
             if (_dvr_rendering && cmd == dvr::Command::Play)
                 _replay.request_dvr_pause(false);
@@ -835,7 +836,7 @@ RepeatController::DvrAck RepeatController::dvr_transport(
             break;
         case dvr::Action::StartRendering:
             if (cmd == dvr::Command::Play || cmd == dvr::Command::Toggle
-                || cmd == dvr::Command::GoLive || cmd == dvr::Command::Stop)
+                || cmd == dvr::Command::GoLive)
                 _dvr_paused = false;
             dvr_sync_transport_locked(d.target_s, sit.live_edge_s);
             dvr_start_rendering_locked(d.target_s);
@@ -846,7 +847,7 @@ RepeatController::DvrAck RepeatController::dvr_transport(
             _replay.request_seek(_replay_seq, d.target_s);
             break;
         case dvr::Action::GoLive:
-            dvr_go_live_locked();
+            dvr_go_live_locked(d.live_mode == dvr::LiveMode::LiveWaiting);
             break;
     }
     // The ack reports where the command put playback, not where the

@@ -30,21 +30,6 @@ struct Side {
     }
 };
 
-// Two tracks: [3,183) and [187,387), live edge 392.
-static dvr::TrackSegmenter make_tracks()
-{
-    dvr::TrackSegmenter tracks;
-    double live = 0.0;
-    auto run = [&](double s, bool above) {
-        for (double x = 0; x < s - 1e-9; x += 0.1) {
-            live += 0.1; tracks.feed(above, live, 0.1);
-        }
-    };
-    run(3, false); run(180, true); run(4, false); run(200, true); run(5, false);
-    tracks.finish();
-    return tracks;
-}
-
 int main()
 {
     using namespace dvr;
@@ -112,8 +97,8 @@ int main()
         CHECK(tr.cycle_loop_mode() == dvr::LoopMode::RepeatTrack);
         CHECK(tr.cycle_loop_mode() == dvr::LoopMode::Once);
     }
-    using namespace dvr;
-    TrackSegmenter tracks = make_tracks();
+    Side side;
+    TrackSegmenter& tracks = side.tracks;
     Transport tr;
 
     // Disabled: everything rejects (mainline identical).

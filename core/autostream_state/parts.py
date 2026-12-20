@@ -630,17 +630,11 @@ def replay_origin_input(repeat_status: Optional[dict],
     active = isinstance(replay, dict) and bool(replay.get("active"))
     if not active and isinstance(dvr_status, dict) \
             and bool(dvr_status.get("enabled")):
-        behind = dvr_status.get("behind_live_seconds")
         live_mode = dvr_status.get("live_mode")
         active = bool(dvr_status.get("rendering")) or (
-            bool(dvr_status.get("paused"))
-            and (live_mode == "behind"
-                 or (isinstance(behind, (int, float))
-                     and not isinstance(behind, bool) and behind > 1.0))) or (
+            bool(dvr_status.get("paused")) and live_mode == "behind") or (
             live_mode == "live_waiting"
-            and (dvr_status.get("state") == "ended"
-                 or (isinstance(behind, (int, float))
-                     and not isinstance(behind, bool) and behind > 0.0)))
+            and dvr_status.get("state") == "ended")
     if not active:
         return None
     return repeat_recording_origin(repeat_status)

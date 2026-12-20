@@ -164,7 +164,7 @@ export function dvrControls(p, held = null, elapsed = 0) {
   // Track number/name now live in the Now Playing / Now Recording
   // tiles; this line keeps only position and behind-live.
   const liveMode = (held && held.liveMode) || d.live_mode
-    || (behind > BEHIND_LIVE_LABEL_SECONDS ? 'behind' : 'live');
+    || 'live';
   const goingLive = !!(held && held.goingLive) && liveMode === 'behind';
   // A track-line click / scrub seek has no button of its own to
   // flip, so the held tap shows Jumping until its ack lands.

@@ -110,7 +110,7 @@ int main()
     // Behind live without a rendering session is not the live edge.
     {
         Situation s = live_edge();
-        s.position_s = 100;
+        s.live_mode = LiveMode::Behind;
         CHECK(decide_capture_stop(s, LoopMode::RepeatAll, tracks).action ==
               CaptureStopAction::Preserve);
     }

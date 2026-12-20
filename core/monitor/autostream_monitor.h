@@ -3578,7 +3578,7 @@ private:
     std::vector<dvr::Track> dvr_tracks_snapshot_locked() const;
     void dvr_push_tracks_locked();
     void dvr_start_rendering_locked(double target_s);
-    void dvr_go_live_locked();
+    void dvr_go_live_locked(bool ended_waiting = false);
     void dvr_stop_locked();        // abort rendering, unmute live, clear pause
     void dvr_reset_session_locked();
     void dvr_clear_locked(double before_s);  // <0 = all
