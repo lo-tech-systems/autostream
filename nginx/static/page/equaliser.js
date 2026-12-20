@@ -30,7 +30,7 @@ function show(field, value, decimals) {
 }
 
 function draw(view, names, resync) {
-  pending.settle(view.version, resync);
+  pending.settle(view.version, resync, view.partVersions);
   const eq = view.parts.eq || {};
   if ((eq.output_bands || []).length) BANDS.forEach((k, i) => show(k, eq.output_bands[i], 0));
   if (eq.output_gain_db != null) show('gain_db', eq.output_gain_db, 1);

@@ -405,7 +405,7 @@ def _bootstrap(config_path: str, start_webui, settings) -> _BootstrapResult:
         ))
 
     socket_path = monitor_client.get_monitor_socket_path()
-    poll_interval = 0.5          # seconds between get_status() polls
+    poll_interval = runtime.COORDINATOR_POLL_INTERVAL_S
     switch_silence_seconds = 5.0 # how long current input must be silent before switching
 
     # Remove a stale session flag left by a crash of the previous process.
@@ -594,6 +594,7 @@ def run_autostream(config_path: str, start_webui=None, settings=None) -> None:
 
                 # The one reader of the windowed peaks (the Setup level
                 # meter's poll_peak_dbfs, output clipping): restart them.
+                repeat_ack_generation = autostream_repeat.dvr_ack_generation()
                 status = client.get_status(reset_peaks=True)
                 if status is None:
                     _set_monitor_runtime_info(connected=False, output_health={})
@@ -657,7 +658,9 @@ def run_autostream(config_path: str, start_webui=None, settings=None) -> None:
                         if _m.input_index == _dvr_origin:
                             _m.note_predicted_track_switch(_switch)
                             break
-                autostream_repeat.publish_from_daemon(repeat_status, dvr_block)
+                autostream_repeat.publish_from_daemon(
+                    repeat_status, dvr_block,
+                    ack_generation=repeat_ack_generation)
 
                 # Computed once per poll cycle from this same snapshot
                 # and reused below for _ingest_status()'s

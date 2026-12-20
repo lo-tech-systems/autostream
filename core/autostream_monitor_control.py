@@ -133,7 +133,8 @@ def send_live_dvr_transport(
     with monitor_client._connected_monitor(socket_path) as client:
         if client is None:
             return None
-        return client.dvr_transport(str(command), position_seconds)
+        ack = client.dvr_transport(str(command), position_seconds)
+    return autostream_repeat.apply_dvr_ack(ack)
 
 
 def send_live_dvr_loop(
@@ -144,7 +145,8 @@ def send_live_dvr_loop(
     with monitor_client._connected_monitor(socket_path) as client:
         if client is None:
             return None
-        return client.dvr_loop(str(mode))
+        ack = client.dvr_loop(str(mode))
+    return autostream_repeat.apply_dvr_ack(ack)
 
 
 def set_live_repeat_armed_ack(

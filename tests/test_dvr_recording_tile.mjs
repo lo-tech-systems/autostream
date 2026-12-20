@@ -467,4 +467,106 @@ const coordinator = await import('../nginx/static/page/home/home_dvr.js');
 assert.equal(typeof coordinator.drawDvr, 'function');
 assert.equal(typeof coordinator.initDvr, 'function');
 
+// Ack-authoritative held state and clock extrapolation: the ack
+// position/paused/loop replace the stale server copy at once;
+// playing+recording advances both clocks (behind constant),
+// paused+recording advances only the live edge, and extrapolation
+// caps at two verification polls.
+{
+  const ackHeld = { state: 'paused', paused: true, loopMode: 'repeat_side',
+    positionSeconds: 60, liveEdgeSeconds: 100 };
+  const acked = dvrControls(parts(dvr()), ackHeld, 1);
+  assert.equal(acked.paused, true);
+  assert.equal(acked.loopMode, 'repeat_side');
+  assert.match(acked.positionLabel, /5:25 \/ 6:48/);
+  assert.match(acked.positionLabel, /0:41 behind live/);
+  const playing = dvrControls(parts(dvr({
+    position_seconds: 60, live_edge_seconds: 100,
+    behind_live_seconds: 40, state: 'playing', paused: false })), null, 1);
+  assert.match(playing.positionLabel, /5:26 \/ 6:48/);
+  assert.match(playing.positionLabel, /0:40 behind live/);
+  const capped = dvrControls(parts(dvr({
+    position_seconds: 60, live_edge_seconds: 100,
+    behind_live_seconds: 40, state: 'playing', paused: false })), null, 30);
+  assert.match(capped.positionLabel, /5:27 \/ 6:48/);
+  const scrubAck = dvrScrub(parts(dvr()), null, ackHeld, 0);
+  assert.equal(scrubAck.valueSeconds, 325);
+}
+
+// Pending DVR ack: no fixed expiry, settles only when the repeat
+// part-version reaches the reply version (stream or fast poll).
+{
+  const { Pending } = await import('../nginx/static/shared/pending.js');
+  let now = 1000;
+  const pending = new Pending(() => now);
+  pending.mark('dvr', { paused: true }, 12, null, 'repeat');
+  now += 60000;
+  pending.settle(11, false, { repeat: 11 });
+  assert.deepEqual(pending.value('dvr', null), { paused: true });
+  pending.settle(11, false, { repeat: 12 });
+  assert.equal(pending.value('dvr', null), null);
+}
+
+// Loop ack confirms at once; a stale server copy at an older
+// part-version cannot flicker it back, a newer one can.
+{
+  const { LoopSelector } = await import(
+    '../nginx/static/page/home/home_dvr_transport.js');
+  const selector = new LoopSelector(
+    async () => ({ ok: true, version: 12, result: { ack: { ok: true } } }),
+    () => {}, () => 1, () => {});
+  selector.tap();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(selector.display('once', 11), 'repeat_side');
+  assert.equal(selector.display('repeat_track', 13), 'repeat_track');
+}
+
+// A poll landing after a newer change-stream part must not
+// overwrite it; an equal-version poll still merges fast fields.
+{
+  const { StateStream } = await import('../nginx/static/shared/state_stream.js');
+  const stream = Object.create(StateStream.prototype);
+  stream.base = '/api/v1';
+  stream._gone = false;
+  stream._view = { boot: 'b', version: 10, time: 0,
+    parts: { repeat: { block: { dvr: { paused: true } } } },
+    partVersions: { repeat: 10 } };
+  stream.onChange = () => {};
+  globalThis.document = { hidden: false };
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({
+    boot: 'b', version: 9, part_versions: { repeat: 9 },
+    parts: { repeat: { block: { dvr: { paused: false } } } } }) });
+  let stop = stream.pollParts(['repeat'], 100000);
+  await new Promise((r) => setTimeout(r, 10));
+  stop();
+  assert.equal(stream.view.parts.repeat.block.dvr.paused, true);
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({
+    boot: 'b', version: 10, part_versions: { repeat: 10 },
+    parts: { repeat: { block: { dvr: { paused: true, position_seconds: 5 } } } } }) });
+  stop = stream.pollParts(['repeat'], 100000);
+  await new Promise((r) => setTimeout(r, 10));
+  stop();
+  assert.equal(stream.view.parts.repeat.block.dvr.position_seconds, 5);
+  // A newer poll merges and advances the part version, so a stale
+  // poll landing after it is discarded.
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({
+    boot: 'b', version: 12, part_versions: { repeat: 11 },
+    parts: { repeat: { block: { dvr: { paused: false, position_seconds: 6 } } } } }) });
+  stop = stream.pollParts(['repeat'], 100000);
+  await new Promise((r) => setTimeout(r, 10));
+  stop();
+  assert.equal(stream.view.parts.repeat.block.dvr.paused, false);
+  assert.equal(stream.view.partVersions.repeat, 11);
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({
+    boot: 'b', version: 12, part_versions: { repeat: 10 },
+    parts: { repeat: { block: { dvr: { paused: true, position_seconds: 5 } } } } }) });
+  stop = stream.pollParts(['repeat'], 100000);
+  await new Promise((r) => setTimeout(r, 10));
+  stop();
+  assert.equal(stream.view.parts.repeat.block.dvr.paused, false);
+  delete globalThis.document;
+  delete globalThis.fetch;
+}
+
+
 console.log('test_dvr_recording_tile: all passed');

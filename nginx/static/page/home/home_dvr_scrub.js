@@ -5,7 +5,7 @@ import { dvrScrub, dvrSeekIntent } from '../../shared/state_view.js';
 // cannot be scrubbed into. Built like the speaker sliders (created
 // in JS, mainline range styling) inside the card's volume-wrap
 // treatment, above Master Volume. While dragging, the bar is held
-// against the 1 s state poll, as speaker sliders are; the seek
+// against state redraws, as speaker sliders are; the seek
 // intent fires once, on release.
 let scrubEls = null;
 let scrubHeld = false;
@@ -45,11 +45,14 @@ function ensureScrub() {
   return scrubEls;
 }
 
-export function drawScrub(parts) {
+export function drawScrub(parts, held = null, view = null) {
   scrubParts = parts;
   const els = ensureScrub();
   if (!els) return;
-  const scrub = dvrScrub(parts);
+  const receivedAt = held && held.receivedAt ? held.receivedAt
+    : view && (view.partReceivedAt.repeat || view.receivedAt);
+  const elapsed = receivedAt ? Date.now() / 1000 - receivedAt : 0;
+  const scrub = dvrScrub(parts, null, held, elapsed);
   els.wrap.hidden = !scrub.shown;
   if (!scrub.shown || scrubHeld) return;
   // The input spans the whole track so the thumb sits at its true

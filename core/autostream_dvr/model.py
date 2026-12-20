@@ -4,6 +4,9 @@ from typing import Optional
 from track_id.models import STATE_IDENTIFIED, TrackIdentificationResult
 from enum import Enum
 
+# Mirrors Transport::kLiveEpsilonS in autostream_dvr_transport.h.
+LIVE_EPSILON_SECONDS = 0.25
+
 
 class LoopMode(str, Enum):
     ONCE = "once"

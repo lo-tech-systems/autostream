@@ -273,20 +273,45 @@ export const LOOP_LABELS = { once: 'Play once', repeat_side: 'Repeat side', repe
 // each guards a different layer, deliberately not unified.
 const BEHIND_LIVE_LABEL_SECONDS = 1;
 
+// Playback/recording clocks between sequenced state reads. held may
+// carry the command ack's authoritative position/live edge; elapsed
+// is seconds since that ack or state copy was received. Position
+// advances only while not paused, the live edge only while recording,
+// and neither passes the other.
+function dvrClock(p, held = null, elapsed = 0) {
+  const d = block(p).dvr || {};
+  const finite = (v) => Number.isFinite(Number(v)) && v !== null && v !== undefined;
+  let position = finite(held && held.positionSeconds)
+    ? Number(held.positionSeconds) : Number(d.position_seconds) || 0;
+  let liveEdge = finite(held && held.liveEdgeSeconds)
+    ? Number(held.liveEdgeSeconds) : Number(d.live_edge_seconds) || 0;
+  const paused = held && held.paused !== undefined
+    ? !!held.paused : !!d.paused || d.state === 'paused';
+  const recording = !!((block(p).recording || {}).active);
+  // Two 1 s verification polls: past that, hold the last sequenced
+  // reading rather than extrapolating a possibly dead stream.
+  const step = Math.min(2, Math.max(0, Number(elapsed) || 0));
+  const baseBehind = finite(held && held.positionSeconds)
+    && finite(held && held.liveEdgeSeconds)
+    ? Math.max(0, liveEdge - position)
+    : Number(d.behind_live_seconds) || 0;
+  if (recording) liveEdge += step;
+  if (!paused) position = Math.min(liveEdge, position + step);
+  const behind = Math.max(0,
+    baseBehind + (recording ? step : 0) - (paused ? 0 : step));
+  return { position, liveEdge, behind, paused };
+}
+
 // { shown, state, paused, loopMode, loopLabel, positionLabel,
 // liveLabel, liveDisabled, pendingCommand } for the buffered
 // playback controls (DVR), from block.dvr. held is the
-// optimistic pending value for a transport tap not yet confirmed
-// by a state poll (the shared Pending hold, as the loop selector
-// and repeat button use): Go Live shows Going live and
-// disables repeat taps until the poll confirms behind ~0, when
-// the confirmed Live rendering takes over; the hold's own
-// timeout/failure drop reverts it if confirmation never comes.
-export function dvrControls(p, held = null) {
+// optimistic value for a transport tap, replaced by the command
+// ack's authoritative state when it lands and held only until a
+// sequenced state read verifies that ack: Go Live shows Going
+// live until the ack confirms behind ~0.
+export function dvrControls(p, held = null, elapsed = 0) {
   const d = block(p).dvr || {};
-  const position = Number(d.position_seconds) || 0;
-  const liveEdge = Number(d.live_edge_seconds) || 0;
-  const behind = Number(d.behind_live_seconds) || 0;
+  const { position, liveEdge, behind } = dvrClock(p, held, elapsed);
   const playback = playbackSegment(p);
   const curSeg = playback ? playback.seg : {};
   // Catalog duration wins when the current segment is named with one:
@@ -306,19 +331,19 @@ export function dvrControls(p, held = null) {
   // Track number/name now live in the Now Playing / Now Recording
   // tiles; this line keeps only position and behind-live.
   const goingLive = !!(held && held.goingLive) && behind > BEHIND_LIVE_LABEL_SECONDS;
-  // A track-line click / scrub seek has the same ~1 s of audible
-  // lag as Go Live and no button of its own to flip, so the held
-  // tap shows Jumping until the poll confirms the new position.
+  // A track-line click / scrub seek has no button of its own to
+  // flip, so the held tap shows Jumping until its ack lands.
   const jumping = !!(held && held.jumping);
   positionLabel += goingLive ? ' \u00b7 Going live\u2026'
     : jumping ? ' \u00b7 Jumping\u2026'
     : behind > BEHIND_LIVE_LABEL_SECONDS ? ' \u00b7 \u2212' + clock(behind) + ' behind live' : ' \u00b7 Live';
   return {
     shown: !!d.enabled,
-    state: d.state || 'live',
-    paused: !!d.paused || d.state === 'paused',
-    loopMode: d.loop_mode || 'once',
-    loopLabel: LOOP_LABELS[d.loop_mode] || LOOP_LABELS.once,
+    state: (held && held.state) || d.state || 'live',
+    paused: held && held.paused !== undefined
+      ? !!held.paused : !!d.paused || d.state === 'paused',
+    loopMode: (held && held.loopMode) || d.loop_mode || 'once',
+    loopLabel: LOOP_LABELS[(held && held.loopMode) || d.loop_mode] || LOOP_LABELS.once,
     positionLabel,
     liveLabel: goingLive ? 'Going live\u2026' : 'Go live',
     liveDisabled: behind <= BEHIND_LIVE_LABEL_SECONDS || goingLive,
@@ -337,7 +362,7 @@ export function dvrControls(p, held = null) {
 // its true position and only the recorded part is reachable.
 // Silence between segments is never part of a track's bar: a
 // closed segment's recorded extent ends at its programme end.
-export function dvrScrub(p, valueOverride = null) {
+export function dvrScrub(p, valueOverride = null, held = null, elapsed = 0) {
   const hidden = { shown: false, minSeconds: 0, maxSeconds: 0, valueSeconds: 0,
     recordedSeconds: 0, valueFraction: 0, recordedStartFraction: 0,
     recordedFraction: 0, label: '' };
@@ -345,8 +370,7 @@ export function dvrScrub(p, valueOverride = null) {
   const playback = playbackSegment(p);
   if (!playback) return hidden;
   const seg = playback.seg;
-  const position = Number(d.position_seconds) || 0;
-  const liveEdge = Number(d.live_edge_seconds) || 0;
+  const { position, liveEdge } = dvrClock(p, held, elapsed);
   const segStart = Number(seg.start_seconds) || 0;
   const anchor = segStart - withinTrack(seg, segStart);
   const duration = Number(seg.duration_seconds) || 0;

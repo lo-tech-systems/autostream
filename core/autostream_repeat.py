@@ -26,6 +26,7 @@ import autostream_runtime as runtime
 import autostream_session
 import autostream_state
 from autostream_state import RepeatPart
+from autostream_dvr.model import LIVE_EPSILON_SECONDS
 
 _writer = autostream_state.store().claim("repeat", "autostream_repeat")
 
@@ -38,6 +39,21 @@ _REPEAT_ACK_COMMANDS = ("repeat_seek", "repeat_stop", "set_repeat_armed")
 _REPEAT_ACK_STATES = (
     "idle", "recording", "pending", "hold", "replaying", "fading_out",
 )
+_DVR_ACK_COMMANDS = ("dvr_transport", "dvr_loop")
+_DVR_ACK_STATES = ("live", "playing", "paused")
+_DVR_LOOP_MODES = ("once", "repeat_side", "repeat_track")
+# A DVR ack is sequenced against coordinator status snapshots by
+# generation, not held for a fixed time: a snapshot whose read began
+# before the ack may predate the command, while the first snapshot
+# whose read began after it is authoritative even if it disagrees.
+_dvr_ack_generation = 0
+_dvr_ack_overlay: Optional[tuple[int, dict]] = None
+
+
+def dvr_ack_generation() -> int:
+    """The DVR ack sequence a coordinator status read starts after."""
+    with _overlay_lock:
+        return _dvr_ack_generation
 
 
 def _overlay_repeat_status_from_ack(
@@ -172,14 +188,122 @@ def apply_repeat_ack(ack: Optional[dict], *, requester: Optional[str] = None) ->
     return ack
 
 
-def publish_from_daemon(block: Optional[dict], dvr: Optional[dict] = None) -> None:
+def _finite_nonnegative(value: object) -> Optional[float]:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    return number if math.isfinite(number) and number >= 0.0 else None
+
+
+def _overlay_dvr_status_from_ack(status: dict, ack: dict) -> Optional[dict]:
+    dvr = status.get("dvr")
+    if not isinstance(dvr, dict):
+        return None
+    position = _finite_nonnegative(ack.get("position_seconds"))
+    live_edge = _finite_nonnegative(ack.get("live_edge_seconds"))
+    if position is None or live_edge is None:
+        return None
+    behind = max(0.0, live_edge - position)
+    new = copy.deepcopy(status)
+    new_dvr = new["dvr"]
+    new_dvr.update({
+        "state": ack["state"],
+        "loop_mode": ack["loop_mode"],
+        "paused": ack["paused"],
+        "position_seconds": position,
+        "live_edge_seconds": live_edge,
+        "behind_live_seconds": behind,
+        "rendering": ack["state"] == "playing" or behind > LIVE_EPSILON_SECONDS,
+    })
+    segments = new_dvr.get("segments")
+    if isinstance(segments, list):
+        index = -1
+        for i, segment in enumerate(segments):
+            if not isinstance(segment, dict):
+                continue
+            start = _finite_nonnegative(segment.get("start_seconds"))
+            end = _finite_nonnegative(segment.get("end_seconds"))
+            if start is not None and start <= position and (
+                    end is None or end == 0.0 or position < end
+                    or i == len(segments) - 1):
+                index = i
+        new_dvr["segment_index"] = index
+    return new
+
+
+def apply_dvr_ack(ack: Optional[dict], *, requester: Optional[str] = None) -> Optional[dict]:
+    """Fold an accepted DVR ack into the published repeat block at once.
+
+    The daemon ack already carries the authoritative transport state,
+    position, live edge and loop mode. Publishing it here makes the intent
+    reply version include the change and lets the state stream confirm the
+    web control immediately, instead of leaving clients to wait for the
+    coordinator's next daemon poll. A status snapshot that was already in
+    flight when the command landed is prevented from reverting the ack by
+    generation sequencing; the first daemon block read after the ack, or
+    one that agrees with it, returns authority to the daemon report.
+    The change is tagged "ack" so state streams deliver it without the
+    coalescing window applied to ordinary changes.
+    """
+    global _dvr_ack_generation, _dvr_ack_overlay
+    if not (isinstance(ack, dict) and ack.get("ok")):
+        return ack
+    if ack.get("command") not in _DVR_ACK_COMMANDS:
+        return ack
+    if ack.get("state") not in _DVR_ACK_STATES:
+        return ack
+    if ack.get("loop_mode") not in _DVR_LOOP_MODES:
+        return ack
+    if not isinstance(ack.get("paused"), bool):
+        return ack
+
+    with _overlay_lock:
+        block = autostream_state.store().snapshot().repeat.block
+        if not isinstance(block, dict):
+            return ack
+        new_block = _overlay_dvr_status_from_ack(block, ack)
+        if new_block is None:
+            return ack
+        dvr = new_block["dvr"]
+        _dvr_ack_generation += 1
+        _dvr_ack_overlay = (_dvr_ack_generation, {
+            key: dvr[key]
+            for key in ("state", "loop_mode", "paused", "rendering",
+                        "position_seconds", "live_edge_seconds",
+                        "behind_live_seconds", "segment_index")
+            if key in dvr
+        })
+        pending = _writer.publish(
+            RepeatPart(new_block), requester=requester,
+            tags=("repeat", "ack"))
+    pending.notify()
+    return ack
+
+
+def publish_from_daemon(block: Optional[dict], dvr: Optional[dict] = None,
+                        *, ack_generation: Optional[int] = None) -> None:
     """The coordinator's per-cycle repeat block, verbatim from the daemon's
     status. None means the daemon has not reported one (older binary, or not
     yet polled): the feature is then treated as unsupported. The daemon's
     sibling "dvr" block (DVR) rides inside it as block["dvr"], so
-    clients read one part; absent on a mainline daemon."""
+    clients read one part; absent on a mainline daemon. *ack_generation*
+    is dvr_ack_generation() taken before the status read began; without
+    it the snapshot's order against an ack is unknown."""
     if isinstance(block, dict) and isinstance(dvr, dict):
         block = {**block, "dvr": dvr}
+    global _dvr_ack_overlay
     with _overlay_lock:
+        if _dvr_ack_overlay is not None and isinstance(block, dict):
+            generation, overlay = _dvr_ack_overlay
+            daemon_dvr = block.get("dvr")
+            if not isinstance(daemon_dvr, dict):
+                _dvr_ack_overlay = None
+            elif ack_generation is not None and ack_generation >= generation:
+                _dvr_ack_overlay = None
+            elif all(daemon_dvr.get(key) == overlay[key]
+                     for key in ("state", "loop_mode", "paused")):
+                _dvr_ack_overlay = None
+            else:
+                block = {**block, "dvr": {**daemon_dvr, **overlay}}
         pending = _writer.publish(RepeatPart(block if isinstance(block, dict) else None))
     pending.notify()

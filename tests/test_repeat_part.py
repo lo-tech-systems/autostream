@@ -98,7 +98,7 @@ def test_an_ack_overlay_publishes_one_change_tagged_repeat_with_its_requester():
     result, rearm, flag = apply(ack("set_repeat_armed", armed=True), requester="dial:abc")
     assert result is not None
     assert [c.parts for c in seen] == [frozenset({"repeat"}), frozenset({"session"})]
-    assert seen[0].tags == frozenset({"repeat"}) and seen[0].requester == "dial:abc"
+    assert seen[0].tags == frozenset({"repeat", "ack"}) and seen[0].requester == "dial:abc"
     assert snap().repeat.block["replay"]["active"] is True
     rearm.assert_called_once_with(1, in_session=False)
     flag.assert_called_once_with()
@@ -180,3 +180,102 @@ def test_a_daemon_publish_waits_for_an_overlay_in_flight_and_lands_last():
         t1.join(5)
         t2.join(5)
     assert snap().repeat.block == daemon_block
+
+
+def dvr_block(*, state_name="playing", paused=False, position=80.0):
+    b = block()
+    b["dvr"] = {
+        "enabled": True, "rendering": True, "state": state_name,
+        "loop_mode": "once", "paused": paused,
+        "position_seconds": position, "live_edge_seconds": 120.0,
+        "behind_live_seconds": 120.0 - position, "segment_index": 1,
+        "segments": [
+            {"start_seconds": 0.0, "end_seconds": 60.0, "closed": True},
+            {"start_seconds": 62.0, "end_seconds": 120.0, "closed": False},
+        ],
+    }
+    return b
+
+
+def dvr_ack(*, state_name="paused", paused=True, position=80.0):
+    return {
+        "type": "ack", "command": "dvr_transport", "ok": True,
+        "state": state_name, "loop_mode": "repeat_side", "paused": paused,
+        "position_seconds": position, "live_edge_seconds": 121.0,
+    }
+
+
+def test_a_dvr_ack_publishes_transport_state_immediately():
+    repeat.publish_from_daemon(dvr_block())
+    seen = collect()
+    result = repeat.apply_dvr_ack(dvr_ack(), requester="web")
+    assert result["ok"] is True
+    assert [c.parts for c in seen] == [frozenset({"repeat"})]
+    assert seen[0].tags == frozenset({"repeat", "ack"})
+    assert seen[0].requester == "web"
+    dvr = snap().repeat.block["dvr"]
+    assert dvr["state"] == "paused"
+    assert dvr["paused"] is True
+    assert dvr["loop_mode"] == "repeat_side"
+    assert dvr["position_seconds"] == 80.0
+    assert dvr["behind_live_seconds"] == 41.0
+    assert dvr["segment_index"] == 1
+    assert dvr["rendering"] is True
+
+
+def test_a_stale_daemon_block_does_not_revert_a_dvr_ack():
+    repeat.publish_from_daemon(dvr_block())
+    repeat.apply_dvr_ack(dvr_ack())
+    # A status snapshot taken before the command can publish after its ack.
+    stale = dvr_block(state_name="playing", paused=False, position=81.0)
+    stale["dvr"]["loop_mode"] = "once"
+    repeat.publish_from_daemon(stale)
+    dvr = snap().repeat.block["dvr"]
+    assert dvr["state"] == "paused"
+    assert dvr["paused"] is True
+    assert dvr["loop_mode"] == "repeat_side"
+    assert dvr["position_seconds"] == 80.0
+    assert dvr["live_edge_seconds"] == 121.0
+    # Once the daemon agrees with the ack, its report is authoritative.
+    current = dvr_block(state_name="paused", paused=True, position=80.0)
+    current["dvr"]["loop_mode"] = "repeat_side"
+    repeat.publish_from_daemon(current)
+    assert snap().repeat.block["dvr"]["state"] == "paused"
+
+
+def test_a_rejected_or_malformed_dvr_ack_changes_nothing():
+    repeat.publish_from_daemon(dvr_block())
+    seen = collect()
+    for bad in (dict(dvr_ack(), ok=False), dict(dvr_ack(), state="bogus"),
+                dict(dvr_ack(), paused="yes"),
+                dict(dvr_ack(), position_seconds=float("nan")), None):
+        assert repeat.apply_dvr_ack(bad) is bad
+    assert seen == []
+
+
+def test_a_daemon_snapshot_read_after_a_dvr_ack_is_authoritative():
+    repeat.publish_from_daemon(dvr_block())
+    before_ack = repeat.dvr_ack_generation()
+    repeat.apply_dvr_ack(dvr_ack())
+    # A snapshot whose read began before the ack cannot revert it,
+    # however long it takes to publish: sequencing, not a hold time.
+    stale = dvr_block(state_name="playing", paused=False, position=81.0)
+    repeat.publish_from_daemon(stale, ack_generation=before_ack)
+    assert snap().repeat.block["dvr"]["paused"] is True
+    # The first snapshot whose read began after the ack wins even when
+    # it disagrees (another surface changed playback meanwhile).
+    after_ack = repeat.dvr_ack_generation()
+    current = dvr_block(state_name="playing", paused=False, position=82.0)
+    repeat.publish_from_daemon(current, ack_generation=after_ack)
+    dvr = snap().repeat.block["dvr"]
+    assert dvr["paused"] is False
+    assert dvr["position_seconds"] == 82.0
+
+
+def test_dvr_ack_live_epsilon_follows_shared_constant():
+    repeat.publish_from_daemon(dvr_block(position=120.75))
+    ack = dvr_ack(position=120.75)
+    with patch.object(repeat, "LIVE_EPSILON_SECONDS", 0.5):
+        repeat.apply_dvr_ack(ack)
+    # Behind by 0.25 s, inside the patched live epsilon.
+    assert snap().repeat.block["dvr"]["rendering"] is False

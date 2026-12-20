@@ -464,3 +464,26 @@ class TestDvrOutputsGone:
         w.a.deselect_all(Origin.USER)
         w.pol.on_timer(T0 + 2, snap())
         assert sent == [("pause", None)]
+
+
+class TestPausePlayRepublishesNowPlaying:
+    """Pause/play republishes Now Playing so the receiver tile
+    resyncs its paused state, artwork, and scrubber."""
+
+    def test_sync_dvr_paused_both_ways(self, w, monkeypatch):
+        import autostream_runtime as runtime
+        calls = []
+        monkeypatch.setattr(runtime, "request_nowplaying_republish",
+                            lambda: calls.append(1))
+        w.pol.sync_dvr_paused(True, snap(), T0)
+        w.pol.sync_dvr_paused(False, snap(), T0 + 1)
+        assert len(calls) == 2
+
+    def test_receiver_play(self, w, monkeypatch):
+        import autostream_runtime as runtime
+        calls = []
+        monkeypatch.setattr(runtime, "request_nowplaying_republish",
+                            lambda: calls.append(1))
+        deliver(w, event("paus", received=T0 + 1))
+        deliver(w, event("play", received=T0 + 30))
+        assert len(calls) >= 2

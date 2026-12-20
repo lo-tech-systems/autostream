@@ -22,7 +22,7 @@ const call = (fn, ...args) => { if (typeof fn === 'function') { try { fn(...args
 export class StateStream {
   constructor({ base, initial, onChange, onAccess, onUp, onDown, onRefused, graceMs = 5000, retryMs = 30000 }) {
     Object.assign(this, { base, onChange, onAccess, onUp, onDown, onRefused, graceMs, retryMs });
-    this._view = { boot: '', version: 0, time: 0, parts: {}, partVersions: {} };
+    this._view = { boot: '', version: 0, time: 0, receivedAt: Date.now() / 1000, parts: {}, partVersions: {}, partReceivedAt: {} };
     if (initial) this._adopt(initial);
     this._es = null; this._up = false; this._gone = false; this._seq = 0;
     this._grace = null; this._retry = null; this._fb = null;
@@ -58,8 +58,23 @@ export class StateStream {
       try {
         const b = await this._fetchState('?parts=' + names.join(','));
         if (this._view.boot && b.boot !== this._view.boot) return;
-        Object.assign(this._view.parts, b.parts);
+        // A poll that started before a change-stream update can land
+        // after it carrying the older part; never let it overwrite a
+        // newer part version. Equal versions merge: fast fields such
+        // as DVR position move without bumping the part version.
+        const receivedAt = Date.now() / 1000;
+        for (const n of names) {
+          const got = (b.part_versions || {})[n];
+          const have = this._view.partVersions[n];
+          if (got !== undefined && have !== undefined && got < have) continue;
+          if (b.parts && n in b.parts) {
+            this._view.parts[n] = b.parts[n];
+            if (got !== undefined) this._view.partVersions[n] = got;
+            this._view.partReceivedAt[n] = receivedAt;
+          }
+        }
         if (b.time) this._view.time = b.time;
+        this._view.receivedAt = receivedAt;
         call(this.onChange, this._view, names, false);
       } catch (e) { /* the next tick tries again */ }
     };
@@ -69,7 +84,8 @@ export class StateStream {
   }
 
   _adopt(b) {
-    this._view = { boot: b.boot, version: b.version, time: b.time || 0, parts: b.parts || {}, partVersions: b.part_versions || {} };
+    this._view = { boot: b.boot, version: b.version, time: b.time || 0, receivedAt: Date.now() / 1000, parts: b.parts || {}, partVersions: b.part_versions || {},
+      partReceivedAt: Object.fromEntries(Object.keys(b.parts || {}).map((n) => [n, Date.now() / 1000])) };
   }
 
   async _fetchState(query = '') {
@@ -90,6 +106,7 @@ export class StateStream {
     try {
       const b = await this._fetchState();
       if (n !== this._seq || this._gone) return;
+      if (b.boot === this._view.boot && b.version < this._view.version) return;
       this._adopt(b);
       call(this.onChange, this._view, null, true);
     } catch (e) {
@@ -146,11 +163,23 @@ export class StateStream {
       try { d = JSON.parse(ev.data); } catch (e) { return; }
       if (!d) return;
       if (d.resync) { this._resync(); return; }
-      const names = Object.keys(d.data || {});
-      Object.assign(this._view.parts, d.data);
-      for (const n of names) this._view.partVersions[n] = d.version;
-      this._view.boot = d.boot; this._view.version = d.version;
+      if (d.boot === this._view.boot && d.version < this._view.version) return;
+      const names = [];
+      const receivedAt = Date.now() / 1000;
+      for (const n of Object.keys(d.data || {})) {
+        const got = (d.part_versions || {})[n] ?? d.version;
+        const have = d.boot === this._view.boot
+          ? this._view.partVersions[n] : undefined;
+        if (have !== undefined && got < have) continue;
+        this._view.parts[n] = d.data[n];
+        this._view.partVersions[n] = got;
+        this._view.partReceivedAt[n] = receivedAt;
+        names.push(n);
+      }
+      this._view.boot = d.boot;
+      this._view.version = Math.max(this._view.version, d.version);
       if (d.time) this._view.time = d.time;
+      this._view.receivedAt = receivedAt;
       call(this.onChange, this._view, names, false);
     });
     src.addEventListener('access', (ev) => {

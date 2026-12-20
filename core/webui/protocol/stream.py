@@ -97,7 +97,9 @@ def event_bytes(snap, resync: bool, data=None) -> bytes:
     """One change event. *data* maps each changed part's name to its JSON bytes
     as the state route shows it; a resync carries none."""
     head = json.dumps(
-        {"boot": snap.boot, "version": snap.version, "resync": bool(resync)},
+        {"boot": snap.boot, "version": snap.version, "resync": bool(resync),
+         "part_versions": {name: snap.part_versions.get(name, 0)
+                           for name in (data or {})}},
         separators=(",", ":"))
     blobs = b",".join(json.dumps(name).encode("ascii") + b":" + blob
                       for name, blob in (data or {}).items())
@@ -142,10 +144,11 @@ class StreamSource(Protocol):
 
     def current(self) -> SourceView: ...
 
-    def pause_s(self) -> float:
-        """The window within which changes after a wake become one event."""
+    def pause_s(self, mark: int) -> float:
+        """The window within which changes after a wake become one event;
+        zero when the wake carries an ack that must not wait."""
 
-    def pause(self, seconds: float) -> bool:
+    def pause(self, seconds: float, mark: int) -> bool:
         """Wait *seconds*, or less when the source ends. True when it ended."""
 
     def alive(self) -> bool:
@@ -186,11 +189,11 @@ class HubSource:
     def current(self) -> SourceView:
         return _HubView(self._hub, self._hub.store.snapshot())
 
-    def pause_s(self) -> float:
-        return COALESCE_S
+    def pause_s(self, mark: int) -> float:
+        return 0.0 if self._hub.urgent_past(mark) else COALESCE_S
 
-    def pause(self, seconds: float) -> bool:
-        return self._hub.pause(seconds)
+    def pause(self, seconds: float, mark: int) -> bool:
+        return self._hub.pause(seconds, mark)
 
     def alive(self) -> bool:
         return not self._hub.stopping
@@ -294,8 +297,8 @@ def _stream(handler, source, client: Optional[str] = None) -> str:
         woke = _wait(handler, source, seen_mark, min(last_write + HEARTBEAT_S, opened + max_age))
         if not source.alive():
             break
-        window = source.pause_s()
-        if woke is not None and window > 0 and source.pause(window):   # fold in what follows within the window
+        window = source.pause_s(seen_mark)
+        if woke is not None and window > 0 and source.pause(window, seen_mark):   # fold in what follows within the window
             break
         now = time.monotonic()
         if now - opened >= max_age:               # before every write, busy or quiet

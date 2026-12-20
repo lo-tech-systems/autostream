@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Optional
 
 from autostream_dvr.apple import dvr_progress
+from autostream_dvr.model import LIVE_EPSILON_SECONDS
 from autostream_artwork import ArtworkImage, ARTWORK_TARGET_BYTES, normalise_artwork
 
 
@@ -58,9 +59,8 @@ FALLBACK_LENGTH_SECONDS = 99 * 60
 # session reports this far from where that count has got to is a jump (a
 # replay starting, a seek, a loop) and is sent again.
 PROGRESS_JUMP_SECONDS = 2.0
-# Transport::kLiveEpsilonS in autostream_dvr_transport.h: a paused
-# position move past this is a seek, not poll jitter.
-PAUSED_POSITION_EPSILON_SECONDS = 0.25
+# A paused position move past the live epsilon is a seek, not poll jitter.
+PAUSED_POSITION_EPSILON_SECONDS = LIVE_EPSILON_SECONDS
 
 
 @dataclass(frozen=True)

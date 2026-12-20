@@ -31,7 +31,7 @@ const pollWhile = (on, parts, stop) => {
 };
 
 function draw(view, names, resync) {
-  pending.settle(view.version, resync);
+  pending.settle(view.version, resync, view.partVersions);
   const p = view.parts;
   stopVu = pollWhile(prefs.show_input_detail && live(p), ['inputs'], stopVu);
   stopDvrPoll = pollWhile(dvrControls(p).shown, ['repeat'], stopDvrPoll);
