@@ -407,7 +407,8 @@ class SelfHeal:
                 monitor.note_default_missing(now, m)
                 left = True
                 continue
-            if unit.selected:
+            if (unit.selected and unit.volume == m.volume and unit.reported is not None
+                    and unit.reported.volume_percent == m.volume):
                 continue
             if m.key in monitor._default_pin_asked:
                 # It showed its PIN this session; the PIN given in the

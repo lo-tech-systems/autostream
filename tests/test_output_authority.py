@@ -2910,6 +2910,21 @@ class TestDefaultSet:
         m = self.members()
         assert not m["L1"].pending and m["K1"].pending
 
+    def test_a_selected_member_at_the_wrong_volume_stays_pending(self, w):
+        merge(w, [row("L1", "Lounge", selected=True, volume_percent=100)])
+        w.a.note_session(True)
+        assert self.members()["L1"].pending
+        w.fb.calls.clear()
+        w.a._queue_reapply_select_locked(w.a._units["L1"])
+        w.a._drain_inline()
+        assert snap().unit("L1").volume == 30
+        assert ("L1", 30) in [
+            (oid, fields.get("volume_percent")) for oid, fields in w.fb.updates()
+        ]
+        assert self.members()["L1"].pending
+        merge(w, [row("L1", "Lounge", selected=True, volume_percent=30)])
+        assert not self.members()["L1"].pending
+
     @pytest.mark.parametrize("cause", [Origin.USER, Origin.POLICY, Origin.DEVICE])
     def test_a_change_of_speakers_by_the_user_a_device_or_the_policy_clears_pending(self, w, cause):
         merge(w, [row("L1", "Lounge", selected=True), row("2", "Other", selected=True)])

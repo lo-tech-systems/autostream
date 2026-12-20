@@ -35,6 +35,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <atomic>
+#include <thread>
 #include <vector>
 
 // ---------------------------------------------------------------------------
@@ -2543,6 +2545,47 @@ static void test_populate_in_slices_then_adopt()
     CHECK(none == 0, "populate: and calls nothing");
 }
 
+
+// DVR: one writer appending while one Reader reads behind it (the
+// record-while-playing-behind-live pattern). Bytes are a position ramp, so
+// any torn or reordered read shows as a ramp break.
+static void test_concurrent_append_and_read()
+{
+    RepeatBuffer buf(4096);
+    constexpr size_t kTotal = 1u << 20;
+    std::atomic<bool> writer_done{false};
+    std::thread writer([&] {
+        std::vector<uint8_t> block(1024);
+        for (size_t off = 0; off < kTotal; off += block.size()) {
+            for (size_t i = 0; i < block.size(); ++i)
+                block[i] = static_cast<uint8_t>((off + i) & 0xff);
+            buf.append(block.data(), block.size());
+        }
+        writer_done.store(true);
+    });
+    RepeatBuffer::Reader reader(buf);
+    std::vector<uint8_t> out(8192);
+    size_t pos = 0;
+    bool ramp_ok = true;
+    while (pos < kTotal) {
+        size_t n = reader.next(out.data(), out.size());
+        if (n == 0) {
+            if (writer_done.load() && buf.total_bytes() == pos)
+                break;
+            std::this_thread::yield();
+            continue;
+        }
+        for (size_t i = 0; i < n; ++i)
+            if (out[i] != static_cast<uint8_t>((pos + i) & 0xff))
+                ramp_ok = false;
+        pos += n;
+    }
+    writer.join();
+    CHECK(ramp_ok, "DVR concurrent: reader saw an unbroken ramp");
+    CHECK(pos == kTotal, "DVR concurrent: reader received every appended byte");
+    CHECK(buf.total_bytes() == kTotal, "DVR concurrent: total_bytes exact");
+}
+
 int main()
 {
     test_u1_append_rollover();
@@ -2576,6 +2619,7 @@ int main()
     test_tail_offset_gate_end_to_end();
     test_u18_convert_to_pipe_format();
     test_u19_sustain_tracker_custom_threshold();
+    test_concurrent_append_and_read();
 
     if (g_failed == 0) {
         std::printf("OK  %d/%d tests passed\n", g_tests, g_tests);

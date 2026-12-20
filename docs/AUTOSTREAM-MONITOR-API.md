@@ -1096,6 +1096,45 @@ engine, unchanged by the rejected call):
  "state":"recording","armed":false,"position_seconds":0.0}
 ```
 
+### Vinyl DVR (Buffered Playback Controls)
+
+Fork-only extension; a mainline daemon rejects these as unknown commands.
+While disabled (the default) behaviour is identical to mainline. Enabling
+turns repeat recording always-on; pause/seek behind live renders from the
+recording while capture keeps appending, and catching up to the live edge
+hands back to the live source. `get_status` gains an additive `dvr` block
+(`enabled`, `rendering`, `paused`, `state` live|playing|paused|ended,
+`loop_mode`, `position_seconds`, `live_edge_seconds`,
+`behind_live_seconds`, `segment_index`, `segments[]` with
+start/end/closed).
+
+```json
+{"type":"set_dvr_enabled","enabled":true}
+{"type":"dvr_transport","command":"pause"}
+{"type":"dvr_transport","command":"seek","position_seconds":42.5}
+{"type":"dvr_loop","mode":"cycle"}
+```
+
+`dvr_transport` commands: `pause`, `play`, `toggle`, `next`, `previous`
+(segment boundaries), `seek`, `go_live`, `stop`. `dvr_loop` modes:
+`once`, `repeat_side`, `repeat_track`, `cycle`. Acks carry `ok`, `state`,
+`loop_mode`, `position_seconds`, `live_edge_seconds` (plus `error` on
+rejection: `dvr_unavailable`, `replay_active`, `invalid_position`,
+`invalid_loop_mode`, `unknown_command`, `not_available`).
+
+Segment naming (coordinator-side): when a segment closes, or has
+recorded enough programme, the coordinator recognises it via the
+track_id service and caches title/artist/album/artwork on the segment
+in the published `dvr` block (`name_state`
+pending|identified|not_found|error, plus the name fields). The audio
+comes from `get_dvr_segment_snapshot` (`start_seconds`, `max_seconds`
+1..32), which decodes that slice of the recording to 16 kHz mono s16le
+with the same binary-payload ack shape as `get_id_snapshot`; it
+rejects with `no segment audio available` while DVR is off or the
+offset is past the live edge. Behind live in a named segment, Now
+Playing shows that segment's track; at the live edge the live
+identification owns it, unchanged.
+
 ### `debug_fail_input` (test-only)
 
 **Test-only. Rejected unless the daemon was launched with `--test-hooks`

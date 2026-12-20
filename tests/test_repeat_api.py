@@ -715,6 +715,36 @@ class TestSessionTrackerVector:
         assert prev is mon1
         assert new is None
 
+    def test_capture_stop_while_dvr_behind_live_keeps_session(self):
+        """Vinyl DVR: recording ends while playback is behind live.
+        DVR rendering is not repeat.replay.active, so without the dvr
+        block this read as no source: session_ended deselected outputs
+        and blanked Now Playing with recorded tracks still to play.
+        The session is continuous (same input) across the segment
+        crossing, and ends only when DVR playback itself ends."""
+        mon1 = _make_monitor(input_index=1)
+        tracker = _SessionTracker()
+        mon1.is_capturing = True
+        dvr = {"enabled": True, "rendering": True, "paused": False,
+               "behind_live_seconds": 173.0, "segment_index": 2}
+        tracker.update([mon1], _status(origin_input=1), dvr)
+        mon1.is_capturing = False  # input stopped; recording finished
+        event, prev, new, source = tracker.update(
+            [mon1], _status(origin_input=1), dvr)
+        assert event is None
+        assert source == "input1"
+        assert new is mon1
+        dvr = {**dvr, "segment_index": 3}  # crosses into the last track
+        event, prev, new, source = tracker.update(
+            [mon1], _status(origin_input=1), dvr)
+        assert event is None
+        assert source == "input1"
+        dvr = {**dvr, "rendering": False, "behind_live_seconds": 0.0}
+        event, prev, new, source = tracker.update(
+            [mon1], _status(origin_input=1), dvr)
+        assert event == "session_ended"
+        assert source is None
+
     def test_no_repeat_block_degrades_to_inputs_only(self):
         """Old binary / repeat never reporting: vector is inputs-only,
         session events behave exactly as before repeat existed."""

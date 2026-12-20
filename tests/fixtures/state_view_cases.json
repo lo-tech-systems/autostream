@@ -4343,6 +4343,152 @@
      "pinClaim": ""
     }
    ]
+  },
+  {
+   "name": "nowPlaying: DVR named segment behind live owns the card",
+   "fn": "nowPlaying",
+   "parts": {
+    "session": {
+     "active": true,
+     "source": "input1"
+    },
+    "inputs": {
+     "entries": [
+      {
+       "index": 1,
+       "input_type": "line",
+       "level": {
+        "label": "Input 1",
+        "is_above_threshold": true
+       }
+      }
+     ]
+    },
+    "track": {
+     "entries": {
+      "1": {
+       "enabled": true,
+       "state": "identified",
+       "title": "Lose Control",
+       "artist": "Teddy Swims",
+       "artwork_url": "https://example.com/lose.jpg"
+      }
+     }
+    },
+    "repeat": {
+     "block": {
+      "dvr": {
+       "enabled": true,
+       "segment_index": 2,
+       "behind_live_seconds": 173,
+       "segments": [
+        {
+         "name_state": "identified",
+         "title": "Schism",
+         "artist": "TOOL",
+         "artwork_url": "https://example.com/schism.jpg"
+        },
+        {
+         "name_state": "identified",
+         "title": "Lose Control",
+         "artist": "Teddy Swims",
+         "artwork_url": "https://example.com/lose.jpg"
+        },
+        {
+         "name_state": "identified",
+         "title": "Whatever We Feel (Sun Version)",
+         "artist": "Sammy Rae & The Friends",
+         "artwork_url": "https://example.com/sammy.jpg"
+        },
+        {
+         "name_state": "pending"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "expect": {
+    "header": "Now Playing",
+    "iconKind": "line",
+    "artUrl": "https://example.com/sammy.jpg",
+    "title": "Whatever We Feel (Sun Version)",
+    "subtitle": "Sammy Rae & The Friends",
+    "muted": false
+   }
+  },
+  {
+   "name": "nowPlaying: DVR unnamed segment keeps live identification",
+   "fn": "nowPlaying",
+   "parts": {
+    "session": {
+     "active": true,
+     "source": "input1"
+    },
+    "inputs": {
+     "entries": [
+      {
+       "index": 1,
+       "input_type": "line",
+       "level": {
+        "label": "Input 1",
+        "is_above_threshold": true
+       }
+      }
+     ]
+    },
+    "track": {
+     "entries": {
+      "1": {
+       "enabled": true,
+       "state": "identified",
+       "title": "Lose Control",
+       "artist": "Teddy Swims",
+       "artwork_url": "https://example.com/lose.jpg"
+      }
+     }
+    },
+    "repeat": {
+     "block": {
+      "dvr": {
+       "enabled": true,
+       "segment_index": 3,
+       "behind_live_seconds": 173,
+       "segments": [
+        {
+         "name_state": "identified",
+         "title": "Schism",
+         "artist": "TOOL",
+         "artwork_url": "https://example.com/schism.jpg"
+        },
+        {
+         "name_state": "identified",
+         "title": "Lose Control",
+         "artist": "Teddy Swims",
+         "artwork_url": "https://example.com/lose.jpg"
+        },
+        {
+         "name_state": "identified",
+         "title": "Whatever We Feel (Sun Version)",
+         "artist": "Sammy Rae & The Friends",
+         "artwork_url": "https://example.com/sammy.jpg"
+        },
+        {
+         "name_state": "pending"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "expect": {
+    "header": "Now Playing",
+    "iconKind": "line",
+    "artUrl": "https://example.com/lose.jpg",
+    "title": "Lose Control",
+    "subtitle": "Teddy Swims",
+    "muted": false
+   }
   }
  ]
 }

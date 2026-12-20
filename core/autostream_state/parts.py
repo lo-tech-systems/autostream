@@ -408,9 +408,20 @@ def repeat_digest(rs) -> tuple:
         return ()
     rec = rs.get("recording") if isinstance(rs.get("recording"), dict) else {}
     rep = rs.get("replay") if isinstance(rs.get("replay"), dict) else {}
+    dvr = rs.get("dvr") if isinstance(rs.get("dvr"), dict) else {}
+    segments = dvr.get("segments") if isinstance(dvr.get("segments"), list) else []
     return (
         bool(rs.get("enabled")), bool(rs.get("armed")), bool(rec.get("active")),
         (rec.get("seconds") or 0) > 0, bool(rep.get("active")), bool(rep.get("fading_out")),
+        # DVR: state changes a client shows; position/behind move
+        # every cycle and stay out, like replay positions above.
+        bool(dvr.get("enabled")), dvr.get("state"), dvr.get("loop_mode"),
+        bool(dvr.get("paused")), dvr.get("segment_index"), len(segments),
+        # Segment names landing (or changing) must reach clients.
+        tuple(
+            (s.get("name_state"), s.get("title"))
+            for s in segments if isinstance(s, dict)
+        ),
     )
 
 
@@ -593,7 +604,8 @@ DIGESTS: dict[str, Callable] = {
 # Pure helpers over one snapshot
 # ---------------------------------------------------------------------------
 
-def replay_origin_input(repeat_status: Optional[dict]) -> Optional[int]:
+def replay_origin_input(repeat_status: Optional[dict],
+                        dvr_status: Optional[dict] = None) -> Optional[int]:
     """Return the input index replay is attributed to, or None if not replaying.
 
     Replay is only a "source" while repeat.replay.active is
@@ -601,17 +613,30 @@ def replay_origin_input(repeat_status: Optional[dict]) -> Optional[int]:
     guarantees capture-stop -> replay-start is atomic within one snapshot, so
     there is never a poll where an input is still "capturing" for the same
     recording that is also replaying).
+
+    DVR: *dvr_status* (the daemon's sibling "dvr" block, default
+    None = mainline behaviour) also counts as replaying while DVR
+    playback is rendering from the recording, or paused behind live
+    with recorded audio still to play. DVR rendering runs while the
+    repeat state is still Recording/Hold, so replay.active stays
+    false; without this, capture stopping while playback is behind
+    live looks like no source at all and the session ends (outputs
+    deselected, Now Playing blanked) with tracks still to play.
     """
     if not isinstance(repeat_status, dict):
         return None
     replay = repeat_status.get("replay")
-    if not (isinstance(replay, dict) and bool(replay.get("active"))):
+    active = isinstance(replay, dict) and bool(replay.get("active"))
+    if not active and isinstance(dvr_status, dict) \
+            and bool(dvr_status.get("enabled")):
+        behind = dvr_status.get("behind_live_seconds")
+        active = bool(dvr_status.get("rendering")) or (
+            bool(dvr_status.get("paused"))
+            and isinstance(behind, (int, float))
+            and not isinstance(behind, bool) and behind > 1.0)
+    if not active:
         return None
-    recording = repeat_status.get("recording")
-    if not isinstance(recording, dict):
-        return None
-    origin = recording.get("origin_input")
-    return origin if isinstance(origin, int) else None
+    return repeat_recording_origin(repeat_status)
 
 
 def repeat_recording_origin(repeat_status: Optional[dict]) -> Optional[int]:

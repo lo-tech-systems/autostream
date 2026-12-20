@@ -217,13 +217,36 @@ var pageData = (function () {
             });
           })();
         }
-        function onRepeatEnabledToggle(checked) {
-          settingsSaveField('repeat.enabled', checked);
+        function _syncBufferTargetEnabled() {
+          // The buffer serves repeat playback and buffered controls alike:
+          // its target stays editable while either is on.
+          var repeat = document.getElementById('repeat_enabled');
+          var buffered = document.getElementById('buffered_playback_enabled');
+          var on = !!((repeat && repeat.checked) || (buffered && buffered.checked));
           var targetSelect = document.getElementById('repeat_target_minutes');
           var targetRow = document.getElementById('repeat-target-row');
-          if (targetSelect) targetSelect.disabled = !checked;
-          if (targetRow) targetRow.style.opacity = checked ? '' : '0.4';
-          if (!checked) {
+          if (targetSelect) targetSelect.disabled = !on;
+          if (targetRow) targetRow.style.opacity = on ? '' : '0.4';
+          return on;
+        }
+        function onMaxRecordedSilence(value) {
+          var el = document.getElementById('max_silence_val');
+          if (el) el.textContent = Number(value) + 's';
+          if (liveEnabled) settingsSaveFieldDebounced('buffered_playback.max_recorded_silence_seconds', Number(value), 500);
+        }
+        function onAutoClear(index) {
+          // Stepped slider: positions are the config steps in seconds,
+          // plus a final Never position saved as null.
+          var steps = [120, 180, 300, 600, 900, 1800, 3600, 5400, 7200];
+          var labels = ['2m', '3m', '5m', '10m', '15m', '30m', '1h', '1.5h', '2h', 'Never'];
+          var idx = Math.max(0, Math.min(labels.length - 1, Number(index) || 0));
+          var el = document.getElementById('auto_clear_val');
+          if (el) el.textContent = labels[idx];
+          if (liveEnabled) settingsSaveFieldDebounced('buffered_playback.auto_clear_seconds', idx < steps.length ? steps[idx] : null, 500);
+        }
+        function _onBufferToggle(field, checked) {
+          settingsSaveField(field, checked);
+          if (!_syncBufferTargetEnabled()) {
             _repeatToggleToken++;  // cancel any in-flight poll
             var noteEl = document.getElementById('repeat-max-time-note');
             var unavailEl = document.getElementById('repeat-unavailable-note');
@@ -234,8 +257,15 @@ var pageData = (function () {
             }
             return;
           }
+          var targetSelect = document.getElementById('repeat_target_minutes');
           var targetVal = targetSelect ? parseInt(targetSelect.value, 10) : undefined;
           pollRepeatNote(Number.isFinite(targetVal) ? targetVal : undefined);
+        }
+        function onBufferedPlaybackToggle(checked) {
+          _onBufferToggle('buffered_playback.enabled', checked);
+        }
+        function onRepeatEnabledToggle(checked) {
+          _onBufferToggle('repeat.enabled', checked);
         }
         function onRepeatTargetChange(value) {
           var target = parseInt(value, 10);

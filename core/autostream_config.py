@@ -25,6 +25,21 @@ from typing import Mapping, Optional
 
 from autostream_bluetooth_client import BLUETOOTH_CAPTURE_DEVICE, classify_loopback_hw
 
+from autostream_dvr.config import (  # noqa: F401  (re-exported)
+    BUFFERED_PLAYBACK_AUTO_CLEAR_DEFAULT,
+    BUFFERED_PLAYBACK_AUTO_CLEAR_STEPS,
+    BUFFERED_PLAYBACK_LOOP_DEFAULT,
+    BUFFERED_PLAYBACK_LOOP_MODES,
+    BUFFERED_PLAYBACK_MAX_RECORDED_SILENCE_DEFAULT,
+    BUFFERED_PLAYBACK_MAX_RECORDED_SILENCE_MAX,
+    BUFFERED_PLAYBACK_MAX_RECORDED_SILENCE_MIN,
+    BufferedPlaybackConfig,
+    normalize_buffered_playback_auto_clear_seconds,
+    normalize_buffered_playback_loop_mode,
+    normalize_buffered_playback_max_recorded_silence_seconds,
+    parse_buffered_playback,
+)
+
 # Canonical path for the mutable runtime state file.
 # Import this constant rather than hardcoding the path at call sites.
 STATE_PATH = "/var/lib/autostream/autostream-state.json"
@@ -684,6 +699,7 @@ def normalize_repeat_target_minutes(value: object) -> int:
     return max(REPEAT_TARGET_MINUTES_MIN, min(REPEAT_TARGET_MINUTES_MAX, v))
 
 
+
 @dataclass(frozen=True)
 class RepeatConfig:
     """Repeat-recording feature settings (JSON section repeat).
@@ -794,6 +810,7 @@ class AutostreamConfig:
     updates: UpdatesConfig
     track_identification: TrackIdentificationConfig
     repeat: RepeatConfig
+    buffered_playback: BufferedPlaybackConfig = field(default_factory=BufferedPlaybackConfig)
     outputs: OutputsConfig = field(default_factory=OutputsConfig)
     # The wired input Bluetooth was moved from by an update, while the cards
     # still say so (until either input's settings are next written); None
@@ -1116,6 +1133,9 @@ def parse_config(
         ),
     )
 
+    buffered_playback = parse_buffered_playback(
+        data.get("buffered_playback"))
+
     outputs_d = data.get("outputs") or {}
     if not isinstance(outputs_d, dict):
         outputs_d = {}
@@ -1136,6 +1156,7 @@ def parse_config(
         updates=updates,
         track_identification=track_identification,
         repeat=repeat,
+        buffered_playback=buffered_playback,
         outputs=outputs,
         bluetooth_moved_from=bluetooth_moved_from(data),
     )

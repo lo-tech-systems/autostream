@@ -11,6 +11,9 @@ from track_id.models import (
     STATE_ERROR,
     STATE_NOT_FOUND,
     TrackIdentificationResult,
+    TrackIDProviderUnreachableError,
+    TrackIDRateLimitedError,
+    TrackIDUpstreamRejectionError,
     TrackIdentificationSnapshot,
     disabled_snapshot,
     state_status_text,
@@ -19,6 +22,35 @@ from track_id.models import (
 from track_id.provider import TrackIdentifier
 
 _log = logging.getLogger(__name__)
+
+
+def retry_delay_seconds(outcome, retry_seconds: float) -> tuple[float, str]:
+    """Shared retry policy for every identification caller (live worker
+    and DVR segment naming): how long to wait before the next
+    attempt after *outcome* (a result, an exception, or None), and the
+    schedule reason. No match waits the configured retry_seconds;
+    provider errors wait their shared backoff, rate limit honoring a
+    provider Retry-After. Provider-unreachable shares the rate-limit
+    bucket: a flaky network should not be retried more aggressively
+    than an explicit rate limit."""
+    from autostream_config import (
+        TRACK_ID_ERROR_RETRY_SECONDS,
+        TRACK_ID_RATE_LIMIT_BACKOFF_SECONDS,
+        TRACK_ID_UPSTREAM_REJECTION_BACKOFF_SECONDS,
+    )
+    if isinstance(outcome, TrackIDUpstreamRejectionError):
+        return TRACK_ID_UPSTREAM_REJECTION_BACKOFF_SECONDS, "upstream_rejection"
+    if isinstance(outcome, TrackIDRateLimitedError):
+        retry_after = getattr(outcome, "retry_after_seconds", None)
+        if isinstance(retry_after, (int, float)) and retry_after > 0:
+            return float(retry_after), "rate_limit"
+        return TRACK_ID_RATE_LIMIT_BACKOFF_SECONDS, "rate_limit"
+    if isinstance(outcome, TrackIDProviderUnreachableError):
+        return TRACK_ID_RATE_LIMIT_BACKOFF_SECONDS, "provider_unreachable"
+    if isinstance(outcome, Exception) or \
+            getattr(outcome, "is_configuration_error", False):
+        return TRACK_ID_ERROR_RETRY_SECONDS, "error"
+    return float(retry_seconds), "no_match"
 
 # Default snapshot durations.
 DEFAULT_SNAPSHOT_MAX_SECONDS = 15
@@ -124,6 +156,11 @@ class TrackIdentificationService:
     @property
     def provider_id(self) -> str:
         return self._provider_id
+
+    @property
+    def sample_window_seconds(self) -> int:
+        """Lead-in + snapshot: audio needed before an attempt can run."""
+        return self.analysis_lead_in_seconds + self.snapshot_seconds
 
     def identify(
         self,

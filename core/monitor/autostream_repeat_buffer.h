@@ -34,6 +34,7 @@
 #include <cstring>
 #include <deque>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -49,12 +50,17 @@
 // window: the buffer holds "as much of the recording as currently fits",
 // biased toward keeping the most recent audio.
 //
-// NOT thread-safe.  In the daemon this is owned by RepeatController: the
-// recorder worker thread appends under _repeat_mutex, and the replay thread
-// reads through a Reader WITHOUT the lock. That is safe because the
-// controller never appends to, discards or tears down the buffer while a
-// replay session is live: a disable during replay defers the teardown to
-// the session's end (RepeatController::on_replay_session_ended()).
+// Thread-safe for the DVR access pattern: one writer appending
+// (recorder worker) concurrently with one Reader reading/seeking (replay
+// thread) and status polls reading the counters. Every public method and
+// Reader operation takes the internal mutex; the copies it makes are one
+// encoded frame (append) or one staging batch (Reader::next), so hold
+// times stay in the microseconds. Session-boundary operations
+// (reset_cursors()/clear()/steal_chunks()) are memory-safe under the same
+// mutex but still renumber/empty the sequence, so the controller must not
+// run them under a live Reader whose position it means to keep; session
+// teardown ordering enforces that, not Recording/Replaying mutual
+// exclusion.
 //
 // The production chunk size is 16 MiB (RepeatBuffer::kDefaultChunkBytes).
 // Tests inject a much smaller chunk size via the constructor so that chunk-
@@ -103,7 +109,8 @@ public:
     struct Chunk
     {
         ChunkStorage data;
-        size_t used     = 0;   // bytes written so far
+        size_t used     = 0;   // end offset of bytes written
+        size_t start    = 0;   // DVR front-drop offset within chunk
         size_t capacity = 0;   // == chunk_bytes at construction time
     };
 
@@ -137,6 +144,7 @@ public:
     // wrap; a part-written block would leave half an encoded frame).
     AppendResult try_append(const uint8_t* data, size_t len)
     {
+        std::lock_guard<std::mutex> lock(_mutex);
         if (_fixed_capacity && _spare_storage.empty() && _chunks.size() == 1
             && len > _chunks.back().capacity - _chunks.back().used)
             return AppendResult::Full;
@@ -213,7 +221,35 @@ public:
     // WITHOUT losing the storage -- see evict_front()'s own comment.
     void drop_oldest_chunk()
     {
+        std::lock_guard<std::mutex> lock(_mutex);
         evict_front();
+    }
+
+    // DVR whole-track eviction / clear-before: drop exactly n bytes from
+    // the front (clamped), returning storage of fully-dropped chunks to
+    // the spare pool in fixed-capacity mode. Readers clamp to new head.
+    size_t drop_front_bytes(size_t n)
+    {
+        std::lock_guard<std::mutex> lock(_mutex);
+        size_t dropped = 0;
+        while (n > 0 && !_chunks.empty())
+        {
+            Chunk& c = _chunks.front();
+            const size_t avail = c.used - c.start;
+            if (avail <= n)
+            {
+                dropped += avail; n -= avail; _total_bytes -= avail;
+                if (_chunks.size() == 1) { c.start = c.used; break; }
+                if (_fixed_capacity) _spare_storage.push_back(std::move(c.data));
+                _chunks.pop_front(); ++_head_seq;
+            }
+            else
+            {
+                c.start += n; _total_bytes -= n; dropped += n; n = 0;
+            }
+        }
+        if (dropped) _truncated_head = true;
+        return dropped;
     }
 
     // Adds one committed chunk's worth of raw storage to the spare pool: a
@@ -301,6 +337,7 @@ public:
     // latches fixed-capacity mode, as preallocate_one_more_chunk() does.
     void adopt_spare_chunk(ChunkStorage storage)
     {
+        std::lock_guard<std::mutex> lock(_mutex);
         _spare_storage.push_back(std::move(storage));
         _fixed_capacity = true;
     }
@@ -320,18 +357,19 @@ public:
     // chunk is popped and its storage freed with it.
     void truncate_tail(size_t bytes_from_end)
     {
+        std::lock_guard<std::mutex> lock(_mutex);
         size_t remaining = bytes_from_end;
-        if (remaining > total_bytes())
-            remaining = total_bytes();
+        if (remaining > _total_bytes)
+            remaining = _total_bytes;
 
         size_t to_remove = remaining;   // exact amount being removed overall
         while (remaining > 0 && !_chunks.empty())
         {
             Chunk& c = _chunks.back();
-            if (c.used <= remaining)
+            if (c.used - c.start <= remaining)
             {
-                remaining -= c.used;
-                c.used = 0;
+                remaining -= c.used - c.start;
+                c.used = c.start;
                 // Drop the now-empty tail chunk unless it is the sole chunk
                 // (keep a live, empty chunk rather than an empty deque so
                 // append() after a full truncate behaves like a fresh buffer
@@ -380,6 +418,7 @@ public:
     // practice.
     void reset_cursors()
     {
+        std::lock_guard<std::mutex> lock(_mutex);
         while (!_chunks.empty())
         {
             _spare_storage.push_back(std::move(_chunks.front().data));
@@ -398,6 +437,7 @@ public:
     // sessions call while the feature stays enabled).
     void clear()
     {
+        std::lock_guard<std::mutex> lock(_mutex);
         _chunks.clear();
         _spare_storage.clear();
         _head_seq        = 0;
@@ -432,6 +472,7 @@ public:
     // as clear() -- like clear(), this is a feature-disable call.
     std::deque<Chunk> steal_chunks(std::deque<ChunkStorage>* out_spare_storage = nullptr)
     {
+        std::lock_guard<std::mutex> lock(_mutex);
         std::deque<Chunk> stolen = std::move(_chunks);
         _chunks.clear();
         if (out_spare_storage)
@@ -449,23 +490,23 @@ public:
     // RepeatController::get_status()'s poll path, i.e. it must not scale
     // with recording length (O(recording length / 16 MiB) would be too
     // slow there).
-    size_t total_bytes() const { return _total_bytes; }
+    size_t total_bytes() const { std::lock_guard<std::mutex> lock(_mutex); return _total_bytes; }
 
     // True once any chunk has ever been dropped by drop_oldest_chunk() —
     // i.e. the recording's head has been truncated by memory pressure and
     // replay will only ever see the tail (surfaced in status as
     // recording.truncated_head).
-    bool truncated_head() const { return _truncated_head; }
+    bool truncated_head() const { std::lock_guard<std::mutex> lock(_mutex); return _truncated_head; }
 
     size_t chunk_bytes() const { return _chunk_bytes; }
-    size_t chunk_count() const { return _chunks.size(); }
+    size_t chunk_count() const { std::lock_guard<std::mutex> lock(_mutex); return _chunks.size(); }
 
     // Number of chunks currently sitting in the spare pool -- preallocated
     // (and, for reset_cursors()/truncate_tail()'s returns, previously
     // committed) storage not currently part of _chunks. Together with
     // chunk_count() this is the arena's true page-committed footprint; see
     // arena_bytes() below.
-    size_t spare_chunk_count() const { return _spare_storage.size(); }
+    size_t spare_chunk_count() const { std::lock_guard<std::mutex> lock(_mutex); return _spare_storage.size(); }
 
     // True once preallocate_one_more_chunk() has ever been called (and
     // stays true until clear()/steal_chunks() tears the arena down). While
@@ -474,7 +515,7 @@ public:
     // comment). Exposed mainly for tests; production callers drive this
     // indirectly via preallocate_one_more_chunk()/clear()/steal_chunks()
     // rather than setting it themselves -- there is no public setter.
-    bool fixed_capacity() const { return _fixed_capacity; }
+    bool fixed_capacity() const { std::lock_guard<std::mutex> lock(_mutex); return _fixed_capacity; }
 
     // Total bytes currently committed to this arena: (chunk_count() +
     // spare_chunk_count()) * chunk_bytes(). Zero outside fixed-capacity
@@ -488,6 +529,7 @@ public:
     // hasn't shrunk.
     size_t arena_bytes() const
     {
+        std::lock_guard<std::mutex> lock(_mutex);
         if (!_fixed_capacity)
             return 0;
         return (_chunks.size() + _spare_storage.size()) * _chunk_bytes;
@@ -508,14 +550,17 @@ public:
     {
     public:
         explicit Reader(const RepeatBuffer& buffer)
-            : _buffer(&buffer), _chunk_seq(buffer._head_seq), _offset(0)
+            : _buffer(&buffer), _chunk_seq(0), _offset(0)
         {
+            std::lock_guard<std::mutex> lock(_buffer->_mutex);
+            _chunk_seq = _buffer->_head_seq;
         }
 
         // Copies up to max_len bytes into out, advancing the cursor.
         // Returns the number of bytes actually copied (0 at end of buffer).
         size_t next(uint8_t* out, size_t max_len)
         {
+            std::lock_guard<std::mutex> lock(_buffer->_mutex);
             clamp_to_head();
 
             size_t written = 0;
@@ -526,14 +571,13 @@ public:
                     break;  // caught up with the writer; nothing more to read yet
 
                 const Chunk& c = _buffer->_chunks[_chunk_seq - _buffer->_head_seq];
+                if (_offset < c.start) _offset = c.start;
                 if (_offset >= c.used)
                 {
-                    // Exhausted this chunk; move to the next one.
                     ++_chunk_seq;
                     _offset = 0;
                     continue;
                 }
-
                 size_t avail = c.used - _offset;
                 size_t n     = (max_len - written < avail) ? (max_len - written) : avail;
                 std::memcpy(out + written, c.data.get() + _offset, n);
@@ -547,8 +591,9 @@ public:
         // and by ReplayEngine when a new recording begins).
         void rewind()
         {
+            std::lock_guard<std::mutex> lock(_buffer->_mutex);
             _chunk_seq = _buffer->_head_seq;
-            _offset    = 0;
+            _offset    = _buffer->_chunks.empty() ? 0 : _buffer->_chunks.front().start;
         }
 
         // Moves the cursor to absolute byte offset `offset` from the current head
@@ -558,6 +603,7 @@ public:
         // frame alignment (see ReplayEngine::seek_session()).
         size_t seek_bytes(size_t offset)
         {
+            std::lock_guard<std::mutex> lock(_buffer->_mutex);
             clamp_to_head();
             size_t remaining = offset;
             size_t seq = _buffer->_head_seq;
@@ -566,14 +612,15 @@ public:
             while (seq < bound)
             {
                 const Chunk& c = _buffer->_chunks[seq - _buffer->_head_seq];
-                if (remaining < c.used)
+                const size_t avail = c.used - c.start;
+                if (remaining < avail)
                 {
                     _chunk_seq = seq;
-                    _offset    = remaining;
+                    _offset    = c.start + remaining;
                     return landed + remaining;
                 }
-                remaining -= c.used;
-                landed    += c.used;
+                remaining -= avail;
+                landed    += avail;
                 ++seq;
             }
             _chunk_seq = bound;    // end of buffer: next() returns 0 -> wrap
@@ -587,7 +634,7 @@ public:
             if (_chunk_seq < _buffer->_head_seq)
             {
                 _chunk_seq = _buffer->_head_seq;
-                _offset    = 0;
+                _offset    = _buffer->_chunks.empty() ? 0 : _buffer->_chunks.front().start;
             }
         }
 
@@ -621,7 +668,7 @@ private:
         if (_chunks.size() <= 1)
             return Chunk{};
         Chunk front = std::move(_chunks.front());
-        _total_bytes -= front.used;   // keep the incremental counter exact
+        _total_bytes -= front.used - front.start;
         _chunks.pop_front();
         ++_head_seq;
         _truncated_head = true;
@@ -670,6 +717,7 @@ private:
             if (!recycled.data)
                 return false;   // only one chunk exists; nothing to recycle
             recycled.used = 0;
+            recycled.start = 0;
             _chunks.push_back(std::move(recycled));
             return true;
         }
@@ -685,6 +733,7 @@ private:
     }
 
     size_t _chunk_bytes;
+    mutable std::mutex _mutex;   // guards every field below; see class comment
     std::deque<Chunk> _chunks;
     size_t _head_seq       = 0;      // absolute sequence number of _chunks.front()
     bool   _truncated_head = false;

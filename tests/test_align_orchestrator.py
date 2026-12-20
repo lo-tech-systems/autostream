@@ -58,10 +58,14 @@ class FakePlayerService:
 
     def __init__(self, outputs, list_ok=True):
         from autostream_players import OutputInfo
+        from autostream_state.outputs import get_authority
         from fake_store import FakeStore
+        from output_fakes import FakeBackend
         self._outputs = outputs
-        self.volume_calls = []  # list of (output_id, volume_percent)
-        self.enabled_calls = []  # list of (output_id, enabled)
+        authority = get_authority()
+        self.backend = FakeBackend(authority)
+        authority.set_backend(self.backend)
+        authority.assume_start_volume_for_tests()
         if list_ok:
             FakeStore().outputs([
                 OutputInfo(id=o.id, name=o.name, selected=o.selected,
@@ -71,11 +75,15 @@ class FakePlayerService:
         else:
             FakeStore().outputs_unreachable()
 
-    def set_output_volume(self, base_url, output_id, volume_percent, timeout=3):
-        self.volume_calls.append((output_id, volume_percent))
+    @property
+    def volume_calls(self):
+        return [(oid, fields["volume_percent"]) for oid, fields in self.backend.updates()
+                if "volume_percent" in fields]
 
-    def set_output_enabled(self, base_url, output_id, enabled, timeout=3):
-        self.enabled_calls.append((output_id, enabled))
+    @property
+    def enabled_calls(self):
+        return [(oid, fields["enabled"]) for oid, fields in self.backend.updates()
+                if "enabled" in fields]
 
 
 class FakeProc:
@@ -398,17 +406,7 @@ def test_cleanup_runs_on_error_mid_cycle():
     outputs = [FakeOutput("out-a", "A", True, 30), FakeOutput("out-b", "B", True, 30)]
     run, player, launcher, clock = _make_run(outputs, cycles_per_output=1)
 
-    call_count = {"n": 0}
-    orig_set_volume = player.set_output_volume
-
-    def flaky_set_volume(base_url, output_id, volume_percent, timeout=3):
-        call_count["n"] += 1
-        if call_count["n"] == 3:
-            raise RuntimeError("transport error")
-        return orig_set_volume(base_url, output_id, volume_percent, timeout=timeout)
-
-    # _set_volume already swallows exceptions from the player service, so to
-    # exercise the cycle's own except-block we raise from _write_freq instead
+    # Exercise the cycle's own except-block by raising from _write_freq
     # (a real failure mode: e.g. /run not writable).
     orig_write_freq = run._write_freq
     write_calls = {"n": 0}

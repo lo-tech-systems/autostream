@@ -454,3 +454,13 @@ class TestReset:
 
     def test_the_suite_reset_leaves_no_entry_behind(self):
         assert get_policy().paused_units() == ()
+
+
+class TestDvrOutputsGone:
+    def test_losing_the_last_output_pauses_dvr_instead_of_clearing_it(self, w):
+        sent = []
+        w.pol.bind_dvr(lambda: True, lambda command, position=None: sent.append((command, position)) or {"state": "paused"})
+        w.pol.on_timer(T0 + 1, snap())
+        w.a.deselect_all(Origin.USER)
+        w.pol.on_timer(T0 + 2, snap())
+        assert sent == [("pause", None)]

@@ -50,6 +50,8 @@
 #include "autostream_output_stage.h"
 #include "autostream_input_lifecycle.h"
 #include "autostream_replay_session.h"
+#include "autostream_dvr_transport.h"
+#include "autostream_dvr_recording.h"
 
 #include <algorithm>
 #include <string>
@@ -1385,6 +1387,26 @@ public:
                         int origin_silence_threshold_sample,
                         float origin_track_change_silence_seconds,
                         double start_position_seconds = 0.0);
+    // DVR session: like request_start(), but the buffer may still
+    // be appending. At the current end the engine waits for the live edge
+    // to grow instead of wrapping; once request_dvr_finished() marks the
+    // recording final, the loop mode decides (end / repeat side / repeat
+    // track, targets from the track-start snapshot). Pause gates
+    // decoding/pushing without ending the session. All request_dvr_*()
+    // calls only set atomics / a small snapshot copy, never block.
+    void request_start_dvr(uint32_t session, CodecChoice codec, int sample_rate_hz,
+                           const RepeatBuffer* buffer,
+                           int origin_input,
+                           int origin_silence_threshold_sample,
+                           float origin_track_change_silence_seconds,
+                           double start_position_seconds,
+                           dvr::LoopMode loop_mode, bool paused,
+                           double origin_seconds = 0.0);
+    void request_dvr_pause(bool paused);
+    void request_dvr_finished(bool finished);
+    void request_dvr_loop(dvr::LoopMode loop_mode);
+    void request_dvr_track_starts(std::vector<double> track_starts_s);
+
     void request_fade_out(uint32_t session);
     void request_abort(uint32_t session);   // hard stop, no fade (disable/reload/stop_input)
 
@@ -1437,6 +1459,7 @@ private:
         Retry,        // nothing to write yet (decoder still accumulating); loop again
         Wrapped,      // buffer-end loop wrap just happened; caller must write the
                       // inter-loop gap (write_loop_gap()) before looping again
+        Ended,        // DVR: finished recording played to its end, loop=Once
         Aborted,      // Abort/stop observed; end the session
         DecodeError,  // codec decode failed; end the session
     };
@@ -1450,6 +1473,15 @@ private:
     };
 
     void thread_func();
+
+    // Capture the session parameters and publish the start request:
+    // the shared half of request_start() / request_start_dvr().
+    void begin_session(uint32_t session, CodecChoice codec, int sample_rate_hz,
+                       const RepeatBuffer* buffer, int origin_input,
+                       int origin_silence_threshold_sample,
+                       float origin_track_change_silence_seconds,
+                       double start_position_seconds, bool dvr,
+                       double origin_seconds);
 
     // Runs the session the thread was woken for (_session) through
     // decide_replay_step() (autostream_replay_session.h), one action per
@@ -1565,6 +1597,13 @@ private:
     int                  _session_silence_threshold_sample = 0;
     float                _session_track_change_silence_seconds = 1.25f;
     double               _session_start_position_seconds = 0.0;
+    bool                 _session_dvr = false;
+    double               _session_origin_seconds = 0.0;   // DVR session (see request_start_dvr)
+    std::atomic<bool>    _dvr_paused{false};
+    std::atomic<bool>    _dvr_finished{false};
+    std::atomic<int>     _dvr_loop{0};          // dvr::LoopMode
+    mutable std::mutex   _dvr_track_starts_mutex;
+    std::vector<double>  _dvr_track_starts;   // snapshot for loop targets
 
     // Live session state, updated by the replay thread, read by
     // get_snapshot()/track_change_seq()/get_id_snapshot() from other threads.
@@ -1688,6 +1727,30 @@ struct RepeatStatus
         int      failures          = 0;       // failed sessions in a row (see kReplayRetries)
         bool     given_up          = false;   // disarmed itself after too many; cleared by arming
     } replay;
+
+    // DVR (Buffered Playback Controls). While enabled=false
+    // every other field is inert. state is live|playing|paused|ended.
+    struct Dvr
+    {
+        bool        enabled           = false;
+        bool        rendering         = false;  // feeding mixer from recording
+        bool        paused            = false;
+        std::string state             = "live";
+        std::string loop_mode         = "once";
+        double      position_seconds  = 0.0;
+        double      live_edge_seconds = 0.0;
+        double      behind_live_seconds = 0.0;
+        int         track_index     = -1;     // at position, -1 in a gap
+        struct TrackInfo { double start_seconds; double end_seconds; bool closed; };
+        std::vector<TrackInfo> tracks;
+        int epoch = 0;
+        int evicted_tracks = 0;
+        struct SideBreak { double at_seconds; double gap_seconds; };
+        std::vector<SideBreak> side_breaks;
+        // Deleted-track holes in the absolute timeline, so clients
+        // do not read the span as silence.
+        std::vector<TrackInfo> deleted_ranges;
+    } dvr;
 
     // The queue from the input threads to the recorder worker.
     struct Queue
@@ -2649,6 +2712,7 @@ public:
     {
         int   silence_threshold_sample        = 0;
         float track_change_silence_seconds    = 1.25f;
+        int   silence_seconds                 = 30;
     };
     void set_input_params_query(std::function<InputParams(int)> query)
     {
@@ -2742,6 +2806,69 @@ public:
     // requested position on an accepted seek, else the engine's current
     // position.
     TransportAck request_seek(double position_seconds);
+
+    // ── DVR (Buffered Playback Controls) ──────────────────────────
+    // Default off; repeat behaviour is unchanged while disabled.
+    // Enabling also enables repeat recording (always-on: pause needs the
+    // past to exist) with the configured codec/target; disabling stops
+    // any DVR rendering and restores the prior repeat-enable state.
+    // max_recorded_silence_seconds rides along (buffered_playback
+    // knob): -1 leaves the current value, [0, 30] replaces it, even
+    // when the enabled state itself does not change.
+    // auto_clear_seconds likewise: -1 leaves the current value,
+    // +infinity is never, otherwise a Setup step in [120, 7200].
+    std::string set_dvr_enabled(bool enabled,
+                                double max_recorded_silence_seconds = -1.0,
+                                double auto_clear_seconds = -1.0);
+
+    // Live configure of an input: if it is the recording origin,
+    // adopt its track-change / silence-timeout knob values for DVR
+    // segmentation and side-break timing from here on.
+    void note_input_config(int input_index,
+                           float track_change_silence_seconds,
+                           int silence_seconds);
+
+    struct DvrAck
+    {
+        bool        ok               = false;
+        std::string error;
+        std::string state            = "live";  // live|playing|paused|ended
+        std::string loop_mode        = "once";
+        bool        paused           = false;
+        double      position_seconds = 0.0;
+        double      live_edge_seconds = 0.0;
+    };
+    // command: pause|play|toggle|next|previous|seek|go_live|stop|
+    // clear|delete|merge|boundary
+    DvrAck dvr_transport(const std::string& command, double seek_position_seconds = 0.0,
+                         double from_position_seconds = -1.0);
+    // mode: once|repeat_side|repeat_track, or "cycle" for the Home selector.
+    DvrAck dvr_set_loop(const std::string& mode);
+    struct DvrDebugAck
+    {
+        bool                     ok = false;
+        std::string              error;
+        std::string              names_json;
+        std::vector<std::string> names;
+        uint64_t                 audio_bytes = 0;
+        bool                     paused = false;
+        double                   position_seconds = 0.0;
+        double                   live_edge_seconds = 0.0;
+    };
+    DvrDebugAck dvr_debug(const std::string& action, const std::string& name,
+                          const std::string& names_json);
+    bool dvr_enabled() const { return _dvr_enabled_fast.load(std::memory_order_relaxed); }
+    // DVR track naming: decode up to max_frames of 16 kHz mono
+    // s16 audio from the recording at start_seconds into out (the same
+    // shape get_id_snapshot returns), for per-track recognition.
+    // Returns frames written; 0 when DVR is off, there is no recording,
+    // or the offset is past the live edge. Runs on the control thread:
+    // bounded by max_frames, reads via a private Reader (concurrent
+    // append is safe), never touches the replay session's decoder/tap.
+    unsigned dvr_track_snapshot(double start_seconds, unsigned max_frames,
+                                  int16_t* out);
+    // Recorder-worker tick (~50 ms): catch-up-to-live handoff.
+    void dvr_tick();
 
     // Fast, lock-free check for the audio-thread tap call site. Must stay
     // cheap: a single relaxed atomic load in the common disabled case.
@@ -3223,6 +3350,7 @@ private:
     // InputChannel.
     int          _origin_silence_threshold_sample     = 0;
     float        _origin_track_change_silence_seconds = 1.25f;
+    int          _origin_silence_seconds              = 30;
 #ifdef AUTOSTREAM_REPEAT_TEST_CHUNK_BYTES
     // Test-only: overrides RepeatBuffer's default 16 MiB chunk size so
     // memory-guard/sliding-window scenarios can be exercised
@@ -3384,6 +3512,55 @@ private:
     // sentinel -- every reader checks _capture_active first).
     bool         _capture_active       = false;
     int          _capture_active_input = 0;
+
+    // ── DVR state (all under _repeat_mutex unless atomic) ─────────
+    bool                 _dvr_enabled = false;
+    double               _dvr_max_recorded_silence_s = 3.0;  // knob, [0, 30]
+    double               _dvr_silence_run_s = 0.0;  // consecutive below-Sensitivity run
+    double               _dvr_auto_clear_s =
+        dvr::kDefaultAutoClearSeconds;  // knob; +inf = never
+    bool                 _dvr_enabled_recording = false;  // DVR turned repeat on
+    bool                 _dvr_rendering = false;          // DVR session feeding mixer
+    bool                 _dvr_paused = false;
+    bool                 _dvr_going_live = false;         // catch-up fade in flight
+    double               _dvr_position_s = 0.0;           // hold position (not rendering)
+    double               _dvr_recorded_s = 0.0;           // frames committed / rate
+    dvr::Transport       _dvr_transport;
+    dvr::TrackSegmenter _dvr_tracks;
+    double               _dvr_origin_s = 0.0;  // absolute time of buffer head
+    int                  _dvr_epoch = 0;
+    int                  _dvr_evicted_tracks = 0;
+    bool                 _dvr_ended = false;
+    bool                 _dvr_append_next = false;
+    double               _dvr_idle_since = 0.0;   // monotonic, 0 = active
+    double               _dvr_capture_stopped_at = 0.0;
+    std::vector<dvr::SideBreak> _dvr_side_breaks;
+    std::atomic<bool>    _dvr_enabled_fast{false};
+
+    double dvr_live_edge_locked() const;
+    double dvr_position_locked() const;
+    dvr::Situation dvr_situation_locked() const;
+    DvrAck dvr_ack_locked(bool ok, const std::string& error) const;
+    const char* dvr_state_name_locked(double position_s,
+                                      double live_edge_s) const;
+    void dvr_sync_transport_locked(double position_s, double live_edge_s);
+    DvrDebugAck dvr_debug_list(const std::string& dir);
+    DvrDebugAck dvr_debug_save_state(const std::string& dir);
+    DvrDebugAck dvr_debug_restore_state(const std::string& dir);
+    DvrDebugAck dvr_debug_save(const std::string& dir,
+                               const std::string& name,
+                               const std::string& names_json);
+    DvrDebugAck dvr_debug_restore(const std::string& dir,
+                                  const std::string& name);
+    void dvr_push_track_starts_locked();
+    void dvr_start_rendering_locked(double target_s);
+    void dvr_go_live_locked();
+    void dvr_stop_locked();        // abort rendering, unmute live, clear pause
+    void dvr_reset_session_locked();
+    void dvr_clear_locked(double before_s);  // <0 = all
+    bool dvr_delete_locked(double start_s);  // one track, by start
+    void dvr_evict_locked();
+    bool dvr_playback_active_locked() const;
 
     // Fast lock-free mirrors of _enabled_cfg/_state/_origin_input, updated
     // under _repeat_mutex whenever those change, read without a lock by
@@ -3602,6 +3779,12 @@ public:
     {
         std::lock_guard<std::mutex> lock(_config_mutex);
         return _config.track_change_silence_seconds;
+    }
+
+    int silence_seconds() const
+    {
+        std::lock_guard<std::mutex> lock(_config_mutex);
+        return _config.silence_seconds;
     }
 
     // Minimum playback hold configured for this input, seconds. Snapshotted
@@ -4404,6 +4587,21 @@ public:
     // TransportAck to the wire ack shape.
     std::string api_repeat_stop();
     std::string api_repeat_seek(double position_seconds);
+    std::string api_set_dvr_enabled(bool enabled,
+                                    double max_recorded_silence_seconds = -1.0,
+                                    double auto_clear_seconds = -1.0);
+    std::string api_dvr_transport(const std::string& command, double position_seconds,
+                                  double from_position_seconds = -1.0);
+    std::string api_dvr_loop(const std::string& mode);
+    std::string api_dvr_debug(const std::string& action, const std::string& name,
+                              const std::string& names_json);
+    // DVR track naming snapshot: like api_get_id_snapshot, but
+    // decoded from the recording at start_seconds (see
+    // RepeatController::dvr_track_snapshot). binary_out populated only
+    // when "ok":true.
+    std::string api_get_dvr_track_snapshot(double start_seconds,
+                                             int max_seconds,
+                                             std::vector<int16_t>* binary_out);
 
     // Test-only socket command ({"type":"debug_fail_input","input":N}),
     // gated at runtime by test_hooks_enabled() (--test-hooks), unlike the
@@ -4471,6 +4669,8 @@ private:
     // when !a.ok. Numbers are formatted the same way api_get_status()'s
     // "repeat" block is (std::ostringstream, std::fixed,
     // std::setprecision(1)).
+    static std::string dvr_ack_json(const char* command,
+                                    const RepeatController::DvrAck& a);
     static std::string transport_ack_json(const char* command,
                                            const RepeatController::TransportAck& a);
 

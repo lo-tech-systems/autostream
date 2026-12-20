@@ -22,6 +22,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <climits>
+#include <cstdio>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -345,6 +346,42 @@ private:
     }
 };
 }   // namespace json_detail
+
+// Escape a string for safe inclusion in a JSON value (RFC 8259 section 7):
+// backslash, double-quote and U+0000..U+001F, with named escapes where the
+// spec defines them and the \uXXXX form for the rest.
+inline std::string json_escape(const std::string& s)
+{
+    std::string out;
+    out.reserve(s.size());
+    for (unsigned char c : s)
+    {
+        switch (c)
+        {
+        case '\\': out += "\\\\"; break;
+        case '"':  out += "\\\""; break;
+        case '\n': out += "\\n";  break;
+        case '\r': out += "\\r";  break;
+        case '\t': out += "\\t";  break;
+        case '\b': out += "\\b";  break;
+        case '\f': out += "\\f";  break;
+        default:
+            if (c < 0x20)
+            {
+                char buf[7];
+                std::snprintf(buf, sizeof(buf), "\\u%04x",
+                              static_cast<unsigned>(c));
+                out += buf;
+            }
+            else
+            {
+                out += static_cast<char>(c);
+            }
+            break;
+        }
+    }
+    return out;
+}
 
 // Parses one JSON document. nullopt, with a reason in *error if given, when
 // the text is not valid JSON.

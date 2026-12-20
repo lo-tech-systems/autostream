@@ -61,9 +61,24 @@ class TrackIdentificationResult:
     artwork: Optional[TrackArtwork] = None
     provider: str = ""
     confidence: Optional[float] = None
+    # DVR: match position within the track (Shazam matches[].offset),
+    # catalog track id, and catalog duration when known. Optional so
+    # mainline providers/results are unchanged.
+    offset_s: Optional[float] = None
+    track_id: str = ""
+    duration_s: Optional[float] = None
     external_ids: dict = field(default_factory=dict)
     source_detail: str = ""
     is_configuration_error: bool = False
+
+    @property
+    def artwork_url(self) -> str:
+        return self.artwork.url if self.artwork else ""
+
+    @property
+    def has_identity(self) -> bool:
+        """Matched with a name to publish (title or artist)."""
+        return self.matched and bool(self.title or self.artist)
 
     def to_public_dict(self) -> dict:
         return {
@@ -71,7 +86,7 @@ class TrackIdentificationResult:
             "title": self.title,
             "artist": self.artist,
             "album": self.album,
-            "artwork_url": (self.artwork.url if self.artwork else ""),
+            "artwork_url": self.artwork_url,
             "provider": self.provider,
             "confidence": self.confidence,
         }

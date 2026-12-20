@@ -138,6 +138,21 @@ static void test_every_prefix_of_a_command()
     CHECK(all_fail, "prefix: every truncation is an error");
 }
 
+static void test_escape()
+{
+    CHECK(json_escape("plain") == "plain", "escape: plain text untouched");
+    CHECK(json_escape("a\"b\\c") == "a\\\"b\\\\c",
+          "escape: quote and backslash");
+    CHECK(json_escape("\n\r\t\b\f") == "\\n\\r\\t\\b\\f",
+          "escape: named control escapes");
+    CHECK(json_escape(std::string("\x01\x1f", 2)) == "\\u0001\\u001f",
+          "escape: other controls as \\uXXXX");
+    // Escaped output parses back to the original string.
+    const std::string raw = "x\"y\\z\n\x01";
+    auto v = json_parse("{\"s\":\"" + json_escape(raw) + "\"}");
+    CHECK(v && json_string(*v, "s") == raw, "escape: round-trips");
+}
+
 int main()
 {
     test_value_types();
@@ -148,6 +163,7 @@ int main()
     test_depth_and_size();
     test_duplicates_and_limits();
     test_every_prefix_of_a_command();
+    test_escape();
 
     std::printf("%d tests, %d failed\n", g_tests, g_failed);
     return g_failed == 0 ? 0 : 1;

@@ -1,8 +1,9 @@
 """webui/static.py -- URLs and text of the files nginx serves under /static/.
 
-A URL carries ?v= and the first ten hex digits of the file's SHA-256, read once
-per file and kept for the life of the process, so a changed file gets a new URL
-and nginx's one-hour cache never serves an old copy after an update.
+A URL carries ?v= and the first ten hex digits of the file's SHA-256. The
+digest is cached per file but rechecked against the file's mtime and size on
+every call, so a changed file gets a new URL even when it is deployed without
+restarting this process, and nginx's one-hour cache never serves an old copy.
 """
 from __future__ import annotations
 
@@ -23,7 +24,7 @@ _log = logging.getLogger(__name__)
 
 # Leaf lock: held only around the two dicts, never across a read or a call out.
 _lock = threading.Lock()
-_versions: dict[str, str] = {}
+_versions: dict[str, tuple[int, int, str]] = {}
 _warned: set[str] = set()
 
 
@@ -59,17 +60,25 @@ def asset_version(rel: str) -> str:
     A missing or unreadable file gives the application version and one WARNING
     per file: the page still renders, but the script does not load."""
     _checked(rel)
+    path = static_root() / rel
+    try:
+        stat = path.stat()
+        stamp = (stat.st_mtime_ns, stat.st_size)
+    except OSError:
+        stamp = None
     with _lock:
         cached = _versions.get(rel)
-    if cached is not None:
-        return cached
+    if cached is not None and stamp is not None and cached[:2] == stamp:
+        return cached[2]
     try:
-        digest = hashlib.sha256((static_root() / rel).read_bytes()).hexdigest()[:_VERSION_LEN]
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()[:_VERSION_LEN]
     except OSError as exc:
         _warn_once(rel, str(exc))
-        digest = updates.get_app_version()
-    with _lock:
-        return _versions.setdefault(rel, digest)
+        return updates.get_app_version()
+    if stamp is not None:
+        with _lock:
+            _versions[rel] = (stamp[0], stamp[1], digest)
+    return digest
 
 
 def static_url(rel: str) -> str:

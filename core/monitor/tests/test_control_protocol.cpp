@@ -90,6 +90,9 @@ static const std::vector<std::string> EXPECTED_COMMANDS = {
     "list_devices",
     "repeat_stop",
     "repeat_seek",
+    "set_dvr_enabled",
+    "dvr_transport",
+    "dvr_loop",
 };
 
 static void test_all_commands_dispatched(const std::string& dispatcher_src)

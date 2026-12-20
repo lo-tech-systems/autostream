@@ -852,3 +852,102 @@ class TestThreadSafety:
 
         assert not errors
         assert len(results) == 4
+
+
+# ---------------------------------------------------------------------------
+# Vinyl DVR commands
+# ---------------------------------------------------------------------------
+
+class TestDvrCommands:
+    def _ack_client(self, ack):
+        sock = FakeSocket((json.dumps(ack) + "\n").encode())
+        return _client(sock), sock
+
+    def test_set_dvr_enabled_sends_command(self):
+        c, sock = self._ack_client({"ok": True})
+        assert c.set_dvr_enabled(True) is True
+        sent = json.loads(sock.sent[0])
+        assert sent == {"type": "set_dvr_enabled", "enabled": True}
+
+    def test_set_dvr_enabled_auto_clear_number_and_never(self):
+        c, sock = self._ack_client({"ok": True})
+        assert c.set_dvr_enabled(True, auto_clear_seconds=300) is True
+        sent = json.loads(sock.sent[0])
+        assert sent == {"type": "set_dvr_enabled", "enabled": True,
+                        "auto_clear_seconds": 300}
+
+        c, sock = self._ack_client({"ok": True})
+        assert c.set_dvr_enabled(True, auto_clear_seconds=None) is True
+        sent = json.loads(sock.sent[0])
+        # Never is an explicit JSON null, not an omitted field.
+        assert sent == {"type": "set_dvr_enabled", "enabled": True,
+                        "auto_clear_seconds": None}
+
+    def test_set_dvr_enabled_old_binary_rejects(self):
+        c, _ = self._ack_client({"ok": False, "error": "unknown command"})
+        assert c.set_dvr_enabled(True) is False
+
+    def test_dvr_transport_pause_ack(self):
+        ack = {"ok": True, "state": "paused", "loop_mode": "once",
+               "position_seconds": 100.0, "live_edge_seconds": 100.0}
+        c, sock = self._ack_client(ack)
+        assert c.dvr_transport("pause") == ack
+        sent = json.loads(sock.sent[0])
+        assert sent == {"type": "dvr_transport", "command": "pause"}
+
+    def test_dvr_transport_seek_includes_position(self):
+        c, sock = self._ack_client({"ok": True, "state": "playing"})
+        c.dvr_transport("seek", 42.5)
+        sent = json.loads(sock.sent[0])
+        assert sent["command"] == "seek"
+        assert sent["position_seconds"] == 42.5
+
+    def test_dvr_transport_clear_before_includes_position(self):
+        c, sock = self._ack_client({"ok": True})
+        c.dvr_transport("clear", 622.0)
+        sent = json.loads(sock.sent[0])
+        assert sent == {"type": "dvr_transport", "command": "clear",
+                        "position_seconds": 622.0}
+
+    def test_dvr_transport_delete_includes_position(self):
+        c, sock = self._ack_client({"ok": True})
+        c.dvr_transport("delete", 622.0)
+        sent = json.loads(sock.sent[0])
+        assert sent == {"type": "dvr_transport", "command": "delete",
+                        "position_seconds": 622.0}
+
+    def test_dvr_transport_clear_all_omits_position(self):
+        c, sock = self._ack_client({"ok": True})
+        c.dvr_transport("clear")
+        sent = json.loads(sock.sent[0])
+        assert sent == {"type": "dvr_transport", "command": "clear"}
+
+    def test_dvr_loop_cycle(self):
+        ack = {"ok": True, "loop_mode": "repeat_side"}
+        c, sock = self._ack_client(ack)
+        assert c.dvr_loop("cycle") == ack
+        sent = json.loads(sock.sent[0])
+        assert sent == {"type": "dvr_loop", "mode": "cycle"}
+
+    def test_dvr_unreachable_returns_none(self):
+        c = _client()  # no socket
+        assert c.dvr_transport("play") is None
+        assert c.dvr_loop("once") is None
+        assert c.set_dvr_enabled(False) is False
+
+    def test_dvr_segment_snapshot_returns_pcm_and_rate(self):
+        frames = 10
+        pcm = b"\x00\x01" * frames
+        ack = json.dumps({"ok": True, "frames": frames, "rate": 16000}) + "\n"
+        sock = FakeSocket(ack.encode(), pcm)
+        c = _client(sock)
+        assert c.get_dvr_segment_snapshot(42.5, max_seconds=15) == (pcm, 16000)
+        sent = json.loads(b"".join(sock.sent).strip())
+        assert sent == {"type": "get_dvr_segment_snapshot",
+                        "start_seconds": 42.5, "max_seconds": 15}
+
+    def test_dvr_segment_snapshot_unavailable_returns_none(self):
+        ack = json.dumps({"ok": False,
+                          "error": "no segment audio available"}) + "\n"
+        c = _client(FakeSocket(ack.encode()))
+        assert c.get_dvr_segment_snapshot(0.0) is None

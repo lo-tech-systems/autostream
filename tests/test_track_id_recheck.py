@@ -481,3 +481,27 @@ class TestFailedRecheckAftermath:
         mon._on_possible_track_change(1)
         mon._keep_held_track(held, gen, token, time.time())
         assert rig.snapshot().state == STATE_WAITING
+
+
+class TestPredictedSwitchResetsRecheck:
+    """Vinyl DVR probe identifies a new track at a predicted end with
+    no silence gap: the periodic re-check timer resets to a full
+    refresh interval, as a gap-triggered match would leave it."""
+
+    def test_timer_reset_and_snapshot_updated(self, rig):
+        rig.mon._ti_next_attempt = 1005.0  # re-check due in seconds
+        rig.mon.note_predicted_track_switch(OTHER_TRACK, now=1000.0)
+        # refresh_seconds=60 in the rig, jitter +/-20.
+        assert 1040.0 <= rig.mon._ti_next_attempt <= 1080.0
+        assert rig.mon._ti_next_attempt_reason == "match"
+        assert _shown(rig.snapshot()) == (
+            STATE_IDENTIFIED, "Giant Steps", "John Coltrane",
+            "Giant Steps", OTHER_ART_URL,
+        )
+        assert rig.mon._current_nowplaying.title == "Giant Steps"
+
+    def test_inflight_attempt_on_previous_track_is_invalidated(self, rig):
+        rig.dispatch()  # re-check sampling the previous track
+        rig.mon.note_predicted_track_switch(OTHER_TRACK, now=1000.0)
+        rig.finish()  # stale worker returns the old track
+        assert rig.snapshot().title == "Giant Steps"

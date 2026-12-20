@@ -120,6 +120,9 @@ class _LateFields(Mapping):
 
     _PATHS = _INPUT_PATHS + (
         "repeat.enabled", "repeat.codec", "repeat.target_minutes",
+        "buffered_playback.enabled", "buffered_playback.loop_mode",
+        "buffered_playback.max_recorded_silence_seconds",
+        "buffered_playback.auto_clear_seconds",
         "owntone.default_outputs", "owntone.volume_percent",
         "general.silence_seconds", "general.audio_path",
         "track_identification.enabled",
@@ -186,6 +189,12 @@ def send_settings_get_json(handler, state) -> None:
         "repeat.enabled":                          parsed.repeat.enabled,
         "repeat.codec":                            parsed.repeat.codec,
         "repeat.target_minutes":                   parsed.repeat.target_minutes,
+        "buffered_playback.enabled":               parsed.buffered_playback.enabled,
+        "buffered_playback.loop_mode":             parsed.buffered_playback.loop_mode,
+        "buffered_playback.max_recorded_silence_seconds":
+            parsed.buffered_playback.max_recorded_silence_seconds,
+        "buffered_playback.auto_clear_seconds":
+            parsed.buffered_playback.auto_clear_seconds,
     }
     common.send_json(handler, 200, {"ok": True, "values": values})
 

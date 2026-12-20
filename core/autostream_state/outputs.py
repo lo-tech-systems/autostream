@@ -131,6 +131,7 @@ _EVENT_OUTCOMES = {
     "timeout": ("failed", "timed_out"),
     "cancelled": (None, None),
     "lost": (None, None),
+    "taken": (None, None),
 }
 
 # Threads start only when this is true; the test configuration turns it off
@@ -952,7 +953,8 @@ class OutputAuthority:
             mu = self._member_unit_locked(m)
             if mu is not None and mu.id not in matched:
                 matched[mu.id] = m
-                if mu.desired.selected:
+                if (mu.desired.selected and mu.desired.volume == m.volume
+                        and mu.reported is not None and mu.reported.volume_percent == m.volume):
                     self._pending.discard(m.key)
         claims: dict[str, str] = {}
         for u in self._ordered_units_locked():
@@ -1917,6 +1919,17 @@ class OutputAuthority:
         u.desired_seq += 1
         d.changed_at = now
 
+    def _yield_taken_locked(self, u: UnitState, now: float, fx: _Effects) -> bool:
+        if not u.desired.selected:
+            return False
+        self._revert_locked(u, now)
+        self._pending.clear()
+        if not self._selected_locked():
+            self._silence_chosen = True
+        fx.log(logging.INFO, "Output '%s' was taken over by another sender; yielding it",
+               self._unit_name_locked(u.id))
+        return True
+
     def _failed_treatment_locked(self, u: UnitState, now: float, fx: _Effects) -> None:
         """A start failed on a speaker the user did not just ask for (or one
         that timed out): keep it wanted and retry it while a session plays, at
@@ -1957,6 +1970,17 @@ class OutputAuthority:
         """Whether the unit is one of the session's default speakers."""
         return self._session_active and any(
             mu is not None and mu.id == u.id for mu in (self._member_unit_locked(m) for m in self._members))
+
+    def _pending_member_volume_locked(self, u: UnitState) -> Optional[int]:
+        if not self._session_active:
+            return None
+        for m in self._members:
+            if m.key not in self._pending:
+                continue
+            mu = self._member_unit_locked(m)
+            if mu is not None and mu.id == u.id:
+                return m.volume
+        return None
 
     def _merge_locked(self, rows: list, now: float, fx: _Effects) -> None:
         if not self._model.session_rows and any(row.session_state != "" for row in rows):
@@ -2066,6 +2090,8 @@ class OutputAuthority:
         """Take a row (read, or an event's merged row) as the unit's. With
         *outcome_handled* the event that brought it has already applied its
         failed start, so the failure is not applied again here."""
+        if row.session_failure == "taken" and self._yield_taken_locked(u, now, fx):
+            outcome_handled = True
         was = u.was_streaming
         d = u.desired
         sel = d.selected
@@ -2134,6 +2160,8 @@ class OutputAuthority:
         flight or has just finished), False when it already matches, True
         when it was adopted."""
         d = u.desired
+        if d.held or r.session_held:
+            return False
         if self._inflight > 0 or now - u.own_write_at < DEBOUNCE_S:
             return None
         if r.volume_percent == d.volume:
@@ -2189,7 +2217,14 @@ class OutputAuthority:
         u.retry_allowed = True
         u.requester = None
         u.claimant = None
-        self._queue_select_again_locked(u, u.desired.volume, u.desired.cause)
+        volume = self._pending_member_volume_locked(u)
+        if volume is None:
+            volume = u.desired.volume
+            cause = u.desired.cause
+        else:
+            u.desired.volume = volume
+            cause = Origin.SESSION
+        self._queue_select_again_locked(u, volume, cause)
 
     def _queue_restart_locked(self, u: UnitState) -> None:
         """Switch a selected speaker off and on again, as a retry the
@@ -2198,10 +2233,13 @@ class OutputAuthority:
         u.retry_allowed = True
         u.requester = None
         u.claimant = None
+        volume = self._pending_member_volume_locked(u)
+        if volume is not None:
+            u.desired.volume = volume
         self._enqueue(_Write("deselect", u.id, u.desired_seq, {}, []))
         self._enqueue(_Write(
             "select", u.id, u.desired_seq,
-            {"volume": None, "offset_ms": None, "mode": None, "cause": None, "reselect": True}, [],
+            {"volume": volume, "offset_ms": None, "mode": None, "cause": None, "reselect": True}, [],
         ))
 
     def _queue_select_again_locked(self, u: UnitState, volume: Optional[int], cause: Optional[Origin]) -> None:
@@ -2480,6 +2518,8 @@ class OutputAuthority:
                     if code is not None:
                         self._select_outcome_locked(u, code, notice, u.requester, u.claimant, False, now, fx)
                         handled = True
+                if ev.reason == "taken" and self._yield_taken_locked(u, now, fx):
+                    handled = True
                 if not handled and self._player_gave_up_locked(u, ev):
                     # The player has made its quick retry and given up: a speaker
                     # that is not a default is switched off, and the failure

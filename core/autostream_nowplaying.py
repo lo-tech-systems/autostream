@@ -21,6 +21,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Optional
 
+from autostream_dvr.apple import dvr_progress
 from autostream_artwork import ArtworkImage, ARTWORK_TARGET_BYTES, normalise_artwork
 
 
@@ -57,6 +58,9 @@ FALLBACK_LENGTH_SECONDS = 99 * 60
 # session reports this far from where that count has got to is a jump (a
 # replay starting, a seek, a loop) and is sent again.
 PROGRESS_JUMP_SECONDS = 2.0
+# Transport::kLiveEpsilonS in autostream_dvr_transport.h: a paused
+# position move past this is a seek, not poll jitter.
+PAUSED_POSITION_EPSILON_SECONDS = 0.25
 
 
 @dataclass(frozen=True)
@@ -80,6 +84,9 @@ def session_progress(source: str, repeat_block: Optional[dict], session_elapsed_
     length, and the receiver's clock stops at the end). Anything else is
     counted from the session start against FALLBACK_LENGTH_SECONDS."""
     block = repeat_block if isinstance(repeat_block, dict) else {}
+    progress = dvr_progress(block.get("dvr") or {}, FALLBACK_LENGTH_SECONDS)
+    if progress is not None:
+        return Progress(*progress)
     replay = block.get("replay") if isinstance(block.get("replay"), dict) else {}
     recording = block.get("recording") if isinstance(block.get("recording"), dict) else {}
 
@@ -352,11 +359,12 @@ class OwntoneMetadataPipePublisher:
         self._held_artwork: Optional[ArtworkImage] = None
         self._held_lock = threading.Lock()
 
-        # The session's progress as last sent (position, length, monotonic
-        # time sent), None until the session's first is sent; see
+        # The receiver clock anchor (position, length, monotonic time,
+        # paused), None until the session's first progress is sent; see
         # update_progress(). Touched from the coordinator thread only.
         self._session_started_at = time.monotonic()
-        self._progress_sent: Optional[tuple[float, float, float]] = None
+        self._progress_sent: Optional[tuple[float, float, float, bool, object]] = None
+        self._last_refresh_key = None
 
         if not self._enabled:
             self._cleanup_stale_fifo()
@@ -396,6 +404,7 @@ class OwntoneMetadataPipePublisher:
         enqueue logic."""
         self._session_started_at = time.monotonic()
         self._progress_sent = None
+        self._last_refresh_key = None
         self._publish("start", meta)
 
     def update_progress(self, source: str, repeat_block: Optional[dict], sample_rate) -> None:
@@ -411,13 +420,28 @@ class OwntoneMetadataPipePublisher:
             return
         now = time.monotonic()
         progress = session_progress(source, repeat_block, now - self._session_started_at)
+        dvr = repeat_block.get("dvr") if isinstance(repeat_block, dict) else None
+        paused = isinstance(dvr, dict) and bool(dvr.get("paused"))
+        segment = dvr.get("segment_index") if isinstance(dvr, dict) \
+            and dvr.get("enabled") else None
         sent = self._progress_sent
         if sent is not None:
-            position, length, at = sent
-            if (length == progress.length_s
-                    and abs(position + (now - at) - progress.position_s) < PROGRESS_JUMP_SECONDS):
+            position, length, at, was_paused, was_segment = sent
+            if (position == progress.position_s
+                    and length == progress.length_s
+                    and segment == was_segment
+                    and paused == was_paused):
                 return
-        self._progress_sent = (progress.position_s, progress.length_s, now)
+            expected = position if was_paused else position + (now - at)
+            if (length == progress.length_s and segment == was_segment
+                    and abs(expected - progress.position_s) < PROGRESS_JUMP_SECONDS
+                    and not (paused and was_paused
+                             and abs(expected - progress.position_s)
+                             > PAUSED_POSITION_EPSILON_SECONDS)):
+                if was_paused == paused:
+                    return
+        self._progress_sent = (
+            progress.position_s, progress.length_s, now, paused, segment)
         self._queue.put(("progress", (progress, rate)))
 
     def resend_progress(self) -> None:
@@ -444,6 +468,11 @@ class OwntoneMetadataPipePublisher:
         see there for the shared enqueue logic."""
         self._publish("refresh", meta)
 
+    def forget_last_refresh(self) -> None:
+        """Allow the next refresh through even if identical: a newly
+        enabled output / restarted backend missed the last bundle."""
+        self._last_refresh_key = None
+
     def publish_end(self) -> None:
         """End the current play session: emits pend (see _emit_end_bundle(),
         invoked from _run()). Thin wrapper over _publish(); see there for
@@ -465,8 +494,16 @@ class OwntoneMetadataPipePublisher:
             self._queue.put(("start", replace(meta, artwork=resolved)))
         elif kind == "refresh":
             resolved = self._resolve_refresh_artwork(meta.artwork)
+            # Identical bundle re-sent (boundary start jitter, repeated
+            # republish requests) makes receivers flash artwork/title.
+            key = (meta.title, meta.artist, meta.album,
+                   resolved.ident if resolved is not None else None)
+            if key == self._last_refresh_key:
+                return
+            self._last_refresh_key = key
             self._queue.put(("refresh", replace(meta, artwork=resolved)))
         elif kind == "end":
+            self._last_refresh_key = None
             self._queue.put(("end", None))
 
     def _cleanup_stale_fifo(self) -> None:

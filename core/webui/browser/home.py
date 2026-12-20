@@ -219,6 +219,23 @@ def send_airplay_page(
     )
     _top_controls_html = f"<div class='airplay-top-controls'>{_repeat_btn_html}{_top_right_html}</div>"
 
+    # Buffered playback controls (DVR): shown by the page when the
+    # state says they are enabled, replacing the Repeat Play button.
+    _dvr_controls_html = (
+        "<div id='dvr-controls' hidden>"
+        '<div id="dvr-position"></div>'
+        "<div class='dvr-buttons'>"
+        '<button type="button" class="pill-btn small dvr-btn" id="dvr-prev"'
+        ' aria-label="Previous track">&#9198;</button>'
+        '<button type="button" class="pill-btn small dvr-btn" id="dvr-playpause">Pause</button>'
+        '<button type="button" class="pill-btn small dvr-btn" id="dvr-next"'
+        ' aria-label="Next track">&#9197;</button>'
+        '<button type="button" class="pill-btn small dvr-btn" id="dvr-live">Go live</button>'
+        '<button type="button" class="pill-btn small dvr-btn" id="dvr-loop"'
+        ' aria-label="Loop mode">&#8594; Play once</button>'
+        "</div></div>"
+    )
+
     # The Auto-Start pin: in the Master Volume header when that is shown,
     # otherwise in a row of its own above the speaker list.
     _autostart_pin_html = (
@@ -255,12 +272,35 @@ def send_airplay_page(
         f'{_np_vol_html}'
         '</div>'
     )
+    # Now Recording tile (DVR): same card as Now Playing, no
+    # volume; shown by the page only while playback is behind live.
+    # The Recorded tile below it lists the recorded segments once
+    # there is more than the one current track.
+    _now_recording_card_html = (
+        '<div class="now-playing-card" id="now-recording-card" hidden>'
+        '<div class="now-playing-hdr">Now Recording</div>'
+        '<div class="now-playing-body">'
+        '<div class="now-playing-icon" id="nr-icon"></div>'
+        '<div class="now-playing-meta">'
+        '<div class="now-playing-name" id="nr-name"></div>'
+        '<div class="now-playing-signal" id="nr-signal"></div>'
+        '</div></div>'
+        '</div>'
+        '<div class="now-playing-card" id="recorded-card" hidden>'
+        '<div class="now-playing-hdr recorded-hdr"><span>Recorded</span>'
+        '<button type="button" class="pill-btn small dvr-btn"'
+        ' id="recorded-clear">Clear</button></div>'
+        '<div class="recorded-lines" id="recorded-lines"></div>'
+        '</div>'
+    )
     _autostart_html = "" if show_master_volume else f'<div class="autostart-row">{_autostart_pin_html}</div>'
     _body_html = (
         f"<div class='airplay-masthead'><div class='airplay-brand'>{BANNER_LOGO_HTML}</div></div>"
         + _top_controls_html
+        + _dvr_controls_html
         + "<div id='warnings-strip' hidden></div>"
         + _now_playing_card_html
+        + _now_recording_card_html
         + _autostart_html
         + "<p id='outputs-placeholder' hidden"
         " style='text-align:center;color:var(--color-text-muted,#888);padding:1.5rem 0;margin:0;'></p>"

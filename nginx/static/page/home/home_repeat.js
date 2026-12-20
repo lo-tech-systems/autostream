@@ -53,4 +53,3 @@ export function initRepeat(pending, redraw) {
     setTimeout(redraw, 2100);
   });
 }
-

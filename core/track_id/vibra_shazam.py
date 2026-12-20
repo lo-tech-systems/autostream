@@ -140,10 +140,16 @@ class VibraShazamProvider:
 
         artwork_url = resp.get("artwork_url", "")
         artwork = TrackArtwork(url=artwork_url) if artwork_url else None
+        offset = resp.get("offset_s")
         return TrackIdentificationResult(
             matched=True,
             title=resp.get("title", ""),
             artist=resp.get("artist", ""),
+            album=resp.get("album", "") or "",
             artwork=artwork,
             provider=PROVIDER_ID,
+            offset_s=(float(offset) if isinstance(offset, (int, float))
+                      and not isinstance(offset, bool) and offset >= 0
+                      else None),
+            track_id=str(resp.get("track_id", "") or ""),
         )

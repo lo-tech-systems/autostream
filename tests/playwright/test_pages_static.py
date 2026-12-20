@@ -911,16 +911,24 @@ STATIC = stub.REPO_ROOT / "nginx" / "static"
 CEILINGS = {
     # The whole-state read when a hidden or frozen page is shown again
     "shared/state_stream.js": 180,
-    "shared/state_view.js": 250,
+    # DVR derivations (controls, scrub, Now Recording, Recorded) live
+    # here too: the dial copies this one shared file, so splitting
+    # them out needs the dial copy list updated in the same change.
+    "shared/state_view.js": 590,
     # The reasons a start fails, and the wrong-PIN, PIN-claim and busy-speaker
     # wording, and the speaker chips
     "shared/texts.js": 70,
     "shared/pending.js": 35,
-    "page/home/home_main.js": 54,
+    "page/home/home_main.js": 65,
     "page/home/home_intents.js": 30,
     "page/home/home_speakers.js": 376,
     "page/home/home_now_playing.js": 170,
     "page/home/home_repeat.js": 110,
+    "page/home/home_dvr.js": 35,
+    "page/home/home_dvr_transport.js": 135,
+    "page/home/home_dvr_manifest.js": 100,
+    "page/home/home_dvr_recording.js": 25,
+    "page/home/home_dvr_scrub.js": 100,
     "page/home/home_warnings.js": 85,
     "page/home/home_autostart.js": 45,
     "page/selector_menu.js": 65,

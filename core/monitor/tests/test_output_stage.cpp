@@ -143,6 +143,25 @@ static void test_crossfade_sum_stays_constant_and_final_state()
     CHECK(mixer.is_active(OutputSource::Live2), "B is still active at the end of the crossfade");
 }
 
+// DVR live mute: ramp 0 must keep the source active (it clocks the
+// output stage while muted); a ramped fade to zero deactivates it.
+static void test_instant_mute_keeps_source_active()
+{
+    OutputMixer mixer(kRate, kBlockFrames);
+    mixer.activate(OutputSource::Live1, 1.0f, 0.0);
+    mixer.set_gain(OutputSource::Live1, 0.0f, 0.0);
+    std::vector<float> block_in(kBlockFrames * 2, 0.5f);
+    std::vector<float> out(kBlockFrames * 2);
+    for (int b = 0; b < 5; ++b)
+    {
+        mixer.push(OutputSource::Live1, block_in.data(), kBlockFrames);
+        mixer.mix_block(out.data());
+    }
+    CHECK(mixer.is_active(OutputSource::Live1), "instant mute keeps live source active");
+    CHECK(mixer.is_muted(OutputSource::Live1), "instant mute reports muted");
+    CHECK(mixer.live_clock_source() == 0, "muted live source still clocks");
+}
+
 // Isolate A's own ramp (feeding it alone) to check it is linear and that it
 // ends inactive with gain_is_zero() true.
 static void test_crossfade_gain_a_is_linear()
@@ -826,6 +845,7 @@ int main()
     test_inactive_source_push_rejected();
 
     test_crossfade_sum_stays_constant_and_final_state();
+    test_instant_mute_keeps_source_active();
     test_crossfade_gain_a_is_linear();
     test_crossfade_gain_b_is_linear_and_reaches_one();
 

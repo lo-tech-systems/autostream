@@ -34,7 +34,7 @@ function ingest(input, hist) {
   if (queue.length > delayBins * 2) queue = queue.slice(-delayBins * 2);
 }
 
-function drawIcon(icon, np, icons) {
+export function drawIcon(icon, np, icons) {
   const key = np.artUrl ? 'art:' + np.artUrl : 'svg:' + np.iconKind;
   if (icon.getAttribute('data-np-icon-key') === key) return;
   icon.setAttribute('data-np-icon-key', key);

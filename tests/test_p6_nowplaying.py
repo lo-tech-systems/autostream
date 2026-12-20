@@ -1179,6 +1179,38 @@ class TestSessionProgress:
         block = _repeat(recording={"active": True, "seconds": 5000, "origin_input": 1})
         assert session_progress("input1", block, 9.0) == Progress(5000.0, 4800.0)
 
+    def test_dvr_named_segment_uses_catalog_duration(self):
+        # Tool "Schism" live case: length is the catalog track length,
+        # position is within the track, not recording-so-far.
+        block = _repeat(recording={"active": True, "seconds": 65, "origin_input": 1})
+        block["dvr"] = {
+            "enabled": True, "position_seconds": 68.0, "segment_index": 0,
+            "segments": [{"start_seconds": 3.0, "duration_seconds": 407.0}],
+        }
+        assert session_progress("input1", block, 9.0) == Progress(65.0, 407.0)
+
+    def test_dvr_mid_track_start_uses_offset_anchor(self):
+        # Stream started far into Schism: sample at recording t=35 with
+        # offset 300, duration 407; at position 70 the track clock is
+        # 300 + (70 - 35) = 335 (5:35 / 6:47), refined start negative.
+        block = _repeat(recording={"active": True, "seconds": 70, "origin_input": 1})
+        block["dvr"] = {
+            "enabled": True, "position_seconds": 70.0, "segment_index": 0,
+            "segments": [{"start_seconds": 25.0, "duration_seconds": 407.0,
+                          "offset_seconds": 300.0,
+                          "sample_start_seconds": 35.0,
+                          "refined_start_seconds": -265.0}],
+        }
+        assert session_progress("input1", block, 9.0) == Progress(335.0, 407.0)
+
+    def test_dvr_without_catalog_duration_falls_back(self):
+        block = _repeat(recording={"active": True, "seconds": 65, "origin_input": 1})
+        block["dvr"] = {
+            "enabled": True, "position_seconds": 68.0, "segment_index": 0,
+            "segments": [{"start_seconds": 3.0, "duration_seconds": None}],
+        }
+        assert session_progress("input1", block, 9.0) == Progress(65.0, 4800.0)
+
     def test_another_inputs_recording_is_not_this_sessions(self):
         block = _repeat(recording={"active": True, "seconds": 300, "origin_input": 2})
         assert session_progress("input1", block, 9.0) == Progress(9.0, FALLBACK_LENGTH_SECONDS)
@@ -1232,6 +1264,13 @@ class TestProgressUpdates:
         self._update(pub, 160.0, self._replay(70.5))
         assert self._sent(pub) == [(Progress(10.0, 1200.0), 48000)]
 
+    def test_a_frozen_playing_position_is_not_resent(self):
+        pub = self._publisher(100.0)
+        self._update(pub, 100.0, self._replay(10.0))
+        self._update(pub, 110.0, self._replay(10.0))
+        self._update(pub, 120.0, self._replay(10.0))
+        assert [p.position_s for p, _ in self._sent(pub)] == [10.0]
+
     def test_a_jump_is_sent(self):
         pub = self._publisher(100.0)
         self._update(pub, 100.0, self._replay(1190.0))
@@ -1245,6 +1284,70 @@ class TestProgressUpdates:
                      source="input1")
         assert [p for p, _ in self._sent(pub)] == [
             Progress(0.0, FALLBACK_LENGTH_SECONDS), Progress(1.0, 4800.0)]
+
+    def test_dvr_paused_position_is_not_resent_until_resume_or_jump(self):
+        pub = self._publisher(100.0)
+        block = _repeat(recording={"active": True, "seconds": 70, "origin_input": 1})
+        block["dvr"] = {
+            "enabled": True, "paused": True, "position_seconds": 68.0,
+            "segment_index": 0,
+            "segments": [{"start_seconds": 3.0, "duration_seconds": 407.0}],
+        }
+        self._update(pub, 100.0, block, source="input1")
+        self._update(pub, 110.0, block, source="input1")
+        self._update(pub, 120.0, block, source="input1")
+        assert [p.position_s for p, _ in self._sent(pub)] == [65.0]
+
+        block["dvr"]["paused"] = False
+        block["dvr"]["position_seconds"] = 69.0
+        self._update(pub, 121.0, block, source="input1")
+        block["dvr"]["paused"] = True
+        block["dvr"]["position_seconds"] = 3.0
+        self._update(pub, 122.0, block, source="input1")
+        assert [p.position_s for p, _ in self._sent(pub)] == [0.0]
+
+    def test_dvr_pause_and_resume_send_no_progress(self):
+        pub = self._publisher(100.0)
+        block = _repeat(recording={"active": True, "seconds": 70, "origin_input": 1})
+        block["dvr"] = {
+            "enabled": True, "paused": False, "position_seconds": 68.0,
+            "segment_index": 0,
+            "segments": [{"start_seconds": 3.0, "duration_seconds": 407.0}],
+        }
+        self._update(pub, 100.0, block, source="input1")
+        block["dvr"]["position_seconds"] = 128.0
+        self._update(pub, 160.0, block, source="input1")
+        block["dvr"]["paused"] = True
+        self._update(pub, 160.0, block, source="input1")
+        self._update(pub, 220.0, block, source="input1")
+        block["dvr"]["paused"] = False
+        block["dvr"]["position_seconds"] = 129.0
+        self._update(pub, 221.0, block, source="input1")
+        block["dvr"]["position_seconds"] = 189.0
+        self._update(pub, 281.0, block, source="input1")
+        assert [p.position_s for p, _ in self._sent(pub)] == [65.0]
+
+    def test_dvr_paused_back_to_segment_start_sends_progress(self):
+        pub = self._publisher(100.0)
+        block = _repeat(recording={"active": True, "seconds": 414, "origin_input": 1})
+        block["dvr"] = {
+            "enabled": True, "paused": True, "position_seconds": 413.8,
+            "segment_index": 2,
+            "segments": [
+                {"start_seconds": 0.0, "duration_seconds": 193.0},
+                {"start_seconds": 192.8, "duration_seconds": 221.0},
+                {"start_seconds": 413.8, "duration_seconds": 221.0},
+            ],
+        }
+        self._update(pub, 100.0, block, source="input1")
+        block["dvr"]["position_seconds"] = 192.8
+        block["dvr"]["segment_index"] = 1
+        self._update(pub, 101.0, block, source="input1")
+        block["dvr"]["position_seconds"] = 194.3
+        self._update(pub, 102.0, block, source="input1")
+        block["dvr"]["position_seconds"] = 192.8
+        self._update(pub, 103.0, block, source="input1")
+        assert [p.position_s for p, _ in self._sent(pub)] == [0.0, 0.0, 1.5, 0.0]
 
     def test_a_new_session_and_a_resend_send_it_again(self):
         pub = self._publisher(100.0)

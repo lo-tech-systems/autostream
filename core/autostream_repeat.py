@@ -172,10 +172,14 @@ def apply_repeat_ack(ack: Optional[dict], *, requester: Optional[str] = None) ->
     return ack
 
 
-def publish_from_daemon(block: Optional[dict]) -> None:
+def publish_from_daemon(block: Optional[dict], dvr: Optional[dict] = None) -> None:
     """The coordinator's per-cycle repeat block, verbatim from the daemon's
     status. None means the daemon has not reported one (older binary, or not
-    yet polled): the feature is then treated as unsupported."""
+    yet polled): the feature is then treated as unsupported. The daemon's
+    sibling "dvr" block (DVR) rides inside it as block["dvr"], so
+    clients read one part; absent on a mainline daemon."""
+    if isinstance(block, dict) and isinstance(dvr, dict):
+        block = {**block, "dvr": dvr}
     with _overlay_lock:
         pending = _writer.publish(RepeatPart(block if isinstance(block, dict) else None))
     pending.notify()
