@@ -129,7 +129,7 @@ OUTPUT_MODE_AIRPLAY2_SURROUND_UPMIX = "airplay2_surround_upmix"
 # session.failure and in an output_state event's reason.
 SESSION_FAILURES = (
     "none", "pin_required", "pin_invalid", "refused", "unreachable", "timeout",
-    "no_clock", "capacity", "cancelled", "lost",
+    "no_clock", "capacity", "cancelled", "lost", "taken",
 )
 
 # What the player will do next about a failed speaker that stays on its row

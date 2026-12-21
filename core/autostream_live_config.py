@@ -35,6 +35,9 @@ from autostream_bluetooth_client import classify_loopback_hw
 from autostream_bluetooth_facts import bluetooth_radio_refused, bluetooth_services_enabled
 from autostream_bluetooth_presentation import BLUETOOTH_ENABLE_REFUSED_TEXT
 from autostream_config import (
+    BufferedPlaybackConfig,
+    BUFFERED_PLAYBACK_AUTO_CLEAR_STEPS,
+    BUFFERED_PLAYBACK_LOOP_MODES,
     OutputsConfig,
     AUDIO_PATH_CHOICES,
     BLUETOOTH_INPUT_INDEX,
@@ -59,6 +62,7 @@ from autostream_config import (
     PAUSE_OFF_SECONDS_RANGE,
     VALID_AIRPLAY_MODES,
     audio_section_name,
+    canonical_loop_mode_name,
     input_type_silence_threshold_dbfs,
     load_config,
     load_state,
@@ -68,6 +72,7 @@ from autostream_config import (
     normalize_start_after_ms,
     normalize_track_id_analysis_lead_in_seconds,
     normalize_track_id_refresh_seconds,
+    normalize_buffered_playback_max_recorded_silence_seconds,
     normalize_track_id_track_change_silence_seconds,
     parse_config,
     save_state,
@@ -179,21 +184,108 @@ def _validate_repeat_target_minutes(value: object) -> int:
     return v
 
 
-def _live_repeat_enabled(state: object, value: object) -> bool:
+def _push_buffer_policy(snap, *, codec=None, target_minutes=None) -> bool:
+    """Push repeat + buffered-playback enables together from a snapshot.
+
+    Buffered controls force recording on; turning repeat off in settings
+    must not silently disable DVR, and vice versa (see
+    monitor_control.push_buffer_policy for the ordering)."""
+    return bool(monitor_control.set_live_buffer_policy(
+        repeat_enabled=snap.repeat.enabled,
+        codec=snap.repeat.codec if codec is None else codec,
+        target_minutes=snap.repeat.target_minutes if target_minutes is None else target_minutes,
+        buffered_enabled=snap.buffered_playback.enabled,
+        loop_mode=snap.buffered_playback.loop_mode,
+        max_recorded_silence_seconds=(
+            snap.buffered_playback.max_recorded_silence_seconds),
+        auto_clear_seconds=snap.buffered_playback.auto_clear_seconds,
+    ))
+
+
+def _live_buffer_policy(state: object, value: object) -> bool:
+    """repeat.enabled / buffered_playback.enabled: push the whole
+    buffer policy from the stored snapshot (the new value is already
+    committed when a live handler runs)."""
+    settings = writable_store(getattr(state, "settings", None))
+    if settings is None:
+        return False
+    return _push_buffer_policy(settings.snapshot())
+
+
+_live_repeat_enabled = _live_buffer_policy
+
+
+def _validate_buffered_loop_mode(value: object) -> str:
+    canonical = canonical_loop_mode_name(value)
+    if canonical is None:
+        raise ValueError(f"Value must be one of {', '.join(BUFFERED_PLAYBACK_LOOP_MODES)}")
+    return canonical
+
+
+_live_buffered_enabled = _live_buffer_policy
+
+
+def _validate_buffered_max_recorded_silence(value: object) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError("Value must be a number")
+    return normalize_buffered_playback_max_recorded_silence_seconds(value)
+
+
+def _live_buffered_policy_value(state: object, value: object) -> bool:
+    """A buffered-playback value that rides the policy push
+    (set_dvr_enabled carries max-recorded-silence and auto-clear, null
+    included): a change while DVR is on reaches the daemon at once;
+    while off it persists and the enable push forwards it."""
     settings = writable_store(getattr(state, "settings", None))
     if settings is None:
         return False
     snap = settings.snapshot()
-    return bool(monitor_control.set_live_repeat_enabled(bool(value), snap.repeat.codec, snap.repeat.target_minutes))
+    if not snap.buffered_playback.enabled:
+        return True
+    return _push_buffer_policy(snap)
 
 
-def _pulse_repeat_policy(codec: str, target_minutes: int) -> bool:
+_live_buffered_max_recorded_silence = _live_buffered_policy_value
+
+
+def _validate_buffered_auto_clear(value: object) -> Optional[int]:
+    # Exact step or null (Never) only: the Setup slider offers nothing
+    # else, and hand-edited config values are snapped at parse time.
+    if value is None:
+        return None
+    if (isinstance(value, bool) or not isinstance(value, (int, float))
+            or value not in BUFFERED_PLAYBACK_AUTO_CLEAR_STEPS):
+        raise ValueError(
+            "Value must be null or one of "
+            + ", ".join(str(s) for s in BUFFERED_PLAYBACK_AUTO_CLEAR_STEPS))
+    return int(value)
+
+
+_live_buffered_auto_clear = _live_buffered_policy_value
+
+
+def _live_buffered_loop_mode(state: object, value: object) -> bool:
+    settings = writable_store(getattr(state, "settings", None))
+    if settings is None:
+        return False
+    snap = settings.snapshot()
+    if not snap.buffered_playback.enabled:
+        return True  # persists; the enable push forwards it
+    ack = monitor_control.send_live_dvr_loop(str(value))
+    return bool(ack and ack.get("ok"))
+
+
+def _pulse_repeat_policy(codec: str, target_minutes: int, snap=None) -> bool:
     """Turn repeat off then on, so the daemon frees its buffer (any held
     recording and an active replay with it) and plans a new one from the
-    memory available now."""
+    memory available now. The off leg also disables DVR in the daemon,
+    so when buffered controls are on they are pushed back on after."""
     off_ok = monitor_control.set_live_repeat_enabled(False, codec, target_minutes)
     on_ok = monitor_control.set_live_repeat_enabled(True, codec, target_minutes)
-    return bool(off_ok) and bool(on_ok)
+    ok = bool(off_ok) and bool(on_ok)
+    if ok and snap is not None and snap.buffered_playback.enabled:
+        ok = _push_buffer_policy(snap, codec=codec, target_minutes=target_minutes)
+    return ok
 
 
 def _live_repeat_codec(state: object, value: object) -> bool:
@@ -214,7 +306,7 @@ def _live_repeat_codec(state: object, value: object) -> bool:
     if settings is None:
         return False
     snap = settings.snapshot()
-    if not snap.repeat.enabled:
+    if not snap.repeat.enabled and not snap.buffered_playback.enabled:
         return True
 
     new_codec = str(value)
@@ -223,7 +315,7 @@ def _live_repeat_codec(state: object, value: object) -> bool:
     if previous_codec == new_codec:
         return True
 
-    return _pulse_repeat_policy(new_codec, snap.repeat.target_minutes)
+    return _pulse_repeat_policy(new_codec, snap.repeat.target_minutes, snap)
 
 
 def _live_repeat_target_minutes(state: object, value: object) -> bool:
@@ -257,7 +349,7 @@ def _live_repeat_target_minutes(state: object, value: object) -> bool:
     if settings is None:
         return False
     snap = settings.snapshot()
-    if not snap.repeat.enabled:
+    if not snap.repeat.enabled and not snap.buffered_playback.enabled:
         return True
 
     try:
@@ -274,7 +366,7 @@ def _live_repeat_target_minutes(state: object, value: object) -> bool:
     if previous_target == new_target:
         return True
 
-    return _pulse_repeat_policy(snap.repeat.codec, new_target)
+    return _pulse_repeat_policy(snap.repeat.codec, new_target, snap)
 
 
 register_field("repeat.enabled", "repeat", "enabled", _validate_bool, live=_live_repeat_enabled,
@@ -283,6 +375,21 @@ register_field("repeat.codec", "repeat", "codec", _validate_repeat_codec, live=_
                live_class=LiveClass.LIVE)
 register_field("repeat.target_minutes", "repeat", "target_minutes", _validate_repeat_target_minutes,
                live=_live_repeat_target_minutes, live_class=LiveClass.LIVE)
+register_field("buffered_playback.enabled", "buffered_playback", "enabled", _validate_bool,
+               live=_live_buffered_enabled, live_class=LiveClass.LIVE)
+register_field("buffered_playback.loop_mode", "buffered_playback", "loop_mode",
+               _validate_buffered_loop_mode, live=_live_buffered_loop_mode,
+               live_class=LiveClass.LIVE)
+register_field("buffered_playback.max_recorded_silence_seconds",
+               "buffered_playback", "max_recorded_silence_seconds",
+               _validate_buffered_max_recorded_silence,
+               live=_live_buffered_max_recorded_silence,
+               live_class=LiveClass.LIVE)
+register_field("buffered_playback.auto_clear_seconds",
+               "buffered_playback", "auto_clear_seconds",
+               _validate_buffered_auto_clear,
+               live=_live_buffered_auto_clear,
+               live_class=LiveClass.LIVE)
 
 
 # ---------------------------------------------------------------------------
@@ -909,7 +1016,7 @@ def _live_bluetooth_input_enabled(state: object, value: object) -> bool:
     if settings is not None:
         snap = settings.snapshot()
         _sync_playback_input_config(snap, BLUETOOTH_INPUT_INDEX)
-        if snap.repeat.enabled and not _pulse_repeat_policy(snap.repeat.codec, snap.repeat.target_minutes):
+        if (snap.repeat.enabled or snap.buffered_playback.enabled) and not _pulse_repeat_policy(snap.repeat.codec, snap.repeat.target_minutes, snap):
             logging.warning("Bluetooth input: could not plan the repeat buffer again")
     _debounce_coordinator_reload(state)
     return True
@@ -1441,6 +1548,7 @@ class OutputSettings:
     generation: int
     include_tv: Mapping[str, bool]
     policy: OutputsConfig
+    buffered_playback: BufferedPlaybackConfig = BufferedPlaybackConfig()
 
 
 _UNBOUND_OUTPUT_SETTINGS = OutputSettings(-1, MappingProxyType({}), OutputsConfig())
@@ -1504,7 +1612,7 @@ def output_settings() -> OutputSettings:
     if cached.generation == generation:
         return cached
     parsed = store_.snapshot()
-    fresh = OutputSettings(generation, MappingProxyType(dict(parsed.owntone.include_tv)), parsed.outputs)
+    fresh = OutputSettings(generation, MappingProxyType(dict(parsed.owntone.include_tv)), parsed.outputs, parsed.buffered_playback)
     with _output_settings_lock:
         _output_settings = fresh
         _output_settings_touched = True
@@ -1513,6 +1621,10 @@ def output_settings() -> OutputSettings:
 
 def output_policy_settings() -> OutputsConfig:
     return output_settings().policy
+
+
+def buffered_playback_settings() -> BufferedPlaybackConfig:
+    return output_settings().buffered_playback
 
 
 def include_tv_for(unit_id: str) -> bool:

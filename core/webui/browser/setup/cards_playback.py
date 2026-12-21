@@ -11,6 +11,10 @@ from __future__ import annotations
 
 import html
 
+from autostream_config import (
+    BUFFERED_PLAYBACK_AUTO_CLEAR_DEFAULT,
+    BUFFERED_PLAYBACK_AUTO_CLEAR_STEPS,
+)
 from autostream_system_stats import is_high_performance_pi
 from webui.common import settings_card_html
 from webui.browser.setup import cards_inputs, context
@@ -87,22 +91,23 @@ def _setup_playback_defaults_card_html(parsed) -> str:
 
 
 def _setup_silence_detection_card_html(parsed) -> str:
-    """Playback panel -- silence-detection slider card."""
+    """Playback panel -- end-detection slider card (general.silence_seconds)."""
     # Guidance under the silence slider: with the minimum playback hold
     # active, short timeouts are safe even for automatic turntables whose
     # start button causes a transient long before music. Hidden when the
     # hold is disabled in the config file.
     _min_hold = parsed.general.minimum_playback_seconds
     _silence_hold_note_html = (
-        f'<div class="helptext">Once playback starts it continues for at least '
+        f'<div class="helptext">Once recording starts, it continues for at least '
         f'{_min_hold}s, so short settings (5-10s) work well even for automatic '
         f'turntables.</div>'
     ) if _min_hold > 0 else ""
     _sil_pos = cards_inputs._silence_seconds_to_pos(parsed.general.silence_seconds)
     silence_detection_inner_html = f"""
-          <label><div class="slider-header"><span>Silence detection:</span><span id="sil_val">{parsed.general.silence_seconds}s</span></div>
+          <label><div class="slider-header"><span>End detection:</span><span id="sil_val">{parsed.general.silence_seconds}s</span></div>
           <input type="range" id="sil_range" min="0" max="100" step="0.5" value="{_sil_pos:.1f}" oninput="syncSil(this.value)">
           <input type="hidden" name="silence_seconds" id="silence_seconds" value="{parsed.general.silence_seconds}"></label>
+          <div class="helptext">Silence before the input is treated as ended. Playback then stops unless repeat or buffered playback continues it.</div>
           {_silence_hold_note_html}
         """
     return settings_card_html(silence_detection_inner_html)
@@ -122,6 +127,19 @@ def _setup_repeat_playback_card_html(parsed) -> str:
         f'<option value="{v}"{" selected" if v == _repeat_target else ""}>{html.escape(label)}</option>'
         for v, label in _repeat_target_options
     )
+    _buffered_enabled = getattr(getattr(parsed, "buffered_playback", None), "enabled", False) is True
+    _max_silence = getattr(getattr(parsed, "buffered_playback", None), "max_recorded_silence_seconds", 3.0)
+    # Auto-clear stepped slider: index into the config steps, with one
+    # extra final position for Never (config null).
+    _auto_clear = getattr(
+        getattr(parsed, "buffered_playback", None),
+        "auto_clear_seconds", BUFFERED_PLAYBACK_AUTO_CLEAR_DEFAULT)
+    _auto_clear_labels = ("2m", "3m", "5m", "10m", "15m", "30m", "1h", "1.5h", "2h", "Never")
+    _auto_clear_pos = (len(BUFFERED_PLAYBACK_AUTO_CLEAR_STEPS) if _auto_clear is None
+                       else BUFFERED_PLAYBACK_AUTO_CLEAR_STEPS.index(_auto_clear)
+                       if _auto_clear in BUFFERED_PLAYBACK_AUTO_CLEAR_STEPS else 0)
+    _auto_clear_label = _auto_clear_labels[_auto_clear_pos]
+    _buffer_on = bool(parsed.repeat.enabled) or _buffered_enabled
     repeat_playback_inner_html = f"""
           <div class="setup-customise-row">
             <label class="output-toggle" style="margin:0;">
@@ -130,9 +148,23 @@ def _setup_repeat_playback_card_html(parsed) -> str:
             </label>
             <span>Enable repeat playback</span>
           </div>
-          <div class="setup-customise-row" id="repeat-target-row" style="margin-top:0.4rem;{'opacity:0.4;' if not parsed.repeat.enabled else ''}">
+          <div class="setup-customise-row" style="margin-top:0.4rem;">
+            <label class="output-toggle" style="margin:0;">
+              <input type="checkbox" name="buffered_playback_enabled" id="buffered_playback_enabled"{'  checked' if _buffered_enabled else ''} onchange="onBufferedPlaybackToggle(this.checked)">
+              <span class="switch"></span>
+            </label>
+            <span>Enable buffered playback controls</span>
+          </div>
+          <div class="helptext">Pause, skip back and forward, and loop a side or a track from the Home page or a HomePod. Replaces Repeat Play while on.</div>
+          <label><div class="slider-header"><span>Max recorded silence:</span><span id="max_silence_val">{_max_silence:g}s</span></div>
+          <input type="range" id="max_recorded_silence_seconds" min="0" max="30" step="0.5" value="{_max_silence:g}" oninput="onMaxRecordedSilence(this.value)"></label>
+          <div class="helptext">With buffered (DVR) playback, recording stops after this much silence and resumes when the programme does; longer recorded gaps skip ahead during playback.</div>
+          <label><div class="slider-header"><span>Auto clear buffer:</span><span id="auto_clear_val">{_auto_clear_label}</span></div>
+          <input type="range" id="auto_clear_seconds" min="0" max="{len(_auto_clear_labels) - 1}" step="1" value="{_auto_clear_pos}" oninput="onAutoClear(this.value)"></label>
+          <div class="helptext">After playback has ended and nothing is playing, clear the buffered recording this long afterwards. Never keeps it until you clear it manually.</div>
+          <div class="setup-customise-row" id="repeat-target-row" style="margin-top:0.4rem;{'opacity:0.4;' if not _buffer_on else ''}">
             <label style="margin:0;flex:1;">Buffer target:
-              <select id="repeat_target_minutes" name="repeat_target_minutes"{'' if parsed.repeat.enabled else ' disabled'} onchange="onRepeatTargetChange(this.value)">
+              <select id="repeat_target_minutes" name="repeat_target_minutes"{'' if _buffer_on else ' disabled'} onchange="onRepeatTargetChange(this.value)">
                 {repeat_target_options_html}
               </select>
             </label>

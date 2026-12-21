@@ -207,6 +207,19 @@ static void test_capture_started()
         CHECK(d.do_request_pending_start, "Hold");
     }
 
+    // Hold + DVR append: preserve held recording for pending start.
+    {
+        RepeatEventCtx append_ctx = ctx;
+        append_ctx.preserve_recording = true;
+        RepeatDecision d = decide_repeat_transition(
+            RepeatState::Hold, false, true, PendingAction::None, false,
+            RepeatEvent::CaptureStarted, append_ctx);
+        CHECK(d.kind == RepeatDecision::Kind::Apply, "Hold append");
+        CHECK(!d.do_free_recording, "Hold append preserves recording");
+        CHECK(d.change_state && d.next_state == RepeatState::Pending, "Hold append");
+        CHECK(d.do_request_pending_start, "Hold append");
+    }
+
     // Replaying/FadingOut: the four sub-branches (Ignored x3 + the state-
     // dependent outcome: Replaying arms probation, FadingOut still upgrades
     // immediately -- see decide_repeat_transition()'s CaptureStarted cell).
@@ -370,6 +383,18 @@ static void test_capture_stopped()
     CHECK(pending.change_state && pending.next_state == RepeatState::Idle, "Pending");
     CHECK(pending.set_origin && pending.origin_input == 0, "Pending");
     CHECK(pending.log_tag == RepeatLogTag::CaptureStoppedPendingCancelled, "Pending");
+    {
+        RepeatEventCtx append_ctx;
+        append_ctx.has_hold_bytes = true;
+        append_ctx.revert_origin_input = 2;
+        RepeatDecision cancelled = decide_repeat_transition(
+            RepeatState::Pending, false, true, PendingAction::None, false,
+            RepeatEvent::CaptureStopped, append_ctx);
+        CHECK(cancelled.next_state == RepeatState::Hold,
+              "Pending append cancelled keeps Hold");
+        CHECK(cancelled.origin_input == 2,
+              "Pending append cancelled reverts origin");
+    }
 
     RepeatDecision recording = decide_repeat_transition(
         RepeatState::Recording, false, true, PendingAction::None, false,
@@ -673,6 +698,13 @@ static void test_pending_start_outcomes()
         RepeatDecision reverted_not_armed = decide_repeat_transition(
             RepeatState::Pending, /*armed=*/false, /*enabled_cfg=*/true, PendingAction::None, false,
             RepeatEvent::PendingStartFailed, ctx);
+        RepeatEventCtx dvr_ctx = ctx;
+        dvr_ctx.preserve_recording = true;
+        RepeatDecision dvr_reverted = decide_repeat_transition(
+            RepeatState::Pending, true, true, PendingAction::None, false,
+            RepeatEvent::PendingStartFailed, dvr_ctx);
+        CHECK(!dvr_reverted.do_begin_replay,
+              "PendingStartFailed DVR playback suppresses classic replay");
         CHECK(!reverted_not_armed.do_begin_replay, "PendingStartFailed reverted, not armed");
         CHECK(reverted_not_armed.next_state == RepeatState::Hold, "PendingStartFailed reverted, not armed");
     }

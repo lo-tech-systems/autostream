@@ -454,3 +454,34 @@ class TestReset:
 
     def test_the_suite_reset_leaves_no_entry_behind(self):
         assert get_policy().paused_units() == ()
+
+
+class TestDvrOutputsGone:
+    def test_losing_the_last_output_pauses_dvr_instead_of_clearing_it(self, w):
+        sent = []
+        w.pol.bind_dvr(lambda: True, lambda command, position=None: sent.append((command, position)) or {"state": "paused"})
+        w.pol.on_timer(T0 + 1, snap())
+        w.a.deselect_all(Origin.USER)
+        w.pol.on_timer(T0 + 2, snap())
+        assert sent == [("pause", None)]
+
+
+class TestPausePlayRepublishesNowPlaying:
+
+    def test_sync_dvr_paused_both_ways(self, w, monkeypatch):
+        import autostream_runtime as runtime
+        calls = []
+        monkeypatch.setattr(runtime, "request_nowplaying_republish",
+                            lambda: calls.append(1))
+        w.pol.sync_dvr_paused(True, snap(), T0)
+        w.pol.sync_dvr_paused(False, snap(), T0 + 1)
+        assert len(calls) == 2
+
+    def test_receiver_play(self, w, monkeypatch):
+        import autostream_runtime as runtime
+        calls = []
+        monkeypatch.setattr(runtime, "request_nowplaying_republish",
+                            lambda: calls.append(1))
+        deliver(w, event("paus", received=T0 + 1))
+        deliver(w, event("play", received=T0 + 30))
+        assert len(calls) >= 2

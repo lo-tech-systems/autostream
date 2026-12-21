@@ -12,15 +12,16 @@
 // =============================================================================
 
 #include "autostream_monitor.h"
+#include "autostream_mp2_decoder.h"
 
 #include <twolame.h>
-#include <mpg123.h>
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <optional>
 #include <sstream>
@@ -83,49 +84,12 @@ static MemInfo read_meminfo()
 // Codec <-> config-string mapping
 // =============================================================================
 
-// "auto" maps to CodecChoice::Unavailable -- the sentinel plan_arena()
-// (autostream_repeat_buffer.h) documents for "let the ladder decide" (it
-// resolves that sentinel internally via pick_codec_for_target(), so this
-// function never needs available_mib/target_minutes/sample_rate_hz itself).
-// Any other valid config string skips the ladder outright, across all six
-// pinned tiers. The only caller is maybe_build_arena(); is_valid_codec_
-// config_string() (below) is what actually rejects a malformed config
-// string, at set_enabled() time -- this function assumes it has already
-// been validated.
-static CodecChoice pinned_codec_from_config(const std::string& codec_cfg)
-{
-    if (codec_cfg == "auto")     return CodecChoice::Unavailable;
-    if (codec_cfg == "mp2_160")  return CodecChoice::Mp2_160;
-    if (codec_cfg == "mp2_192")  return CodecChoice::Mp2_192;
-    if (codec_cfg == "mp2_224")  return CodecChoice::Mp2_224;
-    if (codec_cfg == "mp2_256")  return CodecChoice::Mp2_256;
-    if (codec_cfg == "mp2_320")  return CodecChoice::Mp2_320;
-    if (codec_cfg == "mp2_384")  return CodecChoice::Mp2_384;
-    if (codec_cfg == "pcm")      return CodecChoice::PcmS16;
-    return CodecChoice::Unavailable;
-}
-
 static bool is_valid_codec_config_string(const std::string& s)
 {
     return s == "auto" || s == "mp2_160" || s == "mp2_192" || s == "mp2_224"
         || s == "mp2_256" || s == "mp2_320" || s == "mp2_384" || s == "pcm";
 }
 
-static const char* codec_choice_to_string(CodecChoice c)
-{
-    switch (c)
-    {
-        case CodecChoice::Mp2_160: return "mp2_160";
-        case CodecChoice::Mp2_192: return "mp2_192";
-        case CodecChoice::Mp2_224: return "mp2_224";
-        case CodecChoice::Mp2_256: return "mp2_256";
-        case CodecChoice::Mp2_320: return "mp2_320";
-        case CodecChoice::Mp2_384: return "mp2_384";
-        case CodecChoice::PcmS16:  return "pcm";
-        case CodecChoice::Unavailable:
-        default:                   return "unavailable";
-    }
-}
 
 static int bitrate_kbps_for(CodecChoice c)
 {
@@ -292,140 +256,6 @@ std::unique_ptr<RepeatEncoder> make_repeat_encoder(CodecChoice codec, int sample
 }
 
 
-// =============================================================================
-// Mp2Decoder — libmpg123 wrapper for the replay path
-//
-// Not part of the RepeatEncoder hierarchy (decode, not encode); private to
-// this translation unit like Mp2Encoder/PcmS16Encoder, keeping <mpg123.h> out
-// of the shared header. Forces s16/output_rate/stereo output regardless of
-// what mpg123 auto-detects from the MP2 frame headers, since the recording is
-// always made at the monitor's own output rate (the decoder forces the
-// output format to s16/output_rate/stereo).
-// =============================================================================
-
-namespace
-{
-
-class Mp2Decoder
-{
-public:
-    explicit Mp2Decoder(int sample_rate_hz)
-        : _sample_rate_hz(sample_rate_hz)
-    {
-        static std::once_flag once;
-        std::call_once(once, []() { mpg123_init(); });   // process-wide; safe to call once ever
-
-        int err = 0;
-        _mh = mpg123_new(nullptr, &err);
-        if (!_mh)
-            return;
-
-        mpg123_param(_mh, MPG123_FLAGS, MPG123_QUIET, 0);
-        // Disable mpg123's default resync byte limit (1024): a seek can
-        // land mid-frame (pointer-shift semantics, no frame-boundary
-        // search), and at the highest bitrate this ladder allows
-        // (384 kbps, 1152-byte frames) the default limit is shorter than a
-        // single frame, so a resync could fail outright. -1 means
-        // unlimited.
-        mpg123_param(_mh, MPG123_RESYNC_LIMIT, -1, 0);
-        // Force a single fixed output format; reject anything else so a
-        // format surprise never silently changes the pipe's byte layout.
-        mpg123_format_none(_mh);
-        if (mpg123_format(_mh, sample_rate_hz, MPG123_STEREO, MPG123_ENC_SIGNED_16) != MPG123_OK)
-        {
-            mpg123_delete(_mh);
-            _mh = nullptr;
-            return;
-        }
-        if (mpg123_open_feed(_mh) != MPG123_OK)
-        {
-            mpg123_delete(_mh);
-            _mh = nullptr;
-        }
-    }
-
-    // Discards all buffered bitstream state -- any fed-but-undecoded bytes
-    // (including a trailing partial frame) and the decoder's own frame
-    // history -- and reopens the feed stream, so the next feed_and_decode()
-    // starts bit-exact fresh. The accepted-format table is re-forced the
-    // same way the constructor forces it. Returns false (decoder unusable,
-    // ok() also false from then on) only if the reopen itself fails.
-    bool reset()
-    {
-        if (!_mh)
-            return false;
-
-        mpg123_close(_mh);
-        mpg123_format_none(_mh);
-        // Re-forced after the reopen, same reason as the constructor: a
-        // fresh feed stream starts with mpg123's default resync limit,
-        // which a mid-frame seek landing at the highest bitrate can exceed.
-        mpg123_param(_mh, MPG123_RESYNC_LIMIT, -1, 0);
-        if (mpg123_format(_mh, _sample_rate_hz, MPG123_STEREO, MPG123_ENC_SIGNED_16) != MPG123_OK
-            || mpg123_open_feed(_mh) != MPG123_OK)
-        {
-            mpg123_delete(_mh);
-            _mh = nullptr;
-            return false;
-        }
-        return true;
-    }
-
-    ~Mp2Decoder()
-    {
-        if (_mh)
-        {
-            mpg123_close(_mh);
-            mpg123_delete(_mh);
-        }
-    }
-
-    bool ok() const { return _mh != nullptr; }
-
-    // Feeds compressed bytes; decodes as many complete output frames as are
-    // available into out (appended, not cleared -- caller pre-clears if
-    // desired). Returns false only on an unrecoverable decoder error (caller
-    // should treat the session as unplayable and abort replay).
-    bool feed_and_decode(const uint8_t* data, size_t len, std::vector<int16_t>& out)
-    {
-        if (!_mh)
-            return false;
-
-        if (len > 0 && mpg123_feed(_mh, data, len) != MPG123_OK)
-            return false;
-
-        unsigned char buf[16384];
-        size_t bytes_decoded = 0;
-        for (;;)
-        {
-            int err = mpg123_read(_mh, buf, sizeof(buf), &bytes_decoded);
-            if (err == MPG123_NEW_FORMAT)
-                continue;   // format re-announced (harmless; we forced it above)
-            if (bytes_decoded > 0)
-            {
-                size_t n_samples = bytes_decoded / sizeof(int16_t);
-                size_t old_size = out.size();
-                out.resize(old_size + n_samples);
-                std::memcpy(out.data() + old_size, buf, bytes_decoded);
-            }
-            if (err == MPG123_NEED_MORE)
-                return true;    // fed data exhausted; wait for the next feed
-            if (err == MPG123_OK)
-                continue;       // more output may be pending this feed
-            if (err == MPG123_DONE)
-                return true;
-            return false;       // MPG123_ERR or other unrecoverable condition
-        }
-    }
-
-private:
-    mpg123_handle* _mh = nullptr;
-    int            _sample_rate_hz = 0;
-};
-
-}   // namespace
-
-
 // ReplayEngine stays s16 internally right up to process_slice()'s DSP
 // chain: the decoder output, the replay-side ID tap, and
 // the track-gap level all operate in the int16 domain, matching the
@@ -528,6 +358,7 @@ void RepeatRecorder::worker_thread_func()
         // extension is committing chunks. See maybe_replan_arena().
         _owner.maybe_replan_arena();
         _owner.maybe_retry_replay();
+        _owner.dvr_tick();
 
         // Handle a deferred session start BEFORE draining the ring
         // below -- any blocks the audio thread buffered while _state was
@@ -671,6 +502,7 @@ void RepeatController::discard_recording_locked()
     // built an arena, but harmless if reached before the first build)
     // reset_cursors() falls back to its own documented behaviour, which is
     // still "no allocation, no free".
+    dvr_on_discard_locked();
     _encoder.reset();
     _buffer.reset_cursors();
     _trim.reset();
@@ -1026,6 +858,8 @@ void RepeatController::release_replay_output_locked()
     for (size_t i = 0; i < kLiveSourceCount; ++i)
     {
         OutputSource src = static_cast<OutputSource>(i);
+        if (dvr_keeps_live_muted_locked(src))
+            continue;
         if (_mixer.is_muted(src))
             _mixer.set_gain(src, 1.0f, 1.0);
     }
@@ -1039,6 +873,8 @@ OutputSource RepeatController::live_source(int input_index)
 std::string RepeatController::set_enabled(bool enabled, const std::string& codec_text,
                                            int target_minutes)
 {
+    if (!enabled)
+        dvr_on_repeat_disabled();
     std::string codec = codec_text.empty() ? "auto" : codec_text;
     if (!is_valid_codec_config_string(codec))
         return "codec must be one of auto|mp2_160|mp2_192|mp2_224|mp2_256|mp2_320|mp2_384|pcm";
@@ -1278,6 +1114,8 @@ void RepeatController::apply_capture_started_locked(int input_index, bool immedi
     if (_state == RepeatState::Replaying || _state == RepeatState::FadingOut)
         _mixer.set_gain(live_source(input_index), 0.0f, 0.0);
 
+    dvr_on_capture_started_locked(input_index, ctx);
+
     handle_event_locked(RepeatEvent::CaptureStarted, ctx);
 }
 
@@ -1428,6 +1266,7 @@ void RepeatController::perform_pending_start()
         RepeatEventCtx ctx;
         ctx.has_hold_bytes      = _buffer.total_bytes() > 0;
         ctx.revert_origin_input = _pending_interrupt_revert_origin;
+        ctx.preserve_recording  = dvr_preserve_recording_locked();
         handle_event_locked(RepeatEvent::PendingStartFailed, ctx);
         return;   // back to Hold (old recording survives) or Idle
     }
@@ -1436,6 +1275,8 @@ void RepeatController::perform_pending_start()
     {
         _origin_silence_threshold_sample     = params.silence_threshold_sample;
         _origin_track_change_silence_seconds = params.track_change_silence_seconds;
+        _origin_silence_seconds              = params.silence_seconds;
+        dvr_note_track_change_silence_locked(params.track_change_silence_seconds);
     }
 
     _unavailable_reason.clear();
@@ -1447,7 +1288,9 @@ void RepeatController::perform_pending_start()
     // LiveInterrupt promotion that deliberately left it in place -- see
     // decide_repeat_transition()'s ReplaySessionEnded x LiveInterrupt cell)
     // by returning every chunk to the spare pool, never freeing anything.
-    _buffer.reset_cursors();
+    const bool dvr_append = dvr_append_pending_locked();
+    if (!dvr_append)
+        _buffer.reset_cursors();
     _trim.reset();
     // Onset gate and lead-in ring: deliberately NOT reset here. Both were
     // already primed for THIS candidate at the moment it was chosen --
@@ -1472,6 +1315,7 @@ void RepeatController::perform_pending_start()
     _dropped_frames_baseline = _recorder.dropped_frames();
     _arena_full         = false;
     _full_dropped_bytes = 0;
+    dvr_on_pending_start_locked(dvr_append);
     _replay_failures    = 0;   // a new recording gets its own retries
     _replay_given_up    = false;
 
@@ -2010,7 +1854,9 @@ void RepeatController::handle_capture_stopped(int input_index)
         // session nobody wants anymore.
         RepeatEventCtx ctx;
         ctx.input_index = input_index;
-        handle_event_locked(RepeatEvent::CaptureStopped, ctx);   // Pending -> Idle + log (CaptureStoppedPendingCancelled)
+        ctx.has_hold_bytes = dvr_append_pending_locked();
+        ctx.revert_origin_input = _pending_interrupt_revert_origin;
+        handle_event_locked(RepeatEvent::CaptureStopped, ctx);
         return;
     }
 
@@ -2104,7 +1950,8 @@ void RepeatController::handle_capture_stopped(int input_index)
     // critical section that just updated _state to Hold -- so a concurrent
     // get_status() can never observe is_capturing=false (already true by the
     // time this runs) with armed=true and bytes>0 but replay.active=false.
-    if (_armed)
+    dvr_on_capture_stopped_locked();
+    if (_armed && !dvr_playback_holds_replay_locked())
         begin_replay_locked();
 }
 
@@ -2231,6 +2078,7 @@ void RepeatController::notify_input_stopped(int input_index)
 
     if (_origin_input != input_index)
         return;
+    dvr_on_input_stopped_locked();
 
     // Origin-input reload teardown (driver scenario d12): stop_input on the
     // origin input discards the buffer and cancels any active replay
@@ -2257,7 +2105,8 @@ void RepeatController::notify_input_stopped(int input_index)
 bool RepeatController::is_replay_sourcing_input(int input_index) const
 {
     std::lock_guard<std::mutex> lock(_repeat_mutex);
-    return (_state == RepeatState::Replaying || _state == RepeatState::FadingOut)
+    return ((_state == RepeatState::Replaying || _state == RepeatState::FadingOut)
+            || dvr_rendering_locked())
         && _origin_input == input_index;
 }
 
@@ -2275,6 +2124,8 @@ void RepeatController::on_replay_session_ended(uint32_t session, ReplayEnd end, 
         return;
     }
     _replay_live = false;
+    if (dvr_on_replay_session_ended_locked(end))
+        return;
     finish_deferred_teardown_locked();
 
     // The three-way PendingAction dispatch (Discard -> free; Live
@@ -2357,6 +2208,8 @@ void RepeatController::release_retired_arena()
 
 bool RepeatController::append_encoded_locked(const uint8_t* data, size_t n)
 {
+    if (dvr_buffer_full_locked(n))
+        return false;
     switch (_buffer.try_append(data, n))
     {
         case RepeatBuffer::AppendResult::Ok:
@@ -2398,15 +2251,19 @@ void RepeatController::encode_and_append_locked(const float* interleaved, int fr
     // path needs to happen outside _repeat_mutex any more. encode() itself
     // is fast, purely CPU-bound work against the one encoder object this
     // worker thread owns exclusively while Recording.
-    size_t n = _encoder->encode(interleaved, frames, _encode_scratch);
+    const int record_frames = dvr_record_frames_locked(above_threshold, frames);
+    if (record_frames <= 0)
+        return;
+    size_t n = _encoder->encode(interleaved, record_frames, _encode_scratch);
     if (n == 0)
         return;
 
     // Pre-encode block duration, same domain OnsetGate/SustainTracker use
     // elsewhere (frames / sample_rate_hz) -- computed once here since both
     // append paths below feed it to _tail_marker after their own append.
-    double block_seconds = static_cast<double>(frames) / static_cast<double>(_sample_rate_hz);
+    double block_seconds = static_cast<double>(record_frames) / static_cast<double>(_sample_rate_hz);
 
+    dvr_evict_if_enabled_locked();
     if (!append_encoded_locked(_encode_scratch.data(), n))
         return;
     _trim.on_block_appended(above_threshold, n);
@@ -2662,12 +2519,13 @@ RepeatStatus RepeatController::get_status() const
     s.replay.loop_count       = rsnap.loop_count;
     s.replay.failures         = _replay_failures;
     s.replay.given_up         = _replay_given_up;
+    dvr_fill_status_locked(s.dvr);
+
     s.queue.edges_dropped       = _recorder.edges_dropped();
     s.queue.edge_latency_max_us = _recorder.edge_latency_max_us();
 
     return s;
 }
-
 
 // =============================================================================
 // ReplayEngine
@@ -2712,9 +2570,41 @@ void ReplayEngine::request_start(uint32_t session, CodecChoice codec, int sample
                                   float origin_track_change_silence_seconds,
                                   double start_position_seconds)
 {
-    // Written while no session is live (the controller starts one only from
-    // Hold, after the previous one reported its end), and published to the
-    // thread by the release store of _start_seq below.
+    begin_session(session, codec, sample_rate_hz, buffer, origin_input,
+                  origin_silence_threshold_sample,
+                  origin_track_change_silence_seconds,
+                  start_position_seconds, false, 0.0);
+}
+
+void ReplayEngine::request_start_dvr(uint32_t session, CodecChoice codec, int sample_rate_hz,
+                                     const RepeatBuffer* buffer,
+                                     int origin_input,
+                                     int origin_silence_threshold_sample,
+                                     float origin_track_change_silence_seconds,
+                                     double start_position_seconds,
+                                     dvr::LoopMode loop_mode, bool paused,
+                                     double origin_seconds)
+{
+    _dvr_paused.store(paused, std::memory_order_relaxed);
+    _dvr_finished.store(false, std::memory_order_relaxed);
+    _dvr_loop.store(static_cast<int>(loop_mode), std::memory_order_relaxed);
+    begin_session(session, codec, sample_rate_hz, buffer, origin_input,
+                  origin_silence_threshold_sample,
+                  origin_track_change_silence_seconds,
+                  start_position_seconds, true, origin_seconds);
+}
+
+void ReplayEngine::begin_session(uint32_t session, CodecChoice codec, int sample_rate_hz,
+                                 const RepeatBuffer* buffer,
+                                 int origin_input,
+                                 int origin_silence_threshold_sample,
+                                 float origin_track_change_silence_seconds,
+                                 double start_position_seconds, bool dvr,
+                                 double origin_seconds)
+{
+    // Written while no session is live (the controller starts one only
+    // from Hold, after the previous one reported its end), and
+    // published to the thread by the release store of _start_seq below.
     _session_codec                        = codec;
     _session_rate_hz                      = sample_rate_hz;
     _session_buffer                       = buffer;
@@ -2722,12 +2612,36 @@ void ReplayEngine::request_start(uint32_t session, CodecChoice codec, int sample
     _session_silence_threshold_sample     = origin_silence_threshold_sample;
     _session_track_change_silence_seconds = origin_track_change_silence_seconds;
     _session_start_position_seconds       = start_position_seconds;
+    _session_dvr                          = dvr;
+    _session_origin_seconds               = origin_seconds;
+    _position_seconds.store(start_position_seconds,
+                            std::memory_order_relaxed);
 
     {
         std::lock_guard<std::mutex> lk(_cmd_mutex);
         _start_seq.store(session, std::memory_order_release);
     }
     _cmd_cv.notify_all();
+}
+void ReplayEngine::request_dvr_pause(bool paused)
+{
+    _dvr_paused.store(paused, std::memory_order_release);
+}
+
+void ReplayEngine::request_dvr_finished(bool finished)
+{
+    _dvr_finished.store(finished, std::memory_order_release);
+}
+
+void ReplayEngine::request_dvr_loop(dvr::LoopMode loop_mode)
+{
+    _dvr_loop.store(static_cast<int>(loop_mode), std::memory_order_release);
+}
+
+void ReplayEngine::request_dvr_tracks(std::vector<dvr::Track> tracks)
+{
+    std::lock_guard<std::mutex> lk(_dvr_tracks_mutex);
+    _dvr_tracks_snapshot = std::move(tracks);
 }
 
 void ReplayEngine::request_seek(uint32_t session, double position_seconds)
@@ -2744,6 +2658,11 @@ void ReplayEngine::request_seek(uint32_t session, double position_seconds)
         ms = 4294967295.0;
     _seek.store((static_cast<uint64_t>(session) << 32) | static_cast<uint64_t>(ms),
                 std::memory_order_release);
+    // The snapshot reports the commanded position from here on; the
+    // decode thread's next slice stores overwrite it as it renders
+    // from the target. Without this, status reads between the seek
+    // command and its application report the pre-seek position.
+    _position_seconds.store(ms / 1000.0, std::memory_order_relaxed);
 }
 
 void ReplayEngine::request_fade_out(uint32_t session)
@@ -2858,6 +2777,7 @@ struct ReplayEngine::ReplaySessionCtx
                                                  // staging refill -- see decode_next_slice()
 
     double frames_played = 0.0;
+    dvr::RepeatTrack repeat_track;   // Repeat Track anchor for this session
 
     // Scratch, sized once per session (never per-slice) to avoid heap churn.
     std::vector<uint8_t>  raw_buf = std::vector<uint8_t>(65536);
@@ -2915,7 +2835,98 @@ ReplayEngine::decode_next_slice(ReplaySessionCtx& ctx, CodecChoice codec)
     if (aborted())
         return SliceBatchOutcome::Aborted;
 
-    size_t n = ctx.reader->next(ctx.raw_buf.data(), ctx.raw_buf.size());
+    size_t want = ctx.raw_buf.size();
+    if (_session_dvr)
+    {
+        // Live edge for the status snapshot: the recording may still grow.
+        long rate = byte_rate_for(codec, _session_rate_hz);
+        if (rate > 0 && _session_buffer)
+            _duration_seconds.store(
+                _session_origin_seconds +
+                static_cast<double>(_session_buffer->total_bytes()) /
+                    static_cast<double>(rate),
+                std::memory_order_relaxed);
+        const dvr::LoopMode loop = static_cast<dvr::LoopMode>(
+            _dvr_loop.load(std::memory_order_acquire));
+        if (loop == dvr::LoopMode::RepeatTrack)
+        {
+            std::vector<dvr::Track> tracks;
+            {
+                std::lock_guard<std::mutex> lk(_dvr_tracks_mutex);
+                tracks = _dvr_tracks_snapshot;
+            }
+            const double position =
+                ctx.frames_played / _session_rate_hz;
+            ctx.repeat_track = dvr::refresh_repeat_track(
+                tracks, ctx.repeat_track.start_s, position);
+        }
+        else
+        {
+            ctx.repeat_track = {};
+        }
+        if (_dvr_paused.load(std::memory_order_acquire))
+        {
+            // Held: push nothing (the mixer pads silence; live is muted).
+            // The session loop still services seek/abort between retries.
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            return SliceBatchOutcome::Retry;
+        }
+        if (ctx.repeat_track.boundary_s >= 0.0)
+        {
+            const double position =
+                ctx.frames_played / _session_rate_hz;
+            const double remaining_s =
+                ctx.repeat_track.boundary_s - position;
+            if (remaining_s <= dvr::TrackSegmenter::kEpsilonS)
+            {
+                _loop_count.fetch_add(1, std::memory_order_relaxed);
+                if (!seek_session(ctx, codec, _session_rate_hz,
+                                  ctx.repeat_track.start_s))
+                    return SliceBatchOutcome::DecodeError;
+                return SliceBatchOutcome::Retry;
+            }
+            if (rate > 0)
+            {
+                const size_t boundary_bytes = static_cast<size_t>(
+                    remaining_s * static_cast<double>(rate));
+                want = std::min(want, std::max<size_t>(boundary_bytes, 1));
+            }
+        }
+    }
+
+    size_t n = ctx.reader->next(ctx.raw_buf.data(), want);
+    if (n == 0 && _session_dvr)
+    {
+        double first = -1.0, last = -1.0;
+        {
+            std::lock_guard<std::mutex> lk(_dvr_tracks_mutex);
+            if (!_dvr_tracks_snapshot.empty())
+            {
+                first = _dvr_tracks_snapshot.front().start_s;
+                last  = _dvr_tracks_snapshot.back().start_s;
+            }
+        }
+        dvr::BufferEndDecision d = dvr::decide_buffer_end(
+            _dvr_finished.load(std::memory_order_acquire),
+            static_cast<dvr::LoopMode>(_dvr_loop.load(std::memory_order_acquire)),
+            first, last, _duration_seconds.load(std::memory_order_relaxed));
+        if (d.action == dvr::BufferEnd::LoopTo
+            && ctx.repeat_track.start_s >= 0.0)
+            d.target_s = ctx.repeat_track.start_s;
+        switch (d.action)
+        {
+            case dvr::BufferEnd::WaitForLive:
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                return SliceBatchOutcome::Retry;
+            case dvr::BufferEnd::EndSession:
+                return SliceBatchOutcome::Ended;
+            case dvr::BufferEnd::LoopTo:
+                _loop_count.fetch_add(1, std::memory_order_relaxed);
+                if (!seek_session(ctx, codec, _session_rate_hz, d.target_s))
+                    return SliceBatchOutcome::DecodeError;
+                return SliceBatchOutcome::Retry;
+        }
+    }
     if (n == 0)
     {
         // End of buffer: loop (loop_count++, reader.rewind()). Never happens
@@ -3017,11 +3028,11 @@ bool ReplayEngine::seek_session(ReplaySessionCtx& ctx, CodecChoice codec,
         return false;
 
     size_t align = (codec == CodecChoice::PcmS16) ? 4 : 1;
-    size_t want = static_cast<size_t>(seconds * static_cast<double>(byte_rate));
+    size_t want = static_cast<size_t>(std::max(0.0, seconds - _session_origin_seconds) * static_cast<double>(byte_rate));
     want -= want % align;
 
     size_t got = ctx.reader->seek_bytes(want);
-    ctx.frames_played = static_cast<double>(got) / static_cast<double>(byte_rate)
+    ctx.frames_played = (_session_origin_seconds + static_cast<double>(got) / static_cast<double>(byte_rate))
                          * static_cast<double>(rate_hz);
 
     // Same loop-seam reset init_session()/decode_next_slice()'s wrap path
@@ -3146,6 +3157,7 @@ ReplayEnd ReplayEngine::run_one_session()
             {
                 double position = 0.0;
                 last = ReplayLast::SliceOk;
+                ctx.repeat_track = {};
                 if (take_seek(position)
                     && !seek_session(ctx, _session_codec, _session_rate_hz, position))
                     last = ReplayLast::SliceError;
@@ -3160,6 +3172,7 @@ ReplayEnd ReplayEngine::run_one_session()
                          : step.end == ReplayEnd::Aborted    ? "aborted"
                          : step.end == ReplayEnd::InitFailed ? "decoder failed to start"
                          : step.end == ReplayEnd::SourceLost ? "output source lost"
+                         : step.end == ReplayEnd::Completed  ? "completed"
                                                              : "decode error");
                 return step.end;
 
@@ -3183,11 +3196,12 @@ bool ReplayEngine::start_session(ReplaySessionCtx& ctx)
         return false;
 
     long byte_rate = byte_rate_for(codec, rate_hz);
-    double duration = (byte_rate > 0)
-        ? static_cast<double>(buffer->total_bytes()) / static_cast<double>(byte_rate) : 0.0;
+    double duration = _session_origin_seconds + ((byte_rate > 0)
+        ? static_cast<double>(buffer->total_bytes()) / static_cast<double>(byte_rate) : 0.0);
 
     _duration_seconds.store(duration, std::memory_order_relaxed);
-    _position_seconds.store(0.0, std::memory_order_relaxed);
+    _position_seconds.store(_session_start_position_seconds,
+                            std::memory_order_relaxed);
     _loop_count.store(0, std::memory_order_relaxed);
     _active.store(true, std::memory_order_relaxed);
 
@@ -3195,7 +3209,7 @@ bool ReplayEngine::start_session(ReplaySessionCtx& ctx)
     // via begin_replay_locked(start_position_seconds)): land the reader at
     // the requested position before the first slice is read, rather than
     // always starting at the head.
-    if (_session_start_position_seconds > 0.0 &&
+    if (_session_start_position_seconds > _session_origin_seconds &&
         !seek_session(ctx, codec, rate_hz, _session_start_position_seconds))
     {
         _active.store(false, std::memory_order_relaxed);
@@ -3220,10 +3234,19 @@ ReplayLast ReplayEngine::play_batch(ReplaySessionCtx& ctx)
         case SliceBatchOutcome::DecodeError: return ReplayLast::SliceError;
         case SliceBatchOutcome::Retry:       return ReplayLast::SliceOk;
         case SliceBatchOutcome::Wrapped:     return from_push(write_loop_gap(rate_hz));
+        case SliceBatchOutcome::Ended:       return ReplayLast::Completed;
         case SliceBatchOutcome::Ready:       break;
     }
 
     size_t total_samples = ctx.pcm_staging.size() - (ctx.pcm_staging.size() % 2);   // stereo-align
+    if (_session_dvr && ctx.repeat_track.boundary_s >= 0.0)
+    {
+        const double remaining_s = ctx.repeat_track.boundary_s
+            - ctx.frames_played / rate_hz;
+        const size_t boundary_samples = remaining_s > 0.0
+            ? static_cast<size_t>(remaining_s * rate_hz) * 2 : 0;
+        total_samples = std::min(total_samples, boundary_samples);
+    }
     size_t offset = 0;
 
     while (offset < total_samples)

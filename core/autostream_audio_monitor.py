@@ -142,6 +142,13 @@ class AudioMonitor:
         # reject a large source before that resampling gets a chance to run.
         self._artwork_cache = ArtworkMemoryCache()
         self._current_nowplaying = self._default_nowplaying_metadata()
+        # Identity of the selected current track owning Now Playing,
+        # or None when the live bundle does. Set by
+        # autostream_session.publish_current_track().
+        self._current_track_key = None
+        # Live identification anchor for receiver track progress
+        # while DVR is off; see track_id.live.LiveTrackAnchor.
+        self._live_track_anchor = None
 
         # --- Track identification scheduling ---
         from track_id.models import disabled_snapshot as _ds
@@ -365,7 +372,7 @@ class AudioMonitor:
         if svc is None:
             return
         from track_id.models import waiting_snapshot
-        delay = svc.analysis_lead_in_seconds + svc.snapshot_seconds
+        delay = svc.sample_window_seconds
         now = time.time()
         # Under the state lock so a worker keeping a held track after a failed
         # re-check (which re-checks the generation under the same lock) cannot
@@ -411,7 +418,8 @@ class AudioMonitor:
         self._current_nowplaying = replace(
             self._current_nowplaying, artwork=_load_placeholder_artwork()
         )
-        self._nowplaying_publisher.publish_refresh(self._current_nowplaying)
+        if self._current_track_key is None:
+            self._nowplaying_publisher.publish_refresh(self._current_nowplaying)
 
     def _default_nowplaying_metadata(self) -> "NowPlayingMetadata":
         """The now-playing metadata for this input with no identified track:
@@ -437,6 +445,21 @@ class AudioMonitor:
         (see _on_possible_track_change() above, and _ti_worker() below for
         where a completed identification then replaces it)."""
         self._current_nowplaying = self._default_nowplaying_metadata()
+
+    def live_current_track(self, now: float = None):
+        """The live current track for receiver progress, or None.
+
+        None when no identification anchor is held, its generation
+        has moved (track change, session reset, service swap), or
+        the track has run past its catalog length."""
+        anchor = self._live_track_anchor
+        if anchor is None:
+            return None
+        current = anchor.current(
+            time.time() if now is None else now, self._ti_generation)
+        if current is None:
+            self._live_track_anchor = None
+        return current
 
     def apply_allow_capture(self, client: "monitor_client.MonitorClient") -> None:
         """Send set_allow_capture to the daemon if the value has changed."""
@@ -544,7 +567,7 @@ class AudioMonitor:
             self._ti_last_identified_at = 0.0
             if runtime._track_id_service is not None:
                 svc = runtime._track_id_service
-                delay = svc.analysis_lead_in_seconds + svc.snapshot_seconds
+                delay = svc.sample_window_seconds
                 self._schedule_track_id_after(time.time(), delay, "initial")
                 logging.debug(
                     "track_id[%d]: initial attempt scheduled in %.0fs (lead-in=%.0fs window=%.0fs).",
@@ -641,6 +664,31 @@ class AudioMonitor:
         self._ti_pending.append(_track_writer.update(lambda cur: replace(
             cur, entries=autostream_state.FrozenDict({**cur.entries, index: value}))))
 
+    def _identified_snapshot(self, result, svc, now: float):
+        """The identified snapshot for a match *result*, carrying the
+        refresh deadline the caller just scheduled. Caller holds
+        _ti_state_lock (the next-attempt fields are read here)."""
+        from track_id.models import (
+            STATE_IDENTIFIED, state_status_text,
+            TrackIdentificationSnapshot,
+        )
+        return TrackIdentificationSnapshot(
+            enabled=True,
+            state=STATE_IDENTIFIED,
+            status_text=state_status_text(STATE_IDENTIFIED),
+            input_index=self.input_index,
+            provider=result.provider or svc.provider_id,
+            title=result.title,
+            artist=result.artist,
+            album=result.album,
+            artwork_url=result.artwork_url,
+            confidence=result.confidence,
+            updated_at=now,
+            last_attempt_at=now,
+            next_attempt_at=self._ti_next_attempt,
+            next_attempt_reason=self._ti_next_attempt_reason,
+        )
+
     def _arm_identification_cycle_locked(self, reason: str) -> None:
         """Restart this monitor's identification cycle; caller holds _ti_state_lock.
 
@@ -663,7 +711,7 @@ class AudioMonitor:
         self._ti_last_identified_at = 0.0
         if runtime._track_id_service is not None:
             svc = runtime._track_id_service
-            delay = svc.analysis_lead_in_seconds + svc.snapshot_seconds
+            delay = svc.sample_window_seconds
             self._schedule_track_id_after(time.time(), delay, reason)
             logging.debug(
                 "track_id[%d]: %s attempt scheduled in %.0fs (lead-in=%.0fs "
@@ -818,6 +866,16 @@ class AudioMonitor:
             self.input_index, self.input_device,
         )
 
+    def clear_track_identification(self, *, session_active: bool) -> None:
+        """Drop identified metadata after the recording buffer clears."""
+        self._teardown_identification_after_replay()
+        self._live_track_anchor = None
+        self._current_track_key = None
+        if session_active:
+            self._publish_interstitial_nowplaying()
+        else:
+            self._reset_nowplaying_for_new_session()
+
     # ── Track identification ──────────────────────────────────────────────────
 
     def _apply_track_id_service(self, service) -> None:
@@ -833,7 +891,7 @@ class AudioMonitor:
                 # track-ID setting mid-replay would park the schedule at 0.0
                 # with nothing left to un-park it until replay ends.
                 if self.is_capturing or self._replay_origin:
-                    delay = service.analysis_lead_in_seconds + service.snapshot_seconds
+                    delay = service.sample_window_seconds
                     self._schedule_track_id_after(time.time(), delay, "initial")
                 else:
                     self._ti_next_attempt = 0.0
@@ -868,6 +926,49 @@ class AudioMonitor:
         """Set the next attempt deadline to `now + delay`."""
         self._schedule_track_id_attempt(now + delay, reason)
 
+    def _schedule_refresh_after_match(self, now: float, svc) -> float:
+        """Periodic re-check deadline after an identification match:
+        refresh_seconds +/- jitter, the one recipe every match uses."""
+        from autostream_config import TRACK_ID_REFRESH_JITTER_SECONDS
+        jitter = random.uniform(-TRACK_ID_REFRESH_JITTER_SECONDS,
+                                TRACK_ID_REFRESH_JITTER_SECONDS)
+        delay = max(1.0, svc.refresh_seconds + jitter)
+        self._schedule_track_id_after(now, delay, "match")
+        return delay
+
+    def note_predicted_track_switch(self, result, now: float = None) -> None:
+        """DVR probe identified a new track at a predicted end
+        with no silence gap, so track_change_seq never advanced and
+        the live identification cycle never heard about it. Treat it
+        as the match it is: invalidate any in-flight live attempt
+        (it sampled the previous track), publish the identified
+        snapshot, and reset the periodic re-check timer to a full
+        refresh interval from now. Now Playing itself is owned by
+        the DVR segment publish; this only keeps the held live
+        metadata and timer honest."""
+        svc = runtime._track_id_service
+        if svc is None or result is None or not result.has_identity:
+            return
+        now = time.time() if now is None else now
+        with self._ti_locked():
+            self._ti_generation += 1
+            delay = self._schedule_refresh_after_match(now, svc)
+            self._ti_last_identified_at = now
+            if result.title or result.artist:
+                self._current_nowplaying = NowPlayingMetadata(
+                    title=result.title or self._current_nowplaying.title,
+                    artist=result.artist or self._current_nowplaying.artist,
+                    album=result.album or self._current_nowplaying.album,
+                    artwork=self._current_nowplaying.artwork,
+                )
+            self._set_ti_snapshot(
+                self._identified_snapshot(result, svc, now))
+        logging.info(
+            "track_id[%d]: predicted switch identified %r; periodic "
+            "re-check reset, refresh in %.0fs.",
+            self.input_index, result.title, delay,
+        )
+
     def maybe_trigger_track_identification(
         self, client: "monitor_client.MonitorClient", now: float, replay_origin: bool = False,
     ) -> None:
@@ -901,7 +1002,7 @@ class AudioMonitor:
         if self._ti_inflight:
             return
         if self._ti_next_attempt == 0.0:
-            delay = svc.analysis_lead_in_seconds + svc.snapshot_seconds
+            delay = svc.sample_window_seconds
             self._schedule_track_id_after(now, delay, "initial")
             logging.debug(
                 "track_id[%d]: self-heal: schedule was parked at 0.0 while "
@@ -928,7 +1029,9 @@ class AudioMonitor:
         # detected by the recheck below.
         dispatch_gen = self._ti_generation
 
+        snapshot_requested_at = time.time()
         snapshot = client.get_id_snapshot(self.input_index, max_seconds=svc.snapshot_seconds)
+        snapshot_returned_at = time.time()
 
         # _ti_state_lock makes the post-snapshot recheck and all state mutations
         # atomic with respect to _apply_track_id_service(), which also holds this
@@ -1021,10 +1124,17 @@ class AudioMonitor:
             # _ti_inflight/_ti_inflight_token in its `finally`) is untouched.
             submitted = False
             try:
+                # The snapshot is the most recent audio: it ends as
+                # the daemon copies it, between request and return,
+                # and begins one snapshot duration before that.
+                sample_start_at = (
+                    (snapshot_requested_at + snapshot_returned_at) / 2.0
+                    - len(pcm_bytes) / (rate * 2))
                 submitted = runtime._task_pool.submit(
                     f"track-id-{self.input_index}",
                     self._ti_worker,
                     bytes(pcm_bytes), rate, worker_token, dispatch_gen, held,
+                    sample_start_at,
                 )
             except Exception:
                 logging.warning(
@@ -1065,7 +1175,7 @@ class AudioMonitor:
 
     def _ti_worker(
         self, pcm16_mono: bytes, sample_rate: int, worker_token: object, dispatch_gen: int,
-        held=None,
+        held=None, sample_start_at: float = None,
     ) -> None:
         """Run identification in the background and schedule the next attempt.
 
@@ -1076,19 +1186,11 @@ class AudioMonitor:
         replaces it as usual.
         """
         from track_id.models import (
-            TrackIDProviderUnreachableError,
-            TrackIDRateLimitedError,
-            TrackIDUpstreamRejectionError,
-            STATE_ERROR, STATE_IDENTIFIED, STATE_NOT_FOUND,
+            STATE_ERROR, STATE_NOT_FOUND,
             state_status_text,
             TrackIdentificationSnapshot,
         )
-        from autostream_config import (
-            TRACK_ID_ERROR_RETRY_SECONDS,
-            TRACK_ID_RATE_LIMIT_BACKOFF_SECONDS,
-            TRACK_ID_REFRESH_JITTER_SECONDS,
-            TRACK_ID_UPSTREAM_REJECTION_BACKOFF_SECONDS,
-        )
+        from track_id.service import retry_delay_seconds
         my_gen = dispatch_gen
         try:
             svc = runtime._track_id_service
@@ -1106,12 +1208,10 @@ class AudioMonitor:
                 return  # stale: service replaced or capture restarted while we ran
 
             if result.matched:
-                jitter = random.uniform(-TRACK_ID_REFRESH_JITTER_SECONDS, TRACK_ID_REFRESH_JITTER_SECONDS)
-                delay = max(1.0, svc.refresh_seconds + jitter)
-                self._schedule_track_id_after(now, delay, "match")
+                delay = self._schedule_refresh_after_match(now, svc)
                 logging.debug(
-                    "track_id[%d]: identified; refresh scheduled in %.0fs (base=%.0fs jitter=%+.0fs).",
-                    self.input_index, delay, svc.refresh_seconds, jitter,
+                    "track_id[%d]: identified; refresh scheduled in %.0fs (base=%.0fs).",
+                    self.input_index, delay, svc.refresh_seconds,
                 )
                 self._ti_last_identified_at = now
                 if result.title or result.artist:
@@ -1124,7 +1224,7 @@ class AudioMonitor:
                     # re-emits whatever it last sent for this session
                     # (placeholder or real), so the receiver never sees a
                     # bundle with no picture at all.
-                    artwork_url = result.artwork.url if result.artwork else ""
+                    artwork_url = result.artwork_url
                     artwork = (
                         self._artwork_cache.get(artwork_url)
                         or self._current_nowplaying.artwork
@@ -1140,30 +1240,51 @@ class AudioMonitor:
                         # publish_refresh(), not publish_start(): this fires
                         # mid-session (track-ID match landing after the
                         # session's pbeg already went out), so it must not
-                        # emit a second pbeg.
-                        self._nowplaying_publisher.publish_refresh(new_meta)
+                        # emit a second pbeg. DVR: while delayed
+                        # playback owns Now Playing, a live match updates
+                        # the held live metadata but must not publish over
+                        # the delayed segment's track.
+                        if self._current_track_key is None:
+                            self._nowplaying_publisher.publish_refresh(new_meta)
                 with self._ti_locked():
-                    self._set_ti_snapshot(TrackIdentificationSnapshot(
-                        enabled=True,
-                        state=STATE_IDENTIFIED,
-                        status_text=state_status_text(STATE_IDENTIFIED),
-                        input_index=self.input_index,
-                        provider=result.provider or svc.provider_id,
-                        title=result.title,
-                        artist=result.artist,
-                        album=result.album,
-                        artwork_url=(result.artwork.url if result.artwork else ""),
-                        confidence=result.confidence,
-                        updated_at=now,
-                        last_attempt_at=now,
-                        next_attempt_at=self._ti_next_attempt,
-                        next_attempt_reason=self._ti_next_attempt_reason,
-                    ))
+                    self._set_ti_snapshot(
+                        self._identified_snapshot(result, svc, now))
+                # Anchor the live track clock to the snapshot, with
+                # the catalog duration DVR naming shares. Metadata
+                # above is already published, so catalog latency
+                # delays only the clock, never the title. The
+                # generation/token recheck under the lock keeps a
+                # stale match from anchoring over a newer cycle.
+                from track_id.live import LiveTrackAnchor
+                from track_id.catalog import with_duration
+                anchored = with_duration(result) \
+                    if result.offset_s is not None else result
+                anchor = LiveTrackAnchor.from_result(
+                    anchored,
+                    sample_start_at if sample_start_at is not None
+                    else now - len(pcm16_mono) / (sample_rate * 2),
+                    my_gen)
+                with self._ti_locked():
+                    if self._ti_generation == my_gen \
+                            and self._ti_inflight_token is worker_token:
+                        if anchor is not None:
+                            self._live_track_anchor = anchor
+                        elif self._live_track_anchor is not None and (
+                                self._live_track_anchor.generation
+                                != my_gen
+                                or not result.has_identity
+                                or self._live_track_anchor.identity
+                                != LiveTrackAnchor.identity_of(result)):
+                            # A different track with no usable
+                            # offset/duration pair clears the old
+                            # clock; the same track keeps its anchor.
+                            self._live_track_anchor = None
             elif result.is_configuration_error:
-                self._schedule_track_id_after(now, TRACK_ID_ERROR_RETRY_SECONDS, "error")
+                delay, reason = retry_delay_seconds(result, svc.retry_seconds)
+                self._schedule_track_id_after(now, delay, reason)
                 logging.debug(
                     "track_id[%d]: configuration error; retry scheduled in %.0fs.",
-                    self.input_index, TRACK_ID_ERROR_RETRY_SECONDS,
+                    self.input_index, delay,
                 )
                 if held is not None:
                     self._keep_held_track(held, my_gen, worker_token, now)
@@ -1181,10 +1302,11 @@ class AudioMonitor:
                             next_attempt_reason=self._ti_next_attempt_reason,
                         ))
             else:
-                self._schedule_track_id_after(now, svc.retry_seconds, "no_match")
+                delay, reason = retry_delay_seconds(result, svc.retry_seconds)
+                self._schedule_track_id_after(now, delay, reason)
                 logging.debug(
                     "track_id[%d]: no match; retry scheduled in %.0fs.",
-                    self.input_index, svc.retry_seconds,
+                    self.input_index, delay,
                 )
                 if held is not None:
                     self._keep_held_track(held, my_gen, worker_token, now)
@@ -1210,46 +1332,12 @@ class AudioMonitor:
                     self.input_index,
                 )
                 return  # stale
-            if isinstance(exc, TrackIDUpstreamRejectionError):
-                logging.warning(
-                    "track_id[%d]: upstream rejected request (http_status=%d); backing off %ds",
-                    self.input_index, exc.http_status, TRACK_ID_UPSTREAM_REJECTION_BACKOFF_SECONDS,
-                )
-                self._schedule_track_id_after(now, TRACK_ID_UPSTREAM_REJECTION_BACKOFF_SECONDS, "upstream_rejection")
-            elif isinstance(exc, TrackIDRateLimitedError):
-                # Honor a provider-supplied Retry-After-equivalent value
-                # when present and positive; otherwise fall back to the
-                # fixed constant.
-                retry_after = getattr(exc, "retry_after_seconds", None)
-                if isinstance(retry_after, (int, float)) and retry_after > 0:
-                    backoff = float(retry_after)
-                    logging.warning(
-                        "track_id[%d]: rate limited; backing off %.0fs (provider Retry-After)",
-                        self.input_index, backoff,
-                    )
-                else:
-                    backoff = TRACK_ID_RATE_LIMIT_BACKOFF_SECONDS
-                    logging.warning(
-                        "track_id[%d]: rate limited; backing off %ds",
-                        self.input_index, backoff,
-                    )
-                self._schedule_track_id_after(now, backoff, "rate_limit")
-            elif isinstance(exc, TrackIDProviderUnreachableError):
-                # "Provider unreachable" (network/DNS/timeout) shares the
-                # rate-limit backoff bucket rather than the generic
-                # config-error one: a flaky network should not be retried
-                # more aggressively than an explicit rate limit.
-                logging.warning(
-                    "track_id[%d]: provider unreachable; backing off %ds",
-                    self.input_index, TRACK_ID_RATE_LIMIT_BACKOFF_SECONDS,
-                )
-                self._schedule_track_id_after(now, TRACK_ID_RATE_LIMIT_BACKOFF_SECONDS, "provider_unreachable")
-            else:
-                logging.warning(
-                    "track_id[%d]: worker error: %s; retry in %.0fs.",
-                    self.input_index, type(exc).__name__, TRACK_ID_ERROR_RETRY_SECONDS,
-                )
-                self._schedule_track_id_after(now, TRACK_ID_ERROR_RETRY_SECONDS, "error")
+            delay, reason = retry_delay_seconds(exc, svc.retry_seconds)
+            logging.warning(
+                "track_id[%d]: %s (%s); backing off %.0fs",
+                self.input_index, reason, type(exc).__name__, delay,
+            )
+            self._schedule_track_id_after(now, delay, reason)
             if held is not None:
                 self._keep_held_track(held, my_gen, worker_token, now)
             else:

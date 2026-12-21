@@ -244,7 +244,8 @@ def test_event_bytes_is_one_compact_ascii_event(store, pub):
     assert lines[0] == f"id: {snap.boot}-{snap.version}"
     assert lines[1] == "event: change"
     assert lines[2] == (
-        'data: {"boot":"%s","version":%d,"resync":false,"data":{}}'
+        'data: {"boot":"%s","version":%d,"resync":false,'
+        '"part_versions":{},"data":{}}'
         % (snap.boot, snap.version))
     assert lines[3:] == ["", ""]
     assert proto_stream.event_id(snap) == f"{snap.boot}-{snap.version}"
@@ -307,6 +308,34 @@ def test_wait_past_returns_the_new_generation_on_a_change(pub, hub):
 def test_wait_past_returns_none_on_timeout(hub):
     assert hub.wait_past(0, 0.05) is None
 
+
+def _publish_ack(store, generation):
+    import dataclasses
+    store.claim("settings", "test_owner").publish(
+        dataclasses.replace(store.snapshot().settings, generation=generation),
+        tags=("ack",)).notify()
+
+
+def test_an_ack_change_bypasses_the_coalescing_window(store, pub, hub):
+    source = proto_stream.HubSource(hub)
+    assert source.pause_s(0) == proto_stream.COALESCE_S
+    pub("repeat")
+    assert hub.ack_past(0) is False
+    assert source.pause_s(0) == proto_stream.COALESCE_S
+    _publish_ack(store, 1)
+    assert source.pause_s(0) == 0.0
+    assert source.pause_s(hub.generation()) == proto_stream.COALESCE_S
+
+
+def test_an_ack_interrupts_a_coalescing_pause(store, hub):
+    done = []
+    t = threading.Thread(
+        target=lambda: done.append(hub.pause(5.0, 0)), daemon=True)
+    t.start()
+    time.sleep(0.05)
+    _publish_ack(store, 1)
+    t.join(1.0)
+    assert done == [False]
 
 def test_stop_releases_every_waiter_and_unsubscribes(store, pub, hub):
     results = []

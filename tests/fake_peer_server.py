@@ -152,6 +152,8 @@ class FakePeer:
 
     def _change_bytes(self, data: dict, resync: bool) -> bytes:
         body = {"boot": self.boot, "version": self.version, "resync": resync,
+                "part_versions": {} if resync else
+                {n: self.part_versions.get(n, 0) for n in data},
                 "data": {} if resync else data}
         return (b"id: %s-%d\nevent: change\ndata: %s\n\n"
                 % (self.boot.encode(), self.version, json.dumps(body).encode()))

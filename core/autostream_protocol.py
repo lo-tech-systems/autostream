@@ -27,6 +27,7 @@ EXPOSED_INTENTS = (
     "volume.step", "volume.set", "mute.set",
     "output.eq.set", "output.eq.reset",
     "repeat.arm", "repeat.transport", "repeat.seek",
+    "dvr.transport", "dvr.loop",
     "dials.authorize", "dials.revoke",
 )
 

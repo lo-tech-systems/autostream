@@ -11,6 +11,9 @@ const listFrom = (self, entries) => [self].concat(entries.filter((e) => e.contro
 })));
 
 function fill(dd, nameEl, list, currentId, page) {
+  const key = JSON.stringify([list, currentId, page]);
+  if (dd.getAttribute('data-selector-key') === key) return;
+  dd.setAttribute('data-selector-key', key);
   dd.textContent = '';
   list.forEach((a, i) => {
     if (!a.is_bound && (i === 0 || list[i - 1].is_bound)) {
@@ -29,7 +32,8 @@ function fill(dd, nameEl, list, currentId, page) {
     dd.appendChild(o);
   });
   const cur = list.find((a) => a.id === currentId);
-  if (nameEl && cur) nameEl.textContent = String(cur.hostname || 'autostream');
+  const curName = cur ? String(cur.hostname || 'autostream') : null;
+  if (nameEl && curName !== null && nameEl.textContent !== curName) nameEl.textContent = curName;
 }
 
 // Wire the selector already on the page: open and close, arrow keys, and the

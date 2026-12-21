@@ -33,7 +33,8 @@ from typing import Callable, Optional
 from urllib.parse import quote, unquote
 
 from autostream_intents.table import Intent, Outcome, bind
-from autostream_state import live, store
+from autostream_state import Origin, live, store
+from autostream_state.outputs import get_authority
 
 _log = logging.getLogger(__name__)
 
@@ -42,7 +43,7 @@ _log = logging.getLogger(__name__)
 # Lives in the service's own runtime directory: the appliance process runs
 # as an unprivileged user that cannot create new directories under /run.
 FREQ_FILE = "/run/autostream-pipes/align-freq"
-TONE_HELPER = "/opt/autostream/autostream_align_tone.py"
+TONE_HELPER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "autostream_align_tone.py")
 PERIOD_MS = 1500
 BURST_MS = 150
 CYCLES_PER_OUTPUT = 5  # k in the launch URL; hold time per output = k * period
@@ -606,15 +607,18 @@ class AlignRun:
 
     def _set_volume(self, base_url: str, output_id: str, volume_percent: int) -> None:
         try:
-            self._player_service.set_output_volume(base_url, output_id, int(volume_percent), timeout=3)
+            get_authority().set_volume(output_id, int(volume_percent), Origin.SYSTEM)
         except Exception:
-            _log.debug("AlignRun: set_output_volume(%s) failed", output_id, exc_info=True)
+            _log.debug("AlignRun: set_volume(%s) failed", output_id, exc_info=True)
 
     def _set_enabled(self, base_url: str, output_id: str, enabled: bool) -> None:
         try:
-            self._player_service.set_output_enabled(base_url, output_id, enabled, timeout=3)
+            if enabled:
+                get_authority().select(output_id, Origin.SYSTEM, volume=0)
+            else:
+                get_authority().deselect(output_id, Origin.SYSTEM)
         except Exception:
-            _log.debug("AlignRun: set_output_enabled(%s) failed", output_id, exc_info=True)
+            _log.debug("AlignRun: set_enabled(%s) failed", output_id, exc_info=True)
 
     # -- stop / finish / cleanup --------------------------------------------------
 

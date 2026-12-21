@@ -30,6 +30,7 @@
 #include <optional>
 #include <sstream>
 #include <iomanip>
+#include <limits>
 
 #include <unistd.h>
 #include <sys/mman.h>
@@ -57,36 +58,6 @@ static void signal_handler(int /*signum*/)
     g_shutdown_requested = 1;
 }
 
-
-// =============================================================================
-// Command readers
-//
-// A command line is parsed once (autostream_json.h) and its members read from
-// the top-level object by these. Each takes the default the protocol has
-// always used for a missing member; a member of the wrong type counts as
-// missing.
-// =============================================================================
-
-static std::string json_get_string(const JsonValue& obj, const char* key)
-{
-    return json_string(obj, key).value_or("");
-}
-
-static int json_get_int(const JsonValue& obj, const char* key, int default_val = 0)
-{
-    return json_int(obj, key).value_or(default_val);
-}
-
-static float json_get_float(const JsonValue& obj, const char* key, float default_val = 0.0f)
-{
-    const std::optional<double> d = json_number(obj, key);
-    return d ? static_cast<float>(*d) : default_val;
-}
-
-static bool json_get_bool(const JsonValue& obj, const char* key, bool default_val = false)
-{
-    return json_bool(obj, key).value_or(default_val);
-}
 
 // Convert an EqBand type string to the enum value.
 // Returns std::nullopt for unrecognised strings so callers can reject them
@@ -131,46 +102,6 @@ static std::optional<std::vector<EqBand>> parse_eq_bands(const JsonValue& cmd)
 
     return bands;
 }
-
-// Escape a string for safe inclusion in a JSON value (RFC 8259 §7).
-// All characters in U+0000..U+001F must be escaped; backslash and double-quote
-// must also be escaped.  Named escapes are used where the spec defines them;
-// remaining control characters use the \uXXXX form.
-// This matters in practice because ALSA device descriptions come from kernel
-// driver strings that may contain unexpected whitespace or control characters.
-static std::string json_escape(const std::string& s)
-{
-    std::string out;
-    out.reserve(s.size());
-    for (unsigned char c : s)
-    {
-        switch (c)
-        {
-        case '\\': out += "\\\\"; break;
-        case '"':  out += "\\\""; break;
-        case '\n': out += "\\n";  break;
-        case '\r': out += "\\r";  break;
-        case '\t': out += "\\t";  break;
-        case '\b': out += "\\b";  break;
-        case '\f': out += "\\f";  break;
-        default:
-            if (c < 0x20)
-            {
-                // Remaining control characters: use \uXXXX form.
-                char buf[7];
-                snprintf(buf, sizeof(buf), "\\u%04x", static_cast<unsigned>(c));
-                out += buf;
-            }
-            else
-            {
-                out += static_cast<char>(c);
-            }
-            break;
-        }
-    }
-    return out;
-}
-
 
 // =============================================================================
 // ControlServer
@@ -721,8 +652,12 @@ std::string ControlServer::dispatch_command(const std::string& line,
     else if (type == "repeat_seek")
     {
         // A missing field means seek 0, which is Start.
-        float pos = json_get_float(cmd, "position_seconds", 0.0f);
+        float pos = json_get_float(cmd, "position_seconds", -1.0f); // clear-all
         return _monitor.api_repeat_seek(static_cast<double>(pos));
+    }
+    else if (auto dvr_ack = _monitor.api_dvr_command(type, cmd, snapshot_out))
+    {
+        return *dvr_ack;
     }
     else if (type == "debug_fail_input")
     {
@@ -798,6 +733,7 @@ AudioMonitor::AudioMonitor(const std::string& socket_path, bool test_hooks_enabl
         {
             p.silence_threshold_sample     = ch->silence_threshold_sample();
             p.track_change_silence_seconds = ch->track_change_silence_seconds();
+            p.silence_seconds              = ch->silence_seconds();
         }
         return p;
     });
@@ -1250,6 +1186,8 @@ std::string AudioMonitor::api_get_status(bool reset_peaks, bool vu_history)
             << "\"edges_dropped\":"       << rs.queue.edges_dropped       << ","
             << "\"edge_latency_max_us\":" << rs.queue.edge_latency_max_us << "}"
             << "}";
+
+        dvr_status_json(oss, rs.dvr);
     }
 
     oss << ",\"inputs\":[";
@@ -1462,6 +1400,11 @@ std::string AudioMonitor::api_configure_input(int input_index, const InputConfig
         return "{\"type\":\"ack\",\"command\":\"configure_input\","
                "\"ok\":false,\"error\":\"stop the input before changing device\"}";
     }
+
+    // DVR borrows this input's track-change / silence-timeout knobs;
+    // a live change reaches the recording origin without a restart.
+    _repeat_controller.note_input_config(
+        input_index, cfg.track_change_silence_seconds, cfg.silence_seconds);
 
     LOG_INFO("[monitor] configure_input(%d) applied", input_index);
 

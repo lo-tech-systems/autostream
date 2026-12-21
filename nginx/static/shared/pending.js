@@ -8,7 +8,13 @@ export class Pending {
   // Hold value for key until the state copy reaches replyVersion (null while
   // the reply is not in yet), or for ms (2 s unless given).
   mark(key, value, replyVersion, ms = HOLD_MS) {
-    this._held.set(key, { value, version: replyVersion, until: this._now() + ms });
+    this._held.set(key, { value, version: replyVersion, part: null,
+      until: this._now() + ms });
+  }
+
+  // Hold value until part's version reaches replyVersion.
+  markSequenced(key, value, replyVersion, part) {
+    this._held.set(key, { value, version: replyVersion, part, until: Infinity });
   }
 
   // The held value for key, else live.
@@ -21,9 +27,11 @@ export class Pending {
   drop(key) { this._held.delete(key); }
 
   // Drop what the copy has reached or the time has passed; all of it on a resync.
-  settle(viewVersion, resync) {
+  settle(viewVersion, resync, partVersions = {}) {
     for (const [k, h] of this._held) {
-      if (resync || this._now() >= h.until || (h.version != null && viewVersion >= h.version)) this._held.delete(k);
+      const verified = h.version != null && (viewVersion >= h.version
+        || (h.part && partVersions[h.part] >= h.version));
+      if (resync || this._now() >= h.until || verified) this._held.delete(k);
     }
   }
 }

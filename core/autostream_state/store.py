@@ -113,7 +113,11 @@ class PartWriter:
         """Phase 1: freeze value (outside the store lock), then under the
         store lock compare its digest with the part's current digest, swap the
         part, rebuild the top-level Snapshot, bump the version and the part's
-        entry in part_versions only when the digest moved. Returns at once.
+        entry in part_versions when the digest moved, or when the publish is
+        an ack: an ack's reply version is how the requesting client sequences
+        its optimistic state, so it must name a version the client has not
+        already reached even when the ack only moved a fast field the digest
+        leaves out (a seek within one track). Returns at once.
         A Change is pending when the digest moved or tags were given."""
         frozen = deep_freeze(value)
         digest = DIGESTS[self.part](frozen)
@@ -261,7 +265,7 @@ class StateStore:
             if fn is not None:
                 value = deep_freeze(fn(getattr(snap, part)))
                 digest = DIGESTS[part](value)
-            moved = digest != self._digests[part]
+            moved = digest != self._digests[part] or "ack" in tag_set
             fields = {part: value}
             if moved:
                 fields["version"] = snap.version + 1

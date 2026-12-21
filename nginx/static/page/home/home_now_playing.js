@@ -34,7 +34,7 @@ function ingest(input, hist) {
   if (queue.length > delayBins * 2) queue = queue.slice(-delayBins * 2);
 }
 
-function drawIcon(icon, np, icons) {
+export function drawIcon(icon, np, icons) {
   const key = np.artUrl ? 'art:' + np.artUrl : 'svg:' + np.iconKind;
   if (icon.getAttribute('data-np-icon-key') === key) return;
   icon.setAttribute('data-np-icon-key', key);
@@ -56,8 +56,8 @@ export function initNowPlaying(prefs) {
   if (prefs.show_input_detail) setInterval(() => { const b = queue.shift(); paintBars(b ? b.l : -90, b ? b.r : -90); }, BIN_MS);
 }
 
-export function drawNowPlaying(p, prefs, icons) {
-  const np = nowPlaying(p, prefs);
+export function drawNowPlaying(p, prefs, icons, held = null) {
+  const np = nowPlaying(p, prefs, held);
   const card = $('now-playing-card');
   if (!card) return;
   card.classList.toggle('np-ready', !playing(p));

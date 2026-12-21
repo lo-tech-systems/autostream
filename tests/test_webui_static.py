@@ -43,11 +43,15 @@ def test_urls_and_tags_carry_the_version(root):
         f'<link rel="stylesheet" href="/static/page/home.js?v={v}">')
 
 
-def test_a_changed_file_gets_a_new_version_after_the_cache_is_cleared(root):
+def test_a_changed_file_gets_a_new_version_without_a_restart(root):
+    # Static files deployed without restarting the process must still
+    # cache-bust: the version follows the file's mtime/size.
+    import os
     before = webui_static.asset_version("page/home.js")
-    (root / "page" / "home.js").write_bytes(b"var x = 2;\n")
-    assert webui_static.asset_version("page/home.js") == before
-    webui_static.reset_for_tests()
+    target = root / "page" / "home.js"
+    target.write_bytes(b"var x = 2;\n")
+    stat = target.stat()
+    os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
     assert webui_static.asset_version("page/home.js") != before
 
 

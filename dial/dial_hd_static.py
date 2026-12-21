@@ -54,6 +54,8 @@ STATIC_FILES = {
     "logo.png": _PNG,
     "shared/state_stream.js": _JS,
     "shared/state_view.js": _JS,
+    "shared/dvr_view.js": _JS,
+    "shared/state_view_helpers.js": _JS,
     "shared/texts.js": _JS,
     "shared/pending.js": _JS,
 }

@@ -21,6 +21,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Optional
 
+from autostream_dvr.model import LIVE_EPSILON_SECONDS
 from autostream_artwork import ArtworkImage, ARTWORK_TARGET_BYTES, normalise_artwork
 
 
@@ -71,15 +72,20 @@ def _positive(value) -> Optional[float]:
     return float(value)
 
 
-def session_progress(source: str, repeat_block: Optional[dict], session_elapsed_s: float) -> Progress:
+def session_progress(source: str, repeat_block: Optional[dict],
+                     session_elapsed_s: float, current=None) -> Progress:
     """The position and length of the session playing from *source*
     ("input1", "input2" or "replay"), one clock for the whole session.
 
-    A replay runs over its recording. A live input being recorded runs over
-    the most the recording can hold (past that the position runs beyond the
-    length, and the receiver's clock stops at the end). Anything else is
-    counted from the session start against FALLBACK_LENGTH_SECONDS."""
+    A selected current track with a known length runs over that track.
+    Otherwise a replay runs over its recording, a live input being
+    recorded runs over the most the recording can hold (past that the
+    position runs beyond the length, and the receiver's clock stops at
+    the end), and anything else is counted from the session start
+    against FALLBACK_LENGTH_SECONDS."""
     block = repeat_block if isinstance(repeat_block, dict) else {}
+    if current is not None and current.progress is not None:
+        return Progress(*current.progress)
     replay = block.get("replay") if isinstance(block.get("replay"), dict) else {}
     recording = block.get("recording") if isinstance(block.get("recording"), dict) else {}
 
@@ -352,11 +358,12 @@ class OwntoneMetadataPipePublisher:
         self._held_artwork: Optional[ArtworkImage] = None
         self._held_lock = threading.Lock()
 
-        # The session's progress as last sent (position, length, monotonic
-        # time sent), None until the session's first is sent; see
+        # The receiver clock anchor (position, length, monotonic time,
+        # paused), None until the session's first progress is sent; see
         # update_progress(). Touched from the coordinator thread only.
         self._session_started_at = time.monotonic()
-        self._progress_sent: Optional[tuple[float, float, float]] = None
+        self._progress_sent: Optional[tuple[float, float, float, bool, object]] = None
+        self._last_refresh_key = None
 
         if not self._enabled:
             self._cleanup_stale_fifo()
@@ -396,9 +403,11 @@ class OwntoneMetadataPipePublisher:
         enqueue logic."""
         self._session_started_at = time.monotonic()
         self._progress_sent = None
+        self._last_refresh_key = None
         self._publish("start", meta)
 
-    def update_progress(self, source: str, repeat_block: Optional[dict], sample_rate) -> None:
+    def update_progress(self, source: str, repeat_block: Optional[dict],
+                        sample_rate, current=None) -> None:
         """Keep the receiver's clock on the session's position (see
         session_progress()). Called by the coordinator every poll cycle while
         a session plays. A progress item goes out for the session's first
@@ -410,14 +419,33 @@ class OwntoneMetadataPipePublisher:
         if not self._enabled or rate is None:
             return
         now = time.monotonic()
-        progress = session_progress(source, repeat_block, now - self._session_started_at)
+        progress = session_progress(
+            source, repeat_block, now - self._session_started_at, current)
+        paused = bool(current.paused) if current is not None else False
+        identity = current.identity if current is not None else None
         sent = self._progress_sent
         if sent is not None:
-            position, length, at = sent
-            if (length == progress.length_s
-                    and abs(position + (now - at) - progress.position_s) < PROGRESS_JUMP_SECONDS):
+            position, length, at, was_paused, was_identity = sent
+            if (position == progress.position_s
+                    and length == progress.length_s
+                    and identity == was_identity
+                    and paused == was_paused):
                 return
-        self._progress_sent = (progress.position_s, progress.length_s, now)
+            expected = position if was_paused else position + (now - at)
+            if (length == progress.length_s and identity == was_identity
+                    and abs(expected - progress.position_s) < PROGRESS_JUMP_SECONDS
+                    and not (paused and was_paused
+                             and abs(expected - progress.position_s)
+                             > LIVE_EPSILON_SECONDS)):
+                if paused != was_paused:
+                    # Pause/resume alone sends nothing; re-anchor so
+                    # the frozen (or resumed) position stays expected.
+                    self._progress_sent = (
+                        progress.position_s, progress.length_s, now,
+                        paused, identity)
+                return
+        self._progress_sent = (
+            progress.position_s, progress.length_s, now, paused, identity)
         self._queue.put(("progress", (progress, rate)))
 
     def resend_progress(self) -> None:
@@ -444,6 +472,11 @@ class OwntoneMetadataPipePublisher:
         see there for the shared enqueue logic."""
         self._publish("refresh", meta)
 
+    def forget_last_refresh(self) -> None:
+        """Allow the next refresh through even if identical: a newly
+        enabled output / restarted backend missed the last bundle."""
+        self._last_refresh_key = None
+
     def publish_end(self) -> None:
         """End the current play session: emits pend (see _emit_end_bundle(),
         invoked from _run()). Thin wrapper over _publish(); see there for
@@ -465,8 +498,15 @@ class OwntoneMetadataPipePublisher:
             self._queue.put(("start", replace(meta, artwork=resolved)))
         elif kind == "refresh":
             resolved = self._resolve_refresh_artwork(meta.artwork)
+            # Identical bundles are not resent.
+            key = (meta.title, meta.artist, meta.album,
+                   resolved.ident if resolved is not None else None)
+            if key == self._last_refresh_key:
+                return
+            self._last_refresh_key = key
             self._queue.put(("refresh", replace(meta, artwork=resolved)))
         elif kind == "end":
+            self._last_refresh_key = None
             self._queue.put(("end", None))
 
     def _cleanup_stale_fifo(self) -> None:

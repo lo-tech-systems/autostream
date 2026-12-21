@@ -1,14 +1,14 @@
 // What a page shows, worked out from the state parts. Pure functions of
 // view.parts (p below): no DOM, no clock, no storage.
 import { INPUT_TYPE_LABELS, TYPE_WORD, PREFIX_WORD } from './texts.js';
+import { IDENTIFYING, artistAlbum, block, clock, safeArtUrl } from './state_view_helpers.js';
+import { dvrSegments, playbackSegment, sideEnded } from './dvr_view.js';
 
 const START_FAILURE_MAX_AGE_S = 30;
 const RANK = { critical: 0, warning: 1, info: 2 };
 const TRACK_WORDS = { error: 'Track ID function not available', not_found: 'Unknown track' };
-const IDENTIFYING = 'Identifying Track\u2026';
 
 const entries = (p) => (p.inputs && p.inputs.entries) || [];
-const block = (p) => (p.repeat && p.repeat.block) || {};
 const replay = (p) => block(p).replay || {};
 
 export const playing = (p) => !!(p.session && p.session.active);
@@ -43,7 +43,7 @@ function signal(lv) {
 }
 
 // { header, iconKind, artUrl, title, subtitle, muted } for the Now Playing card.
-export function nowPlaying(p, prefs = {}) {
+export function nowPlaying(p, prefs = {}, held = null) {
   const active = playing(p);
   const found = activeInput(p);
   const n = found === null ? 1 : found;
@@ -57,16 +57,42 @@ export function nowPlaying(p, prefs = {}) {
   let title;
   let subtitle = '';
   let artUrl = '';
-  if (t.enabled && t.state === 'identified') {
+  // DVR: the named segment at the playback position owns the
+  // card, at the live edge and behind it. The track part is live
+  // identification, which names the live edge, not what is playing
+  const dvr = block(p).dvr || {};
+  const playback = playbackSegment(p, held);
+  const seg = playback ? playback.seg : null;
+  if (seg && seg.name_state === 'identified' && seg.title) {
+    title = seg.title;
+    subtitle = artistAlbum(seg.artist, seg.album);
+    artUrl = safeArtUrl(seg.artwork_url);
+  } else if (seg) {
+    // A new segment (or the pending track past a predicted end)
+    // shows the default unidentified listing from the moment it
+    // starts, as at the beginning of a side; live identification
+    // still names the previous track here and must not stick.
+    title = t.enabled
+      ? (type ? INPUT_TYPE_LABELS[type] : PREFIX_WORD[kind]) + ' \u2013 ' + IDENTIFYING
+      : (lv.label || 'Input ' + n) + ' \u00b7 ' + (type ? INPUT_TYPE_LABELS[type] : TYPE_WORD[kind]);
+  } else if (t.enabled && t.state === 'identified') {
     title = t.title || 'Unknown';
-    subtitle = t.artist || '';
-    artUrl = /^https?:\/\//.test(t.artwork_url || '') ? t.artwork_url : '';
+    subtitle = artistAlbum(t.artist, t.album);
+    artUrl = safeArtUrl(t.artwork_url);
   } else if (t.enabled) {
     const word = t.state === 'waiting_for_audio' || t.state === 'analysing' ? t.status_text || IDENTIFYING : TRACK_WORDS[t.state] || IDENTIFYING;
     title = (type ? INPUT_TYPE_LABELS[type] : PREFIX_WORD[kind]) + ' \u2013 ' + word;
   } else {
     title = (lv.label || 'Input ' + n) + ' \u00b7 ' + (type ? INPUT_TYPE_LABELS[type] : TYPE_WORD[kind]);
     subtitle = prefs.show_input_detail ? signal(lv) : '';
+  }
+  // Track N is playback status and lives here; "of N" is recording
+  // status, shown only once silence has ended the side and the
+  // total is known.
+  if (playback) {
+    const track = 'Track ' + (playback.index + 1)
+      + (sideEnded(p) ? ' of ' + dvrSegments(dvr).length : '');
+    subtitle = subtitle ? subtitle + ' \u00b7 ' + track : track;
   }
   const head = active ? (p.session.source === 'replay' ? 'Repeat Play' : 'Now Playing') : 'Ready';
   return { header: head + (muted ? ' (Muted)' : ''), iconKind: kind, artUrl, title, subtitle, muted };
@@ -129,11 +155,6 @@ export function startFailure(view, seen) {
   return { show: quiet ? null : f, seen: { boot: view.boot, seq: f.seq, first: false } };
 }
 
-const clock = (s) => {
-  const t = Math.max(0, Math.round(Number(s) || 0));
-  return Math.floor(t / 60) + ':' + (t % 60 < 10 ? '0' : '') + (t % 60);
-};
-
 // { shown, state, label, title, disabled } for the repeat button.
 export function repeatControls(p) {
   const b = block(p);
@@ -147,7 +168,7 @@ export function repeatControls(p) {
   else if (b.armed) title = rec.active ? 'Buffering\u2026' : 'Waiting for playback';
   const again = !playing(p) && !on && hasBuffer;
   return {
-    shown: !!b.enabled,
+    shown: !!b.enabled && !(b.dvr && b.dvr.enabled),
     state: stopping ? 'stopping' : rp.active ? 'repeating' : b.armed ? 'armed' : 'off',
     label: stopping ? 'Stopping\u2026' : again ? '\u21bb Replay Last' : '\u21bb Repeat Play',
     title,

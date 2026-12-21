@@ -436,9 +436,13 @@ class PeerClient:
         if not isinstance(changed, dict):
             return
 
+        exact = data.get("part_versions")
+        exact = exact if isinstance(exact, dict) else {}
+
         def merge(old: PeerSnapshot) -> dict:
             versions = dict(old.part_versions)
-            versions.update({name: version for name in changed})
+            versions.update({name: exact[name] if isinstance(exact.get(name), int)
+                             else version for name in changed})
             return {"version": version, "part_versions": MappingProxyType(versions),
                     "parts": MappingProxyType({**old.parts, **changed}),
                     "configured": self._configured_in(changed, old.configured)}

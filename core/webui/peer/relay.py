@@ -118,10 +118,10 @@ class PeerSource:
     def current(self) -> _PeerView:
         return _PeerView(self._client, self._client.snapshot())
 
-    def pause_s(self) -> float:
+    def pause_s(self, mark: int) -> float:
         return 0.0          # the appliance already folded its changes together
 
-    def pause(self, seconds: float) -> bool:
+    def pause(self, seconds: float, mark: int) -> bool:
         time.sleep(seconds)
         return not self.alive()
 

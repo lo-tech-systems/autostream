@@ -189,7 +189,7 @@ def parse_event(msg: Mapping, received: float) -> Optional[DeviceEvent]:
         )
     return DeviceEvent(
         verb=verb,
-        value=None if value is None or kind != "device_volume" else str(value),
+        value=None if value is None else str(value),
         protocol=protocol if kind == "receiver_command" and isinstance(protocol, str) else None,
         **common,
     )

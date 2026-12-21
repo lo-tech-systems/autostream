@@ -90,6 +90,9 @@ static const std::vector<std::string> EXPECTED_COMMANDS = {
     "list_devices",
     "repeat_stop",
     "repeat_seek",
+    "set_dvr_enabled",
+    "dvr_transport",
+    "dvr_loop",
 };
 
 static void test_all_commands_dispatched(const std::string& dispatcher_src)
@@ -273,11 +276,15 @@ int main(int argc, char** argv)
     }
 
     std::string dispatcher_src = read_file(dispatcher_path);
-    // The dispatcher's range checks live beside it in their own header.
-    std::filesystem::path validation_path =
-        std::filesystem::path(dispatcher_path).parent_path() / "autostream_control_validation.h";
-    if (std::filesystem::exists(validation_path))
-        dispatcher_src += '\n' + read_file(validation_path.generic_string());
+    // The dispatcher's range checks and DVR commands live beside it.
+    for (const char* beside : {"autostream_control_validation.h",
+                               "autostream_dvr.cpp"})
+    {
+        std::filesystem::path beside_path =
+            std::filesystem::path(dispatcher_path).parent_path() / beside;
+        if (std::filesystem::exists(beside_path))
+            dispatcher_src += '\n' + read_file(beside_path.generic_string());
+    }
     std::string python_src;
     for (const auto& path : python_paths)
         python_src += read_file(path) + '\n';

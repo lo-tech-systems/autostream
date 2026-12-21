@@ -2246,6 +2246,14 @@ class TestReplaySeekRearm:
         assert published.title == mon._default_nowplaying_metadata().title
         assert published.artwork is sentinel
 
+    def test_seek_while_dvr_segment_owns_nowplaying_keeps_it(self):
+        mon, _ = self._armed_origin()
+        mon._current_track_key = (1, 0.0, "Song", "Artist", "art")
+        mon.on_replay_seek_accepted(in_session=True)
+        mon._nowplaying_publisher.publish_refresh.assert_not_called()
+        assert mon._current_nowplaying.title == \
+            mon._default_nowplaying_metadata().title
+
     def test_start_from_hold_does_not_publish_before_session_start(self):
         mon, _ = self._armed_origin()
         mon.on_replay_seek_accepted(in_session=False)

@@ -258,6 +258,47 @@ def _build_rows() -> dict:
             **_PLAY,
         ),
         _row(
+            "dvr.transport",
+            {
+                "command": v.choice(
+                    "pause", "play", "toggle", "next", "previous",
+                    "seek", "go_live", "stop", "clear", "delete",
+                    error="invalid_command"),
+                # -1 is clear-all for "clear" (omitting position is
+                # too); "clear" with a position keeps from that
+                # track start, "delete" removes the one track
+                # starting there. Other commands ignore/reject it
+                # in the monitor.
+                "position": v.optional(
+                    v.number(-1, _MAX_REPEAT_POSITION_S, error="invalid_position")),
+            },
+            {"command"},
+            {Origin.USER, Origin.DEVICE},
+            **_PLAY,
+        ),
+        _row(
+            "dvr.loop",
+            {"mode": v.choice(
+                "once", "repeat_all", "repeat_track", "cycle",
+                error="invalid_mode")},
+            {"mode"},
+            {Origin.USER},
+            **_PLAY,
+        ),
+        _row(
+            "dvr.debug",
+            {
+                "action": v.choice("save", "restore", "list", "delete",
+                                   "save_state", "restore_state",
+                                   error="invalid_action"),
+                "name": v.optional(v.text(error="invalid_name", max_len=64,
+                                          allow_empty=True)),
+            },
+            {"action"},
+            {Origin.USER},
+            **_PLAY,
+        ),
+        _row(
             "settings.apply",
             {"changes": v.pairs(error=_BAD_BODY)},
             {"changes"},

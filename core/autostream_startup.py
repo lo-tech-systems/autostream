@@ -150,6 +150,10 @@ def _push_repeat_policy(
     codec: str,
     context: str,
     target_minutes: Optional[int] = None,
+    buffered_enabled: bool = False,
+    loop_mode: str = "once",
+    max_recorded_silence_seconds: Optional[float] = None,
+    auto_clear_seconds: object = monitor_client.AUTO_CLEAR_OMITTED,
 ) -> None:
     """Push the persisted repeat enabled/codec/target-duration policy to the daemon.
 
@@ -164,11 +168,21 @@ def _push_repeat_policy(
     `context` names the call site for the log line, e.g. "after reconnect" or
     "during startup".
     """
-    if not client.set_repeat_enabled(enabled, codec, target_minutes):
+    if not monitor_control.push_buffer_policy(
+        client,
+        repeat_enabled=enabled,
+        codec=codec,
+        target_minutes=target_minutes,
+        buffered_enabled=buffered_enabled,
+        loop_mode=loop_mode,
+        max_recorded_silence_seconds=max_recorded_silence_seconds,
+        auto_clear_seconds=auto_clear_seconds,
+    ):
         logging.info(
-            "set_repeat_enabled(%r, %r, target_minutes=%r) not accepted %s "
+            "buffer policy (repeat=%r, buffered=%r, codec=%r, "
+            "target_minutes=%r) not accepted %s "
             "(older monitor binary, or a transient failure).",
-            enabled, codec, target_minutes, context,
+            enabled, buffered_enabled, codec, target_minutes, context,
         )
 
 
@@ -182,6 +196,10 @@ def resync_monitor_daemon(
     repeat_codec: str = "auto",
     repeat_target_minutes: Optional[int] = None,
     audio_path: Optional[str] = None,
+    buffered_enabled: bool = False,
+    loop_mode: str = "once",
+    max_recorded_silence_seconds: Optional[float] = None,
+    auto_clear_seconds: object = monitor_client.AUTO_CLEAR_OMITTED,
 ) -> bool:
     """Re-send the full daemon state after reconnect.
 
@@ -384,7 +402,7 @@ def resync_monitor_daemon(
         client.close()
         return False
 
-    _push_repeat_policy(client, repeat_enabled, repeat_codec, "after reconnect", repeat_target_minutes)
+    _push_repeat_policy(client, repeat_enabled, repeat_codec, "after reconnect", repeat_target_minutes, buffered_enabled, loop_mode, max_recorded_silence_seconds, auto_clear_seconds)
 
     return True
 
@@ -593,7 +611,7 @@ def configure_startup_monitors(
     # reflects it immediately, not only after the next settings change or
     # reconnect resync. Tolerated to fail against an older monitor binary --
     # this must never block startup.
-    _push_repeat_policy(client, cfg.repeat.enabled, cfg.repeat.codec, "during startup", cfg.repeat.target_minutes)
+    _push_repeat_policy(client, cfg.repeat.enabled, cfg.repeat.codec, "during startup", cfg.repeat.target_minutes, cfg.buffered_playback.enabled, cfg.buffered_playback.loop_mode, cfg.buffered_playback.max_recorded_silence_seconds, cfg.buffered_playback.auto_clear_seconds)
 
     return monitors
 

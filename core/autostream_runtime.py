@@ -35,7 +35,6 @@ if TYPE_CHECKING:
 stop_flag = threading.Event()
 reload_flag = threading.Event()
 
-
 def request_config_reload() -> None:
     """Signal the coordinator loop to tear down and re-initialise all monitors.
 

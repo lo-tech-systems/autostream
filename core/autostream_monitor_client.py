@@ -15,7 +15,12 @@ import threading
 from typing import Optional
 
 import autostream_logging as log_setup
-from autostream_config import normalize_log_level
+from autostream_config import canonical_loop_mode_name, normalize_log_level
+
+# set_dvr_enabled's auto_clear_seconds: omitted (this sentinel) keeps
+# the daemon's current value, while None is a real value meaning
+# Never auto-clear -- the two must not be conflated.
+AUTO_CLEAR_OMITTED = object()
 
 
 class MonitorClient:
@@ -305,6 +310,81 @@ class MonitorClient:
                 "position_seconds": float(position_seconds),
             })
 
+    # ── DVR (Buffered Playback Controls) ──────────────────────────
+    # Tolerated to fail against a mainline binary that does not recognise
+    # these commands (ack ok=False / None), like the repeat methods.
+
+    def set_dvr_enabled(
+        self, enabled: bool,
+        max_recorded_silence_seconds: Optional[float] = None,
+        auto_clear_seconds: object = AUTO_CLEAR_OMITTED,
+    ) -> bool:
+        """Enable/disable buffered playback controls. Enabling also turns
+        repeat recording always-on in the daemon. The max recorded
+        silence rides along when given; omitted keeps the daemon's
+        current value. Likewise auto_clear_seconds: omitted
+        (AUTO_CLEAR_OMITTED) keeps the daemon's value, a number sets
+        the delay, and None sends JSON null -- Never auto-clear."""
+        cmd: dict = {"type": "set_dvr_enabled", "enabled": bool(enabled)}
+        if max_recorded_silence_seconds is not None:
+            cmd["max_recorded_silence_seconds"] = float(
+                max_recorded_silence_seconds)
+        if auto_clear_seconds is not AUTO_CLEAR_OMITTED:
+            cmd["auto_clear_seconds"] = (
+                None if auto_clear_seconds is None
+                else int(auto_clear_seconds))  # type: ignore[arg-type]
+        with self._lock:
+            resp = self._command(cmd)
+            return bool(resp and resp.get("ok"))
+
+    def dvr_transport(
+        self,
+        command: str,
+        position_seconds: Optional[float] = None,
+        from_seconds: Optional[float] = None,
+    ) -> Optional[dict]:
+        """pause|play|toggle|next|previous|seek|go_live|stop|clear|
+        delete. Clear takes position_seconds as the clear-before
+        track start, or -1/None to clear the whole buffer; delete
+        takes the start of the one track to remove. Returns the
+        daemon ack {ok, state, loop_mode, position_seconds,
+        live_edge_seconds} or None when unreachable."""
+        cmd: dict = {"type": "dvr_transport", "command": str(command)}
+        if position_seconds is not None:
+            cmd["position_seconds"] = float(position_seconds)
+        if from_seconds is not None:
+            cmd["from_position_seconds"] = float(from_seconds)
+        with self._lock:
+            return self._command(cmd)
+
+    def dvr_boundary(self, position_seconds: float,
+                     from_seconds: Optional[float] = None) -> Optional[dict]:
+        """Split the segment at a recognition-confirmed predicted
+        track end (gap too short to detect); with from_seconds, move
+        that existing boundary to position_seconds (recognised start)."""
+        return self.dvr_transport("boundary", float(position_seconds),
+                                  from_seconds=from_seconds)
+
+    def dvr_merge(self, position_seconds: float) -> Optional[dict]:
+        return self.dvr_transport("merge", float(position_seconds))
+
+    def dvr_loop(self, mode: str) -> Optional[dict]:
+        """once|repeat_all|repeat_track|cycle. Returns the daemon ack.
+
+        A recognised mode is sent canonical; anything else passes
+        through for the daemon to reject.
+        """
+        canonical = canonical_loop_mode_name(mode)
+        with self._lock:
+            return self._command(
+                {"type": "dvr_loop", "mode": canonical or str(mode)})
+
+    def dvr_debug(self, action: str, name: str = "",
+                  names_json: str = "") -> Optional[dict]:
+        with self._lock:
+            return self._command({"type": "dvr_debug", "action": str(action),
+                                  "name": str(name), "names_json": str(names_json)})
+
     def set_log_level(self, log_level: str) -> bool:
         with self._lock:
             normalized = normalize_log_level(log_level)
@@ -375,34 +455,55 @@ class MonitorClient:
         are not hardcoded to any particular sample rate.
         """
         with self._lock:
-            resp = self._command({
+            return self._binary_snapshot({
                 "type": "get_id_snapshot",
                 "input": index,
                 "max_seconds": max_seconds,
-            })
-            if not resp or not resp.get("ok"):
-                return None
-            frames = resp.get("frames", 0)
-            rate = resp.get("rate")
-            if not isinstance(frames, int) or isinstance(frames, bool):
-                self.close()
-                return None
-            if frames < 0:
-                self.close()
-                return None
-            if not isinstance(rate, int) or isinstance(rate, bool) or rate <= 0:
-                self.close()
-                return None
-            if frames == 0:
-                return (b"", rate)
-            max_frames = max_seconds * rate
-            if frames > max_frames:
-                self.close()
-                return None
-            pcm = self._readbytes(frames * 2)
-            if pcm is None:
-                return None
-            return (pcm, rate)
+            }, max_seconds)
+
+    def get_dvr_segment_snapshot(
+        self, start_seconds: float, max_seconds: int = 20
+    ) -> "Optional[tuple[bytes, int]]":
+        """Return (pcm_bytes, rate_hz) decoded from the DVR recording at
+        *start_seconds*, for per-segment track recognition. Same wire
+        shape as get_id_snapshot; None when DVR is off, the offset is
+        past the live edge, or on any protocol/socket failure."""
+        with self._lock:
+            return self._binary_snapshot({
+                "type": "get_dvr_segment_snapshot",
+                "start_seconds": float(start_seconds),
+                "max_seconds": max_seconds,
+            }, max_seconds)
+
+    def _binary_snapshot(
+        self, cmd: dict, max_seconds: int
+    ) -> "Optional[tuple[bytes, int]]":
+        """Send *cmd* and read its binary s16le payload. Caller holds
+        self._lock (the payload follows the ack on the same socket)."""
+        resp = self._command(cmd)
+        if not resp or not resp.get("ok"):
+            return None
+        frames = resp.get("frames", 0)
+        rate = resp.get("rate")
+        if not isinstance(frames, int) or isinstance(frames, bool):
+            self.close()
+            return None
+        if frames < 0:
+            self.close()
+            return None
+        if not isinstance(rate, int) or isinstance(rate, bool) or rate <= 0:
+            self.close()
+            return None
+        if frames == 0:
+            return (b"", rate)
+        max_frames = max_seconds * rate
+        if frames > max_frames:
+            self.close()
+            return None
+        pcm = self._readbytes(frames * 2)
+        if pcm is None:
+            return None
+        return (pcm, rate)
 
 
 

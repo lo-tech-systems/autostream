@@ -29,6 +29,13 @@ takes that speaker out of the Pause; when that is the speaker the Pause
 came from, the others it held stay paused together, and with none left the
 Pause ends and the speakers it muted stay as they are.
 
+With buffered playback controls enabled, Pause/Play also drive
+the DVR transport (pause marks the buffer position, Play resumes from it),
+next/previous jump track segments, and a DVR Pause has no pause timeout:
+the recording keeps the place, however long the pause. The speaker hold
+below still applies, so the group is silent while paused and restored on
+Play. With buffered controls off, behaviour is exactly mainline.
+
 A turn of a paused or muted speaker's own volume knob arrives as a wake:
 the player does not report the level of a silent speaker. A wake on a
 paused speaker is its Play; on a speaker that is only muted it unmutes that
@@ -44,6 +51,8 @@ from dataclasses import dataclass, field, replace
 from typing import Callable, Optional
 
 import autostream_repeat_idle as repeat_idle
+from autostream_dvr.apple import RECEIVER_COMMANDS, receiver_transport
+import autostream_runtime as runtime
 from autostream_backend_events import DeviceEvent
 from autostream_config import (
     DEVICE_PAUSE_ALL,
@@ -85,6 +94,7 @@ class EventContext:
     member_id: Optional[str]
     speaker_name: Optional[str]
     protocol: Optional[str] = None   # where a receiver command came from; for logs
+    dvr: bool = False                # buffered controls drove this command
 
 
 def _requester(unit_id: str) -> str:
@@ -108,15 +118,43 @@ def _names(outputs: OutputsPart, unit_ids) -> str:
     return ", ".join(names) if names else "nothing"
 
 
+def _default_dvr_transport(command: str, position=None) -> Optional[dict]:
+    import autostream_monitor_control as monitor_control
+
+    return monitor_control.send_live_dvr_transport(command, position)
+
+
 class OutputPolicy:
     def __init__(self) -> None:
         self._settings: Callable[[], OutputsConfig] = OutputsConfig
         self._entries: dict = {}
         self._touched = False
+        self._dvr_enabled: Callable[[], bool] = lambda: False
+        self._dvr_transport: Callable[[str], Optional[dict]] = _default_dvr_transport
+        self._current_track: Callable[[], object] = lambda: None
+        self._dvr_paused = False
+        self._had_selected = False
 
     def bind_settings(self, fn: Callable[[], OutputsConfig]) -> None:
         self._touched = True
         self._settings = fn
+
+    def bind_dvr(
+        self,
+        enabled_fn: Callable[[], bool],
+        transport_fn: Optional[Callable[[str], Optional[dict]]] = None,
+        current_track_fn: Optional[Callable[[], object]] = None,
+    ) -> None:
+        """Wire buffered playback controls: whether they are on, how a
+        transport command reaches the monitor daemon, and how the
+        current track is selected for receiver scrubbing (injectable
+        in tests)."""
+        self._touched = True
+        self._dvr_enabled = enabled_fn
+        if transport_fn is not None:
+            self._dvr_transport = transport_fn
+        if current_track_fn is not None:
+            self._current_track = current_track_fn
 
     def reset_for_tests(self) -> None:
         """Forget every entry and the bound settings. Returns at once when
@@ -125,6 +163,11 @@ class OutputPolicy:
             return
         self._entries.clear()
         self._settings = OutputsConfig
+        self._dvr_enabled = lambda: False
+        self._dvr_transport = _default_dvr_transport
+        self._current_track = lambda: None
+        self._dvr_paused = False
+        self._had_selected = False
         self._touched = False
 
     def paused_units(self) -> tuple:
@@ -139,9 +182,25 @@ class OutputPolicy:
             return
         who = ev.speaker_name or ev.speaker_id
         verb = ev.verb
+        dvr = bool(self._dvr_enabled()) and verb in (*RECEIVER_COMMANDS, "plps", "spos")
         if verb == "plps":
-            verb = "play" if self._paused(ev.speaker_id, outputs) else "paus"
+            paused = self._dvr_paused or self._paused(ev.speaker_id, outputs) if dvr \
+                else self._paused(ev.speaker_id, outputs)
+            verb = "play" if paused else "paus"
             LOG.info("receiver toggle from %s: taken as %s", who, "play" if verb == "play" else "pause")
+        if dvr and verb in ("nitm", "pitm"):
+            self._send_dvr(RECEIVER_COMMANDS[verb], who)
+            return
+        if verb == "spos":
+            # Scrubbing follows the current track's capability: a
+            # live track (DVR off) cannot be scrubbed, so the
+            # command is inactive rather than a transport seek.
+            transport = receiver_transport(verb, ev.value,
+                                           self._current_track())
+            if dvr and transport is not None:
+                self._send_dvr(transport[0], who, transport[1])
+                runtime.request_nowplaying_republish()
+            return
         name = {"paus": "receiver.pause", "play": "receiver.play", "wake": "receiver.wake"}.get(verb)
         if name is None:
             LOG.info(
@@ -149,11 +208,75 @@ class OutputPolicy:
                 ev.verb, who, ev.member_id or ev.speaker_id,
             )
             return
+        if dvr:
+            self._send_dvr(RECEIVER_COMMANDS[verb], who)
         self._touched = True
-        ctx = EventContext(outputs, now, ev.member_id, ev.speaker_name, protocol=ev.protocol)
+        ctx = EventContext(outputs, now, ev.member_id, ev.speaker_name,
+                           protocol=ev.protocol, dvr=dvr)
         submit(Intent(name, {"id": ev.speaker_id}, Origin.DEVICE, _requester(ev.speaker_id), context=ctx))
 
+    def _send_dvr(self, command: str, who: str, position=None) -> None:
+        """Drive the DVR transport; remember its paused state for toggles.
+        A daemon that does not answer is logged, and the speaker hold
+        below still gives mainline pause behaviour."""
+        try:
+            ack = self._dvr_transport(command, position) if position is not None else self._dvr_transport(command)
+        except Exception:
+            LOG.exception("dvr transport %s from %s failed", command, who)
+            ack = None
+        if isinstance(ack, dict) and isinstance(ack.get("paused"), bool):
+            self._dvr_paused = ack["paused"]
+        elif command == "pause":
+            self._dvr_paused = True
+        elif command in ("play", "go_live", "stop"):
+            self._dvr_paused = False
+        LOG.info("dvr transport %s from %s: %s", command, who,
+                 (ack or {}).get("state", "no ack"))
+
+    def sync_dvr_paused(self, paused: bool, outputs: OutputsPart, now: float) -> None:
+        self._dvr_paused = paused
+        runtime.request_nowplaying_republish()
+        if not paused:
+            authority = get_authority()
+            for entry in list(self._entries.values()):
+                self._entries.pop(entry.unit_id, None)
+                for uid in ([entry.unit_id] if entry.held else []) + list(entry.others_held):
+                    authority.resume(uid, Origin.DEVICE, requester=_REQUESTER)
+                self._resume_all(entry, outputs, _REQUESTER)
+            for unit in outputs.units:
+                if unit.selected and unit.held:
+                    authority.resume(unit.id, Origin.DEVICE, requester=_REQUESTER)
+            return
+        selected = [u for u in outputs.units if u.selected and not u.held and not u.muted]
+        if not selected or self._entries:
+            return
+        lead = selected[0]
+        authority = get_authority()
+        applied = authority.hold(lead.id, Origin.USER, requester=_REQUESTER)
+        held = applied.refused is None
+        tokens = {}
+        since_token = None
+        if not held:
+            muted = authority.mute(lead.id, Origin.USER, requester=_REQUESTER)
+            tokens.update(dict(muted.mute_tokens or {}))
+            since_token = muted.token_at
+        others_held, others_muted, others_token = self._pause_others(
+            lead.id, outputs, _REQUESTER)
+        tokens.update(others_muted)
+        if since_token is None:
+            since_token = others_token
+        marks = authority.unit_marks(lead.id)
+        self._entries[lead.id] = PauseEntry(
+            unit_id=lead.id, name=lead.name, by=lead.id, at=now,
+            select_seq=marks.select_seq if marks is not None else 0,
+            muted=tokens, since_token=since_token, off_at=None, held=held,
+            others_held=others_held)
+
     def on_timer(self, now: float, outputs: OutputsPart) -> None:
+        selected = any(u.selected and not u.offline for u in outputs.units)
+        if self._had_selected and not selected and self._dvr_enabled():
+            self._send_dvr("pause", "outputs disconnected")
+        self._had_selected = selected
         if not self._entries:
             return
         for entry in list(self._entries.values()):
@@ -181,6 +304,7 @@ class OutputPolicy:
     def on_session(self, active: bool) -> None:
         if not active:
             self._entries.clear()
+            self._dvr_paused = False
 
     # -- helpers -------------------------------------------------------------
 
@@ -378,7 +502,7 @@ class OutputPolicy:
             unit_id=uid, name=who, by=by, at=ctx.now,
             select_seq=marks.select_seq if marks is not None else 0,
             muted=tokens, since_token=since_token,
-            off_at=ctx.now + settings.pause_off_seconds, held=held,
+            off_at=None if ctx.dvr else ctx.now + settings.pause_off_seconds, held=held,
             others_held=others_held,
         )
         self._entries[uid] = entry
@@ -430,6 +554,7 @@ class OutputPolicy:
                 # Held with no Pause on record (autostream restarted since):
                 # there is nothing else to restore.
                 authority.resume(uid, Origin.DEVICE, requester=intent.requester)
+                runtime.request_nowplaying_republish()
                 LOG.info("receiver play from %s: hold ended", who)
                 return Outcome(ok=True, result={"action": "resumed"})
             LOG.info("receiver play from %s: not paused; ignored", who)
@@ -441,6 +566,7 @@ class OutputPolicy:
         self._entries.pop(entry.unit_id, None)
         was_held = self._unit_held(uid, ctx.outputs)
         restored = self._resume_all(entry, ctx.outputs, intent.requester, except_id=uid)
+        runtime.request_nowplaying_republish()
         LOG.info(
             "receiver play from %s: %s%s restored", who,
             "hold ended, " if was_held else "", _names(ctx.outputs, restored),
@@ -462,6 +588,8 @@ class OutputPolicy:
             return Outcome(ok=False, error="unknown_output")
         if self._paused(uid, ctx.outputs):
             LOG.info("receiver wake from %s (%s): taken as its play", who, via)
+            if self._dvr_enabled() and self._dvr_paused:
+                self._send_dvr("play", who)
             return self.play(intent, wait)
         if unit.muted:
             get_authority().unmute(uid, Origin.DEVICE, default_level=0, requester=intent.requester)

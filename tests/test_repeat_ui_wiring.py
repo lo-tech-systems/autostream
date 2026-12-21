@@ -62,6 +62,8 @@ def _minimal_cfg(
     repeat_codec: str = "auto",
     repeat_target_minutes: int = 33,
     minimum_playback_seconds: int = 30,
+    buffered_enabled: bool = False,
+    buffered_auto_clear_seconds="__absent__",
 ) -> Path:
     cfg = tmp_path / "autostream.json"
     cfg.write_text(json.dumps({
@@ -96,6 +98,9 @@ def _minimal_cfg(
             "codec": repeat_codec,
             "target_minutes": repeat_target_minutes,
         },
+        "buffered_playback": {"enabled": buffered_enabled, "loop_mode": "once",
+                              **({} if buffered_auto_clear_seconds == "__absent__"
+                                 else {"auto_clear_seconds": buffered_auto_clear_seconds})},
     }), encoding="utf-8")
     return cfg
 
@@ -107,6 +112,8 @@ def _render_setup_page(
     repeat_codec: str = "auto",
     repeat_target_minutes: int = 33,
     minimum_playback_seconds: int = 30,
+    buffered_enabled: bool = False,
+    buffered_auto_clear_seconds="__absent__",
 ) -> str:
     from autostream_settings import SettingsStore
     from webui.session_state import WebUIState
@@ -119,6 +126,8 @@ def _render_setup_page(
         repeat_codec=repeat_codec,
         repeat_target_minutes=repeat_target_minutes,
         minimum_playback_seconds=minimum_playback_seconds,
+        buffered_enabled=buffered_enabled,
+        buffered_auto_clear_seconds=buffered_auto_clear_seconds,
     )
     store = SettingsStore(str(cfg), _save_interval_seconds=9999)
     state = WebUIState(str(cfg), str(tmp_path / "state.json"), settings=store)
@@ -188,7 +197,7 @@ class TestSetupCustomiseRepeatControls:
         # Overlapping-toggle guard.
         assert "_repeatToggleToken" in html
         # Disable path clears both notes rather than leaving a stale value.
-        assert "if (!checked) {" in html
+        assert "if (!_syncBufferTargetEnabled()) {" in html
         assert "function onRepeatEnabledToggle(checked)" in html
         toggle_start = html.find("function onRepeatEnabledToggle(checked)")
         toggle_body = html[toggle_start:toggle_start + 800]
@@ -349,9 +358,14 @@ class TestSetupBufferTargetSelect:
         toggle_start = html.find("function onRepeatEnabledToggle(checked)")
         assert toggle_start != -1
         toggle_body = html[toggle_start:toggle_start + 800]
-        assert "getElementById('repeat_target_minutes')" in toggle_body
-        assert "targetSelect.disabled = !checked" in toggle_body
-        assert "getElementById('repeat-target-row')" in toggle_body
+        assert "_syncBufferTargetEnabled()" in toggle_body
+        # The sync helper flips the select/row from either toggle.
+        sync_start = html.find("function _syncBufferTargetEnabled()")
+        sync_body = html[sync_start:sync_start + 800]
+        assert "getElementById('repeat_target_minutes')" in sync_body
+        assert "targetSelect.disabled = !on" in sync_body
+        assert "getElementById('repeat-target-row')" in sync_body
+        assert "getElementById('buffered_playback_enabled')" in sync_body
 
 
 class TestSetupAudioControlsRepeatLock:
@@ -672,7 +686,7 @@ class TestSilenceSliderHoldGuidance:
 
     def test_note_present_with_hold_value(self, tmp_path):
         html = _render_setup_page(tmp_path)
-        assert "continues for at least 30s" in html
+        assert "Once recording starts, it continues for at least 30s" in html
         assert "short settings (5-10s)" in html
 
     def test_note_reflects_configured_hold(self, tmp_path):
@@ -683,3 +697,70 @@ class TestSilenceSliderHoldGuidance:
         html = _render_setup_page(tmp_path, minimum_playback_seconds=0)
         assert "continues for at least" not in html
         assert "short settings (5-10s)" not in html
+
+
+class TestBufferedPlaybackControls:
+    """Digital Vinyl Recorder: Setup toggle + Home transport/loop controls."""
+
+    def test_setup_toggle_present_unchecked_by_default(self, tmp_path):
+        html = _render_setup_page(tmp_path)
+        assert 'id="buffered_playback_enabled"' in html
+        assert 'id="buffered_playback_enabled"  checked' not in html
+        assert "Enable buffered playback controls" in html
+
+    def test_setup_toggle_checked_and_wired_when_enabled(self, tmp_path):
+        html = _render_setup_page(tmp_path, buffered_enabled=True)
+        assert 'id="buffered_playback_enabled"  checked' in html
+        assert 'onchange="onBufferedPlaybackToggle(this.checked)"' in html
+        assert "settingsSaveField('buffered_playback.enabled', checked)" in html
+        # Buffer target stays editable while buffered controls are on,
+        # even with repeat playback itself off.
+        assert 'id="repeat_target_minutes" name="repeat_target_minutes" disabled' not in html
+
+    def test_end_detection_label_and_help(self, tmp_path):
+        html = _render_setup_page(tmp_path)
+        assert "End detection:" in html
+        assert "Silence detection:" not in html
+        # Still the same config key underneath.
+        assert 'name="silence_seconds" id="silence_seconds"' in html
+        assert "Silence before the input is treated as ended." in html
+        assert ("Playback then stops unless repeat or buffered playback "
+                "continues it.") in html
+
+    def test_max_recorded_silence_help(self, tmp_path):
+        html = _render_setup_page(tmp_path)
+        assert "recording stops after this much silence" in html
+        assert "resumes when the programme does" in html
+
+    def test_auto_clear_slider_default_step(self, tmp_path):
+        html = _render_setup_page(tmp_path)
+        assert "Auto clear buffer:" in html
+        assert 'id="auto_clear_val">2h<' in html
+        assert 'id="auto_clear_seconds" min="0" max="9" step="1" value="8"' in html
+        assert 'oninput="onAutoClear(this.value)"' in html
+        assert "function onAutoClear(index)" in html
+        assert ("settingsSaveFieldDebounced("
+                "'buffered_playback.auto_clear_seconds'") in html
+
+    def test_auto_clear_slider_never_and_step_positions(self, tmp_path):
+        html = _render_setup_page(tmp_path, buffered_auto_clear_seconds=None)
+        assert 'id="auto_clear_val">Never<' in html
+        assert 'id="auto_clear_seconds" min="0" max="9" step="1" value="9"' in html
+        html = _render_setup_page(tmp_path, buffered_auto_clear_seconds=3600)
+        assert 'id="auto_clear_val">1h<' in html
+        assert 'id="auto_clear_seconds" min="0" max="9" step="1" value="6"' in html
+
+    def test_home_dvr_controls_shell_and_wiring(self):
+        html = _render_airplay_page()
+        assert "id='dvr-controls' hidden" in html
+        for element_id in ("dvr-position", "dvr-prev", "dvr-playpause",
+                           "dvr-next", "dvr-live", "dvr-loop"):
+            assert f'id="{element_id}"' in html
+        js = (REPO_ROOT
+              / "nginx/static/page/home/home_dvr_transport.js").read_text()
+        loop_js = js
+        view_js = (REPO_ROOT / "nginx/static/shared/dvr_view.js").read_text()
+        assert "'dvr.transport'" in js
+        assert "'dvr.loop'" in loop_js
+        assert "behind live" in view_js
+        assert "Repeat all" in view_js and "Repeat track" in view_js

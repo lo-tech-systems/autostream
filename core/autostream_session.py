@@ -23,7 +23,9 @@ from typing import Optional
 import autostream_intents as intents
 import autostream_state
 from autostream_intents import Intent
-from autostream_nowplaying import NowPlayingMetadata
+from autostream_nowplaying import (
+    NowPlayingMetadata, _load_placeholder_artwork,
+)
 from autostream_state import Origin, SessionPart
 from autostream_state.outputs import get_authority
 
@@ -123,22 +125,38 @@ class SessionTracker:
     def active_source(self) -> Optional[str]:
         return self._source
 
-    def update(self, monitors, repeat_status: Optional[dict]):
+    def update(self, monitors, repeat_status: Optional[dict],
+               dvr_status: Optional[dict] = None):
         """Advance one poll cycle.
 
         Returns (event, prev_monitor, new_monitor, new_source) where event is
         one of "session_started" / "session_ended" / "source_changed" / None.
+
+        *dvr_status* (DVR, default None = mainline behaviour):
+        DVR playback rendering/paused-behind-live counts as a replay
+        source (see replay_origin_input), so capture stopping while
+        playback is behind live does not end the session with recorded
+        tracks still to play. While that same input was the session
+        source, the session is continuous -- recording status changed,
+        playback did not -- so no source_changed reset of Now Playing.
         """
-        origin_input = autostream_state.replay_origin_input(repeat_status)
+        origin_input = autostream_state.replay_origin_input(
+            repeat_status, dvr_status)
         vector = {f"input{m.input_index}": bool(m.is_capturing) for m in monitors}
         vector["replay"] = origin_input is not None
 
         # Mutual exclusion between a capturing input and replay for the same
         # recording is a daemon invariant (see replay_origin_input); prefer
         # "replay" if it's ever violated since it is the rarer, more specific
-        # state to surface.
+        # state to surface. DVR rendering is the exception: it renders
+        # from the recording while capture continues, and the live input
+        # remains the session source until capture stops.
         active = [k for k, v in vector.items() if v]
         new_source = "replay" if vector["replay"] else (active[0] if active else None)
+        if isinstance(dvr_status, dict) and origin_input is not None \
+                and (self._source == f"input{origin_input}"
+                     or vector.get(f"input{origin_input}")):
+            new_source = f"input{origin_input}"
         new_monitor = _current_source_monitor(monitors, new_source, origin_input)
 
         prev_source = self._source
@@ -204,10 +222,20 @@ def republish_current_nowplaying(monitor: Optional["AudioMonitor"], session_acti
     active: a future session opens with its own publish_start()."""
     if not session_active or monitor is None:
         return
+    # Clear the current-track dedupe key so its bundle is resent.
+    track_owned = getattr(monitor, "_current_track_key", None) is not None
+    monitor._current_track_key = None
     cur = monitor._current_nowplaying
     if cur is None:
         return
     monitor._nowplaying_publisher.resend_progress()
+    if track_owned:
+        # The current track owns the tile; allow it through dedupe.
+        forget = getattr(monitor._nowplaying_publisher,
+                         "forget_last_refresh", None)
+        if forget is not None:
+            forget()
+        return
     monitor._nowplaying_publisher.publish_refresh(
         NowPlayingMetadata(
             title=cur.title,
@@ -218,11 +246,55 @@ def republish_current_nowplaying(monitor: Optional["AudioMonitor"], session_acti
     )
 
 
+def publish_current_track(monitor, current) -> None:
+    """Publish the selected current track as Now Playing.
+
+    A selection that owns metadata (a DVR track, named or still being
+    identified) replaces the live bundle once per identity. No such
+    selection restores the live bundle once, then stays quiet.
+    """
+    if monitor is None:
+        return
+    if current is None or not current.capabilities.owns_metadata:
+        if getattr(monitor, "_current_track_key", None) is None:
+            return
+        monitor._current_track_key = None
+        cur = monitor._current_nowplaying
+        if cur is not None:
+            monitor._nowplaying_publisher.publish_refresh(
+                NowPlayingMetadata(title=cur.title, artist=cur.artist,
+                                   album=cur.album, artwork=cur.artwork))
+        return
+    if getattr(monitor, "_current_track_key", None) == current.identity:
+        return
+    monitor._current_track_key = current.identity
+    if current.metadata is not None:
+        artwork = None
+        if current.metadata.artwork_url:
+            artwork = monitor._artwork_cache.get(
+                current.metadata.artwork_url)
+        meta = NowPlayingMetadata(
+            title=current.metadata.title or "Vinyl",
+            artist=current.metadata.artist or "autostream",
+            album=current.metadata.album or "Unknown Album",
+            artwork=artwork,
+        )
+    else:
+        default = monitor._default_nowplaying_metadata()
+        meta = NowPlayingMetadata(
+            title=default.title + " \u2013 Identifying Track\u2026",
+            artist=default.artist,
+            album=default.album,
+            artwork=_load_placeholder_artwork(),
+        )
+    monitor._nowplaying_publisher.publish_refresh(meta)
+
 def update_nowplaying_progress(
     monitor: Optional["AudioMonitor"],
     source: Optional[str],
     repeat_status: Optional[dict],
     sample_rate,
+    current=None,
 ) -> None:
     """Keep the receiver's now-playing clock on the session's position; see
     OwntoneMetadataPipePublisher.update_progress(). Called every poll cycle,
@@ -230,7 +302,8 @@ def update_nowplaying_progress(
     session."""
     if monitor is None or source is None:
         return
-    monitor._nowplaying_publisher.update_progress(source, repeat_status, sample_rate)
+    monitor._nowplaying_publisher.update_progress(
+        source, repeat_status, sample_rate, current)
 
 
 def _session_nowplaying_end(monitor: Optional["AudioMonitor"]) -> None:

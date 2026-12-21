@@ -1,7 +1,7 @@
 #pinModal .modal-note{margin:.6rem 0 0 0;font-size:.95rem;color:var(--color-text-muted);}
   #pinModal .modal-note[hidden]{display:none;}
 .vu-meter{flex-direction:row;gap:3px;width:23px;}.vu-col{display:flex;flex-direction:column-reverse;gap:2px;width:10px;flex:0 0 10px;}.np-level{display:flex;align-items:center;width:23px;flex:0 0 23px;}
-.now-playing-icon.np-icon-art{width:72px;height:72px;border-radius:6px;overflow:hidden;}.now-playing-icon.np-icon-art img{width:100%;height:100%;object-fit:cover;display:block;}
+.now-playing-icon{width:72px;height:72px;}.now-playing-icon.np-icon-art{border-radius:6px;overflow:hidden;}.now-playing-icon.np-icon-art img{width:100%;height:100%;object-fit:cover;display:block;}
 
 /* Warnings: the strip above Now Playing, and the red banner's tap-to-expand. */
 #warnings-strip{margin:0 0 .75rem;}
@@ -30,3 +30,34 @@
 .slider-header .icon-btn svg{width:20px;height:20px;}
 .icon-btn.is-set{border-color:var(--color-accent);background:var(--color-surface-selected);color:var(--color-accent);}
 .icon-btn.is-set svg{fill:currentColor;}
+
+/* Buffered playback controls (DVR). Buttons are mainline
+   .pill-btn.small; only the flex row and inline icon alignment are
+   added here. Loop mode changes icon+label only, one style all modes. */
+#dvr-controls{margin:0 0 .75rem;}
+#dvr-position{color:var(--color-text-muted);font-size:.9rem;font-variant-numeric:tabular-nums;margin:0 0 .35rem;}
+.dvr-buttons{display:flex;gap:.4rem;flex-wrap:wrap;align-items:center;}
+.dvr-btn{display:inline-flex;align-items:center;justify-content:center;gap:.4rem;}
+.dvr-btn svg{width:18px;height:18px;flex:0 0 auto;}
+/* Now Recording / Recorded tiles: Now Playing card classes; only
+   the compact per-track lines are added. */
+#dvr-controls[hidden],#now-recording-card[hidden],#recorded-card[hidden],.dvr-scrub-wrap[hidden]{display:none;}
+.recorded-lines{font-size:.82rem;color:var(--color-text-muted);font-variant-numeric:tabular-nums;line-height:1.45;}
+.recorded-hdr{display:flex;align-items:center;justify-content:space-between;gap:.4rem;}
+.recorded-line{display:flex;align-items:center;gap:.5rem;}
+.recorded-ghost{color:var(--color-text-dim);font-style:italic;}
+.recorded-clickable{cursor:pointer;-webkit-tap-highlight-color:transparent;}
+.recorded-clickable:hover,.recorded-clickable:focus-visible{color:var(--color-text);}
+.recorded-delete{margin-left:auto;flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:1.4rem;height:1.4rem;padding:0;border:1px solid var(--color-status-danger);border-radius:999px;background:none;color:var(--color-status-danger);font:inherit;font-size:.95rem;font-weight:700;line-height:1;cursor:pointer;-webkit-tap-highlight-color:transparent;}
+/* Track scrub bar (DVR) in Now Playing: mainline range slider
+   over a recorded-extent fill; theme variables only. */
+.dvr-scrub-wrap .slider-header{display:flex;justify-content:space-between;gap:.5rem;font-variant-numeric:tabular-nums;}
+.dvr-scrub-track{position:relative;}
+.dvr-scrub-recorded{position:absolute;left:0;right:0;top:50%;height:10px;border-radius:999px;background:var(--color-surface-muted);transform:translateY(-50%);pointer-events:none;}
+.dvr-scrub-recorded-fill{position:absolute;top:0;bottom:0;border-radius:999px;background:var(--color-accent);opacity:.28;}
+.dvr-scrub-progress-fill{position:absolute;top:0;bottom:0;border-radius:999px;background:var(--color-accent);}
+#dvr-scrub{position:relative;z-index:1;background:transparent;-webkit-appearance:none;appearance:none;}
+#dvr-scrub::-webkit-slider-runnable-track{background:transparent;-webkit-appearance:none;appearance:none;}
+#dvr-scrub::-moz-range-track{background:transparent;}
+#dvr-scrub::-webkit-slider-thumb{background:var(--color-surface);border:1px solid var(--color-border-card);box-shadow:0 1px 4px rgb(0 0 0 / .25);}
+#dvr-scrub::-moz-range-thumb{background:var(--color-surface);border:1px solid var(--color-border-card);box-shadow:0 1px 4px rgb(0 0 0 / .25);}

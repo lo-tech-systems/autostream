@@ -55,9 +55,9 @@ export function eqLabel(hz) {
     return hz >= 1000 ? hz / 1000 + "kHz" : hz + "Hz";
 }
 
-export const graph = { key: "", frame: 0, primed: false };
+const graph = { key: "", frame: 0, primed: false };
 
-export function scheduleGraph() {
+function scheduleGraph() {
     if (graph.frame) { return; }
     graph.frame = requestAnimationFrame(() => { graph.frame = 0; drawGraph(); });
 }

@@ -279,3 +279,24 @@ class TestExhausted:
         assert len(selects(w)) == 1
         tick(w, 32.5)
         assert len(selects(w)) == 2
+
+
+class TestTakenOver:
+    def test_a_default_speaker_taken_over_is_yielded_without_retry(self, recovering):
+        w = recovering
+        make_default(w)
+        event(w, 1, "failed", "taken", selected=False, retry_state="none")
+        assert not snap().unit("1").selected
+        assert snap().silence_chosen
+        assert snap().start_failure is None
+        for at in (11, 31, 71, 300):
+            tick(w, at)
+        assert selects(w) == []
+
+    def test_a_speaker_taken_over_is_yielded_without_a_failure_notice(self, recovering):
+        w = recovering
+        event(w, 1, "failed", "taken", selected=False, retry_state="none")
+        assert not snap().unit("1").selected
+        assert snap().start_failure is None
+        tick(w, 300)
+        assert selects(w) == []

@@ -280,7 +280,7 @@ class TestSource:
     def test_alive_follows_the_client(self, rig):
         r = ready(rig())
         source = relay.PeerSource(r.client)
-        assert source.alive() and source.pause_s() == 0.0
+        assert source.alive() and source.pause_s(0) == 0.0
         r.client.stop()
         assert not source.alive()
 

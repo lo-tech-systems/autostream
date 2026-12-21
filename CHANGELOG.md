@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- new: optional buffered playback controls (Digital Vinyl Recorder). While
+  enabled, autostream records the input into a rolling buffer split into
+  tracks, so playback can pause, scrub, skip and repeat (once, all, or one
+  track) from the web app or a HomePod while recording continues. Go Live
+  returns to the live edge; explicit pause/navigation keeps position when a
+  new side starts, while auto-repeat/live-waiting jumps live. Buffer length,
+  maximum recorded silence and auto-clear are configurable in Setup.
+
 ## Version 0.8.0 - 2026-12-13
 
 The first stable release of 0.8, made of the three 0.8.0 betas below plus one

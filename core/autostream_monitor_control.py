@@ -33,6 +33,12 @@ from autostream_settings_schema import register_field
 _OWNER = "autostream_monitor_control"
 
 _eq_writer = autostream_state.store().claim("eq", _OWNER)
+_dvr_debug_provider = None
+
+
+def set_dvr_debug_provider(provider) -> None:
+    global _dvr_debug_provider
+    _dvr_debug_provider = provider
 
 
 def set_live_repeat_enabled(
@@ -54,6 +60,93 @@ def set_live_repeat_enabled(
         if client is None:
             return False
         return client.set_repeat_enabled(bool(enabled), str(codec), target_minutes)
+
+
+def push_buffer_policy(
+    client,
+    *,
+    repeat_enabled: bool,
+    codec: str,
+    target_minutes: Optional[int] = None,
+    buffered_enabled: bool = False,
+    loop_mode: str = "once",
+    max_recorded_silence_seconds: Optional[float] = None,
+    auto_clear_seconds: object = monitor_client.AUTO_CLEAR_OMITTED,
+) -> bool:
+    """Push repeat + buffered-playback enables together, in an order that
+    never lets one disable the other.
+
+    The daemon treats set_repeat_enabled(false) as also disabling DVR
+    (the recording buffer is shared), so when buffered controls are on,
+    recording is forced on regardless of repeat.enabled; when they go
+    off, DVR is disabled first and repeat then follows its own setting.
+    Returns True only when every push was accepted; a mainline daemon
+    rejects the DVR commands, which is reported, not raised.
+    """
+    if buffered_enabled:
+        ok = client.set_repeat_enabled(True, str(codec), target_minutes)
+        ok = client.set_dvr_enabled(
+            True, max_recorded_silence_seconds,
+            auto_clear_seconds=auto_clear_seconds) and ok
+        ack = client.dvr_loop(str(loop_mode))
+        return bool(ok and ack and ack.get("ok"))
+    ok = client.set_dvr_enabled(
+        False, max_recorded_silence_seconds,
+        auto_clear_seconds=auto_clear_seconds)
+    ok = client.set_repeat_enabled(bool(repeat_enabled), str(codec), target_minutes) and ok
+    return bool(ok)
+
+
+def set_live_buffer_policy(
+    *,
+    repeat_enabled: bool,
+    codec: str,
+    target_minutes: Optional[int] = None,
+    buffered_enabled: bool = False,
+    loop_mode: str = "once",
+    max_recorded_silence_seconds: Optional[float] = None,
+    auto_clear_seconds: object = monitor_client.AUTO_CLEAR_OMITTED,
+    socket_path: Optional[str] = None,
+) -> bool:
+    """push_buffer_policy over a short-lived monitor connection."""
+    with monitor_client._connected_monitor(socket_path) as client:
+        if client is None:
+            return False
+        return push_buffer_policy(
+            client,
+            repeat_enabled=repeat_enabled,
+            codec=codec,
+            target_minutes=target_minutes,
+            buffered_enabled=buffered_enabled,
+            loop_mode=loop_mode,
+            max_recorded_silence_seconds=max_recorded_silence_seconds,
+            auto_clear_seconds=auto_clear_seconds,
+        )
+
+
+def send_live_dvr_transport(
+    command: str,
+    position_seconds: Optional[float] = None,
+    socket_path: Optional[str] = None,
+) -> Optional[dict]:
+    """Send a DVR transport command; returns the daemon ack or None."""
+    with monitor_client._connected_monitor(socket_path) as client:
+        if client is None:
+            return None
+        ack = client.dvr_transport(str(command), position_seconds)
+    return autostream_repeat.apply_dvr_ack(ack)
+
+
+def send_live_dvr_loop(
+    mode: str,
+    socket_path: Optional[str] = None,
+) -> Optional[dict]:
+    """Set/cycle the DVR loop mode; returns the daemon ack or None."""
+    with monitor_client._connected_monitor(socket_path) as client:
+        if client is None:
+            return None
+        ack = client.dvr_loop(str(mode))
+    return autostream_repeat.apply_dvr_ack(ack)
 
 
 def set_live_repeat_armed_ack(
@@ -636,6 +729,72 @@ def _repeat_seek(intent: Intent, wait: float) -> Outcome:
     return _ack_outcome(ack)
 
 
+def _sync_dvr_paused(paused: bool) -> None:
+    """Tell the output policy the DVR paused state an ack landed on,
+    and republish Now Playing against it."""
+    import time
+    import autostream_output_policy
+    autostream_output_policy.get_policy().sync_dvr_paused(
+        paused, autostream_state.store().snapshot().outputs,
+        time.monotonic())
+    runtime.request_nowplaying_republish()
+
+
+def _dvr_transport(intent: Intent, wait: float) -> Outcome:
+    position = intent.args.get("position")
+    # position -1 is clear-all; no other command takes a negative.
+    if (position is not None and float(position) < 0
+            and intent.args["command"] != "clear"):
+        return Outcome(ok=False, error="invalid_position",
+                       result={"ack": None})
+    ack = send_live_dvr_transport(
+        str(intent.args["command"]),
+        float(position) if position is not None else None,
+    )
+    if isinstance(ack, dict) and ack.get("ok"):
+        paused = bool(ack.get("paused")) if "paused" in ack else \
+            str(intent.args["command"]) == "pause"
+        _sync_dvr_paused(paused)
+    return _ack_outcome(ack)
+
+
+def _dvr_loop(intent: Intent, wait: float) -> Outcome:
+    """Set the loop mode on the daemon and persist it, so it survives restarts. "cycle" persists the mode the daemon landed on."""
+    from autostream_config import normalize_buffered_playback_loop_mode
+    from autostream_settings import process_store
+
+    mode = str(intent.args["mode"])
+    ack = send_live_dvr_loop(mode)
+    outcome = _ack_outcome(ack)
+    if outcome.ok:
+        landed = normalize_buffered_playback_loop_mode(
+            (ack or {}).get("loop_mode") if mode == "cycle" else mode)
+        settings = process_store()
+        if settings is not None:
+            try:
+                settings.update(
+                    lambda raw: raw.setdefault("buffered_playback", {}).update(
+                        {"loop_mode": landed}))
+            except Exception:
+                logging.warning("dvr.loop: store write failed", exc_info=True)
+    return outcome
+
+
+def _dvr_debug(intent: Intent, wait: float) -> Outcome:
+    action = str(intent.args["action"])
+    name = str(intent.args.get("name") or "")
+    debug = _dvr_debug_provider() if _dvr_debug_provider else None
+    names_json = debug.export() if action == "save" and debug else ""
+    with monitor_client._connected_monitor() as client:
+        ack = client.dvr_debug(action, name, names_json) if client else None
+    if action == "restore_state" and ack and ack.get("ok"):
+        _sync_dvr_paused(bool(ack.get("paused", True)))
+    if action == "restore" and ack and ack.get("ok") and debug:
+        if not debug.import_(str(ack.get("names_json") or "{}")):
+            return Outcome(ok=False, error="names_corrupt", result={"ack": ack})
+    return _ack_outcome(ack)
+
+
 def _input_eq_set(intent: Intent, wait: float) -> Outcome:
     """Store the three bands of one input, then apply them to the running
     daemon. *context* is the request's state, whose settings store is written."""
@@ -709,3 +868,6 @@ bind("output.eq.reset", _output_eq_reset, owner=_OWNER)
 bind("repeat.arm", _repeat_arm, owner=_OWNER)
 bind("repeat.transport", _repeat_stop, owner=_OWNER)
 bind("repeat.seek", _repeat_seek, owner=_OWNER)
+bind("dvr.transport", _dvr_transport, owner=_OWNER)
+bind("dvr.loop", _dvr_loop, owner=_OWNER)
+bind("dvr.debug", _dvr_debug, owner=_OWNER)

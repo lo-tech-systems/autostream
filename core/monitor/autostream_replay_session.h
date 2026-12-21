@@ -29,12 +29,12 @@ enum class ReplayPhase : uint8_t { Idle, Starting, Playing, Fading, Ending };
 // Why a session ended. FadeComplete is the normal end of a live takeover;
 // InitFailed, DecodeError and SourceLost are failures the controller backs
 // off from.
-enum class ReplayEnd : uint8_t { None, FadeComplete, Aborted, InitFailed, DecodeError, SourceLost };
+enum class ReplayEnd : uint8_t { None, FadeComplete, Aborted, InitFailed, DecodeError, SourceLost, Completed };
 
 enum class ReplayDo : uint8_t { Wait, Init, PlaySlice, Seek, ReportEnded };
 
 // How the thread's last action went.
-enum class ReplayLast : uint8_t { None, InitOk, InitFailed, SliceOk, SliceError, PushBlocked };
+enum class ReplayLast : uint8_t { None, InitOk, InitFailed, SliceOk, SliceError, PushBlocked, Completed };
 
 struct ReplayInputs
 {
@@ -86,6 +86,8 @@ inline ReplayStep decide_replay_step(ReplayPhase phase, const ReplayInputs& in)
                 return end(ReplayEnd::Aborted);
             if (in.last == ReplayLast::SliceError)
                 return end(ReplayEnd::DecodeError);
+            if (in.last == ReplayLast::Completed)
+                return end(ReplayEnd::Completed);
             if (in.fade_requested)
                 return {ReplayPhase::Fading, ReplayDo::PlaySlice, ReplayEnd::None};
             if (in.last == ReplayLast::PushBlocked && !in.source_active)
