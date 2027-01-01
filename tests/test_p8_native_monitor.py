@@ -665,7 +665,8 @@ class TestRateStatusSourceInspection:
     def test_api_doc_describes_the_fields(self):
         text = _read_source(REPO_ROOT / "docs" / "AUTOSTREAM-MONITOR-API.md")
         for key in RATE_STATUS_KEYS:
-            assert f"- `{key}`" in text, f"the API doc does not describe {key}"
+            # Described in a list item or in a table row
+            assert f"- `{key}`" in text or f"| `{key}` |" in text, f"the API doc does not describe {key}"
             assert f'"{key}":' in text, f"the API doc has no example of {key}"
 
 

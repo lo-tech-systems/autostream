@@ -23,7 +23,9 @@ sys.path.insert(0, str(Path(__file__).parent))
 from test_dial_staged_install import Env, REPO_ROOT, bash_capable  # noqa: E402
 
 UNINSTALLER = REPO_ROOT / "autostream_uninstall.sh"
-DOC = REPO_ROOT / "docs" / "UNINSTALL.md"
+# What the script does is described in the reference page; the user guide
+# links to it.
+DOC = REPO_ROOT / "docs" / "reference" / "UNINSTALL-SCRIPT.md"
 
 
 def _function(name: str) -> str:
