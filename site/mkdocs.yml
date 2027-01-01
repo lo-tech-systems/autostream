@@ -1,0 +1,104 @@
+site_name: autostream
+site_url: https://autostream.lo-tech.co.uk/
+site_description: Stream a turntable or any line-level source to AirPlay speakers.
+repo_url: https://github.com/lo-tech-systems/autostream
+repo_name: lo-tech-systems/autostream
+edit_uri: ""
+docs_dir: build/src-users
+site_dir: build/site
+use_directory_urls: false
+
+theme:
+  name: material
+  custom_dir: theme
+  font: false
+  logo: assets/logo.svg
+  favicon: assets/icon.svg
+  features:
+    - navigation.tabs
+    - navigation.top
+    - navigation.indexes
+    - search.highlight
+    - content.code.copy
+  palette:
+    scheme: default
+
+extra_css:
+  - assets/lotech.css
+
+# Shown at the foot of every page by theme/partials/footer.html.
+copyright: "&copy; Lo-tech Systems Limited. Registered in England and Wales, number 6648822."
+
+watch:
+  - theme
+
+plugins:
+  - search
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+      slugify: !!python/name:github_slug.slugify
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+
+hooks:
+  - hooks.py
+
+extra:
+  site_role: users
+  # Where the logo goes.
+  homepage: https://www.lo-tech.co.uk/autostream/
+  trademarks: "autostream is not affiliated with, endorsed by, or sponsored by Apple Inc. AirPlay, Apple TV, HomePod, iPhone and iPad are trademarks of Apple Inc., registered in the U.S. and other countries and regions."
+
+nav:
+  - Home: index.md
+  - Getting started:
+      - Getting Started: GETTING-STARTED.md
+      - Playing your first track: FIRST-TRACK.md
+  - Using autostream:
+      - Home Page: HOME-PAGE.md
+      - Equaliser: EQUALISER.md
+      - Service: SERVICE.md
+      - Multi-Appliance: MULTI-APPLIANCE.md
+      - Speaker Synchronisation: SPEAKER-SYNC.md
+  - Setup:
+      - Inputs: SETUP-INPUTS.md
+      - Playback Defaults: SETUP-PLAYBACK.md
+      - Owntone Setup: SETUP-OWNTONE.md
+      - Track Identification: SETUP-TRACK-ID.md
+      - Dials: SETUP-DIALS.md
+      - Personalisation: SETUP-PERSONALISATION.md
+      - System & Updates: SETUP-SYSTEM.md
+      - Factory Reset: SETUP-FACTORY-RESET.md
+  - Appliance:
+      - Info: INFO.md
+      - System Maintenance: SYSTEM-MAINTENANCE.md
+      - Advanced Operations: ADVANCED.md
+      - Full OwnTone: FULL-OWNTONE.md
+      - Uninstalling: UNINSTALL.md
+  - Dial:
+      - autostream dial: dial/README.md
+      - Getting Started: dial/GETTING-STARTED.md
+      - Using the Screen: dial/USING-THE-SCREEN.md
+      - 2.8 inch screen: dial/SCREEN-2-8-INCH.md
+      - Small screens: dial/SCREEN-SMALL.md
+      - HD Dial: dial/HD-DIAL.md
+      - System Maintenance: dial/SYSTEM-MAINTENANCE.md
+      - Build Guide: dial/BUILD-GUIDE.md
+  - Help:
+      - Troubleshooting: TROUBLESHOOTING.md
+      - Help & Support: HELP-AND-SUPPORT.md
+  - Engineering »: engineering/index.html
+
+# The Engineering and Users tabs point at the other site, which this build
+# cannot see.
+validation:
+  nav:
+    not_found: info

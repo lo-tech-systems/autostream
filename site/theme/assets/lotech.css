@@ -1,0 +1,169 @@
+/* lo-tech.co.uk look for the autostream documentation. */
+
+@font-face { font-family: "Fira Sans"; font-style: normal; font-weight: 400; font-display: swap;
+  src: url("fonts/FiraSans-Regular.woff2") format("woff2"); }
+@font-face { font-family: "Fira Sans"; font-style: normal; font-weight: 500 700; font-display: swap;
+  src: url("fonts/FiraSans-Medium.woff2") format("woff2"); }
+@font-face { font-family: "Fira Sans"; font-style: italic; font-weight: 400; font-display: swap;
+  src: url("fonts/FiraSans-Italic.woff2") format("woff2"); }
+
+:root {
+  --lt-ink: #141414;
+  --lt-soft: #5c5c5c;
+  --lt-rule: #d9d9d6;
+  --lt-tile: #f3f3f1;
+  --lt-red: #d00000;
+  --lt-field: #767676;
+  --md-text-font: "Fira Sans";
+  --md-code-font: Consolas;
+}
+
+[data-md-color-scheme="default"] {
+  --md-default-bg-color: #ffffff;
+  --md-default-fg-color: var(--lt-ink);
+  --md-default-fg-color--light: var(--lt-soft);
+  --md-default-fg-color--lighter: var(--lt-rule);
+  --md-default-fg-color--lightest: var(--lt-tile);
+  --md-primary-fg-color: #ffffff;
+  --md-primary-fg-color--light: #ffffff;
+  --md-primary-fg-color--dark: #ffffff;
+  --md-primary-bg-color: var(--lt-ink);
+  --md-primary-bg-color--light: var(--lt-soft);
+  --md-accent-fg-color: var(--lt-red);
+  --md-typeset-color: var(--lt-ink);
+  --md-typeset-a-color: var(--lt-red);
+  --md-code-bg-color: var(--lt-tile);
+  --md-code-fg-color: var(--lt-ink);
+  --md-footer-bg-color: var(--lt-ink);
+  --md-footer-bg-color--dark: var(--lt-ink);
+  --md-footer-fg-color: #ffffff;
+  --md-footer-fg-color--light: #c9c9c6;
+  --md-footer-fg-color--lighter: #a9a9a6;
+}
+
+/* Type: 17px body at 1.55, medium headings. Material sizes from a 20px root
+   on wide screens, so set the typeset in px to match the site. */
+body, input, .md-typeset { font-family: "Fira Sans", "Helvetica Neue", Arial, sans-serif; }
+.md-typeset code, .md-typeset kbd, .md-typeset pre { font-family: Consolas, "Courier New", monospace; }
+.md-typeset { font-size: 17px; line-height: 1.55; color: var(--lt-ink); }
+.md-typeset h1, .md-typeset h2, .md-typeset h3, .md-typeset h4, .md-typeset h5 {
+  color: var(--lt-ink); font-weight: 500; line-height: 1.14; letter-spacing: -0.012em;
+  text-wrap: balance;
+}
+.md-typeset h1 { font-size: clamp(32px, 3.6vw, 50px); margin: 0 0 0.6em; }
+.md-typeset h2 { font-size: 29px; margin-top: 1.6em; }
+.md-typeset h3 { font-size: 21px; }
+.md-typeset h4 { font-size: 18px; }
+.md-typeset h5 { font-size: 17px; text-transform: none; color: var(--lt-ink); }
+@media (max-width: 600px) {
+  .md-typeset h1 { font-size: 34px; }
+  .md-typeset h2 { font-size: 27px; }
+}
+
+/* Links: red, underline on hover. Menus and contents lists: ink, red on hover. */
+.md-typeset a { color: var(--lt-red); text-decoration: none; }
+.md-typeset a:hover, .md-typeset a:focus {
+  color: var(--lt-red); text-decoration: underline;
+  text-decoration-thickness: 1px; text-underline-offset: 4px;
+}
+.md-nav__link, .md-tabs__link { color: var(--lt-ink); }
+.md-nav__link:hover, .md-nav__link:focus, .md-tabs__link:hover,
+.md-nav__item .md-nav__link--active, .md-nav__link--active { color: var(--lt-red); }
+:focus-visible { outline: 3px solid var(--lt-red); outline-offset: 3px; }
+
+/* Header: white, ink text, 1px rule, no shadow; tabs share it. */
+.md-header, .md-header--shadow { box-shadow: none; border-bottom: 1px solid var(--lt-rule); color: var(--lt-ink); }
+.md-tabs { color: var(--lt-ink); border-bottom: 1px solid var(--lt-rule); }
+.md-tabs__link { font-size: 16px; font-weight: 500; opacity: 1; }
+.md-tabs__item--active .md-tabs__link {
+  color: var(--lt-ink); box-shadow: inset 0 -3px 0 var(--lt-red);
+}
+.md-tabs__item { height: auto; padding-bottom: 0; }
+.md-tabs__link { margin-top: 0; padding: 10px 0; display: inline-block; }
+.md-header__button.md-logo img, .md-header__button.md-logo svg { height: 40px; width: auto; }
+.md-header__title { font-weight: 500; }
+
+/* Search: tinted, square, no border. */
+.md-search__form { background: var(--lt-tile); border-radius: 0; box-shadow: none; }
+.md-search__form:hover { background: var(--lt-tile); }
+.md-search__input { color: var(--lt-ink); }
+.md-search__input::placeholder, .md-search__icon { color: var(--lt-soft); }
+
+/* Square corners and no shadows everywhere. */
+.md-typeset pre > code, .md-typeset code, .md-typeset .admonition, .md-typeset details,
+.md-typeset table:not([class]), .md-search__output, .md-search__scrollwrap,
+.md-button, .md-top, .md-clipboard { border-radius: 0 !important; box-shadow: none !important; }
+
+/* Code: tint, no border. */
+.md-typeset pre > code { padding: 18px 20px; font-size: 15px; line-height: 1.5; max-height: 70vh; }
+.md-typeset code { font-size: 0.94em; padding: 1px 4px; }
+
+/* Tables: rules under rows, 2px ink under the header, no box or zebra. */
+.md-typeset table:not([class]) {
+  border: 0; font-size: 14px; line-height: 1.4; display: table; width: 100%;
+}
+.md-typeset table:not([class]) th {
+  background: none; color: var(--lt-ink); font-weight: 500; text-align: left;
+  border-bottom: 2px solid var(--lt-ink); padding: 7px 14px 7px 0; vertical-align: top;
+}
+.md-typeset table:not([class]) td {
+  border-top: 0; border-bottom: 1px solid var(--lt-rule); padding: 7px 14px 7px 0; vertical-align: top;
+}
+.md-typeset table:not([class]) tbody tr:hover { background: none; box-shadow: none; }
+.md-typeset__scrollwrap { margin: 1em 0; }
+
+/* One notice style for every admonition: tint, 3px red left border, no icon. */
+.md-typeset .admonition, .md-typeset details {
+  background: var(--lt-tile); border: 0; border-left: 3px solid var(--lt-red);
+  padding: 14px 18px; font-size: 17px;
+}
+.md-typeset .admonition-title, .md-typeset summary {
+  background: none !important; padding: 0 0 4px 0 !important; margin: 0 !important;
+  font-weight: 500; color: var(--lt-ink);
+}
+.md-typeset .admonition-title::before, .md-typeset summary::before { display: none; }
+.md-typeset details summary::after { color: var(--lt-soft); }
+
+/* Quotes. */
+.md-typeset blockquote {
+  border-left: 3px solid var(--lt-red); padding-left: 20px; color: var(--lt-ink); font-size: 19px;
+}
+
+/* Buttons. */
+.md-typeset .md-button { border: 1px solid var(--lt-ink); color: var(--lt-ink); }
+.md-typeset .md-button:hover { background: var(--lt-ink); color: #fff; border-color: var(--lt-ink); }
+.md-typeset .md-button--primary { background: var(--lt-red); border-color: var(--lt-red); color: #fff; }
+.md-typeset .md-button--primary:hover { background: var(--lt-ink); border-color: var(--lt-ink); }
+
+/* Footer: four columns of links over the company and trademark lines. */
+.md-footer { background: var(--lt-ink); }
+.lt-footer {
+  box-sizing: border-box; max-width: 1320px; margin: 0 auto; padding: 64px 32px 40px;
+  font-size: 16px; line-height: 1.5; color: #c9c9c6;
+}
+.lt-footer__cols { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 32px 24px; }
+.lt-footer h2 { margin: 0 0 6px; font-size: 16px; line-height: 1.5; font-weight: 500; letter-spacing: 0; color: #fff; }
+.lt-footer ul { margin: 0; padding: 0; list-style: none; }
+.lt-footer li { margin: 0; }
+.md-footer .lt-footer a { display: inline-block; padding: 6px 0; color: #c9c9c6; }
+.md-footer .lt-footer a:hover, .md-footer .lt-footer a:focus { color: #fff; }
+.lt-footer__company { margin-top: 32px; padding-top: 16px; border-top: 1px solid #3a3a3a; font-size: 15px; color: #a9a9a6; }
+.lt-footer__company p { margin: 0 0 6px; }
+@media (max-width: 700px) { .lt-footer__cols { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .lt-footer { padding: 44px 18px 32px; } }
+
+/* Width: 1320px outer, reading column close to the site's 740px. */
+.md-grid { max-width: 1320px; }
+.md-content__inner { max-width: 760px; }
+.md-typeset img { max-width: 100%; height: auto; }
+
+/* Logo: the lo-tech wordmark, wider than Material's square logo slot. */
+.md-header__button.md-logo { padding: 6px 8px 6px 0; margin: 0 8px 0 0; }
+.md-header__button.md-logo img { height: 44px; width: auto; }
+@media (max-width: 600px) { .md-header__button.md-logo img { height: 36px; } }
+/* Keep the logo, the way back to the product page, in the header at every width,
+   not only in the menu drawer. */
+@media screen and (max-width: 76.234375em) { .md-header__button.md-logo { display: inline-block; } }
+@media (max-width: 400px) { .md-header__button.md-logo img { height: 30px; } .md-header__button.md-logo { margin: 0 4px 0 0; } }
+.md-header__title { margin-left: 8px; }
+.md-header__topic:first-child { font-weight: 500; }

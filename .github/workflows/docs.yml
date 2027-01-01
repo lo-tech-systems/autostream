@@ -1,0 +1,53 @@
+name: Documentation site
+
+# Builds the guides in docs/ with the files in site/ and publishes them with
+# GitHub Pages. The private word-list check runs before a push, not here.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - "site/**"
+      - ".github/workflows/docs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install the site tools
+        run: pip install -r site/requirements.txt
+
+      - name: Build
+        run: bash site/stage.sh build
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site/build/site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

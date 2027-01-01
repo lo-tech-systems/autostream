@@ -1,0 +1,50 @@
+INHERIT: mkdocs.yml
+site_name: autostream engineering
+site_url: https://autostream.lo-tech.co.uk/engineering/
+docs_dir: build/src-engineering
+site_dir: build/site-engineering
+
+extra:
+  site_role: engineering
+
+nav:
+  - Home: index.md
+  - Architecture:
+      - Architecture: architecture/README.md
+      - System overview: architecture/overview.md
+      - Flows: architecture/flows.md
+      - Deployment: architecture/deployment.md
+      - Platform: architecture/platform.md
+      - Install: architecture/install.md
+      - Updates: architecture/updates.md
+      - Monitor: architecture/monitor.md
+      - The coordinator: architecture/autostream.md
+      - Streaming engines: architecture/engines.md
+      - owntone-mini: architecture/owntone-mini.md
+      - Track identification: architecture/track-id.md
+      - Dial: architecture/dial.md
+      - Dial screens: architecture/dial-screens.md
+      - Security: architecture/security.md
+      - Design rules: architecture/decisions.md
+  - Protocols and APIs:
+      - Client Protocol: CLIENT-PROTOCOL.md
+      - Appliance Federation: APPLIANCE-FEDERATION.md
+      - Dial Protocol: dial/DIAL_PROTOCOL.md
+      - Monitor API: AUTOSTREAM-MONITOR-API.md
+      - Log Level API: LOG-LEVEL-API.md
+      - API Error Contract: API-ERROR-CONTRACT.md
+      - Settings Apply: SETTINGS-APPLY.md
+  - Platform:
+      - Wi-Fi Watcher: WIFI-WATCHER.md
+      - Firmware and OS settings: reference/OS-SETTINGS.md
+      - Storage guard tiers: reference/STORAGE-GUARD.md
+      - Monitor logging: reference/MONITOR-LOGGING.md
+      - Monitor test hooks: reference/MONITOR-TEST-HOOKS.md
+      - Dial modules: dial/MODULES.md
+      - HD page server routes: reference/HD-PAGE-API.md
+      - Previewing the HD page: reference/HD-PAGE-PREVIEW.md
+      - The uninstall script: reference/UNINSTALL-SCRIPT.md
+  - Extending:
+      - Adding an Audio Backend: ADDING-AUDIO-BACKEND.md
+      - Adding a Track-ID Provider: ADDING-TRACK-ID-PROVIDER.md
+  - Users »: ../index.html
