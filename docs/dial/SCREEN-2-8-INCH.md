@@ -134,7 +134,7 @@ then they are in name order.
 An appliance that has not authorized this dial is listed too, dimmed, with
 **Not authorised** in place of the playing glyph or volume. Tapping that row
 does not switch to it. Instead it opens a short full-screen hint, "Allow this
-dial in <appliance name>'s web UI (Setup, Dials)", and going back from the
+dial in &lt;appliance name&gt;'s web UI (Setup, Dials)", and going back from the
 hint returns to the list. To fix it, open that appliance's web page, go to
 **Setup > Dials**, find this dial's card and turn on **Allow dial to control this
 appliance** (see [Getting Started](GETTING-STARTED.md#authorizing-the-dial)).

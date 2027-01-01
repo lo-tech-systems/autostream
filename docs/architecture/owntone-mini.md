@@ -126,7 +126,7 @@ A row is what `GET /api/outputs` lists and what an `output_state` event names: o
 
 ### Stereo pairs
 
-A HomePod that advertises a group id and a pair name belongs to a pair, grouped under its advertised `tsid` if it has one, else its `gid`. The leader is the member that advertises itself as leader (`igl`), and the row is named "<pair name> (Stereo)". While neither member advertises a leader, as happens while the members move between group ids after one of owntone-mini's sessions, the pair keeps the member that led it last. A lone member whose partner has gone becomes a single speaker under its own id.
+A HomePod that advertises a group id and a pair name belongs to a pair, grouped under its advertised `tsid` if it has one, else its `gid`. The leader is the member that advertises itself as leader (`igl`), and the row is named "&lt;pair name&gt; (Stereo)". While neither member advertises a leader, as happens while the members move between group ids after one of owntone-mini's sessions, the pair keeps the member that led it last. A lone member whose partner has gone becomes a single speaker under its own id.
 
 A pair is one speaker with two receivers. Sessions that play the same audio share a *master session*: one encoder, one frame ring and one line. A select starts both members, a volume applies one level to both, and both sessions are attached to one master session, so they read the same frames and anchor on the same start frame ([Anchors and clock lock](#anchors-and-clock-lock)). A pair member cannot be forced to AirPlay 1.
 

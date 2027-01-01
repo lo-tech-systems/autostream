@@ -229,10 +229,10 @@ version is being checked the screen carries on as normal.
 
 Then a result card tells you how it went:
 
-- **Updated**, with **Version <number>** under it, if the new version passed
+- **Updated**, with **Version &lt;number&gt;** under it, if the new version passed
   its check.
-- **Update failed**, with **Restored <old number>** under it if the new version
-  failed its check and the dial went back to the old one, or **<old number>
+- **Update failed**, with **Restored &lt;old number&gt;** under it if the new version
+  failed its check and the dial went back to the old one, or **&lt;old number&gt;
   kept** if the update stopped before anything was replaced.
 
 The result card has one **Close** button. If nobody closes it, it clears

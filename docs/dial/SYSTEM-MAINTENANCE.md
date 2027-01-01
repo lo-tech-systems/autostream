@@ -83,7 +83,7 @@ The downloaded release and everything needed to switch over are kept in `/var/li
   [Using the Screen](USING-THE-SCREEN.md#software-update-cards). You can still
   turn the dial's volume control while this shows.
 - **On the dial's card in the appliance's Dials card**, a progress bar and
-  line of text follow the update, ending with "Updated to <version>" or a
+  line of text follow the update, ending with "Updated to &lt;version&gt;" or a
   failure line.
 - **On the dial's own web page**, `http://<dial-hostname>.local/` shows an
   updating page with a progress bar for as long as the update runs.

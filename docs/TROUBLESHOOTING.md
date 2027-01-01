@@ -40,6 +40,7 @@ What to try next:
    ```text
    http://autostream.local/
    ```
+
 4. If it still doesn’t load, try from another device (a laptop on the same Wi-Fi) to rule out a phone/browser issue.
 
 ---
@@ -327,7 +328,7 @@ The device could not write the old Wi-Fi country back. Set the location again. I
 does not work at all, use Ethernet or the setup hotspot (see
 [Recovery steps](#recovery-steps-re-provision-wi-fi)) to reach the device.
 
-#### "Not changed: your router's channel isn't allowed in <country>"
+#### "Not changed: your router's channel isn't allowed in &lt;country&gt;"
 
 The router is using a channel that the chosen country does not allow, so the Wi-Fi country
 was left as it was. The time zone and location did change. If the device is moving to that
@@ -402,7 +403,7 @@ Two appliances that report the same ID under different hostnames are left out of
 
 The other appliances are reached through the one whose address you opened, including from a home screen app. If it is offline, open another appliance at its own `http://<hostname>.local/` address. To make it your default, add it to your home screen from there.
 
-#### Output shows "In Use by <name>"
+#### Output shows "In Use by &lt;name&gt;"
 
 Another appliance is playing to that speaker, so its switch is greyed out. It clears on its own when the other appliance stops. If it persists, check that the other one has stopped, and see [Appliances not appearing in the selector](#appliances-not-appearing-in-the-selector). If the other appliance lost its network, it can stay for about half a minute.
 
@@ -1244,6 +1245,7 @@ home network.
 
    Send `false` the same way to turn it off. The setting is kept across
    restarts.
+
 3. Open `http://<dial-address>:7844/` in a browser, enter the PIN and use the
    page as on the touchscreen.
 

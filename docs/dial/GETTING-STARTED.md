@@ -81,6 +81,7 @@ switch to another app).
   - **Touch Panel**: the touch controller.
 
   See the [Build Guide](BUILD-GUIDE.md) for wiring and which panels are tested.
+
 - **When idle**, **Idle after**, **Night hours** and **Brightness**: what the screen does
   when nothing is playing (a clock, or dark), after how long, and how bright it is by day,
   in the evening and during night hours. See

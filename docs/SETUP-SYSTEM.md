@@ -51,7 +51,7 @@ The location sets three things:
 
 Before it changes the Wi-Fi country, the appliance checks that your router's current
 channel is allowed in the new country. If it is not, the card says "Not changed: your
-router's channel isn't allowed in <country>." The time zone and location still change. If
+router's channel isn't allowed in &lt;country&gt;." The time zone and location still change. If
 you are sure, for example because the appliance is about to move, choose **Change anyway**.
 
 After the restart, the appliance checks that Wi-Fi still works. If it cannot confirm Wi-Fi
@@ -89,7 +89,7 @@ Underneath, a status line reports one of:
 - **Tool not installed** - the health-check tool isn't present on this appliance.
 - **Not monitored** - the tool is installed but monitoring hasn't been turned on (or a
   scheduled check hasn't completed yet).
-- **Monitored, NN % endurance remaining, last checked <date>** - monitoring is on and a
+- **Monitored, NN % endurance remaining, last checked &lt;date&gt;** - monitoring is on and a
   reading has been recorded.
 
 <img src="images/webui/setup-sd-health.png" width="331" alt="SD card health status, with the method list and the Disable button">
