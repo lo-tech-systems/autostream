@@ -25,6 +25,10 @@ dist/
 .idea/
 .claude/
 
+# The docs checker's private word list: never committed
+doc-checks.local.json
+*.local.json
+
 # Temporary working docs
 docs/dial/IMPLEMENTATION-PLAN.md
 docs/working/
