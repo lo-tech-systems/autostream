@@ -11,8 +11,13 @@ allowed_ips are the example addresses the guides may show.
 Every relative link and image must exist, every #anchor must match a heading
 (GitHub style), and no page may carry an em-dash, "iOS", a listed name, a
 private IP address outside the allowed list, or a reference to the working
-notes. Exit status 1 on any problem, 2 if the word list is missing.
+notes. A placeholder such as <country> outside code marks is hidden by the
+site as an unknown HTML tag, so it must be written &lt;country&gt;. A list
+item straight after a separate paragraph of the item before it needs a blank
+line above it, or the site runs the two together. Exit status 1 on any
+problem, 2 if the word list is missing.
 """
+import html
 import json
 import re
 import sys
@@ -32,7 +37,7 @@ IP = re.compile(r"\b(?:10|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}(
 
 def slug(text):
     text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text).replace("`", "")
-    text = re.sub(r"<[^>]+>", "", text).strip().lower()
+    text = html.unescape(re.sub(r"<[^>]+>", "", text)).strip().lower()
     text = re.sub(r"[^\w\- ]", "", text)
     return text.replace(" ", "-")
 
@@ -58,6 +63,33 @@ def anchors_of(path):
     return anchors[path]
 
 
+# The HTML the guides use on purpose; any other tag outside code is a placeholder.
+TAGS = {"a", "img", "br", "details", "summary", "sup", "sub", "kbd", "picture",
+        "source", "table", "thead", "tbody", "tr", "td", "th", "p", "div", "span"}
+TAG = re.compile(r"</?([A-Za-z][\w.-]*)[^>]*>")
+MARKER = re.compile(r"^(\d+\.|[-*+]) +")
+
+
+def run_on_items(lines):
+    """Line numbers of list items that the site would join to the item before."""
+    fence, item, blank, prev = False, False, False, ""
+    for n, line in enumerate(lines, 1):
+        if line.lstrip().startswith("```"):
+            fence = not fence
+        if fence:
+            prev = line
+            continue
+        if MARKER.match(line):
+            if item and blank and prev.startswith(" ") and prev.strip() and not MARKER.match(prev.lstrip()):
+                yield n
+            item, blank = True, False
+        elif not line.strip():
+            blank = blank or item
+        elif not line.startswith(" "):
+            item = False
+        prev = line
+
+
 LINK = re.compile(r"\]\(([^)\s]+)\)|<img[^>]*\ssrc=\"([^\"]+)\"")
 problems = 0
 for page in sorted(docs.rglob("*.md")):
@@ -66,7 +98,14 @@ for page in sorted(docs.rglob("*.md")):
         continue
     text = page.read_text(encoding="utf-8")
     body = re.sub(r"```.*?```", "", text, flags=re.S)
+    fence = False
     for n, line in enumerate(text.splitlines(), 1):
+        if line.lstrip().startswith("```"):
+            fence = not fence
+        if not fence and not line.startswith("    "):
+            for tag in TAG.finditer(re.sub(r"`[^`]*`", "", line)):
+                if tag.group(1).lower() not in TAGS:
+                    print(f"{rel}:{n}: {tag.group(0)} is hidden on the site; write &lt;...&gt;"); problems += 1
         low = line.lower()
         if "\u2014" in line:
             print(f"{rel}:{n}: em-dash"); problems += 1
@@ -74,6 +113,8 @@ for page in sorted(docs.rglob("*.md")):
             print(f"{rel}:{n}: iOS"); problems += 1
         if "docs/working" in low or any(x in low for x in NAMES) or any(ip not in ALLOWED_IPS for ip in IP.findall(line)):
             print(f"{rel}:{n}: host, IP or internal reference"); problems += 1
+    for n in run_on_items(text.splitlines()):
+        print(f"{rel}:{n}: list item needs a blank line above it"); problems += 1
     for m in LINK.finditer(body):
         target = m.group(1) or m.group(2)
         if re.match(r"[a-z]+:", target) or target.startswith("<"):
