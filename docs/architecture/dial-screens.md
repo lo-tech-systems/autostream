@@ -83,7 +83,7 @@ Where: `dial/dial_display_profiles.py`, `dial/dial_layout_metrics.py`, `dial/dia
 
 ## What the SPI screens look like
 
-These captures were drawn by the dial's own display code, so they are exactly what the panel shows. They are sized on the page roughly in proportion to the panels. The music, artists and covers in them are invented. A selection is shown here; the full set is in [`docs/dial/images/showcase/`](../dial/images/showcase/README.md).
+These captures were drawn by the dial's own display code, so they are exactly what the panel shows. They are sized on the page roughly in proportion to the panels. The music, artists and covers in them are invented. A selection is shown here.
 
 ### 320 by 240: round-button layouts
 
