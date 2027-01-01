@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 430" role="img" aria-label="Two state machines. In the monitor, each input goes from Idle to Capturing when it has carried signal for the Start after time within one second, and back to Idle after the silence time once the minimum playback hold is over. In autostream, the session goes from No session to Session active when a source appears, stays active when the source changes, and ends when no source is left">
+<style>
+text{fill:#1f2933;font-family:system-ui,"Segoe UI",Arial,sans-serif;font-size:13px}
+.m{fill:#5b6672;font-size:11px}
+.h{font-weight:700}
+.zone{fill:#eef5fc;stroke:#2b80d1}
+.zone2{fill:#fff4e5;stroke:#b45309;stroke-dasharray:5 4}
+.zone3{fill:#edf8f1;stroke:#16803c}
+.zone4{fill:#f3f4f6;stroke:#8a94a0}
+.zt{fill:#2b80d1;font-weight:700}
+.zt2{fill:#b45309;font-weight:700}
+.zt3{fill:#16803c;font-weight:700}
+.zt4{fill:#5b6672;font-weight:700}
+.box{fill:#ffffff;stroke:#2b80d1}
+.box2{fill:#ffffff;stroke:#b45309;stroke-dasharray:4 3}
+.box3{fill:#ffffff;stroke:#16803c}
+.box4{fill:#ffffff;stroke:#8a94a0}
+.boxp{fill:#f3f4f6;stroke:#8a94a0;stroke-dasharray:3 3}
+.black{fill:#f3f4f6;stroke:#8a94a0;stroke-width:2}
+.ln{stroke:#2b80d1;stroke-width:2;fill:none}
+.ln2{stroke:#b45309;stroke-width:1.6;fill:none;stroke-dasharray:4 3}
+.ln3{stroke:#16803c;stroke-width:2;fill:none}
+.thick{stroke-width:3.5}
+.life{stroke:#8a94a0;stroke-width:1;fill:none;stroke-dasharray:3 4}
+.act{fill:#eef5fc;stroke:#2b80d1;stroke-width:1}
+.bound{stroke:#b45309;stroke-width:1.4;fill:none;stroke-dasharray:8 5}
+.lt{fill:#2b80d1;font-size:10px}
+.lt2{fill:#b45309;font-size:10px}
+.lt3{fill:#16803c;font-size:10px}
+.pl{fill:#5b6672;font-size:10px;font-style:italic}
+.ah{fill:#2b80d1}
+.ah2{fill:#b45309}
+.ah3{fill:#16803c}
+</style>
+<rect x="0" y="0" width="960" height="430" fill="#ffffff"/>
+
+<defs>
+<marker id="fl2-ah" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah" d="M0,0 L9,4.5 L0,9 z"/></marker>
+</defs>
+<rect class="zone3" x="10" y="10" width="940" height="170" rx="10"/>
+<text class="zt3" x="22" y="30">Monitor: one machine per input</text>
+<rect class="box3" x="60" y="80" width="160" height="50" rx="25"/>
+<text class="h" x="140" y="110" text-anchor="middle">Idle</text>
+<rect class="box3" x="640" y="80" width="200" height="50" rx="25"/>
+<text class="h" x="740" y="110" text-anchor="middle">Capturing</text>
+<path class="ln" d="M220 95 H636" marker-end="url(#fl2-ah)"/>
+<text class="lt" x="232" y="87">signal for its Start after time inside 1 s, input allowed</text>
+<path class="ln" d="M640 120 H224" marker-end="url(#fl2-ah)"/>
+<text class="lt" x="236" y="113">silence for its time after the minimum hold, or input not allowed</text>
+<path class="ln" d="M700 80 C690 40, 790 40, 780 76" marker-end="url(#fl2-ah)"/>
+<text class="lt" x="740" y="46" text-anchor="middle">any block above the threshold</text>
+<text class="m" x="60" y="160">On a start the resampler and id tap reset and the input fades in; on a stop it fades out.</text>
+
+<rect class="zone" x="10" y="230" width="940" height="190" rx="10"/>
+<text class="zt" x="22" y="250">autostream: one session for the appliance</text>
+<rect class="box" x="60" y="300" width="160" height="50" rx="25"/>
+<text class="h" x="140" y="330" text-anchor="middle">No session</text>
+<rect class="box" x="640" y="300" width="200" height="50" rx="25"/>
+<text class="h" x="740" y="330" text-anchor="middle">Session active</text>
+<path class="ln" d="M220 315 H636" marker-end="url(#fl2-ah)"/>
+<text class="lt" x="232" y="307">session_started: start speakers, now playing, identification</text>
+<path class="ln" d="M640 340 H224" marker-end="url(#fl2-ah)"/>
+<text class="lt" x="236" y="333">session_ended: deselect all, stop the player</text>
+<path class="ln" d="M780 350 C790 395, 690 395, 700 354" marker-end="url(#fl2-ah)"/>
+<text class="lt" x="740" y="404" text-anchor="middle">source_changed: now playing only</text>
+<text class="m" x="60" y="382">A source is an input that is capturing, or a replay.</text>
+
+<path class="ln" d="M810 130 V296" marker-end="url(#fl2-ah)"/>
+<text class="lt" x="818" y="210">status</text>
+<text class="lt" x="818" y="222">every 0.5 s</text>
+</svg>

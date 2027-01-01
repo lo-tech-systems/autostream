@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 130" role="img" aria-label="Configuring a dial: the browser reaches the appliance's nginx, autostream's dial management proxy checks the appliance login and forwards the request to the dial's API on port 7842, which checks the dial PIN when one is set">
+<style>
+text{fill:#1f2933;font-family:system-ui,"Segoe UI",Arial,sans-serif;font-size:13px}
+.m{fill:#5b6672;font-size:11px}
+.h{font-weight:700}
+.zone{fill:#eef5fc;stroke:#2b80d1}
+.zone2{fill:#fff4e5;stroke:#b45309;stroke-dasharray:5 4}
+.zone3{fill:#edf8f1;stroke:#16803c}
+.zone4{fill:#f3f4f6;stroke:#8a94a0}
+.zt{fill:#2b80d1;font-weight:700}
+.zt2{fill:#b45309;font-weight:700}
+.zt3{fill:#16803c;font-weight:700}
+.zt4{fill:#5b6672;font-weight:700}
+.box{fill:#ffffff;stroke:#2b80d1}
+.box2{fill:#ffffff;stroke:#b45309;stroke-dasharray:4 3}
+.box3{fill:#ffffff;stroke:#16803c}
+.box4{fill:#ffffff;stroke:#8a94a0}
+.boxp{fill:#f3f4f6;stroke:#8a94a0;stroke-dasharray:3 3}
+.black{fill:#f3f4f6;stroke:#8a94a0;stroke-width:2}
+.ln{stroke:#2b80d1;stroke-width:2;fill:none}
+.ln2{stroke:#b45309;stroke-width:1.6;fill:none;stroke-dasharray:4 3}
+.ln3{stroke:#16803c;stroke-width:2;fill:none}
+.thick{stroke-width:3.5}
+.life{stroke:#8a94a0;stroke-width:1;fill:none;stroke-dasharray:3 4}
+.act{fill:#eef5fc;stroke:#2b80d1;stroke-width:1}
+.bound{stroke:#b45309;stroke-width:1.4;fill:none;stroke-dasharray:8 5}
+.lt{fill:#2b80d1;font-size:10px}
+.lt2{fill:#b45309;font-size:10px}
+.lt3{fill:#16803c;font-size:10px}
+.pl{fill:#5b6672;font-size:10px;font-style:italic}
+.ah{fill:#2b80d1}
+.ah2{fill:#b45309}
+.ah3{fill:#16803c}
+</style>
+<rect x="0" y="0" width="900" height="130" fill="#ffffff"/>
+
+<defs>
+<marker id="df3-ah" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah" d="M0,0 L9,4.5 L0,9 z"/></marker>
+</defs>
+<rect class="box2" x="10" y="30" width="150" height="70" rx="8"/>
+<text class="h" x="85" y="58" text-anchor="middle">Browser</text>
+<text class="m" x="85" y="76" text-anchor="middle">the owner</text>
+<rect class="box" x="230" y="30" width="180" height="70" rx="8"/>
+<text class="h" x="320" y="58" text-anchor="middle">Appliance</text>
+<text class="m" x="320" y="76" text-anchor="middle">nginx, then autostream</text>
+<text class="m" x="320" y="90" text-anchor="middle">checks its own login</text>
+<rect class="box" x="480" y="30" width="180" height="70" rx="8"/>
+<text class="h" x="570" y="58" text-anchor="middle">Management proxy</text>
+<text class="m" x="570" y="76" text-anchor="middle">core/webui/dial/</text>
+<text class="m" x="570" y="90" text-anchor="middle">named fields only</text>
+<rect class="box" x="730" y="30" width="160" height="70" rx="8"/>
+<text class="h" x="810" y="58" text-anchor="middle">Dial API</text>
+<text class="m" x="810" y="76" text-anchor="middle">port 7842</text>
+<text class="m" x="810" y="90" text-anchor="middle">dial PIN, if one is set</text>
+<path class="ln" d="M160 65 H226" marker-end="url(#df3-ah)"/>
+<text class="lt" x="172" y="57">HTTP</text>
+<path class="ln" d="M410 65 H476" marker-end="url(#df3-ah)"/>
+<text class="lt" x="420" y="57">route</text>
+<path class="ln" d="M660 65 H726" marker-end="url(#df3-ah)"/>
+<text class="lt" x="672" y="57">HTTP</text>
+</svg>

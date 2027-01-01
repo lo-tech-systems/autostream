@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 420" role="img" aria-label="Systemd start order on an appliance: the SD health boot check and the update retry run first; the update retry runs before the monitor and the Wi-Fi watcher; autostream starts after the monitor and vibra-mini; the Bluetooth daemon starts after BlueZ; owntone has no ordering edge with autostream; dnsmasq is ordered after NetworkManager, and the watcher starts it only for the hotspot; timers stand apart">
+<style>
+text{fill:#1f2933;font-family:system-ui,"Segoe UI",Arial,sans-serif;font-size:13px}
+.m{fill:#5b6672;font-size:11px}
+.h{font-weight:700}
+.zone{fill:#eef5fc;stroke:#2b80d1}
+.zone2{fill:#fff4e5;stroke:#b45309;stroke-dasharray:5 4}
+.zone3{fill:#edf8f1;stroke:#16803c}
+.zone4{fill:#f3f4f6;stroke:#8a94a0}
+.zt{fill:#2b80d1;font-weight:700}
+.zt2{fill:#b45309;font-weight:700}
+.zt3{fill:#16803c;font-weight:700}
+.zt4{fill:#5b6672;font-weight:700}
+.box{fill:#ffffff;stroke:#2b80d1}
+.box2{fill:#ffffff;stroke:#b45309;stroke-dasharray:4 3}
+.box3{fill:#ffffff;stroke:#16803c}
+.box4{fill:#ffffff;stroke:#8a94a0}
+.boxp{fill:#f3f4f6;stroke:#8a94a0;stroke-dasharray:3 3}
+.black{fill:#f3f4f6;stroke:#8a94a0;stroke-width:2}
+.ln{stroke:#2b80d1;stroke-width:2;fill:none}
+.ln2{stroke:#b45309;stroke-width:1.6;fill:none;stroke-dasharray:4 3}
+.ln3{stroke:#16803c;stroke-width:2;fill:none}
+.thick{stroke-width:3.5}
+.life{stroke:#8a94a0;stroke-width:1;fill:none;stroke-dasharray:3 4}
+.act{fill:#eef5fc;stroke:#2b80d1;stroke-width:1}
+.bound{stroke:#b45309;stroke-width:1.4;fill:none;stroke-dasharray:8 5}
+.lt{fill:#2b80d1;font-size:10px}
+.lt2{fill:#b45309;font-size:10px}
+.lt3{fill:#16803c;font-size:10px}
+.pl{fill:#5b6672;font-size:10px;font-style:italic}
+.ah{fill:#2b80d1}
+.ah2{fill:#b45309}
+.ah3{fill:#16803c}
+</style>
+<rect x="0" y="0" width="960" height="420" fill="#ffffff"/>
+
+<defs>
+<marker id="pf1-ah" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah" d="M0,0 L9,4.5 L0,9 z"/></marker>
+<marker id="pf1-ah2" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah2" d="M0,0 L9,4.5 L0,9 z"/></marker>
+</defs>
+<rect class="box" x="20" y="20" width="200" height="60" rx="8"/>
+<text class="h" x="120" y="46" text-anchor="middle">SD health check</text>
+<text class="m" x="120" y="64" text-anchor="middle">sdcardhealth_boot, oneshot</text>
+<rect class="box" x="20" y="120" width="200" height="60" rx="8"/>
+<text class="h" x="120" y="146" text-anchor="middle">Update retry</text>
+<text class="m" x="120" y="164" text-anchor="middle">update_retry, oneshot</text>
+<rect class="box4" x="20" y="240" width="200" height="60" rx="8"/>
+<text class="h" x="120" y="266" text-anchor="middle">NetworkManager</text>
+<text class="m" x="120" y="284" text-anchor="middle">OS package</text>
+<rect class="box4" x="20" y="340" width="200" height="60" rx="8"/>
+<text class="h" x="120" y="366" text-anchor="middle">BlueZ, BlueALSA</text>
+<text class="m" x="120" y="384" text-anchor="middle">OS packages</text>
+
+<rect class="box" x="300" y="20" width="200" height="60" rx="8"/>
+<text class="h" x="400" y="46" text-anchor="middle">vibra-mini</text>
+<text class="m" x="400" y="64" text-anchor="middle">after network-online</text>
+<rect class="box3" x="300" y="120" width="200" height="60" rx="8"/>
+<text class="h" x="400" y="146" text-anchor="middle">autostream_monitor</text>
+<text class="m" x="400" y="164" text-anchor="middle">after sound.target</text>
+<rect class="box" x="300" y="240" width="200" height="60" rx="8"/>
+<text class="h" x="400" y="266" text-anchor="middle">Wi-Fi watcher</text>
+<text class="m" x="400" y="284" text-anchor="middle">root, Restart=always</text>
+<rect class="box" x="300" y="340" width="200" height="60" rx="8"/>
+<text class="h" x="400" y="366" text-anchor="middle">autostream_bluetooth</text>
+<text class="m" x="400" y="384" text-anchor="middle">installed disabled</text>
+
+<rect class="box" x="600" y="120" width="200" height="60" rx="8"/>
+<text class="h" x="700" y="146" text-anchor="middle">autostream</text>
+<text class="m" x="700" y="164" text-anchor="middle">Wants= monitor, vibra-mini</text>
+<rect class="box2" x="600" y="240" width="200" height="60" rx="8"/>
+<text class="h" x="700" y="266" text-anchor="middle">autostream_dnsmasq</text>
+<text class="m" x="700" y="284" text-anchor="middle">hotspot only</text>
+<rect class="box" x="600" y="340" width="200" height="60" rx="8"/>
+<text class="h" x="700" y="366" text-anchor="middle">owntone</text>
+<text class="m" x="700" y="384" text-anchor="middle">no edge to autostream</text>
+
+<rect class="box4" x="830" y="20" width="120" height="120" rx="8"/>
+<text class="h" x="890" y="46" text-anchor="middle">Timers</text>
+<text class="m" x="890" y="66" text-anchor="middle">updater</text>
+<text class="m" x="890" y="82" text-anchor="middle">storage guard</text>
+<text class="m" x="890" y="98" text-anchor="middle">log policy</text>
+<text class="m" x="890" y="114" text-anchor="middle">SD health</text>
+<rect class="box4" x="830" y="240" width="120" height="60" rx="8"/>
+<text class="h" x="890" y="266" text-anchor="middle">nginx</text>
+<text class="m" x="890" y="284" text-anchor="middle">package unit</text>
+
+<path class="ln" d="M220 50 H250 V100 H560 V140 H596" marker-end="url(#pf1-ah)"/>
+<text class="lt" x="270" y="94">before autostream</text>
+<path class="ln" d="M220 150 H296" marker-end="url(#pf1-ah)"/>
+<text class="lt" x="230" y="142">before</text>
+<path class="ln" d="M220 168 H260 V255 H296" marker-end="url(#pf1-ah)"/>
+<text class="lt" x="268" y="222">before</text>
+<path class="ln" d="M220 285 H296" marker-end="url(#pf1-ah)"/>
+<path class="ln" d="M220 370 H296" marker-end="url(#pf1-ah)"/>
+<path class="ln" d="M500 160 H596" marker-end="url(#pf1-ah)"/>
+<path class="ln" d="M500 50 H700 V116" marker-end="url(#pf1-ah)"/>
+<path class="ln2" d="M500 270 H596" marker-end="url(#pf1-ah2)"/>
+<text class="lt2" x="512" y="262">starts it</text>
+<path class="ln" d="M120 300 V320 H700 V304" marker-end="url(#pf1-ah)"/>
+<text class="lt" x="520" y="312">before</text>
+</svg>

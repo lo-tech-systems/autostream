@@ -1,7 +1,8 @@
 # API Error Transport Contract
 
-This document is the authoritative reference for how HTTP error statuses are handled at
-the main autostream NGINX boundary and the autostream-dial NGINX boundary.
+nginx on port 80 turns a 404, 502, 503 or 504 from autostream into a redirect. This
+page says how to return those errors so a browser still sees them, and how the
+autostream-dial nginx on port 7842 differs.
 
 ---
 
@@ -56,11 +57,11 @@ Served through `system/nginx/autostream-nginx.conf`:
 
 | Semantic outcome | Browser transport status | JSON requirement |
 |---|---:|---|
-| Success | Native success status, normally `200` | Existing success body |
+| Success | Native success status, normally `200` | The route's normal success body |
 | Expected semantic `400`, `401`, `403`, `409`, `429`, or `500` | Same native status | Structured JSON |
 | Expected semantic `404`, `502`, `503`, or `504` | `200` | `ok:false`, stable `error`, integer `error_status` |
 | Unknown application route | Native `404` | NGINX offline redirect |
-| Python service unavailable | NGINX-generated redirect | Existing offline behavior |
+| Python service unavailable | NGINX-generated redirect | nginx's offline redirect |
 
 ### 3.2 autostream-dial boundary (port 7842)
 
@@ -107,7 +108,8 @@ Rules:
 - Do not use `status` for the semantic HTTP code (existing update APIs use `status` for
   state names such as `in_progress`).
 - Do not use `http_status` (the actual browser-visible HTTP status is `200`).
-- Do not expose arbitrary target-provided status values as trusted browser semantics.
+- Set `error_status` from the status you actually received, never from a value in the
+  dial's body.
 
 Native non-intercepted errors do not need a duplicated `error_status`.
 
@@ -133,8 +135,7 @@ The intercepted-status set is named `_NGINX_INTERCEPTED_STATUSES` in the same mo
 Tests in `tests/test_browser_api_error_contract.py` assert that this constant matches
 the deployed NGINX `error_page` configuration.
 
-Do not add a second copy of this helper. The multi-appliance feature must reuse
-`send_browser_api_error()`.
+Do not add a second copy of this helper. Every route, including the peer relay, uses it.
 
 ---
 
@@ -154,7 +155,7 @@ error identifiers:
 
 | Condition | `error` identifier | Semantic status | `retryable` |
 |---|---|---:|---|
-| UUID not in live dial registry | `dial_offline` | `404` | `true` |
+| Dial id not in the live dial registry | `dial_offline` | `404` | `true` |
 | Connection refused / network failure / timeout | `dial_unreachable` | `502` | `true` |
 | Target body not valid JSON, non-object root, or oversized | `dial_bad_response` | `502` | `true` |
 | Target returned a redirect (`3xx`) | `dial_bad_response` | `502` | `true` |
@@ -171,11 +172,30 @@ A target-provided stable `error` string is preserved when normalizing intercepte
 statuses. A target-provided `error_status` is always overridden with the actual target
 status.
 
+## Location routes
+
+The routes that set a location follow the same rules. Only the dial ones go through the dial proxy.
+
+| Route | `error` | Semantic status | Notes |
+|---|---|---:|---|
+| `GET /api/places` (prefix and `exact=1` modes) | `places_unavailable` | `503` (tunnelled) | `retryable: false`. The exact mode never errors for a place it cannot find: it answers `places: []` |
+| `POST /api/settings/location` | `invalid_place` | `400` | `reason` names the refused field |
+| `POST /api/settings/location` | `busy` | `409` | another change is running |
+| `POST /api/settings/location` | `location_failed` | `500` | `reason` from the helper, may be empty |
+| `POST /api/dial/location` | `invalid_place`, `invalid_request`, `invalid_force_wifi` | `400` | the dial's error, passed through as it is |
+| `POST /api/dial/location` | `wrong_pin` | `403` | the dial's error, passed through as it is |
+| `POST /api/dial/location` | `busy` | `409` | the dial's error, passed through as it is |
+| `POST /api/dial/location` | `rate_limited`, `too_many_attempts` | `429` | the dial's error, passed through as it is |
+| `POST /api/dial/location` | `location_failed` | `500` | the dial's error, passed through as it is |
+| `POST /api/dial/location` | `unavailable` | `503` (tunnelled) | |
+| `POST /api/dial/location-ack` | `missing_uuid`, `invalid_ack` | `400` | |
+| `POST /api/dial/location-ack` | `not_authorized` | `404` (tunnelled) | |
+
 ---
 
 ## 8. Examples
 
-### 8.1 Dial offline (UUID not in registry)
+### 8.1 Dial offline (dial id not in the registry)
 
 Browser receives:
 ```
@@ -259,7 +279,7 @@ Rules for browser clients:
 1. Inspect `Content-Type` before calling `.json()`. A redirected HTML page has
    `text/html`, not `application/json`. Attempting to parse HTML as JSON produces a
    misleading error.
-2. Catch JSON parse failures - return a controlled `invalid_response` result, not an
+2. Catch JSON parse failures; return a controlled `invalid_response` result, not an
    uncaught exception.
 3. Require a JSON object root. Arrays, strings, numbers, booleans, and `null` are not
    valid API responses.
@@ -281,7 +301,7 @@ When adding a new host-side proxy endpoint:
 2. Use `send_json(handler, 200, {...})` only for genuine success responses.
 3. Do not pass target HTTP statuses through without checking whether NGINX will intercept
    them. Use `_NGINX_INTERCEPTED_STATUSES` to decide.
-4. Limit target response body sizes before JSON parsing. The dial proxy uses a 64 KiB
+4. Limit target response body sizes before JSON parsing. The dial proxy uses a 64KiB
    limit (`_MAX_PROXY_RESPONSE_BYTES`).
 5. Reject target redirects (`3xx`) before JSON parsing. No managed endpoint legitimately
    redirects.
@@ -299,8 +319,8 @@ NGINX intercepts those statuses.
 Always pair handler tests with NGINX policy tests. The test file
 `tests/test_browser_api_error_contract.py` reads both `system/nginx/autostream-nginx.conf`
 and `system/nginx/autostream-nginxd.conf` and asserts that `_NGINX_INTERCEPTED_STATUSES`
-matches the deployed `error_page` directive. A future NGINX policy change must force an
-explicit corresponding API-contract update.
+matches the deployed `error_page` directive. So changing nginx's
+`error_page` list fails the tests until this module is changed to match.
 
 ---
 

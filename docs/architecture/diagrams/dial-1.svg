@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 420" role="img" aria-label="The dial's core and views: one peer client per appliance follows each appliance's events and sends its intents; the clients signal the core, which folds them into one snapshot; the core's request lane sends intents out through the peer clients; the HD server reads snapshots and sends actions, and serves the page in cog its state and events over loopback HTTP, taking actions back; the SPI view reads snapshots and takes effects; the encoder and touch send actions into the core">
+<style>
+text{fill:#1f2933;font-family:system-ui,"Segoe UI",Arial,sans-serif;font-size:13px}
+.m{fill:#5b6672;font-size:11px}
+.h{font-weight:700}
+.zone{fill:#eef5fc;stroke:#2b80d1}
+.zone2{fill:#fff4e5;stroke:#b45309;stroke-dasharray:5 4}
+.zone3{fill:#edf8f1;stroke:#16803c}
+.zone4{fill:#f3f4f6;stroke:#8a94a0}
+.zt{fill:#2b80d1;font-weight:700}
+.zt2{fill:#b45309;font-weight:700}
+.zt3{fill:#16803c;font-weight:700}
+.zt4{fill:#5b6672;font-weight:700}
+.box{fill:#ffffff;stroke:#2b80d1}
+.box2{fill:#ffffff;stroke:#b45309;stroke-dasharray:4 3}
+.box3{fill:#ffffff;stroke:#16803c}
+.box4{fill:#ffffff;stroke:#8a94a0}
+.boxp{fill:#f3f4f6;stroke:#8a94a0;stroke-dasharray:3 3}
+.black{fill:#f3f4f6;stroke:#8a94a0;stroke-width:2}
+.ln{stroke:#2b80d1;stroke-width:2;fill:none}
+.ln2{stroke:#b45309;stroke-width:1.6;fill:none;stroke-dasharray:4 3}
+.ln3{stroke:#16803c;stroke-width:2;fill:none}
+.thick{stroke-width:3.5}
+.life{stroke:#8a94a0;stroke-width:1;fill:none;stroke-dasharray:3 4}
+.act{fill:#eef5fc;stroke:#2b80d1;stroke-width:1}
+.bound{stroke:#b45309;stroke-width:1.4;fill:none;stroke-dasharray:8 5}
+.lt{fill:#2b80d1;font-size:10px}
+.lt2{fill:#b45309;font-size:10px}
+.lt3{fill:#16803c;font-size:10px}
+.pl{fill:#5b6672;font-size:10px;font-style:italic}
+.ah{fill:#2b80d1}
+.ah2{fill:#b45309}
+.ah3{fill:#16803c}
+</style>
+<rect x="0" y="0" width="960" height="420" fill="#ffffff"/>
+
+<defs>
+<marker id="df1-ah" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah" d="M0,0 L9,4.5 L0,9 z"/></marker>
+</defs>
+<rect class="box2" x="10" y="60" width="110" height="60" rx="8"/>
+<text class="h" x="65" y="86" text-anchor="middle">Turntable</text>
+<text class="m" x="65" y="104" text-anchor="middle">appliance</text>
+<rect class="box2" x="10" y="200" width="110" height="60" rx="8"/>
+<text class="h" x="65" y="226" text-anchor="middle">CD Player</text>
+<text class="m" x="65" y="244" text-anchor="middle">appliance</text>
+<rect class="box" x="180" y="60" width="130" height="60" rx="8"/>
+<text class="h" x="245" y="86" text-anchor="middle">PeerClient</text>
+<text class="m" x="245" y="104" text-anchor="middle">one per appliance</text>
+<rect class="box" x="180" y="200" width="130" height="60" rx="8"/>
+<text class="h" x="245" y="226" text-anchor="middle">PeerClient</text>
+<text class="m" x="245" y="244" text-anchor="middle">one per appliance</text>
+
+<rect class="zone" x="370" y="20" width="290" height="300" rx="10"/>
+<text class="zt" x="382" y="40">DialCore</text>
+<rect class="box" x="385" y="50" width="260" height="56" rx="8"/>
+<text class="h" x="515" y="74" text-anchor="middle">Model and fold</text>
+<text class="m" x="515" y="92" text-anchor="middle">core thread: one publish per change</text>
+<rect class="box" x="385" y="116" width="260" height="56" rx="8"/>
+<text class="h" x="515" y="140" text-anchor="middle">Focus rule</text>
+<text class="m" x="515" y="158" text-anchor="middle">which appliance it follows</text>
+<rect class="box" x="385" y="182" width="260" height="56" rx="8"/>
+<text class="h" x="515" y="206" text-anchor="middle">Request lane</text>
+<text class="m" x="515" y="224" text-anchor="middle">intents out, replies folded, settle rule</text>
+<rect class="box" x="385" y="248" width="260" height="56" rx="8"/>
+<text class="h" x="515" y="272" text-anchor="middle">Effects queue</text>
+<text class="m" x="515" y="290" text-anchor="middle">one-off events, for one view</text>
+
+<rect class="box" x="730" y="40" width="210" height="70" rx="8"/>
+<text class="h" x="835" y="66" text-anchor="middle">HD server</text>
+<text class="m" x="835" y="84" text-anchor="middle">127.0.0.1:7843</text>
+<text class="m" x="835" y="98" text-anchor="middle">snapshots only, never effects</text>
+<rect class="box" x="730" y="140" width="210" height="60" rx="8"/>
+<text class="h" x="835" y="166" text-anchor="middle">Page in cog</text>
+<text class="m" x="835" y="184" text-anchor="middle">kiosk browser, HD dial only</text>
+<rect class="box" x="730" y="240" width="210" height="70" rx="8"/>
+<text class="h" x="835" y="266" text-anchor="middle">SPI view</text>
+<text class="m" x="835" y="284" text-anchor="middle">dial_display.py, owns the panel</text>
+<text class="m" x="835" y="298" text-anchor="middle">repaint thread draws frames</text>
+
+<rect class="box4" x="385" y="350" width="120" height="56" rx="8"/>
+<text class="h" x="445" y="374" text-anchor="middle">Encoder</text>
+<text class="m" x="445" y="392" text-anchor="middle">knob and button</text>
+<rect class="box4" x="525" y="350" width="120" height="56" rx="8"/>
+<text class="h" x="585" y="374" text-anchor="middle">Touch</text>
+<text class="m" x="585" y="392" text-anchor="middle">SPI panels</text>
+
+<path class="ln" d="M120 80 H176" marker-end="url(#df1-ah)"/>
+<text class="lt" x="128" y="72">events</text>
+<path class="ln" d="M180 102 H124" marker-end="url(#df1-ah)"/>
+<text class="lt" x="130" y="96">intents</text>
+<path class="ln" d="M120 220 H176" marker-end="url(#df1-ah)"/>
+<text class="lt" x="128" y="212">events</text>
+<path class="ln" d="M180 242 H124" marker-end="url(#df1-ah)"/>
+<text class="lt" x="130" y="236">intents</text>
+<path class="ln" d="M310 90 H366" marker-end="url(#df1-ah)"/>
+<text class="lt" x="318" y="82">signal</text>
+<path class="ln" d="M310 230 H366" marker-end="url(#df1-ah)"/>
+<text class="lt" x="318" y="222">signal</text>
+<path class="ln" d="M385 210 H354 V160 H245 V124" marker-end="url(#df1-ah)"/>
+<path class="ln" d="M245 160 V196" marker-end="url(#df1-ah)"/>
+<text class="lt" x="251" y="154">intents</text>
+<path class="ln" d="M660 72 H726" marker-end="url(#df1-ah)"/>
+<text class="lt" x="666" y="64">snapshot</text>
+<path class="ln" d="M730 96 H664" marker-end="url(#df1-ah)"/>
+<text class="lt" x="672" y="90">actions</text>
+<path class="ln" d="M800 110 V136" marker-end="url(#df1-ah)"/>
+<text class="lt" x="792" y="128" text-anchor="end">state, events</text>
+<path class="ln" d="M870 140 V114" marker-end="url(#df1-ah)"/>
+<text class="lt" x="878" y="128">actions</text>
+<path class="ln" d="M660 256 H726" marker-end="url(#df1-ah)"/>
+<text class="lt" x="666" y="248">snapshot</text>
+<path class="ln" d="M660 286 H726" marker-end="url(#df1-ah)"/>
+<text class="lt" x="672" y="279">effects</text>
+<path class="ln" d="M445 350 V324" marker-end="url(#df1-ah)"/>
+<text class="lt" x="453" y="340">actions</text>
+<path class="ln" d="M585 350 V324" marker-end="url(#df1-ah)"/>
+<text class="lt" x="593" y="340">actions</text>
+</svg>

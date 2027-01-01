@@ -1,25 +1,25 @@
 # Advanced Operations
 
 Options for people who want to change how autostream is installed or which
-streaming backend it runs. Most users never need anything here.
+streaming software it runs. Most users never need anything here.
 
 ## Install options
 
-The one-line installer accepts flags after `-s --`. For example, to choose the
-OwnTone backend:
+The one-line installer accepts flags after `-s --`. For example, to use
+full OwnTone instead of owntone-mini:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/lo-tech-systems/autostream/main/bootstrap.sh | sudo bash -s -- --owntone=full
 ```
 
-### OwnTone backend (`--owntone=`)
+### Streaming software (`--owntone=`)
 
 By default the installer builds **owntone-mini** from source, a lightweight
 build maintained by Lo-tech Systems and tuned for the Pi Zero and other
 low-power devices. It streams to AirPlay and AirPlay 2 speakers.
 
-- `--owntone=full` installs the standard packaged OwnTone build instead. Use
-  this if you need streaming protocols the bundled build does not carry, such
+- `--owntone=full` installs full OwnTone, the packaged build, instead. Use
+  this if you need streaming protocols owntone-mini does not carry, such
   as Chromecast. See [Running autostream with full OwnTone](FULL-OWNTONE.md)
   for what the installer sets up and what you maintain yourself.
 - `--owntone=skip` leaves OwnTone alone, for a machine where you manage it
@@ -28,7 +28,7 @@ low-power devices. It streams to AirPlay and AirPlay 2 speakers.
 ### Low power mode (`--low-power`)
 
 For low-power boards such as a Pi Zero 2 W, `--low-power` limits the appliance
-to two cores at 700 MHz to lower its power draw. It is off
+to two cores at 700MHz to lower its power draw. It is off
 unless you ask for it. It writes four settings:
 
 - `maxcpus=2` on the kernel command line in `/boot/firmware/cmdline.txt` (added
@@ -45,35 +45,28 @@ already there.
 curl -fsSL https://raw.githubusercontent.com/lo-tech-systems/autostream/main/bootstrap.sh | sudo bash -s -- --low-power
 ```
 
-The settings take effect at the next reboot. Reduced to two cores at 700 MHz,
+The settings take effect at the next reboot. Reduced to two cores at 700MHz,
 the appliance has less headroom than at full speed, so use it only where the
 power or heat budget needs it.
+
+If you are building the appliance into a case, see also
+[Raspberry Pi Zero 2 W power](https://www.lo-tech.co.uk/docs/raspberry-pi-zero-2w-power/).
 
 The switch belongs to the appliance installer. The dial installer has no low
 power mode.
 
-Once the switch has been used, the choice is saved with the other install
-choices and stays saved. Every later update, the automatic updater's and one run
-by hand, applies it again whether or not the switch is given, so settings you
-have removed from the two files come back. An update run by hand can switch it
-on too (`sudo ./autostream_install.sh --update --low-power`). On an appliance
-that has never used the switch, an update leaves whatever is already in the two
-files alone, so an appliance that already has these settings by hand keeps them.
+Once used, every update reapplies it, so settings you remove from the two files come back.
+An update run by hand can switch it on too
+(`sudo ./autostream_install.sh --update --low-power`).
 
-The uninstaller removes these settings, and only if the switch was used. It also
-puts back what the switch replaced when it was first used: an `arm_freq`,
-`arm_boost` or `force_turbo` line that was in `config.txt` outside any section, or
-under `[all]`, returns to the part of the file it came from, and a `maxcpus` value
-other than 2 on the kernel command line returns in place of `maxcpus=2`. A line
-in any other section of `config.txt` is never touched. An appliance that first used
-the switch under an earlier release made no such note, and only loses the added
-settings. The backup
-`cmdline.txt.autostream-bak` is left in place.
+There is no switch to turn it off again. To turn it off:
 
-There is no switch to turn it off again. To turn it off, remove `maxcpus=2` from
-`cmdline.txt` and the three lines from `config.txt` by hand, and delete the
-`LOW_POWER=` line from `/var/lib/autostream/install-state.env`, then reboot.
-Without the last step the next update puts the settings back.
+1. Remove `maxcpus=2` from `cmdline.txt` and the three lines from `config.txt`.
+2. Delete the `LOW_POWER=` line from `/var/lib/autostream/install-state.env`. Without this
+   step the next update puts the settings back.
+3. Reboot.
+
+The uninstaller can also remove these settings; see [The uninstall script](reference/UNINSTALL-SCRIPT.md).
 
 ### Unattended install
 
@@ -86,17 +79,16 @@ curl -fsSL https://raw.githubusercontent.com/lo-tech-systems/autostream/main/boo
 
 ## API reference
 
-autostream exposes local interfaces for integration and diagnostics. These are developer
-references, not needed for normal use:
+Full documentation is in the [engineering documentation](architecture/README.md). autostream
+exposes local interfaces for integration and diagnostics, not needed for normal use:
 
 - [Monitor socket API](AUTOSTREAM-MONITOR-API.md) - the audio monitor's control and status interface.
 - [Log level API](LOG-LEVEL-API.md) - reading and setting log verbosity at runtime.
 - [API error contract](API-ERROR-CONTRACT.md) - how the web interface reports errors.
-- [Status API](STATUS-API.md) - the change stream and state route, including track identification.
-- [Client protocol](CLIENT-PROTOCOL.md) - the state, event and intent routes the Web UI, dials and other appliances use (unstable until 1.0).
+- [Client protocol](CLIENT-PROTOCOL.md) - the state, event and intent routes the Web UI, dials and other appliances use, including track identification (unstable until 1.0).
 
 ## See also
 
 - [Getting Started](GETTING-STARTED.md) - the normal install and setup.
-- [Running autostream with full OwnTone](FULL-OWNTONE.md) - the full OwnTone backend.
+- [Running autostream with full OwnTone](FULL-OWNTONE.md) - full OwnTone in place of owntone-mini.
 - [System Maintenance](SYSTEM-MAINTENANCE.md) - updates and channels.

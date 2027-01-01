@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 330" role="img" aria-label="The monitor's threads: ALSA capture, process, replay decode and the output stage run under SCHED_FIFO at priorities 60, 58, 56 and 54; the repeat recorder, control socket, logger and main watchdog threads run at ordinary priority">
+<style>
+text{fill:#1f2933;font-family:system-ui,"Segoe UI",Arial,sans-serif;font-size:13px}
+.m{fill:#5b6672;font-size:11px}
+.h{font-weight:700}
+.zone{fill:#eef5fc;stroke:#2b80d1}
+.zone2{fill:#fff4e5;stroke:#b45309;stroke-dasharray:5 4}
+.zone3{fill:#edf8f1;stroke:#16803c}
+.zone4{fill:#f3f4f6;stroke:#8a94a0}
+.zt{fill:#2b80d1;font-weight:700}
+.zt2{fill:#b45309;font-weight:700}
+.zt3{fill:#16803c;font-weight:700}
+.zt4{fill:#5b6672;font-weight:700}
+.box{fill:#ffffff;stroke:#2b80d1}
+.box2{fill:#ffffff;stroke:#b45309;stroke-dasharray:4 3}
+.box3{fill:#ffffff;stroke:#16803c}
+.box4{fill:#ffffff;stroke:#8a94a0}
+.boxp{fill:#f3f4f6;stroke:#8a94a0;stroke-dasharray:3 3}
+.black{fill:#f3f4f6;stroke:#8a94a0;stroke-width:2}
+.ln{stroke:#2b80d1;stroke-width:2;fill:none}
+.ln2{stroke:#b45309;stroke-width:1.6;fill:none;stroke-dasharray:4 3}
+.ln3{stroke:#16803c;stroke-width:2;fill:none}
+.thick{stroke-width:3.5}
+.life{stroke:#8a94a0;stroke-width:1;fill:none;stroke-dasharray:3 4}
+.act{fill:#eef5fc;stroke:#2b80d1;stroke-width:1}
+.bound{stroke:#b45309;stroke-width:1.4;fill:none;stroke-dasharray:8 5}
+.lt{fill:#2b80d1;font-size:10px}
+.lt2{fill:#b45309;font-size:10px}
+.lt3{fill:#16803c;font-size:10px}
+.pl{fill:#5b6672;font-size:10px;font-style:italic}
+.ah{fill:#2b80d1}
+.ah2{fill:#b45309}
+.ah3{fill:#16803c}
+</style>
+<rect x="0" y="0" width="960" height="330" fill="#ffffff"/>
+
+<text class="h" x="20" y="30">Thread</text>
+<text class="h" x="200" y="30">Count</text>
+<text class="h" x="360" y="30">Scheduling</text>
+<text class="h" x="480" y="30">Priority</text>
+<text class="h" x="560" y="30">May block on</text>
+<rect class="box3" x="10" y="44" width="940" height="30" rx="4"/>
+<text x="20" y="64">ALSA capture</text><text x="200" y="64">1 per input</text><text x="360" y="64">SCHED_FIFO</text><text x="480" y="64">60</text><text x="560" y="64">the ALSA read of one period</text>
+<rect class="box3" x="10" y="78" width="940" height="30" rx="4"/>
+<text x="20" y="98">Process</text><text x="200" y="98">1 per input</text><text x="360" y="98">SCHED_FIFO</text><text x="480" y="98">58</text><text x="560" y="98">a wake from its capture ring</text>
+<rect class="box3" x="10" y="112" width="940" height="30" rx="4"/>
+<text x="20" y="132">Replay decode</text><text x="200" y="132">1</text><text x="360" y="132">SCHED_FIFO</text><text x="480" y="132">56</text><text x="560" y="132">a command; room in its mixer ring</text>
+<rect class="box3" x="10" y="146" width="940" height="30" rx="4"/>
+<text x="20" y="166">Output stage</text><text x="200" y="166">1</text><text x="360" y="166">SCHED_FIFO</text><text x="480" y="166">54</text><text x="560" y="166">a live block, two periods at most</text>
+<rect class="box4" x="10" y="180" width="940" height="30" rx="4"/>
+<text x="20" y="200">Repeat recorder</text><text x="200" y="200">1</text><text x="360" y="200">ordinary</text><text x="480" y="200">-</text><text x="560" y="200">its own ring from the audio threads</text>
+<rect class="box4" x="10" y="214" width="940" height="30" rx="4"/>
+<text x="20" y="234">Control socket</text><text x="200" y="234">1 + 1 per client</text><text x="360" y="234">ordinary</text><text x="480" y="234">-</text><text x="560" y="234">the client's socket</text>
+<rect class="box4" x="10" y="248" width="940" height="30" rx="4"/>
+<text x="20" y="268">Logger</text><text x="200" y="268">1</text><text x="360" y="268">ordinary</text><text x="480" y="268">-</text><text x="560" y="268">the log file</text>
+<rect class="box4" x="10" y="282" width="940" height="30" rx="4"/>
+<text x="20" y="302">Main, watchdog</text><text x="200" y="302">1</text><text x="360" y="302">ordinary</text><text x="480" y="302">-</text><text x="560" y="302">a timed sleep between passes</text>
+</svg>

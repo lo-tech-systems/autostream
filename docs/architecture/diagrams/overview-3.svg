@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 390" role="img" aria-label="The layers of an appliance from the bottom: hardware and the operating system; platform daemons; the monitor for audio; the coordinator, whose own code has six layers, with owntone-mini or full OwnTone at its side; and the clients on top">
+<style>
+text{fill:#1f2933;font-family:system-ui,"Segoe UI",Arial,sans-serif;font-size:13px}
+.m{fill:#5b6672;font-size:11px}
+.h{font-weight:700}
+.zone{fill:#eef5fc;stroke:#2b80d1}
+.zone2{fill:#fff4e5;stroke:#b45309;stroke-dasharray:5 4}
+.zone3{fill:#edf8f1;stroke:#16803c}
+.zone4{fill:#f3f4f6;stroke:#8a94a0}
+.zt{fill:#2b80d1;font-weight:700}
+.zt2{fill:#b45309;font-weight:700}
+.zt3{fill:#16803c;font-weight:700}
+.zt4{fill:#5b6672;font-weight:700}
+.box{fill:#ffffff;stroke:#2b80d1}
+.box2{fill:#ffffff;stroke:#b45309;stroke-dasharray:4 3}
+.box3{fill:#ffffff;stroke:#16803c}
+.box4{fill:#ffffff;stroke:#8a94a0}
+.boxp{fill:#f3f4f6;stroke:#8a94a0;stroke-dasharray:3 3}
+.black{fill:#f3f4f6;stroke:#8a94a0;stroke-width:2}
+.ln{stroke:#2b80d1;stroke-width:2;fill:none}
+.ln2{stroke:#b45309;stroke-width:1.6;fill:none;stroke-dasharray:4 3}
+.ln3{stroke:#16803c;stroke-width:2;fill:none}
+.thick{stroke-width:3.5}
+.life{stroke:#8a94a0;stroke-width:1;fill:none;stroke-dasharray:3 4}
+.act{fill:#eef5fc;stroke:#2b80d1;stroke-width:1}
+.bound{stroke:#b45309;stroke-width:1.4;fill:none;stroke-dasharray:8 5}
+.lt{fill:#2b80d1;font-size:10px}
+.lt2{fill:#b45309;font-size:10px}
+.lt3{fill:#16803c;font-size:10px}
+.pl{fill:#5b6672;font-size:10px;font-style:italic}
+.ah{fill:#2b80d1}
+.ah2{fill:#b45309}
+.ah3{fill:#16803c}
+</style>
+<rect x="0" y="0" width="900" height="390" fill="#ffffff"/>
+
+<rect class="box2" x="20" y="20" width="600" height="56" rx="8"/>
+<text class="h" x="320" y="44" text-anchor="middle">Clients</text>
+<text class="m" x="320" y="62" text-anchor="middle">browser, small dial, HD dial, other appliances</text>
+<rect class="box" x="20" y="90" width="600" height="70" rx="8"/>
+<text class="h" x="320" y="112" text-anchor="middle">Coordinator: autostream</text>
+<text class="m" x="320" y="130" text-anchor="middle">state module, output authority, policy, intents, WebUI, client protocol</text>
+<text class="m" x="320" y="148" text-anchor="middle">its own code in six layers: L0, L1a, L1b, L2, L3, L4</text>
+<rect class="box" x="640" y="90" width="240" height="32" rx="6"/>
+<text class="h" x="760" y="111" text-anchor="middle">owntone-mini</text>
+<rect class="black" x="640" y="128" width="240" height="32" rx="6"/>
+<text class="h" x="760" y="149" text-anchor="middle">or full OwnTone</text>
+<rect class="box3" x="20" y="174" width="600" height="56" rx="8"/>
+<text class="h" x="320" y="198" text-anchor="middle">Audio: the monitor</text>
+<text class="m" x="320" y="216" text-anchor="middle">capture, drift correction, gain and EQ, mixer, repeat buffer, the FIFO</text>
+<rect class="box" x="20" y="244" width="600" height="56" rx="8"/>
+<text class="h" x="320" y="268" text-anchor="middle">Platform daemons</text>
+<text class="m" x="320" y="286" text-anchor="middle">Wi-Fi watcher, Bluetooth service, nginx, avahi, the timers</text>
+<rect class="box4" x="20" y="314" width="860" height="56" rx="8"/>
+<text class="h" x="450" y="338" text-anchor="middle">Hardware and OS</text>
+<text class="m" x="450" y="356" text-anchor="middle">Raspberry Pi, Raspberry Pi OS Lite, ALSA, BlueZ and BlueALSA, NetworkManager, systemd</text>
+</svg>

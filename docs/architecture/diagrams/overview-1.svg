@@ -1,0 +1,137 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 470" role="img" aria-label="The Turntable appliance in its context: a phone browser, a small dial and an HD dial reach autostream over HTTP; another appliance uses the peer relay; a record player and a Bluetooth turntable feed the monitor; the monitor feeds owntone-mini through the FIFO and owntone-mini sends AirPlay to the speakers by room; vibra-mini, the artwork fetch and the updater make outgoing requests to the internet">
+<style>
+text{fill:#1f2933;font-family:system-ui,"Segoe UI",Arial,sans-serif;font-size:13px}
+.m{fill:#5b6672;font-size:11px}
+.h{font-weight:700}
+.zone{fill:#eef5fc;stroke:#2b80d1}
+.zone2{fill:#fff4e5;stroke:#b45309;stroke-dasharray:5 4}
+.zone3{fill:#edf8f1;stroke:#16803c}
+.zone4{fill:#f3f4f6;stroke:#8a94a0}
+.zt{fill:#2b80d1;font-weight:700}
+.zt2{fill:#b45309;font-weight:700}
+.zt3{fill:#16803c;font-weight:700}
+.zt4{fill:#5b6672;font-weight:700}
+.box{fill:#ffffff;stroke:#2b80d1}
+.box2{fill:#ffffff;stroke:#b45309;stroke-dasharray:4 3}
+.box3{fill:#ffffff;stroke:#16803c}
+.box4{fill:#ffffff;stroke:#8a94a0}
+.boxp{fill:#f3f4f6;stroke:#8a94a0;stroke-dasharray:3 3}
+.black{fill:#f3f4f6;stroke:#8a94a0;stroke-width:2}
+.ln{stroke:#2b80d1;stroke-width:2;fill:none}
+.ln2{stroke:#b45309;stroke-width:1.6;fill:none;stroke-dasharray:4 3}
+.ln3{stroke:#16803c;stroke-width:2;fill:none}
+.thick{stroke-width:3.5}
+.life{stroke:#8a94a0;stroke-width:1;fill:none;stroke-dasharray:3 4}
+.act{fill:#eef5fc;stroke:#2b80d1;stroke-width:1}
+.bound{stroke:#b45309;stroke-width:1.4;fill:none;stroke-dasharray:8 5}
+.lt{fill:#2b80d1;font-size:10px}
+.lt2{fill:#b45309;font-size:10px}
+.lt3{fill:#16803c;font-size:10px}
+.pl{fill:#5b6672;font-size:10px;font-style:italic}
+.ah{fill:#2b80d1}
+.ah2{fill:#b45309}
+.ah3{fill:#16803c}
+</style>
+<rect x="0" y="0" width="1000" height="470" fill="#ffffff"/>
+
+<defs>
+<marker id="ov1-ah" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah" d="M0,0 L9,4.5 L0,9 z"/></marker>
+<marker id="ov1-ah2" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah2" d="M0,0 L9,4.5 L0,9 z"/></marker>
+<marker id="ov1-ah3" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah3" d="M0,0 L9,4.5 L0,9 z"/></marker>
+</defs>
+<!-- Clients along the top -->
+<rect class="box2" x="250" y="20" width="130" height="50" rx="8"/>
+<text class="h" x="315" y="41" text-anchor="middle">Phone or laptop</text>
+<text class="m" x="315" y="58" text-anchor="middle">browser, WebUI</text>
+<rect class="box2" x="395" y="20" width="130" height="50" rx="8"/>
+<text class="h" x="460" y="41" text-anchor="middle">Dial</text>
+<text class="m" x="460" y="58" text-anchor="middle">Lounge, SPI screen</text>
+<rect class="box2" x="540" y="20" width="130" height="50" rx="8"/>
+<text class="h" x="605" y="41" text-anchor="middle">HD dial</text>
+<text class="m" x="605" y="58" text-anchor="middle">Kitchen, kiosk</text>
+
+<!-- The appliance -->
+<rect class="zone" x="250" y="130" width="500" height="250" rx="10"/>
+<text class="zt" x="262" y="150">Appliance (Turntable)</text>
+<rect class="box" x="270" y="160" width="350" height="55" rx="8"/>
+<text class="h" x="445" y="183" text-anchor="middle">autostream</text>
+<text class="m" x="445" y="201" text-anchor="middle">state, policy, WebUI, client protocol</text>
+<rect class="box" x="640" y="160" width="100" height="40" rx="6"/>
+<text class="h" x="690" y="185" text-anchor="middle">vibra-mini</text>
+<rect class="box" x="640" y="215" width="100" height="35" rx="6"/>
+<text class="h" x="690" y="237" text-anchor="middle">Updater</text>
+<rect class="box3" x="270" y="290" width="140" height="60" rx="8"/>
+<text class="h" x="340" y="316" text-anchor="middle">Monitor</text>
+<text class="m" x="340" y="334" text-anchor="middle">capture, real-time</text>
+<rect class="box" x="560" y="290" width="140" height="60" rx="8"/>
+<text class="h" x="630" y="316" text-anchor="middle">owntone-mini</text>
+<text class="m" x="630" y="334" text-anchor="middle">AirPlay sender</text>
+
+<!-- Inputs on the left -->
+<rect class="box2" x="20" y="160" width="190" height="50" rx="8"/>
+<text class="h" x="115" y="181" text-anchor="middle">CD Player</text>
+<text class="m" x="115" y="198" text-anchor="middle">another appliance</text>
+<rect class="box2" x="20" y="275" width="190" height="60" rx="8"/>
+<text class="h" x="115" y="301" text-anchor="middle">Record player</text>
+<text class="m" x="115" y="319" text-anchor="middle">and USB audio interface</text>
+<rect class="box2" x="20" y="370" width="190" height="60" rx="8"/>
+<text class="h" x="115" y="396" text-anchor="middle">Bluetooth turntable</text>
+<text class="m" x="115" y="414" text-anchor="middle">A2DP source</text>
+
+<!-- Internet, top right -->
+<rect class="zone2" x="790" y="10" width="200" height="210" rx="10"/>
+<text class="zt2" x="802" y="28">Internet, outgoing only</text>
+<rect class="box2" x="805" y="40" width="170" height="40" rx="6"/>
+<text class="h" x="890" y="65" text-anchor="middle">Shazam</text>
+<rect class="box2" x="805" y="95" width="170" height="40" rx="6"/>
+<text class="h" x="890" y="120" text-anchor="middle">Artwork hosts</text>
+<rect class="box2" x="805" y="150" width="170" height="40" rx="6"/>
+<text class="h" x="890" y="175" text-anchor="middle">GitHub releases</text>
+
+<!-- Speakers, bottom right -->
+<rect class="zone2" x="790" y="250" width="200" height="210" rx="10"/>
+<text class="zt2" x="802" y="270">Speakers</text>
+<rect class="box2" x="805" y="282" width="170" height="50" rx="8"/>
+<text class="h" x="890" y="302" text-anchor="middle">Lounge</text>
+<text class="m" x="890" y="320" text-anchor="middle">a stereo pair</text>
+<rect class="box2" x="805" y="342" width="170" height="50" rx="8"/>
+<text class="h" x="890" y="362" text-anchor="middle">Kitchen</text>
+<text class="m" x="890" y="380" text-anchor="middle">one speaker</text>
+<rect class="box2" x="805" y="402" width="170" height="50" rx="8"/>
+<text class="h" x="890" y="422" text-anchor="middle">Dining Room</text>
+<text class="m" x="890" y="440" text-anchor="middle">Apple TV with HomePods</text>
+
+<!-- Client arrows -->
+<path class="ln" d="M315 70 V156" marker-end="url(#ov1-ah)"/>
+<text class="lt" x="323" y="118">HTTP</text>
+<path class="ln" d="M460 70 V156" marker-end="url(#ov1-ah)"/>
+<text class="lt" x="468" y="112">client protocol</text>
+<text class="lt" x="468" y="126">mDNS to find it</text>
+<path class="ln" d="M605 70 V156" marker-end="url(#ov1-ah)"/>
+<text class="lt" x="613" y="118">HTTP</text>
+<path class="ln" d="M210 185 H266" marker-end="url(#ov1-ah)"/>
+<text class="lt" x="216" y="177">peers</text>
+
+<!-- Inside the appliance -->
+<path class="ln" d="M340 215 V286" marker-end="url(#ov1-ah)"/>
+<text class="lt" x="348" y="258">socket</text>
+<path class="ln" d="M605 215 V286" marker-end="url(#ov1-ah)"/>
+<text class="lt" x="597" y="258" text-anchor="end">JSON API</text>
+<path class="ln" d="M620 180 H636" marker-end="url(#ov1-ah)"/>
+<path class="ln3 thick" d="M410 320 H556" marker-end="url(#ov1-ah3)"/>
+<text class="lt3" x="462" y="312">FIFO</text>
+
+<!-- Audio in and out -->
+<path class="ln3 thick" d="M210 305 H266" marker-end="url(#ov1-ah3)"/>
+<text class="lt3" x="218" y="297">USB</text>
+<path class="ln3" d="M210 400 H240 V340 H266" marker-end="url(#ov1-ah3)"/>
+<text class="lt3" x="218" y="392">A2DP</text>
+<path class="ln3" d="M700 320 H801" marker-end="url(#ov1-ah3)"/>
+<text class="lt3" x="706" y="312">AirPlay</text>
+
+<!-- Outgoing requests -->
+<path class="ln2" d="M690 160 V60 H801" marker-end="url(#ov1-ah2)"/>
+<text class="lt2" x="700" y="54">fingerprint</text>
+<path class="ln2" d="M620 207 H770 V115 H801" marker-end="url(#ov1-ah2)"/>
+<path class="ln2" d="M740 232 H780 V170 H801" marker-end="url(#ov1-ah2)"/>
+</svg>

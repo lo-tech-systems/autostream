@@ -1,44 +1,15 @@
 # Wi-Fi Watcher
 
-`autostream_wifi_watcher` is the appliance's connectivity supervisor. It runs
-continuously as root on the **system** Python (not the app venv, so setup and
-recovery survive a broken venv) and owns network **policy**: NetworkManager does
-the mechanics; the watcher decides which interface should carry the client, when
-to host a setup hotspot, when to reset a wedged adapter, and when a reboot is the
-last resort. Autoconnect is disabled on every managed non-AP Wi-Fi profile so the
-watcher is the sole agent that brings a client up. It always serves the setup
-page; the NGINX config routes browser traffic to the watcher or to the main
-web UI by the presence of `/tmp/apmode`.
+For what the watcher is and how it fits, see
+[The appliance platform](architecture/platform.md#networking-and-the-wi-fi-watcher).
+This page is the detail.
 
-## Implementation map
-
-The installed recovery component is a star topology centered on
-`platform/wifi_watcher.py`. The watcher owns global `STATE`, `RECOVERY_STATE`,
-locks, constants, startup, and the monitor-loop driver. Split modules are
-deployed beside it, each receiving a narrow context object built once at
-startup:
-
-| Module | Responsibility |
-|---|---|
-| `platform/wifi_watcher.py` | Startup, constants, shared state, fact gathering, setup/AP primitives, reboot guard, loop wiring, context composition. |
-| `platform/wifi_state.py` | Data-only state module: `NetworkMonitorState`, `state_lock`, and the per-concern state fragments (apply/control/log-level, mDNS, status snapshot, adoption). |
-| `platform/wifi_policy.py` | Pure decision core: `Mode`, `HotspotPurpose`, `PURPOSE_TABLE`, `next_mode`, recovery ladder, BSSID roam selection. |
-| `platform/wifi_loop.py` | Ordered monitor-loop phases and `step_*` handlers. |
-| `platform/wifi_linkstats.py` | The debug-level link-statistics line: `iw` station figures and the gateway round-trip time. |
-| `platform/wifi_txpower.py` | The built-in radio's transmit power: applies the chosen level and reads back what the radio reports. |
-| `platform/wifi_activation.py` | Single-slot activation worker, activation jobs/results, loop-thread success/failure tails. |
-| `platform/wifi_adoption.py` | USB failure fallback, runtime USB adoption, recovery-hotspot rejoin, reconnect-saved episodes, BSSID survey/roam orchestration. |
-| `platform/wifi_recovery.py` | Dead-PHY detection, reset/quarantine/no-IP ledgers, guarded reboot persistence, per-adapter recovery facts. |
-| `platform/wifi_status.py` | In-memory `/network_status` schema v1 snapshot and adapter health presentation. |
-| `platform/wifi_web.py` | Flask setup page, captive-portal endpoints, loopback+token control API. |
-| `platform/wifi_config.py` | First-boot profile import, autoconnect migration, steady-state reconnect helper. |
-| `platform/wifi_mdns.py` | Avahi hostname repair and mDNS host-record re-announce debounce. |
-| `platform/wifi_nm.py` | The bounded `nmcli` client. |
-| `platform/wifi_hotspot.py` | AP start/stop/rebuild/clear-stale controller; start/stop own the `/tmp/apmode` flag sequencing around AP bring-up/teardown. |
-| `platform/wifi_fingerprint.py` | The kernel fingerprint of the network (no subprocess) and the gateway neighbour nudge. |
-| `platform/wifi_cadence.py` | Pure cadence: whether a tick runs the full pass or stays cheap, and the BOOT / BUSY / SETTLING / QUIET phase. |
-| `core/autostream_wifi_network.py` | Shared facts and command-construction primitives: network state, adapter discovery, `nmcli`/`ip` parsing, the kernel route and ARP tables, the per-pass and long-lived read caches, scans, dnsmasq config rendering. |
-| `core/autostream_wifi_signal.py` | Wi-Fi signal from `/proc/net/wireless`, the shared Weak / Normal / Strong grading (also used by the dial), and band helpers. |
+- It runs on the **system** Python, not the app venv, so setup and recovery
+  survive a broken venv.
+- Autoconnect is disabled on every managed non-AP Wi-Fi profile, so the watcher
+  is the only thing that brings a client up.
+- It always serves the setup page. nginx routes browser traffic to the watcher
+  or to the main web UI by the presence of `/run/autostream-flags/apmode`.
 
 ## Persistent network state
 
@@ -49,29 +20,33 @@ committed connection identity:
   `connection_name` and optional `connection_uuid`.
 - `/opt/autostream/ssid`: legacy compatibility mirror containing the connection
   name only, despite the historical filename.
+- `/etc/autostream-wifi-country.json` (root, mode 0644, written only by the
+  watcher): the pending Wi-Fi country change, with `version` 1, `from`, `to`,
+  `state` (`staging` or `pending`) and `at`. A record that is not a regular
+  file owned by root, or fails any field check, is ignored with one warning.
+  The country itself lives in `cmdline.txt` as `cfg80211.ieee80211_regdom=`.
 
 Invalid or empty JSON falls back to the legacy mirror. The watcher lazily
 resolves and persists a UUID when a legacy name-only profile is used.
 
 ## Connectivity preference and the health model
 
-Preference order: **wired ethernet > preferred USB Wi-Fi > onboard Wi-Fi**.
-Usable ethernet wins regardless of subnet - the idle Wi-Fi client is disconnected
-so there is one deterministic path and mDNS address (deferred only while playback
-is active or uncertain).
+The preference is **wired Ethernet > preferred USB Wi-Fi > built-in Wi-Fi**.
+Usable Ethernet wins whatever its subnet, and the idle Wi-Fi client is
+disconnected (deferred while playback is active or uncertain).
 
-Wi-Fi client health means NetworkManager reports the interface
-connected/activated to a non-AP profile, the interface has a non-link-local
-RFC1918 IPv4 address, and its interface-scoped default gateway is reachable.
-Wired health is broader: carrier plus any usable non-link-local unicast IPv4
-address. A carrier-only cable is reported but does not count as a usable path.
+| Path | Healthy when |
+|---|---|
+| Wi-Fi client | NetworkManager reports the interface connected to a non-AP profile, it has a non-link-local RFC1918 IPv4 address, and its own default gateway is reachable |
+| Wired | It has carrier and any usable non-link-local unicast IPv4 address. A carrier-only cable is reported but is not a usable path |
 
-A *soft* Wi-Fi failure (carrier up but gateway/IPv4 not yet ready, or an
-NM-disconnected-but-still-present USB) must persist **2 full passes** before
-the path is declared down; *hard* failures (nothing configured, NO-CARRIER, no
-client and no present USB) condemn immediately. Slow to condemn, quick to
-forgive. Every pass-counted debounce counts full passes only (see Monitor
-cadence below).
+- A **soft** Wi-Fi failure (carrier up but gateway or IPv4 not yet ready, or a USB
+  adapter that is present but NetworkManager shows as disconnected) must last
+  **2 full passes** before the path is declared down.
+- A **hard** failure (nothing configured, NO-CARRIER, or no client and no USB
+  adapter present) counts at once.
+- Every pass-counted debounce counts full passes only (see
+  [Monitor cadence](#monitor-cadence)).
 
 The gateway check reads the interface's own default route from
 `/proc/net/route` and the gateway's neighbour row from `/proc/net/arp`, so it
@@ -96,7 +71,7 @@ no IP address shows why (association failure, recovery in progress,
 quarantined, held back, backing off, connecting) instead of a bare
 "Disconnected".
 
-**Freshness and signal fields.** All additive to schema v1. `monitor`
+**Freshness and signal fields.** `monitor`
 (`last_full_pass_at`, wall-clock; `last_tick`, `full` or `cheap`; `phase`)
 says when the facts were last checked with NetworkManager; `updated_at` is the
 last publish of any kind. `device.primary_signal` (`dbm`, `grade`, `band`,
@@ -119,12 +94,13 @@ profile cache.
 
 On startup the watcher clears stale hotspot state, runs first-boot import if its
 marker is absent, enforces `connection.autoconnect no` on managed non-AP Wi-Fi
-profiles, loads persisted adapter fault state, generates the per-boot control
-token, starts the activation worker, and starts the monitor loop.
+profiles, loads persisted adapter fault state, applies the Wi-Fi country start decision
+for a pending change, generates the per-boot control token and then the
+root-only token, starts the activation worker, and starts the monitor loop.
 
 ## First-boot profile import
 
-AutoStream owns the whole machine, so on the first boot after adoption the
+autostream owns the whole machine, so on the first boot after adoption the
 watcher normalises saved Wi-Fi state (once, guarded by
 `/var/lib/autostream/first-boot-import.done`): it imports the currently connected
 Wi-Fi profile as the single managed profile, disables its autoconnect, and
@@ -139,9 +115,9 @@ device the step is a no-op (zero or one saved profile, nothing to delete).
 
 ## Operating modes
 
-`device.mode` is one of: **BOOT**, **ONLINE**, **OFFLINE_RECONNECTING**,
-**HOTSPOT**, **REBOOT_PENDING**. The mode is computed by a pure classifier each
-pass and applied by the loop; it is not an emergent property of scattered flags.
+`device.mode` in the status snapshot is one of `BOOT`, `ONLINE`,
+`OFFLINE_RECONNECTING`, `HOTSPOT` or `REBOOT_PENDING`. How the mode is worked
+out is in [Operating modes](architecture/platform.md#operating-modes).
 
 ## Activation worker
 
@@ -198,13 +174,13 @@ re-evaluated on full passes, at least every 60 s.
 **Fail safe.** A fingerprint that cannot be read runs the full pass (three
 failures in a row log one warning). A full pass is forced if more than 120 s
 have passed without one. If the change detector cannot be created at all,
-every tick is a full pass, as before it existed.
+every tick is a full pass.
 
 **Wake sources.** The sleep between ticks ends early when any control action
 is queued (disruptive or not) or the activation worker posts a result. The
 woken tick consumes the action (or applies the result) and, for a
 non-disruptive action, runs a full pass that publishes the change, so the
-WebUI can confirm it within a second or two. A disruptive action (`start_setup`,
+web UI can confirm it within a second or two. A disruptive action (`start_setup`,
 `reconnect_saved`, `manual_ap`) owns its tick and needs no extra wait; one left
 queued while a transition is in flight does not wake the loop again, and is
 consumed on the first tick after the transition.
@@ -224,8 +200,8 @@ costs about three spawns.
 **mDNS address set.** The mDNS re-announce compares the per-interface primary
 IPv4 addresses from the fingerprint, on every tick kind, so the set cannot
 alternate between tick kinds. It covers the fingerprint's interfaces and their
-primary addresses only: a secondary address appearing or vanishing no longer
-triggers a re-announce.
+primary addresses only: a secondary address appearing or vanishing does not
+trigger a re-announce.
 
 **Logging.** At `info` the cadence logs only entering BUSY or BOOT (with the
 reason) and returning to QUIET, each at most once a minute, plus one line at
@@ -249,38 +225,40 @@ again. This fast phase lasts at most 60 seconds and runs at most once per offlin
 episode. It applies only to a device that has been online since boot, never while
 a hotspot is up, and it only adds that one reconnect: the passes, their debounce
 counters, the 5-minute and 2-minute schedule and every reboot and recovery
-threshold are unchanged. A failure with the device available, such as a wrong
-password or an access point out of range, follows the schedule above as before.
+threshold are unaffected. A failure with the device available, such as a wrong
+password or an access point out of range, follows the schedule above.
 
 ## Hotspot purpose table
 
-The hotspot is a single parameterised state `HOTSPOT(purpose)`. There is no
-once-per-boot AP budget - the 30-minute session lifetime is the only rate limit.
-Automatic purposes are suppressed when a usable wired path is present; a
-carrier-only cable does not count as usable.
+The hotspot is one state with a purpose, `HOTSPOT(purpose)`. There is no limit
+on how often it starts in one boot; the 30-minute session lifetime is the only
+rate limit. Automatic purposes are suppressed when a usable wired path is
+present (a carrier-only cable does not count).
 
-| Purpose | Entry condition | Deadline | Suppressed by ethernet | Probe for saved SSID |
+| Purpose | Entry condition | Deadline | Suppressed by Ethernet | Probe for saved SSID |
 |---|---|---|---|---|
-| FIRST_RUN | Unconfigured at boot | none (indefinite) | yes | no (nothing saved) |
-| BOOT_RECOVERY | Configured, offline at boot | 30 min | yes | every pass (grace 0) |
-| USB_LOSS_RECOVERY | Configured, lost client path at runtime | 30 min | yes | every pass (grace 0) |
-| EXPLICIT_RECONFIGURE | User "Change Wi-Fi" | 30 min | no | after 15-min grace; rolls back to previous network at deadline |
-| MANUAL | User-requested AP | 30 min | no | after 15-min grace |
+| `first_run` | Unconfigured at boot | none (indefinite) | yes | no (nothing saved) |
+| `boot_recovery` | Configured, offline at boot | 30 min | yes | every pass (grace 0) |
+| `usb_loss_recovery` | Configured, lost client path at runtime | 30 min | yes | every pass (grace 0) |
+| `explicit_reconfigure` | User "Change Wi-Fi" | 30 min | no | after 15-min grace; rolls back to previous network at deadline |
+| `manual` | User-requested AP | 30 min | no | after 15-min grace |
 
 A recovery hotspot probes cheaply for the saved SSID (a scan works in AP mode
 without dropping the AP). When the only client radio is the AP-hosting radio,
-rejoining tears the AP down - the single-radio exit edge.
+rejoining tears the AP down: this is how the single-radio case leaves the hotspot.
 
-**Rejoin prompt (client-count aware).** Before a drop-AP rejoin, the watcher
-counts stations associated to the setup AP (`iw dev <ifname> station dump`,
-surfaced as `hotspot.clients`). With **zero** stations (nobody on the portal) the
-automatic rejoin proceeds as before. With a station associated - or when the
-count is unknown (`iw` missing) - the watcher does **not** yank the AP; it sets
-`saved_ssid_visible` on `/status`, and the setup page shows a modal offering
-"Rejoin" (POST `/reconnect_saved`) or "Continue setup" (POST `/dismiss_rejoin`,
-which suppresses the probe/modal for the rest of the session). The 15-minute
-probe grace for user-initiated sessions still applies before any probe or modal;
-headless recovery (no station) is unchanged.
+**Rejoin prompt (client-count aware).** Before dropping the AP to rejoin, the
+watcher counts the stations associated to it (`iw dev <ifname> station dump`,
+reported as `hotspot.clients`).
+
+- With **no** station (nobody on the portal), it rejoins automatically.
+- With a station, or when the count is unknown (`iw` missing), it keeps the AP
+  up and sets `saved_ssid_visible` on `/status`. The setup page then offers
+  "Rejoin" (POST `/reconnect_saved`) or "Continue setup" (POST
+  `/dismiss_rejoin`, which stops the probe and prompt for the rest of the
+  session).
+- For user-started sessions, the 15-minute probe grace applies before any probe
+  or prompt.
 
 **Setup fields in `/network_status`.** While a hotspot is up, the snapshot
 names it so a client with a screen can tell the user what to connect to:
@@ -292,164 +270,158 @@ from one that has a network to return to. Both fields are additive.
 
 ## Recovery decision tree
 
-**Recovery ladder** (one pure classifier, used identically at boot-entry, on USB
-failure, and from within a recovery hotspot): ethernet > preferred USB > **one
-budgeted USB reset** > onboard client > hotspot as last resort. Disabled,
-quarantined, no-IP-suppressed, or onboard-failure-bound adapters are not offered
-as client rungs. Activation never requires carrier: for Wi-Fi, carrier means
-*associated*, and association is what activation performs, so a preferred USB
-that is merely idle (autoconnect is disabled everywhere, so every adapter reads
-link-down until the watcher activates it) gets a normal activation, never a
-reset. When that USB is instead the *active* client and reads link-down but has
-not yet accrued a debounced wedged verdict, the ladder holds
-(`usb_link_down_debouncing`) rather than resetting or failing over: transient
-drops are left to the reconnect machinery, and only a sustained failure -
-the same debounced dead-PHY verdict the status snapshot reports as `dead_phy` -
-condemns it. When the preferred USB is condemned by that wedged verdict (not
-merely no-IP) - resettable, within its reset budget, not hosting the hotspot,
-and not already spent this offline episode - the ladder resets and reactivates
-it before onboard is tried: salvage (NM re-activation) still runs first, and on
-reset success the client resumes on the same MAC/lease/IP, so failover's
-client-visible churn (and the mDNS TTL wait) is avoided. The attempt counts in
-the visible reset ledger and is capped at once per offline episode; a
-non-resettable, budget-exhausted, quarantined, hotspot-hosting, or
-already-spent wedge falls straight to onboard, and quarantine still applies per
-the existing thresholds once the reset option is exhausted. The
-associated-but-no-IP class is ambiguous evidence (could be router/DHCP) and
-keeps its own path - the in-job implicated-failure retry and the no-IP ledger
-promotion - unaffected by this rung. The invariant: a broken USB dongle must
-never trap the device in a hotspot on the only working radio - the onboard is
-tried as a client before hosting a recovery AP, and climbed back to from within
-one.
+**Recovery ladder.** One pure classifier chooses the action, in the same way at
+boot entry, on a USB failure and from inside a recovery hotspot. It takes the
+first rung available:
 
-**Dead-PHY reset ladder** (a wedged-but-present adapter, NO-CARRIER / DOWN, after a
-2-pass debounce): USB reset (method A rebind, then B re-enumerate, alternating),
-for a resettable target with reset budget available, → built-in fallback →
-quarantine/back-off → guarded reboot (offline only) - the same reset-before-
-fallback order as the primary recovery ladder above. A non-resettable,
-budget-exhausted, or disabled target falls straight through to built-in
-fallback instead of holding the device offline; between reset attempt windows
-the ladder falls through to built-in fallback the same way rather than waiting
-for the next window. Reset budget is **2 per 24 h** for the preferred client;
-**5 total** trips quarantine until the adapter is stable or replaced. Reset
-history decays after 24 h of sustained health. The reset ladder is
-`transitioning`-gated so it never overlaps a worker activation, and is left
-synchronous by design.
+1. Ethernet.
+2. The preferred USB adapter.
+3. One budgeted USB reset of that adapter.
+4. The built-in radio as a client.
+5. The hotspot, as a last resort.
+
+Disabled, quarantined, no-IP-suppressed or failure-bound built-in adapters are
+not offered as client rungs.
+
+- **Activation never requires carrier.** For Wi-Fi, carrier means associated, and
+  association is what activation does. A preferred USB adapter that is merely idle
+  reads link-down until the watcher activates it, so it gets a normal activation,
+  never a reset.
+- **The reset rung** applies only when the preferred USB adapter is condemned by
+  the wedged verdict (not merely no-IP), can be reset, has reset budget left, is
+  not hosting the hotspot and has not been reset in this offline episode.
+  NetworkManager re-activation is tried first. After a successful reset the client
+  resumes on the same MAC, lease and IP address, which avoids a visible failover
+  and the wait for the mDNS TTL.
+- **A wedge that cannot take a reset** goes straight to the built-in radio.
+  Quarantine applies at the usual thresholds once resets are used up.
+- **Associated but no IP** is ambiguous (it could be the router or DHCP). It has
+  its own path: an in-job retry and the no-IP ledger.
+
+**When the ladder holds** (takes no action):
+
+- The active USB adapter reads link-down but has not yet reached the wedged
+  verdict (`usb_link_down_debouncing`). Transient drops are left to reconnect;
+  only a sustained failure, the `dead_phy` verdict the status snapshot reports,
+  condemns it.
+- The preferred USB adapter is active, has carrier and is unhealthy, but is not
+  yet condemned (`usb_active_no_ip`). The held decision is logged.
+
+Other hold reasons still fall back to the built-in radio.
+
+The rule behind the ladder: a broken USB dongle must never trap the device in a
+hotspot on the only working radio. The built-in radio is tried as a client before
+a recovery hotspot is hosted, and is returned to from inside one.
+
+**Dead-PHY reset ladder.** For an adapter that is present but wedged (NO-CARRIER
+or DOWN, after a 2-pass debounce):
+
+1. USB reset, alternating method A (rebind) and method B (re-enumerate).
+2. Fall back to the built-in radio.
+3. Quarantine and back off.
+4. Guarded reboot, only when offline.
+
+- A target that cannot be reset, has no budget left or is disabled goes straight
+  to the built-in radio rather than staying offline. Between reset windows the
+  ladder also falls through, without waiting for the next window.
+- The reset budget is **2 per 24 h** for the preferred client. **5 in total**
+  causes quarantine until the adapter is stable or replaced. Reset history decays
+  after 24 h of sustained health.
+- Resets run synchronously, gated on `transitioning`, so they never overlap a
+  worker activation.
 
 **Runtime USB adoption**: a newly stable USB spare that can see the committed SSID
 is validated *before* the healthy built-in is dropped (transactional handover),
 gated by playback and by a saved-SSID scan.
 
-**Idle-spare wedge recovery**: the adoption saved-SSID scan distinguishes a scan
-command failure from a scan that succeeds with zero rows from one that succeeds
-but simply doesn't see the committed SSID. Zero rows on a present candidate means
-the radio itself is wedged (a working scan always sees *some* network, even when
-the saved AP is away) - a streak of **2** consecutive empty scans (about 10
-minutes at the adoption scan cadence) routes the candidate through the same
-`remediate_unusable_usb` primitive every other unusable-USB detector uses: a
-budgeted reset while budget remains, clearing the scan rate-gate so the next
-pass re-scans immediately and a recovered radio fails back through the ordinary
-adoption path unmodified; quarantine once the budget is exhausted. A quarantined
-adapter is excluded from adoption's candidate gate entirely - no scan, no
-reset attempt - until the shared 24 h quarantine self-expires and it is
-re-probed on the next stable pass, the same lifecycle every other
-unusable-USB path converges on.
+**Idle-spare wedge recovery.** The adoption scan for the saved SSID can fail,
+return no rows, or work without seeing the SSID. No rows at all from a present
+candidate means its radio is wedged, because a working scan always sees some
+network.
 
-**USB BSSID ownership / roam**: each interface keeps its own BSSID table, so an
-onboard scan can never feed a USB roam decision. Active USB clients self-scan
-every 60 s (a full rescan while playback is exactly `False`, a cheap read
-otherwise that keeps the table fresh without advancing or resetting the
-roam-candidate streak); an opportunistic idle-onboard scan updates the onboard
-table alongside it for diagnostics only. A roam candidate must clear the
-existing gates (fresh, unquarantined, signal margin) **and** an absolute
-signal floor (`BSSID_ROAM_MIN_SIGNAL`), and must be preferred over 3
-consecutive eligible USB scans before a same-candidate confirmation scan is
-even attempted; the confirmation scan re-evaluates from a fresh USB table and
-only submits the roam if it still names the same candidate and still clears
-policy. The 15-minute roam/activation holdoff still applies. Failure/success
-accounting on a pin is scoped to the pinned interface's own table, so a
-failure on one USB adapter can never quarantine entries observed by another.
-At `debug` log level every scan (USB self-scan, onboard survey, activation pin
-scan) logs one compact line - ifname, rescan flag, purpose, and the strongest
-BSSID/signal rows for the committed SSID; `info` and above stay quiet about
-scans.
+- **2** empty scans in a row (about 10 minutes at the adoption scan interval) send
+  the adapter through `remediate_unusable_usb`, as every other unusable-USB
+  detector does.
+- With budget left, it is reset and re-scanned on the next pass. A recovered radio
+  fails back through the normal adoption path.
+- With the budget used up, it is quarantined: no scan and no reset until the
+  shared 24 h quarantine expires and it is probed again on a stable pass.
 
-**Roaming management preference**: whether the watcher pins BSSIDs, runs the
-survey/roam machinery, and tracks per-BSSID quarantine described above is
-gated by a global, user-facing opt-in preference (default off - unmanaged,
-NM/firmware roaming). Enabling it turns on BSSID pinning, the survey/roam
-loop, and per-BSSID quarantine; disabling it clears any existing pin and
-resets the in-memory roam state. The adapter fault ladder - dead-PHY/wedge
-detection, empty-scan remediation, no-IP backoff, budgeted resets, and the
-24 h quarantine - runs identically in both modes, since it keys off link
-state and scan results, not pins. The one behaviour scoped to the managed
-case is the pin-implicated retry heuristic, which only fires when an
-activation failure can be attributed to a stale BSSID pin.
+**USB BSSID ownership and roam.** Each interface keeps its own BSSID table, so
+a built-in scan can never drive a USB roam.
 
-**Transmit power preference**: the built-in radio's transmit power is a
-user-facing preference with three levels, low (6 dBm), medium (12 dBm, the
-default) and high (20 dBm), set from the Network card on the Setup page's
-System panel. USB adapters are never touched. The level is kept in
-`/etc/autostream-network.json` beside the roaming preference, and both
-preferences are kept whether or not a Wi-Fi network is configured. Two places
-apply it. The `99-wlan-fix` NetworkManager dispatcher reads the level from
-that file each time a wireless interface comes up. It matches the value
-against the three names and treats anything else as medium. The watcher
-applies a new level straight away when it changes, after saving it, and once
-at startup. While the setup hotspot runs, a low setting is raised to medium,
-so the recovery hotspot stays easy to reach. The status snapshot's `radio`
-block reports the level, whether there is a built-in radio, and the power the
-radio itself reports (read with `iw dev <ifname> info` at most every 30 s),
-since the driver may clamp the request.
+- An active USB client scans every 60 s: a full rescan while playback is exactly
+  `False`, otherwise a cheap read that keeps the table fresh without moving the
+  roam-candidate streak. An idle built-in radio is also scanned when convenient,
+  for diagnostics only.
+- A roam candidate must be fresh and not quarantined, beat the signal margin and
+  clear an absolute signal floor (`BSSID_ROAM_MIN_SIGNAL`).
+- It must be preferred on 3 eligible scans in a row, then confirmed by a fresh
+  scan that still names it. The 15-minute roam and activation holdoff applies.
+- Failures and successes on a pin count only against that interface's table.
+- At `debug`, every scan logs one line: interface, rescan flag, purpose and the
+  strongest BSSID and signal rows for the saved SSID.
+
+**Roaming management preference.** BSSID pinning, the survey and roam loop and
+per-BSSID quarantine are on only when the user opts in (the default is off, which
+leaves roaming to NetworkManager and the firmware). Turning it off clears any pin
+and resets the roam state. The adapter fault ladder (dead-PHY detection,
+empty-scan remediation, no-IP backoff, budgeted resets, 24 h quarantine) runs in
+both cases, because it works from link state and scan results, not pins. Only the
+retry that blames a failed activation on a stale pin depends on the preference.
+
+**Transmit power preference.** The built-in radio's transmit power is chosen on
+the Setup page's System panel (Network card): low (6 dBm), medium (12 dBm, the
+default) or high (20 dBm). USB adapters are never touched.
+
+- The level is kept in `/etc/autostream-network.json` beside the roaming
+  preference. Both are kept whether or not a network is configured.
+- The `99-wlan-fix` NetworkManager dispatcher applies it each time a wireless
+  interface comes up, and treats any other value as medium. The watcher applies a
+  change at once, and applies the level at startup.
+- While the setup hotspot runs, low is raised to medium, so the hotspot stays easy
+  to reach.
+- The status snapshot's `radio` block reports the level, whether there is a
+  built-in radio and the power the radio reports (`iw dev <ifname> info`, at most
+  every 30 s), since the driver may clamp the request.
 
 **Persistent fault state**: the per-adapter no-IP and reset/quarantine ledgers are
 persisted to `/var/lib/autostream/adapter-fault-state.json` (wall-clock
 timestamps, translated back to the monotonic clock and pruned by the rolling
-windows on load), so a restart - including the 12-hour catch-all reboot - does not
+windows on load), so a restart, including the 12-hour catch-all reboot, does not
 hand a chronically bad dongle a fresh budget.
 
-**No-IP hold-back reset**: an idle USB spare that repeatedly associates but never
-gets an IP is normally held back by the no-IP ledger. Because the dead-PHY reset
-ladder only targets the *active* client, such a spare would never be reset; so
-when it reaches the final hold-back the watcher spends **one** budgeted USB reset
-(accounted against the normal reset budget) and clears its suppression for a fresh
-adoption attempt. If that still fails, the hold-back proceeds - one reset per
+**No-IP hold-back reset.** An idle USB spare that keeps associating without
+getting an IP address is held back by the no-IP ledger. The dead-PHY ladder only
+targets the active client, so when a spare reaches the final hold-back the watcher
+spends **one** budgeted USB reset on it and clears the hold for a fresh adoption
+attempt. If that fails too, the hold-back proceeds. There is one reset per
 hold-back episode.
 
-**ClientFailed overlay HOLD handling / post-handover settling**: the recovery
-ladder now tries a plain re-activation (scan-informed via the activation pin
-step, which scans before bringing the connection up) before either a
-hardware reset or an onboard demotion - cheaply distinguishing a vanished/
-unrecoverable pinned AP, which recovers for free, from a genuinely wedged
-radio, which fails the reactivation and falls through to the budgeted reset
-on the next pass. The condemned fact that gates this (`usb_active_reactivate`
-for an active preferred USB, and the wedged reactivate-first rung ahead of
-`RESET_USB`) comes from the debounced connectivity verdict - a condemned
-connectivity episode open on the client - not a raw connectivity flag, so a
-freshly-activated, still-DHCP-settling client is never mistaken for
-condemned; the accepted trade-off is that a genuinely wedged radio now
-recovers one activation attempt slower (bounded by the activation timeout)
-before its budgeted reset fires. The ClientFailed overlay is a pure executor
-of the ladder's verdict - it submits whatever ACTIVATE_USB / RESET_USB /
-ACTIVATE_ONBOARD action the ladder returns and never rewrites it. When the
-ladder holds an active, carrier-up, unhealthy preferred USB that is not yet
-condemned (`usb_active_no_ip`), the overlay takes no action and logs the held
-decision; once the connectivity episode is condemned, the ladder's own
-reactivate-first rung takes over instead of this hold. `usb_link_down_debouncing`
-also holds outright (the dead-PHY debounce owns that adapter); other HOLD
-reasons keep the existing onboard-fallback behaviour. Separately, for **45 s**
-after the active client
-identity last changed (boot detection, adoption handover, or a recovery
-activation), a HARD connectivity verdict (active-client link-down, or no
-active client and no recorded USB left to reconnect to) is softened to the
-normal `CONNECTIVITY_DOWN_DEBOUNCE`-pass debounce instead of condemning on a
-single sample - shielding a just-completed handover from one-sample races
-(NM state settling, ARP `INCOMPLETE`, a coincident avahi restart) while a
-genuinely dead handover still condemns within the usual debounce window.
+**After a handover.** The ladder tries a plain re-activation before a hardware
+reset or a move to the built-in radio. The activation step scans first, so a
+vanished access point recovers without a reset, while a wedged radio fails the
+re-activation and gets its budgeted reset on the next pass. A wedged radio is
+therefore reset one activation attempt later, at most the activation timeout.
+
+- The gate is the debounced connectivity verdict (a condemned connectivity
+  episode on the client), not the raw flag, so a newly activated client still
+  waiting for its DHCP lease is not condemned. The fact is
+  `usb_active_reactivate` for an active preferred USB, and the same step sits
+  ahead of `RESET_USB` for a wedged one.
+- The `ClientFailed` overlay only carries out the ladder's verdict
+  (`ACTIVATE_USB`, `RESET_USB` or `ACTIVATE_ONBOARD`).
+- For **45 s** after the active client changes (boot detection, adoption handover
+  or recovery activation), a hard connectivity verdict gets the normal
+  `CONNECTIVITY_DOWN_DEBOUNCE` debounce instead of condemning on one sample.
+  A hard verdict is an active client with its link down, or no active client and
+  no recorded USB adapter to reconnect to. This protects a new handover from
+  one-sample races (NetworkManager settling, ARP `INCOMPLETE`, an avahi restart),
+  and a dead handover is still condemned within the debounce window.
 
 **Manual adapter control** (loopback+token, via `/network_control`):
 `disable_adapter` (a disabled adapter is never offered as a client, adopted, or
-reset until re-enabled - persisted across restarts), `enable_adapter`, and
+reset until re-enabled; this is kept across restarts), `enable_adapter`, and
 `clear_adapter` (clear an adapter's fault ledgers after replacement).
 
 **Control actions wake the loop**: any queued action wakes the sleep and is
@@ -460,12 +432,111 @@ tick's full pass. The Setup page shows "Applying..." for a transmit power
 change until the status reports the new level, and reports a failure if that
 has not happened within 15 seconds.
 
-**Guarded reboot domains** - every request passes one shared guard (a persistent
+**Wi-Fi country** (`set_wifi_country`): the country the radios use is the kernel
+command line parameter `cfg80211.ieee80211_regdom=XX` in `cmdline.txt`, which
+only takes effect at the next boot. The watcher never changes the regulatory
+domain at run time. The action needs the per-boot control token and a second,
+root-only token (`/run/autostream/wifi-control-root.token`, mode 0600 owned by
+root, sent as the `X-Autostream-Wifi-Root` header); only the privileged admin
+helper reads it. The body is exactly `action`, `country` (two capital letters),
+`request_id` (16 to 32 lower-case hex characters) and `force` (a JSON boolean).
+A request that passes validation is queued and handled on the monitor thread
+within about a second.
+
+The handler pre-checks the request offline against `/lib/firmware/regulatory.db`
+(from `wireless-regdb`): it refuses only when the channel the active client is
+associated on lies outside the target country's rules, and `force` overrides
+the refusal. A request records first (`/etc/autostream-wifi-country.json`,
+state `staging`), then rewrites `cmdline.txt`, then marks the record `pending`.
+The result is kept as `regulatory.last_request` and the status snapshot is
+republished at once. The results are:
+
+| Result | Meaning |
+|---|---|
+| `committed` | Record and token written; takes effect at the next restart. |
+| `unchanged` | `cmdline.txt` already names this country. |
+| `cancelled` | A pending change was undone (the request named the pending change's old country). |
+| `refused_channel` | The current channel is outside the target country; nothing written. |
+| `busy` | A country check is running after a restart. |
+| `failed` | `unknown_country`, `cmdline_write_failed` or `record_write_failed`. |
+
+`regulatory.country` is the token the running kernel was started with, not
+necessarily the domain the radio uses after association: on the built-in radio
+the global domain follows the router's country information a few seconds after
+it joins, so a wrong country there essentially cannot lock the device out. The
+token matters before association and for the setup hotspot, and it matters most
+for a USB adapter, where the configured country and the router's are
+intersected.
+
+**Boot guard.** On the first boot that uses a new token the watcher holds the
+boot-window setup hotspot and its two reboot steps (gateway-down and the
+12-hour catch-all) while it checks that Wi-Fi works. The check runs in the late
+phase of every full pass, before Ethernet may own the pass:
+
+| Observation | Result |
+|---|---|
+| The Wi-Fi client is healthy | `applied`; the record is removed. |
+| Ethernet is usable, there is no saved network, or the Wi-Fi radio is switched off | `applied_unverified`; the record is removed. |
+| A hotspot the user opened (manual or Change Wi-Fi) is up | Wait; the unhealthy count restarts. An automatic hotspot does not pause the check. |
+| Less than 240 s since watcher start | Wait. |
+| After 240 s, unhealthy on two consecutive full passes | The old token is written back, the record removed, and one guarded reboot (domain `wifi_country`) is requested: `reverted`. If the old token cannot be written: `revert_failed`, no reboot. |
+
+When the guarded reboot is refused by the shared limits the old token is still
+back in `cmdline.txt` and `last_boot_check.restart_needed` is true; the next
+restart from any cause completes the restore. A pending record that no longer
+matches either country (someone edited the token by hand) is dropped without a
+revert and reported as `superseded`.
+
+Limits to know about:
+
+- After a country change, a configured device whose saved network is unreachable
+  offers no boot-window setup hotspot until the check ends (about 270 s from
+  watcher start) and, on a revert, one reboot, after which the hotspot comes up
+  under the old country. Two automatic hotspot entries are not held (the USB
+  loss recovery and the re-entry after a failed credential apply); they do not
+  pause the check either.
+- `applied` with `"via": "onboard"` means Wi-Fi works on the built-in radio
+  while a USB adapter is present but was not confirmed under the new country (a
+  USB adapter can be locked out where the built-in radio, which follows the
+  router, is not).
+- A token the watcher cannot read as two capital letters (for example `00` or
+  `gb`) counts as no token, so cancelling or reverting a change made from it
+  removes the token.
+- A power cut that takes the router down too can put a correct country back:
+  if the router is still starting when the check window ends, Wi-Fi is not
+  confirmed and the old country is restored. In that case one guarded reboot is
+  spent; on the built-in radio the effect is small.
+
+The `regulatory` block of `/network_status` (schema version stays 1; `null`
+when the watcher was built without it):
+
+```json
+"regulatory": {
+  "country": "GB",
+  "configured": "IE",
+  "pending": {"from": "GB", "to": "IE", "state": "pending"},
+  "last_request": {"id": "9f3a61c2d04b7e15", "country": "IE",
+                   "result": "committed", "reason": "", "at": 1765200000.0},
+  "last_boot_check": null
+}
+```
+
+`country` is the boot token (empty when none), `configured` the token in
+`cmdline.txt`, `pending` is `null` or has `state` `pending` or `verifying`,
+`last_request` is `null` until a request in this watcher's life, and
+`last_boot_check` is `null` or carries `result` (`applied`,
+`applied_unverified`, `reverted`, `revert_failed` or `superseded`), `from`, `to`,
+`at`, `restart_needed` and `via`.
+
+**Guarded reboot domains.** Every request passes one shared guard (a persistent
 cross-boot cap of **3 reboots per 24 h** plus an in-process throttle):
+
 - **Gateway-down**: connected client but gateway unreachable for **30 min**.
 - **Dead-PHY**: only client path dead and offline for **30 min**.
 - **12-hour catch-all**: no usable non-hotspot path seen for **12 h** (suspended
   while in setup/AP mode; reset on leaving it).
+- **Wi-Fi country check**: the new country did not bring Wi-Fi up within 240 s of
+  watcher start and two more full passes (the old country is put back first).
 
 ## Key timers
 
@@ -490,6 +561,38 @@ cross-boot cap of **3 reboots per 24 h** plus an in-process throttle):
 | No usable path → catch-all reboot | 12 h |
 | USB reset budget window | 24 h (2 preferred / 5 total) |
 | Cross-boot reboot cap | 3 per 24 h |
+| Wi-Fi country check window | 240 s from watcher start, then 2 full passes |
+
+## Implementation map
+
+The installed recovery component is a star topology centered on
+`platform/wifi_watcher.py`. The watcher owns global `STATE`, `RECOVERY_STATE`,
+locks, constants, startup, and the monitor-loop driver. Split modules are
+deployed beside it, each receiving a narrow context object built once at
+startup:
+
+| Module | Responsibility |
+|---|---|
+| `platform/wifi_watcher.py` | Startup, constants, shared state, fact gathering, setup/AP primitives, reboot guard, loop wiring, context composition. |
+| `platform/wifi_state.py` | Data-only state module: `NetworkMonitorState`, `state_lock`, and the per-concern state fragments (apply/control/log-level, mDNS, status snapshot, adoption). |
+| `platform/wifi_policy.py` | Pure decision core: `Mode`, `HotspotPurpose`, `PURPOSE_TABLE`, `next_mode`, recovery ladder, BSSID roam selection. |
+| `platform/wifi_loop.py` | Ordered monitor-loop phases and `step_*` handlers. |
+| `platform/wifi_linkstats.py` | The debug-level link-statistics line: `iw` station figures and the gateway round-trip time. |
+| `platform/wifi_txpower.py` | The built-in radio's transmit power: applies the chosen level and reads back what the radio reports. |
+| `platform/wifi_activation.py` | Single-slot activation worker, activation jobs/results, loop-thread success/failure tails. |
+| `platform/wifi_adoption.py` | USB failure fallback, runtime USB adoption, recovery-hotspot rejoin, reconnect-saved episodes, BSSID survey/roam orchestration. |
+| `platform/wifi_recovery.py` | Dead-PHY detection, reset/quarantine/no-IP ledgers, guarded reboot persistence, per-adapter recovery facts. |
+| `platform/wifi_status.py` | In-memory `/network_status` schema v1 snapshot and adapter health presentation. |
+| `platform/wifi_web.py` | Flask setup page, captive-portal endpoints, loopback+token control API. |
+| `platform/wifi_config.py` | First-boot profile import, autoconnect migration, steady-state reconnect helper. |
+| `platform/wifi_mdns.py` | Avahi hostname repair and mDNS host-record re-announce debounce. |
+| `platform/wifi_nm.py` | The bounded `nmcli` client. |
+| `platform/wifi_hotspot.py` | AP start/stop/rebuild/clear-stale controller; start/stop own the `/run/autostream-flags/apmode` flag sequencing around AP bring-up/teardown. |
+| `platform/wifi_fingerprint.py` | The kernel fingerprint of the network (no subprocess) and the gateway neighbour nudge. |
+| `platform/wifi_cadence.py` | Pure cadence: whether a tick runs the full pass or stays cheap, and the BOOT / BUSY / SETTLING / QUIET phase. |
+| `platform/wifi_country.py` | The Wi-Fi country: regulatory database pre-check, the `cmdline.txt` token, the pending record in `/etc` and the boot guard. |
+| `core/autostream_wifi_network.py` | Shared facts and command-construction primitives: network state, adapter discovery, `nmcli`/`ip` parsing, the kernel route and ARP tables, the per-pass and long-lived read caches, scans, dnsmasq config rendering. |
+| `core/autostream_wifi_signal.py` | Wi-Fi signal from `/proc/net/wireless`, the shared Weak / Normal / Strong grading (also used by the dial), and band helpers. |
 
 ## API surfaces and logging
 
@@ -502,22 +605,20 @@ plus the OS captive-portal probe endpoints (`/generate_204`, `/ncsi.txt`,
 `GET /version`, `GET /network_status`, `POST /network_control`
 (actions: `start_setup`, `reconnect_saved`, `set_log_level`, `disable_adapter`,
 `enable_adapter`, `clear_adapter`, `set_roaming_management`,
-`set_wifi_txpower`), `POST /request_ap_mode`.
+`set_wifi_txpower`, and `set_wifi_country`, which also needs the root token),
+`POST /request_ap_mode`.
 `POST /request_ap_mode` queues the compatibility `manual_ap` action internally.
 
 **Log levels:** `fatal`, `log`, `warning`, `info` (default), `debug`, `spam`.
 Only `warning` / `info` / `debug` are settable at runtime via `set_log_level`;
 `debug` must carry a TTL of 60-3600 s and reverts automatically.
 
-The watcher's runtime level follows the autostream web UI's log-level control
-over this loopback API: the web UI forwards every successful level change
-(and the persisted level once at its own startup) as a best-effort
-`set_log_level` call, mapping `spam`/`debug` to `debug` with the maximum
-`ttl_seconds` of 3600, `info` to `info`, and `warning`/`log`/`fatal` to
-`warning`. A UI-set `debug` therefore still auto-reverts after the 1-hour TTL
-ceiling even while the UI continues to show debug. A watcher-only restart
-drops the forwarded level and falls back to `AUTOSTREAM_WIFI_LOG_LEVEL` until
-the next UI change or a web-UI restart re-forwards the persisted level.
+The watcher's runtime level follows the web UI's log level: autostream forwards
+each change, and the saved level at its own startup, as `set_log_level`. The
+mapping and the 1-hour limit on `debug` are in
+[Log-Level API](LOG-LEVEL-API.md#partial-application). A restart of the watcher
+alone drops the forwarded level and falls back to `AUTOSTREAM_WIFI_LOG_LEVEL`
+until the level is next forwarded.
 
 The runtime level also gates werkzeug (the watcher's HTTP server): HTTP
 access logging for `/network_status` and other polling requests is only
@@ -525,8 +626,8 @@ emitted at `debug`; at `warning`/`info` those lines are suppressed. Werkzeug's
 own warnings and errors always surface regardless of the runtime level.
 
 **Link statistics at `debug`:** while the level is `debug` and a Wi-Fi client
-is connected, every monitor pass (at most every 10 s) logs one line about the
-link, for example:
+is connected, each monitor pass logs one line about the link, about every 15 s
+(never more often than every 10 s), for example:
 
 ```
 Wi-Fi link wlan0: signal -61 [-61] dBm, signal avg -63 dBm, tx bitrate 72.2 MBit/s MCS 7 short GI, rx bitrate 65.0 MBit/s, tx failed +0, sent 1450 kbit/s, gateway 192.168.1.1 3.4 ms

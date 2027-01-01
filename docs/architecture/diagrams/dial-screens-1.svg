@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 330" role="img" aria-label="The four SPI panel sizes drawn to scale: 160 by 128, 128 by 128 and 240 by 240 show the Tiny layout, a two-by-two grid of controls; 320 by 240 shows a round-button layout: the artwork fills the panel, behind a top band with the page dots, name and volume and a bottom band of round buttons">
+<style>
+text{fill:#1f2933;font-family:system-ui,"Segoe UI",Arial,sans-serif;font-size:13px}
+.m{fill:#5b6672;font-size:11px}
+.h{font-weight:700}
+.zone{fill:#eef5fc;stroke:#2b80d1}
+.zone2{fill:#fff4e5;stroke:#b45309;stroke-dasharray:5 4}
+.zone3{fill:#edf8f1;stroke:#16803c}
+.zone4{fill:#f3f4f6;stroke:#8a94a0}
+.zt{fill:#2b80d1;font-weight:700}
+.zt2{fill:#b45309;font-weight:700}
+.zt3{fill:#16803c;font-weight:700}
+.zt4{fill:#5b6672;font-weight:700}
+.box{fill:#ffffff;stroke:#2b80d1}
+.box2{fill:#ffffff;stroke:#b45309;stroke-dasharray:4 3}
+.box3{fill:#ffffff;stroke:#16803c}
+.box4{fill:#ffffff;stroke:#8a94a0}
+.boxp{fill:#f3f4f6;stroke:#8a94a0;stroke-dasharray:3 3}
+.black{fill:#f3f4f6;stroke:#8a94a0;stroke-width:2}
+.ln{stroke:#2b80d1;stroke-width:2;fill:none}
+.ln2{stroke:#b45309;stroke-width:1.6;fill:none;stroke-dasharray:4 3}
+.ln3{stroke:#16803c;stroke-width:2;fill:none}
+.thick{stroke-width:3.5}
+.life{stroke:#8a94a0;stroke-width:1;fill:none;stroke-dasharray:3 4}
+.act{fill:#eef5fc;stroke:#2b80d1;stroke-width:1}
+.bound{stroke:#b45309;stroke-width:1.4;fill:none;stroke-dasharray:8 5}
+.lt{fill:#2b80d1;font-size:10px}
+.lt2{fill:#b45309;font-size:10px}
+.lt3{fill:#16803c;font-size:10px}
+.pl{fill:#5b6672;font-size:10px;font-style:italic}
+.ah{fill:#2b80d1}
+.ah2{fill:#b45309}
+.ah3{fill:#16803c}
+</style>
+<rect x="0" y="0" width="960" height="330" fill="#ffffff"/>
+
+<rect class="box4" x="20" y="72" width="160" height="128" rx="4"/>
+<rect class="box" x="26" y="78" width="71" height="55" rx="6"/>
+<rect class="box" x="103" y="78" width="71" height="55" rx="6"/>
+<rect class="box" x="26" y="139" width="71" height="55" rx="6"/>
+<rect class="box" x="103" y="139" width="71" height="55" rx="6"/>
+<text class="m" x="100" y="226" text-anchor="middle">st7735s_160x128</text>
+<text class="m" x="100" y="242" text-anchor="middle">Tiny only (default)</text>
+
+<rect class="box4" x="220" y="72" width="128" height="128" rx="4"/>
+<rect class="box" x="226" y="78" width="55" height="55" rx="6"/>
+<rect class="box" x="287" y="78" width="55" height="55" rx="6"/>
+<rect class="box" x="226" y="139" width="55" height="55" rx="6"/>
+<rect class="box" x="287" y="139" width="55" height="55" rx="6"/>
+<text class="m" x="284" y="226" text-anchor="middle">st7735s_128x128</text>
+<text class="m" x="284" y="242" text-anchor="middle">Tiny only</text>
+
+<rect class="box4" x="380" y="16" width="240" height="240" rx="4"/>
+<rect class="box" x="388" y="24" width="108" height="108" rx="8"/>
+<rect class="box" x="504" y="24" width="108" height="108" rx="8"/>
+<rect class="box" x="388" y="140" width="108" height="108" rx="8"/>
+<rect class="box" x="504" y="140" width="108" height="108" rx="8"/>
+<text class="m" x="500" y="282" text-anchor="middle">st7789_240x240</text>
+<text class="m" x="500" y="298" text-anchor="middle">Tiny only</text>
+
+<rect class="box4" x="630" y="16" width="320" height="240" rx="4"/>
+<rect class="box4" x="636" y="22" width="308" height="228" rx="4"/>
+<text class="m" x="790" y="140" text-anchor="middle">artwork, the whole panel</text>
+<rect class="box" x="636" y="22" width="308" height="42" rx="4"/>
+<text class="m" x="790" y="47" text-anchor="middle">page dots, name, volume</text>
+<rect class="box" x="636" y="208" width="308" height="42" rx="4"/>
+<circle class="box" cx="700" cy="229" r="17"/>
+<circle class="box" cx="790" cy="229" r="17"/>
+<circle class="box" cx="880" cy="229" r="17"/>
+<text class="m" x="790" y="282" text-anchor="middle">st7789_320x240, ili9341_320x240</text>
+<text class="m" x="790" y="298" text-anchor="middle">Tiny, Small, Medium (default), Large</text>
+</svg>

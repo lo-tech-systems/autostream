@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 510" role="img" aria-label="Inside the monitor: input 1 runs ALSA capture, a capture ring, the resampler and gain and EQ into the mixer, with taps for level and silence, the identification ring and the repeat recorder; inputs 2 and 3 run the same chain; the repeat buffer replays into the mixer; the mixer feeds output EQ, the wire-format conversion, the FIFO writer and the FIFO; the control socket configures the inputs, the mixer, the output side and the repeat buffer">
+<style>
+text{fill:#1f2933;font-family:system-ui,"Segoe UI",Arial,sans-serif;font-size:13px}
+.m{fill:#5b6672;font-size:11px}
+.h{font-weight:700}
+.zone{fill:#eef5fc;stroke:#2b80d1}
+.zone2{fill:#fff4e5;stroke:#b45309;stroke-dasharray:5 4}
+.zone3{fill:#edf8f1;stroke:#16803c}
+.zone4{fill:#f3f4f6;stroke:#8a94a0}
+.zt{fill:#2b80d1;font-weight:700}
+.zt2{fill:#b45309;font-weight:700}
+.zt3{fill:#16803c;font-weight:700}
+.zt4{fill:#5b6672;font-weight:700}
+.box{fill:#ffffff;stroke:#2b80d1}
+.box2{fill:#ffffff;stroke:#b45309;stroke-dasharray:4 3}
+.box3{fill:#ffffff;stroke:#16803c}
+.box4{fill:#ffffff;stroke:#8a94a0}
+.boxp{fill:#f3f4f6;stroke:#8a94a0;stroke-dasharray:3 3}
+.black{fill:#f3f4f6;stroke:#8a94a0;stroke-width:2}
+.ln{stroke:#2b80d1;stroke-width:2;fill:none}
+.ln2{stroke:#b45309;stroke-width:1.6;fill:none;stroke-dasharray:4 3}
+.ln3{stroke:#16803c;stroke-width:2;fill:none}
+.thick{stroke-width:3.5}
+.life{stroke:#8a94a0;stroke-width:1;fill:none;stroke-dasharray:3 4}
+.act{fill:#eef5fc;stroke:#2b80d1;stroke-width:1}
+.bound{stroke:#b45309;stroke-width:1.4;fill:none;stroke-dasharray:8 5}
+.lt{fill:#2b80d1;font-size:10px}
+.lt2{fill:#b45309;font-size:10px}
+.lt3{fill:#16803c;font-size:10px}
+.pl{fill:#5b6672;font-size:10px;font-style:italic}
+.ah{fill:#2b80d1}
+.ah2{fill:#b45309}
+.ah3{fill:#16803c}
+</style>
+<rect x="0" y="0" width="960" height="510" fill="#ffffff"/>
+
+<defs>
+<marker id="mon1-ah" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah" d="M0,0 L9,4.5 L0,9 z"/></marker>
+<marker id="mon1-ah3" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah3" d="M0,0 L9,4.5 L0,9 z"/></marker>
+</defs>
+<rect class="box" x="330" y="10" width="300" height="40" rx="8"/>
+<text class="h" x="480" y="35" text-anchor="middle">Control socket: newline JSON</text>
+
+<rect class="zone4" x="10" y="80" width="620" height="200" rx="10"/>
+<text class="zt4" x="22" y="100">Input 1 (wired)</text>
+<rect class="box3" x="20" y="110" width="120" height="60" rx="8"/>
+<text class="h" x="80" y="136" text-anchor="middle">ALSA capture</text>
+<text class="m" x="80" y="154" text-anchor="middle">capture thread</text>
+<rect class="box3" x="170" y="110" width="120" height="60" rx="8"/>
+<text class="h" x="230" y="136" text-anchor="middle">Capture ring</text>
+<text class="m" x="230" y="154" text-anchor="middle">lock-free</text>
+<rect class="box3" x="320" y="110" width="130" height="60" rx="8"/>
+<text class="h" x="385" y="136" text-anchor="middle">Resampler</text>
+<text class="m" x="385" y="154" text-anchor="middle">rate estimate, SRC</text>
+<rect class="box3" x="480" y="110" width="130" height="60" rx="8"/>
+<text class="h" x="545" y="136" text-anchor="middle">Gain and EQ</text>
+<text class="m" x="545" y="154" text-anchor="middle">gain, hiss, EQ</text>
+<rect class="box3" x="170" y="200" width="130" height="60" rx="8"/>
+<text class="h" x="235" y="226" text-anchor="middle">Level, silence</text>
+<text class="m" x="235" y="244" text-anchor="middle">DC removed first</text>
+<rect class="box3" x="320" y="200" width="130" height="60" rx="8"/>
+<text class="h" x="385" y="226" text-anchor="middle">ID ring</text>
+<text class="m" x="385" y="244" text-anchor="middle">16kHz mono</text>
+<rect class="box3" x="480" y="200" width="130" height="60" rx="8"/>
+<text class="h" x="545" y="226" text-anchor="middle">Recorder tap</text>
+<text class="m" x="545" y="244" text-anchor="middle">MP2 or PCM</text>
+
+<rect class="box3" x="480" y="300" width="130" height="60" rx="8"/>
+<text class="h" x="545" y="326" text-anchor="middle">Repeat buffer</text>
+<text class="m" x="545" y="344" text-anchor="middle">16MiB chunks</text>
+<rect class="box3" x="10" y="380" width="300" height="44" rx="8"/>
+<text class="h" x="160" y="407" text-anchor="middle">Input 2 (wired): the same chain</text>
+<rect class="box3" x="10" y="440" width="300" height="44" rx="8"/>
+<text class="h" x="160" y="467" text-anchor="middle">Input 3 (Bluetooth): the same chain</text>
+
+<rect class="box3" x="670" y="110" width="130" height="370" rx="8"/>
+<text class="h" x="735" y="136" text-anchor="middle">Mixer</text>
+<text class="m" x="735" y="156" text-anchor="middle">one ring per source</text>
+<text class="m" x="735" y="172" text-anchor="middle">gain ramps</text>
+<text class="m" x="735" y="188" text-anchor="middle">output-stage thread</text>
+<rect class="box3" x="820" y="110" width="120" height="60" rx="8"/>
+<text class="h" x="880" y="136" text-anchor="middle">Output EQ</text>
+<text class="m" x="880" y="154" text-anchor="middle">and output gain</text>
+<rect class="box3" x="820" y="200" width="120" height="60" rx="8"/>
+<text class="h" x="880" y="226" text-anchor="middle">Convert</text>
+<text class="m" x="880" y="244" text-anchor="middle">wire format</text>
+<rect class="box3" x="820" y="290" width="120" height="60" rx="8"/>
+<text class="h" x="880" y="316" text-anchor="middle">FIFO writer</text>
+<text class="m" x="880" y="334" text-anchor="middle">1 s backlog</text>
+<rect class="box4" x="820" y="400" width="120" height="60" rx="8"/>
+<text class="h" x="880" y="426" text-anchor="middle">FIFO</text>
+<text class="m" x="880" y="444" text-anchor="middle">read by the engine</text>
+
+<path class="ln3 thick" d="M140 140 H166" marker-end="url(#mon1-ah3)"/>
+<path class="ln3 thick" d="M290 140 H316" marker-end="url(#mon1-ah3)"/>
+<path class="ln3 thick" d="M450 140 H476" marker-end="url(#mon1-ah3)"/>
+<path class="ln3 thick" d="M610 140 H666" marker-end="url(#mon1-ah3)"/>
+<path class="ln3" d="M220 170 V196" marker-end="url(#mon1-ah3)"/>
+<path class="ln3" d="M370 170 V196" marker-end="url(#mon1-ah3)"/>
+<path class="ln3" d="M430 170 V185 H545 V196" marker-end="url(#mon1-ah3)"/>
+<path class="ln3" d="M545 260 V296" marker-end="url(#mon1-ah3)"/>
+<text class="lt3" x="553" y="294">record</text>
+<path class="ln3" d="M610 330 H666" marker-end="url(#mon1-ah3)"/>
+<text class="lt3" x="618" y="348">replay</text>
+<path class="ln3" d="M310 402 H666" marker-end="url(#mon1-ah3)"/>
+<path class="ln3" d="M310 462 H666" marker-end="url(#mon1-ah3)"/>
+<path class="ln3 thick" d="M800 140 H816" marker-end="url(#mon1-ah3)"/>
+<path class="ln3 thick" d="M880 170 V196" marker-end="url(#mon1-ah3)"/>
+<path class="ln3 thick" d="M880 260 V286" marker-end="url(#mon1-ah3)"/>
+<path class="ln3 thick" d="M880 350 V396" marker-end="url(#mon1-ah3)"/>
+<path class="ln" d="M420 50 V76" marker-end="url(#mon1-ah)"/>
+<text class="lt" x="428" y="68">inputs</text>
+<path class="ln" d="M560 50 V70 H880 V106" marker-end="url(#mon1-ah)"/>
+<path class="ln" d="M735 70 V106" marker-end="url(#mon1-ah)"/>
+<path class="ln" d="M645 70 V312 H614" marker-end="url(#mon1-ah)"/>
+<text class="lt" x="580" y="64">mixer, output EQ and gain, repeat</text>
+</svg>

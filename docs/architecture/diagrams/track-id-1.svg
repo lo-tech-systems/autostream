@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 460" role="img" aria-label="Sequence of one identification: autostream publishes analysing, asks the monitor for a snapshot and gets mono PCM back, sends it to vibra-mini, which sends a fingerprint signature to Shazam and gets track JSON back, then returns a match or no match; autostream publishes the track part to clients on the event stream and writes the metadata pipe to the engine; a no match is retried after its interval">
+<style>
+text{fill:#1f2933;font-family:system-ui,"Segoe UI",Arial,sans-serif;font-size:13px}
+.m{fill:#5b6672;font-size:11px}
+.h{font-weight:700}
+.zone{fill:#eef5fc;stroke:#2b80d1}
+.zone2{fill:#fff4e5;stroke:#b45309;stroke-dasharray:5 4}
+.zone3{fill:#edf8f1;stroke:#16803c}
+.zone4{fill:#f3f4f6;stroke:#8a94a0}
+.zt{fill:#2b80d1;font-weight:700}
+.zt2{fill:#b45309;font-weight:700}
+.zt3{fill:#16803c;font-weight:700}
+.zt4{fill:#5b6672;font-weight:700}
+.box{fill:#ffffff;stroke:#2b80d1}
+.box2{fill:#ffffff;stroke:#b45309;stroke-dasharray:4 3}
+.box3{fill:#ffffff;stroke:#16803c}
+.box4{fill:#ffffff;stroke:#8a94a0}
+.boxp{fill:#f3f4f6;stroke:#8a94a0;stroke-dasharray:3 3}
+.black{fill:#f3f4f6;stroke:#8a94a0;stroke-width:2}
+.ln{stroke:#2b80d1;stroke-width:2;fill:none}
+.ln2{stroke:#b45309;stroke-width:1.6;fill:none;stroke-dasharray:4 3}
+.ln3{stroke:#16803c;stroke-width:2;fill:none}
+.thick{stroke-width:3.5}
+.life{stroke:#8a94a0;stroke-width:1;fill:none;stroke-dasharray:3 4}
+.act{fill:#eef5fc;stroke:#2b80d1;stroke-width:1}
+.bound{stroke:#b45309;stroke-width:1.4;fill:none;stroke-dasharray:8 5}
+.lt{fill:#2b80d1;font-size:10px}
+.lt2{fill:#b45309;font-size:10px}
+.lt3{fill:#16803c;font-size:10px}
+.pl{fill:#5b6672;font-size:10px;font-style:italic}
+.ah{fill:#2b80d1}
+.ah2{fill:#b45309}
+.ah3{fill:#16803c}
+</style>
+<rect x="0" y="0" width="960" height="460" fill="#ffffff"/>
+
+<defs>
+<marker id="ti1-ah" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah" d="M0,0 L9,4.5 L0,9 z"/></marker>
+<marker id="ti1-ah2" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah2" d="M0,0 L9,4.5 L0,9 z"/></marker>
+<marker id="ti1-ah3" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah3" d="M0,0 L9,4.5 L0,9 z"/></marker>
+</defs>
+<rect class="box" x="30" y="10" width="120" height="40" rx="6"/>
+<text class="h" x="90" y="35" text-anchor="middle">autostream</text>
+<rect class="box3" x="190" y="10" width="120" height="40" rx="6"/>
+<text class="h" x="250" y="35" text-anchor="middle">Monitor</text>
+<rect class="box" x="350" y="10" width="120" height="40" rx="6"/>
+<text class="h" x="410" y="35" text-anchor="middle">vibra-mini</text>
+<rect class="box2" x="510" y="10" width="120" height="40" rx="6"/>
+<text class="h" x="570" y="35" text-anchor="middle">Shazam</text>
+<rect class="box" x="670" y="10" width="120" height="40" rx="6"/>
+<text class="h" x="730" y="28" text-anchor="middle">Clients</text>
+<text class="m" x="730" y="44" text-anchor="middle">event stream</text>
+<rect class="box" x="830" y="10" width="120" height="40" rx="6"/>
+<text class="h" x="890" y="35" text-anchor="middle">Engine</text>
+<path class="life" d="M90 50 V440"/>
+<path class="life" d="M250 50 V440"/>
+<path class="life" d="M410 50 V440"/>
+<path class="life" d="M570 50 V440"/>
+<path class="life" d="M730 50 V440"/>
+<path class="life" d="M890 50 V440"/>
+
+<path class="ln" d="M90 90 H726" marker-end="url(#ti1-ah)"/>
+<text class="lt" x="100" y="82">1 track part: analysing</text>
+<path class="ln" d="M90 130 H246" marker-end="url(#ti1-ah)"/>
+<text class="lt" x="100" y="122">2 get_id_snapshot</text>
+<path class="ln3" d="M250 170 H94" marker-end="url(#ti1-ah3)"/>
+<text class="lt3" x="100" y="162">3 ack, then PCM</text>
+<path class="ln3" d="M90 210 H406" marker-end="url(#ti1-ah3)"/>
+<text class="lt3" x="100" y="202">4 recognize, then PCM</text>
+<path class="ln2" d="M410 250 H566" marker-end="url(#ti1-ah2)"/>
+<text class="lt2" x="420" y="242">5 signature, HTTPS</text>
+<path class="ln2" d="M570 290 H414" marker-end="url(#ti1-ah2)"/>
+<text class="lt2" x="420" y="282">6 track JSON</text>
+<path class="ln" d="M410 330 H94" marker-end="url(#ti1-ah)"/>
+<text class="lt" x="100" y="322">7 match, or no match (then a retry)</text>
+<path class="ln" d="M90 370 H726" marker-end="url(#ti1-ah)"/>
+<text class="lt" x="100" y="362">8 track part: identified</text>
+<path class="ln" d="M90 410 H886" marker-end="url(#ti1-ah)"/>
+<text class="lt" x="100" y="402">9 metadata pipe</text>
+</svg>

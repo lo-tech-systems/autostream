@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 320" role="img" aria-label="Time lines: the stream clock counts input samples from the start of an epoch and starts a new epoch after a cut; each master session's line gives the content time of every frame by its 64-bit index, taken from the first frame of the encoder's generation; an anchor tells a receiver that frame k plays at its content time plus the lead plus the speaker's offset, in PTP time">
+<style>
+text{fill:#1f2933;font-family:system-ui,"Segoe UI",Arial,sans-serif;font-size:13px}
+.m{fill:#5b6672;font-size:11px}
+.h{font-weight:700}
+.zone{fill:#eef5fc;stroke:#2b80d1}
+.zone2{fill:#fff4e5;stroke:#b45309;stroke-dasharray:5 4}
+.zone3{fill:#edf8f1;stroke:#16803c}
+.zone4{fill:#f3f4f6;stroke:#8a94a0}
+.zt{fill:#2b80d1;font-weight:700}
+.zt2{fill:#b45309;font-weight:700}
+.zt3{fill:#16803c;font-weight:700}
+.zt4{fill:#5b6672;font-weight:700}
+.box{fill:#ffffff;stroke:#2b80d1}
+.box2{fill:#ffffff;stroke:#b45309;stroke-dasharray:4 3}
+.box3{fill:#ffffff;stroke:#16803c}
+.box4{fill:#ffffff;stroke:#8a94a0}
+.boxp{fill:#f3f4f6;stroke:#8a94a0;stroke-dasharray:3 3}
+.black{fill:#f3f4f6;stroke:#8a94a0;stroke-width:2}
+.ln{stroke:#2b80d1;stroke-width:2;fill:none}
+.ln2{stroke:#b45309;stroke-width:1.6;fill:none;stroke-dasharray:4 3}
+.ln3{stroke:#16803c;stroke-width:2;fill:none}
+.thick{stroke-width:3.5}
+.life{stroke:#8a94a0;stroke-width:1;fill:none;stroke-dasharray:3 4}
+.act{fill:#eef5fc;stroke:#2b80d1;stroke-width:1}
+.bound{stroke:#b45309;stroke-width:1.4;fill:none;stroke-dasharray:8 5}
+.lt{fill:#2b80d1;font-size:10px}
+.lt2{fill:#b45309;font-size:10px}
+.lt3{fill:#16803c;font-size:10px}
+.pl{fill:#5b6672;font-size:10px;font-style:italic}
+.ah{fill:#2b80d1}
+.ah2{fill:#b45309}
+.ah3{fill:#16803c}
+</style>
+<rect x="0" y="0" width="960" height="320" fill="#ffffff"/>
+
+<defs>
+<marker id="om8-ah" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah" d="M0,0 L9,4.5 L0,9 z"/></marker>
+<marker id="om8-ah3" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah3" d="M0,0 L9,4.5 L0,9 z"/></marker>
+</defs>
+<text class="h" x="20" y="86">Stream clock</text>
+<text class="m" x="20" y="104">core/stream.c</text>
+<text class="h" x="20" y="166">Master line</text>
+<text class="m" x="20" y="184">core/stream_line.h</text>
+<text class="h" x="20" y="256">Receiver plays</text>
+<text class="m" x="20" y="274">on our PTP time</text>
+
+<text class="m" x="200" y="54">epoch 1: t(n) = t0 + n / rate</text>
+<text class="m" x="720" y="54">epoch 2, after a cut</text>
+<path class="life" d="M170 80 H940"/>
+<rect class="box3" x="200" y="62" width="34" height="14" rx="2"/>
+<rect class="box3" x="240" y="62" width="34" height="14" rx="2"/>
+<rect class="box3" x="280" y="62" width="34" height="14" rx="2"/>
+<rect class="box3" x="320" y="62" width="34" height="14" rx="2"/>
+<rect class="box3" x="360" y="62" width="34" height="14" rx="2"/>
+<rect class="box3" x="400" y="62" width="34" height="14" rx="2"/>
+<rect class="box3" x="440" y="62" width="34" height="14" rx="2"/>
+<rect class="box3" x="480" y="62" width="34" height="14" rx="2"/>
+<rect class="box3" x="520" y="62" width="34" height="14" rx="2"/>
+<rect class="box3" x="560" y="62" width="34" height="14" rx="2"/>
+<rect class="box3" x="600" y="62" width="34" height="14" rx="2"/>
+<rect class="box3" x="720" y="62" width="34" height="14" rx="2"/>
+<rect class="box3" x="760" y="62" width="34" height="14" rx="2"/>
+<rect class="box3" x="800" y="62" width="34" height="14" rx="2"/>
+<rect class="box3" x="840" y="62" width="34" height="14" rx="2"/>
+<rect class="box3" x="880" y="62" width="34" height="14" rx="2"/>
+
+<text class="m" x="290" y="134">a frame's content time, by its 64-bit index</text>
+<path class="life" d="M170 160 H940"/>
+<rect class="box3" x="240" y="142" width="34" height="14" rx="2"/>
+<rect class="box3" x="280" y="142" width="34" height="14" rx="2"/>
+<rect class="box3" x="320" y="142" width="34" height="14" rx="2"/>
+<rect class="box3" x="360" y="142" width="34" height="14" rx="2"/>
+<rect class="box3" x="400" y="142" width="34" height="14" rx="2"/>
+<rect class="box3" x="440" y="142" width="34" height="14" rx="2"/>
+<rect class="box3" x="480" y="142" width="34" height="14" rx="2"/>
+<rect class="box3" x="520" y="142" width="34" height="14" rx="2"/>
+<rect class="box3" x="560" y="142" width="34" height="14" rx="2"/>
+<rect class="box3" x="600" y="142" width="34" height="14" rx="2"/>
+<rect class="box3" x="760" y="142" width="34" height="14" rx="2"/>
+<rect class="box3" x="800" y="142" width="34" height="14" rx="2"/>
+<rect class="box3" x="840" y="142" width="34" height="14" rx="2"/>
+<rect class="box3" x="880" y="142" width="34" height="14" rx="2"/>
+<path class="ln3" d="M217 80 L252 138" marker-end="url(#om8-ah3)"/>
+<path class="ln3" d="M737 80 L772 138" marker-end="url(#om8-ah3)"/>
+
+<path class="life" d="M170 250 H940"/>
+<rect class="box3" x="560" y="232" width="34" height="14" rx="2"/>
+<rect class="box3" x="600" y="232" width="34" height="14" rx="2"/>
+<rect class="box3" x="640" y="232" width="34" height="14" rx="2"/>
+<rect class="box3" x="680" y="232" width="34" height="14" rx="2"/>
+<rect class="box3" x="720" y="232" width="34" height="14" rx="2"/>
+<rect class="box3" x="760" y="232" width="34" height="14" rx="2"/>
+<rect class="box3" x="800" y="232" width="34" height="14" rx="2"/>
+<rect class="box3" x="840" y="232" width="34" height="14" rx="2"/>
+<rect class="box3" x="880" y="232" width="34" height="14" rx="2"/>
+<path class="ln" d="M417 158 L555 229" marker-end="url(#om8-ah)"/>
+<text class="lt" x="190" y="232">anchor: frame k plays at this PTP time</text>
+<path class="life" d="M417 290 H577"/>
+<text class="m" x="420" y="306">the lead, 2.25 s by default, plus the offset</text>
+</svg>

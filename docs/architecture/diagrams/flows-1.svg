@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 450" role="img" aria-label="The audio path: a USB audio interface feeds the monitor's capture thread, capture ring, processing thread, mixer and output stage, which writes the FIFO; owntone-mini reads the FIFO into its input buffer, times it on the stream clock, encodes it and sends it in one session per speaker; the repeat buffer records from the processing thread and replays into the mixer">
+<style>
+text{fill:#1f2933;font-family:system-ui,"Segoe UI",Arial,sans-serif;font-size:13px}
+.m{fill:#5b6672;font-size:11px}
+.h{font-weight:700}
+.zone{fill:#eef5fc;stroke:#2b80d1}
+.zone2{fill:#fff4e5;stroke:#b45309;stroke-dasharray:5 4}
+.zone3{fill:#edf8f1;stroke:#16803c}
+.zone4{fill:#f3f4f6;stroke:#8a94a0}
+.zt{fill:#2b80d1;font-weight:700}
+.zt2{fill:#b45309;font-weight:700}
+.zt3{fill:#16803c;font-weight:700}
+.zt4{fill:#5b6672;font-weight:700}
+.box{fill:#ffffff;stroke:#2b80d1}
+.box2{fill:#ffffff;stroke:#b45309;stroke-dasharray:4 3}
+.box3{fill:#ffffff;stroke:#16803c}
+.box4{fill:#ffffff;stroke:#8a94a0}
+.boxp{fill:#f3f4f6;stroke:#8a94a0;stroke-dasharray:3 3}
+.black{fill:#f3f4f6;stroke:#8a94a0;stroke-width:2}
+.ln{stroke:#2b80d1;stroke-width:2;fill:none}
+.ln2{stroke:#b45309;stroke-width:1.6;fill:none;stroke-dasharray:4 3}
+.ln3{stroke:#16803c;stroke-width:2;fill:none}
+.thick{stroke-width:3.5}
+.life{stroke:#8a94a0;stroke-width:1;fill:none;stroke-dasharray:3 4}
+.act{fill:#eef5fc;stroke:#2b80d1;stroke-width:1}
+.bound{stroke:#b45309;stroke-width:1.4;fill:none;stroke-dasharray:8 5}
+.lt{fill:#2b80d1;font-size:10px}
+.lt2{fill:#b45309;font-size:10px}
+.lt3{fill:#16803c;font-size:10px}
+.pl{fill:#5b6672;font-size:10px;font-style:italic}
+.ah{fill:#2b80d1}
+.ah2{fill:#b45309}
+.ah3{fill:#16803c}
+</style>
+<rect x="0" y="0" width="960" height="450" fill="#ffffff"/>
+
+<defs>
+<marker id="fl1-ah3" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah3" d="M0,0 L9,4.5 L0,9 z"/></marker>
+</defs>
+<rect class="box2" x="10" y="60" width="115" height="70" rx="8"/>
+<text class="h" x="67" y="86" text-anchor="middle">USB audio</text>
+<text class="m" x="67" y="104" text-anchor="middle">interface, or</text>
+<text class="m" x="67" y="118" text-anchor="middle">Bluetooth input</text>
+
+<rect class="zone3" x="135" y="20" width="815" height="190" rx="10"/>
+<text class="zt3" x="147" y="40">Monitor</text>
+<rect class="box3" x="150" y="60" width="115" height="70" rx="8"/>
+<text class="h" x="207" y="86" text-anchor="middle">Capture</text>
+<text class="m" x="207" y="104" text-anchor="middle">ALSA thread</text>
+<text class="m" x="207" y="118" text-anchor="middle">RT 60</text>
+<rect class="box3" x="285" y="60" width="115" height="70" rx="8"/>
+<text class="h" x="342" y="86" text-anchor="middle">Capture ring</text>
+<text class="m" x="342" y="104" text-anchor="middle">lock-free</text>
+<rect class="box3" x="420" y="60" width="115" height="70" rx="8"/>
+<text class="h" x="477" y="86" text-anchor="middle">Process</text>
+<text class="m" x="477" y="104" text-anchor="middle">rate, gain, EQ</text>
+<text class="m" x="477" y="118" text-anchor="middle">RT 58</text>
+<rect class="box3" x="555" y="60" width="115" height="70" rx="8"/>
+<text class="h" x="612" y="86" text-anchor="middle">Mixer</text>
+<text class="m" x="612" y="104" text-anchor="middle">3 live, 1 replay</text>
+<rect class="box3" x="690" y="60" width="115" height="70" rx="8"/>
+<text class="h" x="747" y="86" text-anchor="middle">Output stage</text>
+<text class="m" x="747" y="104" text-anchor="middle">output EQ</text>
+<text class="m" x="747" y="118" text-anchor="middle">RT 54</text>
+<rect class="box3" x="825" y="60" width="115" height="70" rx="8"/>
+<text class="h" x="882" y="86" text-anchor="middle">FIFO writer</text>
+<text class="m" x="882" y="104" text-anchor="middle">own backlog</text>
+<rect class="box3" x="440" y="146" width="140" height="58" rx="8"/>
+<text class="h" x="510" y="165" text-anchor="middle">Repeat buffer</text>
+<text class="m" x="510" y="181" text-anchor="middle">locked RAM</text>
+<text class="m" x="510" y="196" text-anchor="middle">replay RT 56</text>
+
+<path class="ln3 thick" d="M125 95 H146" marker-end="url(#fl1-ah3)"/>
+<path class="ln3 thick" d="M265 95 H281" marker-end="url(#fl1-ah3)"/>
+<path class="ln3 thick" d="M400 95 H416" marker-end="url(#fl1-ah3)"/>
+<path class="ln3 thick" d="M535 95 H551" marker-end="url(#fl1-ah3)"/>
+<path class="ln3 thick" d="M670 95 H686" marker-end="url(#fl1-ah3)"/>
+<path class="ln3 thick" d="M805 95 H821" marker-end="url(#fl1-ah3)"/>
+<path class="ln3" d="M460 130 V142" marker-end="url(#fl1-ah3)"/>
+<text class="lt3" x="430" y="143" text-anchor="end">record</text>
+<path class="ln3" d="M580 175 H612 V134" marker-end="url(#fl1-ah3)"/>
+<text class="lt3" x="620" y="170">replay</text>
+
+<path class="ln3 thick" d="M882 130 V225 H207 V276" marker-end="url(#fl1-ah3)"/>
+<text class="lt3" x="545" y="220" text-anchor="middle">FIFO, 1MiB, about 2.7 s</text>
+
+<rect class="zone" x="135" y="240" width="680" height="150" rx="10"/>
+<text class="zt" x="147" y="260">owntone-mini</text>
+<rect class="box" x="150" y="280" width="115" height="70" rx="8"/>
+<text class="h" x="207" y="306" text-anchor="middle">Pipe input</text>
+<text class="m" x="207" y="324" text-anchor="middle">reads the FIFO</text>
+<rect class="box" x="285" y="280" width="115" height="70" rx="8"/>
+<text class="h" x="342" y="306" text-anchor="middle">Input buffer</text>
+<text class="m" x="342" y="324" text-anchor="middle">3 s, lossless</text>
+<rect class="box" x="420" y="280" width="115" height="70" rx="8"/>
+<text class="h" x="477" y="306" text-anchor="middle">Stream clock</text>
+<text class="m" x="477" y="324" text-anchor="middle">10 ms ticks</text>
+<rect class="box" x="555" y="280" width="115" height="70" rx="8"/>
+<text class="h" x="612" y="306" text-anchor="middle">Encoder</text>
+<text class="m" x="612" y="324" text-anchor="middle">ALAC or AAC</text>
+<rect class="box" x="690" y="280" width="115" height="70" rx="8"/>
+<text class="h" x="747" y="306" text-anchor="middle">Sessions</text>
+<text class="m" x="747" y="324" text-anchor="middle">one per speaker</text>
+<rect class="box2" x="835" y="280" width="115" height="70" rx="8"/>
+<text class="h" x="892" y="306" text-anchor="middle">Speakers</text>
+<text class="m" x="892" y="324" text-anchor="middle">over Wi-Fi</text>
+
+<path class="ln3 thick" d="M265 315 H281" marker-end="url(#fl1-ah3)"/>
+<path class="ln3 thick" d="M400 315 H416" marker-end="url(#fl1-ah3)"/>
+<path class="ln3 thick" d="M535 315 H551" marker-end="url(#fl1-ah3)"/>
+<path class="ln3 thick" d="M670 315 H686" marker-end="url(#fl1-ah3)"/>
+<path class="ln3 thick" d="M805 315 H831" marker-end="url(#fl1-ah3)"/>
+
+<rect class="box4" x="150" y="405" width="520" height="4" rx="2"/>
+<text class="m" x="410" y="428" text-anchor="middle">buffers absorb stalls and never drop audio</text>
+<rect class="box4" x="690" y="405" width="260" height="4" rx="2"/>
+<text class="m" x="820" y="428" text-anchor="middle">nothing held past its play time</text>
+</svg>

@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 530" role="img" aria-label="Sequence of a control request: the client posts an intent to nginx, which proxies to autostream's web server; the server works out who is asking and submits the intent to the table; the handler asks the output authority, which publishes the new desired state and queues a write; the apply thread sends it to owntone-mini, which starts the speaker's session and answers; the outcome returns to the handler, which replies to the client">
+<style>
+text{fill:#1f2933;font-family:system-ui,"Segoe UI",Arial,sans-serif;font-size:13px}
+.m{fill:#5b6672;font-size:11px}
+.h{font-weight:700}
+.zone{fill:#eef5fc;stroke:#2b80d1}
+.zone2{fill:#fff4e5;stroke:#b45309;stroke-dasharray:5 4}
+.zone3{fill:#edf8f1;stroke:#16803c}
+.zone4{fill:#f3f4f6;stroke:#8a94a0}
+.zt{fill:#2b80d1;font-weight:700}
+.zt2{fill:#b45309;font-weight:700}
+.zt3{fill:#16803c;font-weight:700}
+.zt4{fill:#5b6672;font-weight:700}
+.box{fill:#ffffff;stroke:#2b80d1}
+.box2{fill:#ffffff;stroke:#b45309;stroke-dasharray:4 3}
+.box3{fill:#ffffff;stroke:#16803c}
+.box4{fill:#ffffff;stroke:#8a94a0}
+.boxp{fill:#f3f4f6;stroke:#8a94a0;stroke-dasharray:3 3}
+.black{fill:#f3f4f6;stroke:#8a94a0;stroke-width:2}
+.ln{stroke:#2b80d1;stroke-width:2;fill:none}
+.ln2{stroke:#b45309;stroke-width:1.6;fill:none;stroke-dasharray:4 3}
+.ln3{stroke:#16803c;stroke-width:2;fill:none}
+.thick{stroke-width:3.5}
+.life{stroke:#8a94a0;stroke-width:1;fill:none;stroke-dasharray:3 4}
+.act{fill:#eef5fc;stroke:#2b80d1;stroke-width:1}
+.bound{stroke:#b45309;stroke-width:1.4;fill:none;stroke-dasharray:8 5}
+.lt{fill:#2b80d1;font-size:10px}
+.lt2{fill:#b45309;font-size:10px}
+.lt3{fill:#16803c;font-size:10px}
+.pl{fill:#5b6672;font-size:10px;font-style:italic}
+.ah{fill:#2b80d1}
+.ah2{fill:#b45309}
+.ah3{fill:#16803c}
+</style>
+<rect x="0" y="0" width="960" height="530" fill="#ffffff"/>
+
+<defs>
+<marker id="fl3-ah" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah" d="M0,0 L9,4.5 L0,9 z"/></marker>
+<marker id="fl3-ah2" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah2" d="M0,0 L9,4.5 L0,9 z"/></marker>
+</defs>
+<rect class="box2" x="18" y="10" width="104" height="50" rx="6"/>
+<text class="h" x="70" y="32" text-anchor="middle">Client</text>
+<text class="m" x="70" y="48" text-anchor="middle">dial or browser</text>
+<rect class="box" x="133" y="10" width="104" height="50" rx="6"/>
+<text class="h" x="185" y="32" text-anchor="middle">nginx</text>
+<text class="m" x="185" y="48" text-anchor="middle">port 80</text>
+<rect class="box" x="248" y="10" width="104" height="50" rx="6"/>
+<text class="h" x="300" y="32" text-anchor="middle">Web server</text>
+<text class="m" x="300" y="48" text-anchor="middle">intents route</text>
+<rect class="box" x="363" y="10" width="104" height="50" rx="6"/>
+<text class="h" x="415" y="32" text-anchor="middle">Intent table</text>
+<text class="m" x="415" y="48" text-anchor="middle">checks, runs</text>
+<rect class="box" x="478" y="10" width="104" height="50" rx="6"/>
+<text class="h" x="530" y="32" text-anchor="middle">Authority</text>
+<text class="m" x="530" y="48" text-anchor="middle">outputs</text>
+<rect class="box" x="593" y="10" width="104" height="50" rx="6"/>
+<text class="h" x="645" y="32" text-anchor="middle">Apply thread</text>
+<text class="m" x="645" y="48" text-anchor="middle">one writer</text>
+<rect class="box" x="708" y="10" width="104" height="50" rx="6"/>
+<text class="h" x="760" y="32" text-anchor="middle">owntone-mini</text>
+<text class="m" x="760" y="48" text-anchor="middle">JSON API</text>
+<rect class="box2" x="823" y="10" width="104" height="50" rx="6"/>
+<text class="h" x="875" y="32" text-anchor="middle">Speaker</text>
+<text class="m" x="875" y="48" text-anchor="middle">Kitchen</text>
+<path class="life" d="M70 60 V515"/>
+<path class="life" d="M185 60 V515"/>
+<path class="life" d="M300 60 V515"/>
+<path class="life" d="M415 60 V515"/>
+<path class="life" d="M530 60 V515"/>
+<path class="life" d="M645 60 V515"/>
+<path class="life" d="M760 60 V515"/>
+<path class="life" d="M875 60 V515"/>
+
+<path class="ln" d="M70 90 H181" marker-end="url(#fl3-ah)"/>
+<text class="lt" x="80" y="82">1 POST intent</text>
+<path class="ln" d="M185 126 H296" marker-end="url(#fl3-ah)"/>
+<text class="lt" x="195" y="118">2 proxy</text>
+<path class="ln" d="M300 158 H330 V176 H304" marker-end="url(#fl3-ah)"/>
+<text class="lt" x="336" y="171">3 who asks</text>
+<path class="ln" d="M300 206 H411" marker-end="url(#fl3-ah)"/>
+<text class="lt" x="310" y="198">4 submit</text>
+<path class="ln" d="M415 242 H526" marker-end="url(#fl3-ah)"/>
+<text class="lt" x="425" y="234">5 handler</text>
+<path class="ln" d="M530 274 H560 V292 H534" marker-end="url(#fl3-ah)"/>
+<text class="lt" x="566" y="287">6 publish</text>
+<path class="ln" d="M530 322 H641" marker-end="url(#fl3-ah)"/>
+<text class="lt" x="540" y="314">7 queue write</text>
+<path class="ln" d="M645 358 H756" marker-end="url(#fl3-ah)"/>
+<text class="lt" x="655" y="350">8 PUT output</text>
+<path class="ln2" d="M760 394 H871" marker-end="url(#fl3-ah2)"/>
+<text class="lt2" x="770" y="386">9 start session</text>
+<path class="ln" d="M760 430 H649" marker-end="url(#fl3-ah)"/>
+<text class="lt" x="750" y="422" text-anchor="end">10 accepted</text>
+<path class="ln" d="M645 466 H304" marker-end="url(#fl3-ah)"/>
+<text class="lt" x="635" y="458" text-anchor="end">11 outcome</text>
+<path class="ln" d="M300 502 H74" marker-end="url(#fl3-ah)"/>
+<text class="lt" x="290" y="494" text-anchor="end">12 reply</text>
+</svg>

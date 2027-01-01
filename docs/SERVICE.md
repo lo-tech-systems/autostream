@@ -20,21 +20,23 @@ The page is a two-pane list/detail view, one row per input:
 
 Tapping a row opens its detail panel; **Back** returns to the list.
 
+<img src="images/webui/service-page.png" width="260" alt="Service page listing stylus, belt and bearing oil tracking for Input 1">
+
 ## What is tracked
 
-| Item | Legend in detail panel | Dimensions |
+| Item | Legend in detail panel | Tracked by |
 |------|------------------------|------------|
 | Stylus | "Input N Stylus Wear Tracking" | Playback hours only |
 | Drive Belt | "Drive Belt" | Playback hours, elapsed time, or both |
 | Main Bearing Oil | "Main Bearing Oil" | Playback hours, elapsed time, or both |
 
-Each dimension has its own dropdown and can be turned off independently by
+Each way of tracking (hours or time) has its own dropdown and can be turned off by
 selecting the "Don't track" option. For belt, the off option reads "Don't
 track / Direct Drive" (a direct-drive turntable has no belt to track).
 
 ## Life values and presets
 
-Each dimension is a fixed dropdown of presets - there is no free-text entry
+Each one is a fixed dropdown of presets: there is no free-text entry
 in the Service page:
 
 | Dropdown | Options |
@@ -51,22 +53,22 @@ figures update right away.
 ## During playback
 
 While a turntable input is playing, its playback time accumulates against
-every dimension that is switched on for that input, so the Service page
+everything that is tracked for that input, so the Service page
 reflects the current session as it happens - you don't need to stop playback
 to see updated figures.
 
 Two clocks run independently:
 
 - **Total playback** covers all audible output from the input, including
-  replaying a captured side from the repeat buffer.
+  replaying a captured side from the recording.
 - **Wear tracking** (stylus, belt, bearing hours) only accrues while the
-  turntable is actually turning and being captured. Repeat-buffer playback of
-  a previously captured recording does not add stylus, belt, or bearing
+  turntable is actually turning and being captured. Replaying a recording with
+  Repeat Play does not add stylus, belt, or bearing
   hours, because the stylus and mechanism are not in use during replay.
 
 ## Reading a detail panel
 
-Each active dimension shows:
+Each active item shows:
 
 - A **Life Remaining** / **Time Remaining** bar and percentage.
 - **Used** (hours played against the preset) or **Age** (elapsed time since
@@ -76,18 +78,20 @@ Each active dimension shows:
 - **Last changed** (stylus) or **Last service** (belt/bearing) - the date the
   counter was last reset, or "Never".
 
+<img src="images/webui/service-stylus-detail.png" width="360" alt="Stylus wear panel with life remaining, hours used and the Mark stylus changed button">
+
 ## Warning banners and indicators
 
 Each item has two thresholds ahead of the limit you set:
 
-| Dimension | Warning appears when remaining is under |
+| Tracked by | Warning appears when remaining is under |
 |-----------|------------------------------------------|
 | Stylus hours | 10 hours |
 | Belt/bearing hours | 50 hours |
 | Belt/bearing elapsed time | 30 days |
 
-Below the threshold, the card and detail panel turn amber ("due soon"); once
-the limit is reached, they turn red ("due now"/"Overdue").
+Below the threshold, the card turns red ("due soon") and its progress bar turns amber;
+once the limit is reached, the bar turns red too ("due now"/"Overdue").
 
 When any tracked item on any input is in warning or overdue:
 
@@ -98,7 +102,8 @@ When any tracked item on any input is in warning or overdue:
   warnings, with the reason (for example the hours played) where there is room.
 - The **Service** tab in the bottom navigation is coloured to match the most
   urgent of these warnings: blue when something is due soon, amber when
-  something is overdue.
+  something is overdue. (The tab uses different colours from the cards on the
+  Service page.)
 
 ## Resetting counters after servicing
 
@@ -113,5 +118,5 @@ Tapping it asks for confirmation ("Mark stylus as changed?", "Mark drive belt
 as replaced?", "Mark bearing as oiled?"). Confirming resets the hours-used
 counter to zero, resets the elapsed-time clock to today, and clears any
 warning or overdue state for that item. The button is disabled when both of
-that item's dimensions are set to "Don't track", since there is nothing to
+that item's dropdowns are set to "Don't track", since there is nothing to
 reset.

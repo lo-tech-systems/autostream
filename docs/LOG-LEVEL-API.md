@@ -1,6 +1,8 @@
 # Log-Level API
 
-autostream exposes two JSON endpoints for reading and writing the active log level. The same state drives the Python logger, the monitor daemon, OwnTone, and NGINX access-log verbosity.
+This page covers the log-level route, read with `GET` and written with `PUT`, and the [playing-status route](#get-apiplaying-status) that the Wi-Fi watcher and the storage guard use.
+
+One log level drives the logging of autostream, the monitor, owntone-mini (or full OwnTone), the Wi-Fi watcher and the Bluetooth service, the nginx access log and journald persistence.
 
 ---
 
@@ -8,7 +10,7 @@ autostream exposes two JSON endpoints for reading and writing the active log lev
 
 ### `GET /api/log-level`
 
-Returns the current log-level state. Browser callers do not need PIN authentication.
+Returns the current log-level state. No PIN or login is needed. A browser request made before first-boot setup is finished is redirected to the setup pages.
 
 **Response (200)**
 
@@ -23,7 +25,7 @@ Returns the current log-level state. Browser callers do not need PIN authenticat
 
 | Field | Type | Description |
 |---|---|---|
-| `ok` | bool | Always `true` on success |
+| `ok` | bool | `true` on success |
 | `level` | string | Active level: `fatal`, `log`, `warning`, `info`, `debug`, `spam` |
 | `changed_by` | string | `"user"` or `"system"` |
 | `changed_at` | string or null | UTC ISO-8601 timestamp with `Z` suffix, or `null` if never set |
@@ -32,9 +34,9 @@ Returns the current log-level state. Browser callers do not need PIN authenticat
 
 ### `PUT /api/log-level`
 
-Sets the active log level. Accepted from two caller classes with different authentication rules.
+Sets the active log level. Accepted from two classes of caller with different rules; see [Authentication](#authentication).
 
-**Request body**
+**Request body**, sent as `application/json`:
 
 ```json
 { "level": "debug" }
@@ -42,7 +44,7 @@ Sets the active log level. Accepted from two caller classes with different authe
 
 Valid levels (case-insensitive): `fatal`, `log`, `warning`, `info`, `debug`, `spam`.
 
-Only the `level` field is accepted. Any other field causes a 400 error.
+Only the `level` field is accepted; a browser sends its CSRF token in the header. Any other field causes a 400 error.
 
 **Response (200)**
 
@@ -54,53 +56,54 @@ Only the `level` field is accepted. Any other field causes a 400 error.
   "changed_at": "2026-06-01T14:32:00Z",
   "changed": true,
   "applied": {
+    "autostream": true,
     "monitor": true,
-    "owntone": null,
-    "nginx": true
+    "owntone": true,
+    "nginx": true,
+    "wifi_watcher": true,
+    "bluetooth": null,
+    "journald": true
   }
 }
 ```
 
 | Field | Description |
 |---|---|
-| `changed` | `true` if the persisted level actually changed, `false` if it was already set |
-| `applied.monitor` | `true` if the monitor daemon runtime level was updated |
-| `applied.owntone` | `true` / `false` if OwnTone was reached (null if OwnTone is not configured) |
-| `applied.nginx` | `true` if the NGINX access-log mode was updated |
+| `changed` | `true` if the level or `changed_by` changed, `false` if both were already as requested |
+| `applied.*` | `true` if that target took the level, `false` if it failed, `null` when the target is not present; see [Partial application](#partial-application) |
 
 **Error responses**
 
 | Status | Meaning |
 |---|---|
-| 400 | Invalid or missing `level`, or unknown fields in the body |
-| 500 | Persistence or application failure |
+| 400 | Missing body, invalid JSON, invalid or missing `level`, or unknown fields |
+| 401 | Browser request without a login while a PIN is set |
+| 403 | Browser request with a missing or wrong CSRF token |
+| 415 | `Content-Type` is not `application/json` |
+| 500 | The setting could not be saved |
 
 ---
 
-## Authentication model
+## Authentication
 
-### Browser requests (CSRF-protected)
+### Browser requests
 
-Requests that arrive via NGINX (from a user's browser) must include:
+Requests that arrive through nginx (from a browser) need, for `PUT`:
 
-- A valid `X-CSRF-Token` header for `PUT /api/log-level`
+- a valid `X-CSRF-Token` header, and
+- a login session, when a PIN is set.
 
-PIN authentication is not required for `GET` or `PUT /api/log-level`. The
-`changed_by` field is automatically set to `"user"` for browser-proxied writes.
-Callers cannot supply or override this value.
+`GET` needs neither. `changed_by` is set to `"user"`; a caller cannot supply it.
 
 ### Direct-local requests (internal services)
 
-A request is treated as *direct-local* (bypassing PIN auth) only when **all** of the following are true:
+A request is treated as *direct-local*, needing no login or CSRF token, only when **all** of these are true:
 
 1. The TCP peer is a loopback address (`127.x.x.x` or `::1`)
 2. No `X-Forwarded-For` header is present
 3. No `X-Real-IP` header is present
-4. For `PUT` requests, the `Content-Type` is `application/json`
 
-Conditions 2 and 3 ensure NGINX-proxied browser requests (which set both headers) are never misclassified as direct-local, even though NGINX itself connects to the Python server over loopback.
-
-The `changed_by` field is automatically set to `"system"` for direct-local requests.
+Conditions 2 and 3 keep a request proxied by nginx (which sets both) from being taken as direct-local, although nginx itself connects over loopback. `changed_by` is set to `"system"`.
 
 ### Example: curl from the appliance itself
 
@@ -110,33 +113,38 @@ curl -s -X PUT http://127.0.0.1:8080/api/log-level \
   -d '{"level": "debug"}'
 ```
 
-This is a direct-local request and bypasses PIN auth. It is intended for internal services (e.g. the storage guard).
+This is a direct-local request. It is meant for internal services such as the storage guard.
 
 ---
 
-## Partial application semantics
+## Partial application
 
-`set_log_level` applies the level to four targets in sequence. Failures in later targets do not roll back earlier ones.
+The level is saved first, then applied to each target in turn. A failure in one target does not undo the others.
 
-1. **Python logger** - always succeeds (in-process)
-2. **Monitor daemon** - HTTP request to the monitor control port; may fail if the monitor is restarting
-3. **OwnTone** - HTTP request to the OwnTone API; may fail if OwnTone is unavailable or not configured
-4. **NGINX access log** - privileged helper (`autostream_admin set-nginx-access-log`); may fail if the helper is unavailable
+| `applied` key | Target | Notes |
+|---|---|---|
+| `autostream` | The Python logger | In-process. |
+| `monitor` | The monitor daemon, over its Unix control socket | `false` if the monitor cannot be reached, for example while restarting. |
+| `owntone` | owntone-mini or full OwnTone, over its HTTP API | `null` if no address is configured for it or it does not support the setting. |
+| `nginx` | Access logging, through `autostream_admin set-nginx-access-log` | Verbose at `debug` and `spam`, otherwise successful requests are not logged. |
+| `wifi_watcher` | The Wi-Fi watcher's control API | The watcher knows `warning`, `info` and `debug`. `debug` and `spam` are sent as `debug` and last at most 1 hour there; `info` is sent as `info`; `warning`, `log` and `fatal` as `warning`. |
+| `bluetooth` | The Bluetooth service | `null` if Bluetooth input is not installed. |
+| `journald` | Journal storage | Persistent at `debug` and `spam`, in memory otherwise. |
 
-When `applied.monitor` or `applied.owntone` is `false`, the level has still been persisted and the Python logger has been updated. The monitor and OwnTone will pick up the persisted level on their next restart.
+The saved level is applied again when autostream starts. When the storage guard changes the level and `monitor`, `owntone` or `journald` reports `false`, it tries again on later runs, at most five times.
 
 ---
 
 ## Automatic log-level expiry
 
-The storage guard service (`autostream_storage_guard`) applies two automatic expiry rules when it runs (daily at 04:00 by default):
+The storage guard (`autostream_storage_guard`) applies two expiry rules. It runs them every 30 minutes (`autostream_log_policy.timer`), whether or not anything is playing, and again in its daily run.
 
-| Tier | Condition | Target |
+| Level | Age | Becomes |
 |---|---|---|
-| 1 | Level is `spam` or `debug`, older than 48 h | Restore to `info` |
-| 2 | Level is `info`, older than 168 h (7 days) | Restore to `warning` |
+| `spam` or `debug` | 48 h or more | `info` |
+| `info` | 168 h (7 days) or more | `warning` |
 
-Expiry applies regardless of `changed_by`. Both user-selected verbose levels and system-applied ones are eligible. The intent is that diagnostic levels left running for many days on a constrained SD-card appliance should be retired automatically.
+Expiry applies whoever set the level, so that diagnostic levels left running for days on a small board with an SD card are retired. The guard also lowers the level when storage or card health is poor; see [The appliance platform](architecture/platform.md#storage-logs-and-card-care).
 
 ---
 
@@ -144,12 +152,9 @@ Expiry applies regardless of `changed_by`. Both user-selected verbose levels and
 
 Returns whether the appliance is currently capturing audio.
 
-**Direct-local access:** a loopback socket peer with no `X-Forwarded-For` or
-`X-Real-IP` headers may call this endpoint without a PIN, CSRF token, agent ID,
-or API key. Browser and proxied requests require normal session authentication.
-A plain GET without a `Content-Type` header is accepted on the direct-local path.
+A direct-local request (as defined above) needs no PIN, CSRF token or other credential, and a plain `GET` without a `Content-Type` header is accepted. A browser request needs the login when a PIN is set.
 
-**Response - known state (200)**
+**Known state (200)**
 
 ```json
 { "ok": true, "playing": false }
@@ -157,25 +162,13 @@ A plain GET without a `Content-Type` header is accepted on the direct-local path
 
 `playing` is always a JSON boolean when `ok` is `true`.
 
-**Response - uncertain state (200)**
-
-When the appliance cannot determine playback state (e.g. the audio monitor has
-not started, or an internal query fails):
+**Uncertain state (200)**, when the appliance cannot determine the playback state (for example the audio monitor has not started):
 
 ```json
 { "ok": false, "error": "playing status unavailable" }
 ```
 
-**Consumers must treat uncertain responses conservatively.** Accept playback
-state only when `ok` is exactly `true` and `playing` is a JSON boolean. Any
-other shape - including `ok: false`, missing fields, or a non-boolean `playing`
-- must be treated as unknown (not as stopped). The wifi watcher defers optional
-USB adapter handover on uncertain responses; the storage guard does not raise
-the log-level ceiling.
-
-This endpoint has a direct-local bypass: the storage guard and wifi watcher call
-it over loopback to check whether audio is playing before taking potentially
-disruptive actions.
+**Consumers must not read an uncertain response as stopped.** Accept a playback state only when `ok` is `true` and `playing` is a JSON boolean. The Wi-Fi watcher defers an optional USB adapter handover on an uncertain response. The storage guard's daily run is skipped only when the answer is a definite `playing: true`.
 
 ---
 
@@ -184,6 +177,8 @@ disruptive actions.
 | File | Purpose |
 |---|---|
 | `core/autostream_log_policy.py` | `get_log_level_state()`, `set_log_level()` |
-| `core/webui/server.py` | HTTP routing, `_is_direct_local()`, `do_PUT()` |
-| `core/webui/browser/api_settings.py` | `send_log_level_get_json()`, `send_log_level_put_json()` |
-| `supervisor/autostream_storage_guard` | Automatic expiry and ceiling logic |
+| `core/webui/server.py` | `_is_direct_local()` |
+| `core/webui/routes.py` | The routes |
+| `core/webui/browser/api_settings.py` | Log-level handlers |
+| `core/webui/browser/home_api.py` | Playing-status handler |
+| `supervisor/autostream_storage_guard` | Expiry and ceiling logic |

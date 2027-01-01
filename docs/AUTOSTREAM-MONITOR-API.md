@@ -4,7 +4,7 @@ This document is the canonical external reference for the `autostream_monitor`
 daemon's socket protocol, request/response shapes, and per-command behavior.
 
 For what the daemon is, how it runs, its command-line options, and its
-processing order, see [AUTOSTREAM-MONITOR.md](AUTOSTREAM-MONITOR.md).
+processing order, see [The monitor](architecture/monitor.md).
 Implementation-local invariants, concurrency notes, and code-structure details
 remain documented alongside the relevant C++ code.
 
@@ -12,7 +12,7 @@ remain documented alongside the relevant C++ code.
 
 The daemon listens on a Unix domain socket and speaks newline-delimited JSON.
 
-- Default socket path: `/tmp/autostream_monitor.sock`
+- Default socket path: `/run/autostream-monitor/control.sock`
 - Each request must be one complete JSON object followed by `\n`. Requests
   are parsed as strict JSON (RFC 8259): no `NaN` or `Infinity`, no trailing
   commas, at most eight levels of nesting. Fields are read from the top-level
@@ -27,10 +27,10 @@ The daemon listens on a Unix domain socket and speaks newline-delimited JSON.
 
   ```sh
   printf '{"type":"start_output_dump","path":"/tmp/test.wav"}\n' \
-    | socat - /tmp/autostream_monitor.sock
+    | socat - /run/autostream-monitor/control.sock
 
   printf '{"type":"stop_output_dump"}\n' \
-    | socat - /tmp/autostream_monitor.sock
+    | socat - /run/autostream-monitor/control.sock
   ```
 
 ## General Response Shape
@@ -90,7 +90,8 @@ Supported `type` values:
 Validation rules:
 
 - maximum 16 bands
-- `freq_hz` must be `> 0` and `< 22050`
+- `freq_hz` must be `> 0` and below half the output rate (24000Hz, or 22050Hz
+  with `--compatible`)
 - `q` must be `> 0`
 - `gain_db` must be in `[-12.0, +12.0]`
 
@@ -101,12 +102,8 @@ Notes:
 
 ### Input index
 
-Commands that target an input use 1-based indexing:
-
-- `1`
-- `2`
-
-Any other value is rejected.
+Commands that target an input use 1-based indexing, `1` to `3`. Input 3 is the
+Bluetooth loopback. Any other value is rejected.
 
 ## Complete Socket API
 
@@ -135,12 +132,11 @@ Success response:
 
 Response fields:
 
-- `hw`
-  - ALSA hardware address
-- `card`
-  - human-readable card name
-- `name`
-  - human-readable device/subdevice name
+| Field | Meaning |
+|---|---|
+| `hw` | ALSA hardware address |
+| `card` | Human-readable card name |
+| `name` | Human-readable device/subdevice name |
 
 ### `configure_input`
 
@@ -191,11 +187,11 @@ Request fields:
   - valid range: `[0, 300]`
   - default if omitted: `30`
   - `0` disables the hold entirely
-  - see "Minimum playback hold" below for the exact suppression semantics
+  - see [Minimum playback hold](#minimum-playback-hold)
 - `input_type`
   - one of `turntable`, `cd`, `line`; optional
-  - chooses the replay-interrupt probation window (1.25 s for `turntable`,
-    0.25 s otherwise)
+  - chooses the [interrupt probation](#interrupt-probation) window (1.25 s for
+    `turntable`, 0.25 s otherwise)
   - matched exactly; send it in lower case
   - an unknown value (including `Turntable` or a padded value) is accepted
     and treated as not a turntable
@@ -210,7 +206,7 @@ Request fields:
     stored configuration
 - `start_after_ms`
   - how much signal, within one second, an input needs before it becomes
-    active (see "Activity gate" below)
+    active (see [Activity gate](#activity-gate))
   - valid range: `[30, 250]`
   - default if omitted: `60`
   - used by every input
@@ -244,190 +240,6 @@ Typical errors:
 - `start_after_ms must be in the range [30, 250]`
 - `stop the input before changing device`
 
-#### Minimum playback hold
-
-Once a live input's capture session starts, it owns playback for
-`minimum_playback_seconds` (default 30 s, 0 disables). This exists so a
-short `silence_seconds` timeout (tuned for e.g. an automatic turntable's
-music-to-music gaps) does not also trip on the session's own start-up
-transient: a turntable's start-button thump followed by 15-20 s of
-sub-threshold spin-up rumble before the groove is reached would otherwise end
-the session (and, with repeat armed, immediately replay a two-second
-recording of the thump) well before real music arrives.
-
-- **Live input session-end.** While a capture session is within its hold
-  window, an elapsed-silence session-end is suppressed even though the
-  debounced above-threshold state has already gone false: the session (and,
-  if the repeat feature is recording, its recording) stays open through the
-  quiet spell. The hold never overrides an explicit stop (`set_allow_capture`
-  going false, `stop_input`, a config/device change) -- only the
-  silence-timeout reason is held back.
-- **Interrupt probation.** A live edge arriving while a replay is actively
-  playing does not interrupt it on its own. It arms a probation gate whose
-  sustain window comes from the interrupting input's `input_type`: 1.25 s
-  for `turntable`, 0.25 s for any other type or none. Either way the window
-  is bounded by a 5 s wall clock.
-  The capture-start edge that arms the probation is the activity gate's own
-  firing, so the probation begins after the gate's
-  `start_after_ms` and the two sustain tests do not overlap. The probation
-  needs an unbroken run of signal, counted in the audio the same way as the
-  activity gate's: a quiet stretch longer than 10 ms breaks the run, and a
-  block that follows a delivery stall adds only the signal it carries.
-  If the audio does not sustain within that window, the probation expires
-  silently -- replay never stopped, nothing was freed, no status field
-  changed -- and the only operator-visible trace is a WARN-level log line.
-  It re-arms on the next capture-start edge. The gate exists so that a
-  brief transient (a needle bump, a stray click) cannot tear down an active
-  replay. Once probation confirms, the crossfade begins: the replay ramps
-  down and the interrupting input ramps up together over 1.5 s in the same
-  output stream, heard the moment it starts.
-
-  One exception: if the replay is *already* fading out for some other reason
-  (a disarm, say), a live edge upgrades that fade in place and takes over
-  directly, without probation. The concern probation exists for does not
-  apply once a fade is in flight.
-
-What the hold does **not** affect:
-
-- `is_silent` status and VU/level reporting always reflect the true
-  above-threshold state, unaffected by the hold.
-- Counters (wear/total hours) gate on the instantaneous `is_silent` flag, so
-  a held-but-silent session does not inflate accrued time.
-- Track-change detection (`track_change_silence_seconds`) runs its own,
-  independent, much shorter silence window on both the live and replay
-  paths and is never suppressed by the hold.
-- `minimum_playback_seconds=0` reproduces pre-hold behaviour exactly.
-
-#### Activity gate
-
-Every input, whatever its `input_type`, becomes active (its `silent` flag
-goes false and a capture session can start) only once it has carried
-`start_after_ms` (default 60 ms) of signal within one second. Signal is
-counted frame by frame on the DC-blocked level: a frame at or above the
-silence threshold on either channel, and the 10 ms after it, so the zero
-crossings of a tone count while a spike counts its own length plus 10 ms.
-The count does not depend on how the audio is split into blocks; the start
-is noticed at the end of the block in which the total is reached (blocks
-are about 21 ms long on a USB input, up to about 46 ms on Bluetooth). The
-signal need not be continuous, and a quiet stretch does not reset the
-total. Once active, any single block at the threshold refreshes the
-activity as before. The track-gap detector and the recorder's onset gate
-keep using the raw per-block flag. The running total is discarded when the
-threshold or `start_after_ms` changes and when the input stops.
-
-At debug log level the monitor says why an input became active, and when a
-window closed without a start (levels in dB against full scale; "for N ms"
-is the signal counted; mean power is the counted blocks' average power, so a
-full-scale sine reads -3 dB):
-
-```
-[input1] Became active: -32.0 dB peak, -41.3 dB mean power, above -30.0 dB for 64 ms in 3 blocks within 430 ms (start after 60 ms)
-[input1] No start: -53.6 dB peak, -56.8 dB mean power, above -60.0 dB for 22 ms in 2 blocks within 48 ms (start after 60 ms)
-[input1] Became active: -40.1 dB peak, -52.3 dB mean power, on its first block above -60.0 dB (capture rate unknown)
-```
-
-The last form appears only if the capture rate is unknown, when blocks have
-no length to count. "Became active" means the input counts as playing; the
-capture session itself is logged at INFO level when it starts.
-
-### Silence-timeout tail trim
-
-When a repeat-feature recording session ends because the input's own
-`silence_seconds` timeout elapsed (as opposed to a manual stop, a config
-change, or shutdown), the trailing silence captured while the timeout was
-counting down is silence by definition and is dropped from the RAM buffer at
-session close, before replay of that recording can begin. `recording.seconds`
-/ `recording.bytes` and replay `duration_seconds` in status responses
-reflect the trimmed length. The trim is chunk-based (whole buffer chunks
-removed from the tail, with the final partial chunk truncated to its exact
-byte boundary) so it is byte-exact, not merely chunk-granular.
-
-Two different cuts can produce this trim, depending on whether the tail
-offset gate (below) has a valid marker for the session:
-
-- **Marker-based cut (the normal case, once onset has confirmed).** The
-  buffer is cut back to the tail offset gate's last-sustained-run-end
-  position plus a 1.0 s pad. This is what excludes lead-out crackle and a
-  tonearm clunk from the recording -- see "Onset-gated recording and the
-  tail offset gate" below.
-- **Silence-timeout fallback cut (no valid marker).** Removes whatever
-  amount of trailing below-threshold audio was actually measured for that
-  session (not a fixed `silence_seconds`-sized cut), minus the same 1.0 s
-  pad. In practice this only applies when onset never confirmed, in which
-  case the buffer is empty anyway (nothing was ever committed) and the trim
-  is a no-op either way.
-
-Both cuts use the same 1.0 s pad so the trim never bites into the last
-audible moment, whichever cut applies.
-
-### Onset-gated recording and the tail offset gate
-
-Further refinements on top of the tail trim above, separating the
-repeat-feature SESSION (still starts on the first above-threshold transient,
-pre-warming the streaming pipeline during spin-up) from what the RECORDER
-actually commits to the RAM buffer, at both ends of the recording:
-
-- **Onset gate (head).** The recorder does not commit any audio to the
-  buffer until onset is confirmed: 2.5 s of continuous above-threshold
-  signal, measured against the same per-input silence threshold used
-  elsewhere. A mechanical start thump cannot sustain 2.5 s, so it is never
-  committed; spin-up rumble that sits below the threshold does not advance
-  the count either. A single below-threshold block anywhere in an otherwise-
-  sustained run resets the count to zero -- the window must be unbroken. A
-  CD player (or any source with no start transient) confirms onset the same
-  way, roughly 2.5 s after its first note.
-- **Pre-roll ring.** While onset is unconfirmed, raw audio is held in a
-  rolling ~5 s ring instead of being discarded outright. Once onset confirms,
-  the ring's contents are spliced into the buffer (in original order) ahead
-  of ongoing live audio, so the confirmed onset's own lead-in is not lost.
-  Because the ring holds at least as long as the sustain window, a recording
-  whose first block is already above threshold (the CD-player case) still
-  has its first notes preserved once onset confirms a couple of seconds in.
-  A session that ends before onset ever confirms (a thump with no following
-  music) commits nothing at all: the buffer stays empty and there is nothing
-  to replay.
-- **Pre-roll during an interrupt.** The pre-roll ring is fed from the moment
-  a live edge is admitted as a candidate -- probation arming while a replay
-  is playing, or a session start from idle -- and keeps being fed straight
-  through probation and the crossfade that follows. A session that
-  interrupts a replay is heard late (the listener misses probation and the
-  crossfade), but its recording is not: once onset confirms, the ring's
-  contents -- which include that missed lead-in -- are spliced in ahead of
-  live audio exactly as for any other session, so the recording begins at
-  the real start of the audio.
-- **Tail offset gate (tail).** The onset gate protects the head only; left
-  alone, the silence-timeout tail trim keeps everything up to and including
-  any lead-out transient (run-out crackle, a tonearm clunk) since each one
-  is itself above-threshold and resets the trim's own trailing-silence
-  count. The tail offset gate tracks, as audio is committed to the buffer,
-  the position at the end of the most recent sustained (>= 2.5 s
-  continuous above-threshold, the same window and reset rule as the onset
-  gate) run. At session close this position -- plus the same 1.0 s pad used
-  by the tail trim -- replaces the measured-trailing-silence cut (see
-  "Silence-timeout tail trim" above), so a run-out pop or clunk that cannot
-  itself sustain 2.5 s is excluded from the recording, whatever the input's
-  own moment-to-moment silence test made of it. The mark only exists once a
-  sustained run has actually been committed, which in practice means onset
-  has confirmed; a session that never reaches onset falls back to the
-  silence-timeout cut, which trims nothing from the (already empty) buffer
-  either way.
-- **Inter-loop gap.** Since a repeat recording no longer contains its own
-  start transient (onset gate) or its own trailing run-out (tail offset
-  gate), consecutive replay loops would otherwise wrap directly from the
-  last note back into the first with no separation. Each loop wrap inserts a
-  fixed 1.5 s silence gap before resuming from the start. The gap is not
-  recorded content: `replay.position_seconds` holds steady at the
-  just-finished loop's `duration_seconds` for the length of the gap, then
-  resets to (approximately) zero once real audio resumes; `duration_seconds`
-  itself (computed once, from the recording's own size) is unaffected by the
-  gap either way.
-
-None of this affects the minimum playback hold, track-change detection, or
-the memory-guard/head-truncation machinery, which all continue to operate
-exactly as described above -- a session held open by the minimum-playback
-hold with no onset ever reached simply commits nothing, the same as any
-other pre-onset session end.
-
 ### `set_fifo`
 
 Sets the named pipe path used for output.
@@ -457,7 +269,7 @@ it has (within a block, or the wake from idle). If it has not taken the
 change within a second the change is withdrawn and the reply is
 `{"type":"ack","command":"set_fifo","ok":false,"error":"output thread busy; try again"}`.
 
-The daemon requests a 1 MiB pipe buffer on this path every time it opens
+The daemon requests a 1MiB pipe buffer on this path every time it opens
 it (including every reopen); a refusal falls back to the default pipe size
 with a one-time warning rather than failing `set_fifo` itself. Beyond the
 pipe itself, the writer keeps any bytes a stalled reader will not yet accept
@@ -564,7 +376,7 @@ Request:
 Behavior:
 
 - applied after sample-rate conversion
-- applied at the fixed output rate of 48 kHz
+- applied at the output rate (48kHz, or 44.1kHz with `--compatible`)
 - affects only the selected input
 
 Success response:
@@ -631,8 +443,8 @@ Behavior:
   gain and before per-input EQ, so the side-chain sees the level the listener
   hears and a treble boost cannot lift the hiss ahead of the filter
 - a softening of the treble that follows the programme: it opens fully when the
-  music has treble of its own and closes, down to 1 kHz at Strength 100, when
-  it has not; at Strength 0 it closes no lower than 4 kHz
+  music has treble of its own and closes, down to 1kHz at Strength 100, when
+  it has not; at Strength 0 it closes no lower than 4kHz
 - the filter is off for every input until this command turns it on, and the
   setting is not remembered across a monitor restart (the coordinator pushes it
   again)
@@ -653,47 +465,6 @@ Typical errors:
 - `input index must be 1 to 3`
 - `strength must be an integer in the range [0, 100]`
 
-### `set_test_noise` (developer only)
-
-Adds synthetic tape hiss to one input, so hiss reduction can be heard on music
-that has none of its own. It is not a setting: nothing is saved, the settings
-API and the state do not know of it, and it ends when the monitor restarts.
-`tools/dev/monitor_test_noise.py` sends it.
-
-Request:
-
-```json
-{"type":"set_test_noise","input":1,"level_dbfs":-50.0}
-{"type":"set_test_noise","input":1,"off":true}
-```
-
-Validation:
-
-- `input` must be `1` to `3`
-- unless `off` is `true`, `level_dbfs` is required and must be in `[-80.0, -30.0]`
-
-Behavior:
-
-- independent noise per channel, tilted up by 6 dB above about 4 kHz like tape
-  hiss, with a broadband RMS of `level_dbfs`
-- mixed in after per-input gain and before hiss reduction, in the live path and
-  in a replay of that input (which follows a change within about a second)
-- on and off fade over 20 ms
-- identification and the repeat recording are fed before this stage and never
-  see it
-
-Success responses:
-
-```json
-{"type":"ack","command":"set_test_noise","input":1,"level_dbfs":-50.0,"ok":true}
-{"type":"ack","command":"set_test_noise","input":1,"off":true,"ok":true}
-```
-
-Typical errors:
-
-- `input index must be 1 to 3`
-- `level_dbfs must be in the range [-80.0, -30.0]`
-
 ### `set_output_eq`
 
 Sets the shared output EQ.
@@ -712,7 +483,7 @@ Request:
 Behavior:
 
 - applied after per-input gain and per-input EQ
-- applied before float-to-`int16` conversion and FIFO write
+- applied before conversion to the wire format and the FIFO write
 - shared across all inputs
 - if the band list is empty, output EQ is cleared
 - if all bands are identity peak/shelf bands with `0 dB` gain, the monitor
@@ -745,7 +516,7 @@ Validation:
 
 Behavior:
 
-- applied after output EQ, before float-to-`int16` conversion
+- applied after output EQ, before conversion to the wire format
 - shared across all inputs
 - combined with any active auto-trim: `effective_output_gain_db = output_gain_db + output_auto_trim_db`
 - a value of `0.0` is unity gain (default)
@@ -821,8 +592,8 @@ ongoing clip protection:
 Begins recording the final processed audio stream to a WAV file.
 
 This is an engineering-only command intended for EQ and SRC validation directly
-from the Linux command line while the service is running.  Normal clients (Python
-controller, OwnTone) are unaffected.
+from the Linux command line while the service is running.  autostream and
+owntone-mini are unaffected by it.
 
 Request:
 
@@ -851,34 +622,24 @@ Request fields:
 Behavior:
 
 - the WAV file is opened immediately and a 44-byte placeholder header is written
-- audio frames are tapped after all processing (SRC, per-input gain/EQ,
-  mixing, output EQ, output gain, auto-trim) and after float-to-`int32`
-  conversion - the same 32-bit internal representation the output stage also
-  feeds to the FIFO in native mode
-- **the dump always records this 32-bit representation, in BOTH `--compatible`
-  and native mode** - it documents the internal DSP output, not the wire. In
-  `--compatible` mode the FIFO itself is narrowed to 16-bit, but the dump tap
-  sits upstream of that narrowing, so the WAV file stays a 32-bit container
-  and the sample RATE follows the active output descriptor: `48000` Hz / 2ch /
-  32-bit in native mode, `44100` Hz / 2ch / 32-bit in `--compatible` mode (the
-  internal DSP chain, including the resampler and EQ, runs at that same
-  descriptor rate in both modes)
+- audio frames are tapped after all processing (SRC, per-input gain/EQ, mixing,
+  output EQ, output gain, auto-trim) and after conversion to 32-bit integer,
+  ahead of the 16-bit narrowing that `--compatible` applies to the FIFO
 - the tap sits on the single mixed output stream the output stage writes to
-  the FIFO, so it captures whichever source is actually contributing -- a
+  the FIFO, so it captures whichever source is actually contributing: a
   live input, the replay, or both together during a crossfade; an input
   that is not currently feeding the output contributes nothing
 - pre-fill frames (the 0.5 s buffer the output stage accumulates whenever the
   stream starts writing from idle) are captured; the WAV starts from audio
   time zero
-- recording continues across silence gaps and FIFO stalls - it stops only when
+- recording continues across silence gaps and FIFO stalls; it stops only when
   `stop_output_dump` is called or the daemon shuts down
 - a bounded in-memory ring (≈ 2.97 s) decouples the audio thread from disk I/O;
   if the ring fills (e.g. a sustained disk stall), frames are dropped and counted
   in `dropped_frames` rather than blocking audio delivery
 
-Output format: PCM WAV, always a 32-bit integer container / 2 channels; sample
-rate matches the active output descriptor (`44100` Hz with `--compatible`,
-`48000` Hz otherwise) -- see the always-32-bit note above.
+Format: 32-bit stereo PCM WAV at the output rate (48kHz, or 44.1kHz with
+`--compatible`).
 
 Success response:
 
@@ -896,237 +657,6 @@ Typical errors:
 - `path exists but is not a regular file`
 - `parent directory is not writable: ...`
 - `failed to open output file: ...`
-
-### `set_repeat_enabled`
-
-Global enable + codec policy for the "repeat" feature (record the streamed
-audio into an in-RAM buffer, and loop it back once armed -- see
-`set_repeat_armed` below). A live setter, not a debounced reload.
-
-Request:
-
-```json
-{"type":"set_repeat_enabled","enabled":true,"codec":"auto","target_minutes":33}
-```
-
-Request fields:
-
-- `enabled`
-  - `true` to record every capture session; `false` to disable
-- `codec`
-  - one of `auto` (target-duration selection picks a tier from free RAM
-    once, when the recording arena is planned at enable time -- see below),
-    `mp2_160`, `mp2_192`, `mp2_224`, `mp2_256`, `mp2_320`, `mp2_384`, or
-    `pcm` (pinned; the arena is still capped at usable RAM, so a pinned
-    codec degrades DURATION rather than quality when the target does not
-    fit)
-  - defaults to `auto` if omitted or empty
-- `target_minutes` (optional, integer, 10..600)
-  - the recording duration the arena is planned to hold. The plan is
-    derived once, at enable time, from currently-usable RAM (MemAvailable,
-    minus a 96 MiB free-RAM floor). Selection: PCM s16 if PCM's footprint
-    for `target_minutes` fits usable RAM; else the highest legal MP2
-    stereo bitrate (160/192/224/256/320/384 kbps) whose footprint fits, never below
-    160 kbps; below the 160 kbps floor the arena is capped at usable RAM
-    and DURATION degrades instead -- the achieved capacity is what
-    `max_recording_seconds` then reports (requested vs delivered; see
-    `requested_minutes` in the status block). If omitted entirely, the
-    currently-configured value is left unchanged (defaults to 33 minutes
-    the first time the daemon is started, never reset back to 33 by a later
-    call that simply doesn't mention it). Out-of-range values are clamped
-    to [10, 600]. The arena is a fixed reservation, not a per-session gate:
-    a recording longer than the arena's capacity keeps running and wraps,
-    holding the most recent audio (`recording.truncated_head`). Changing
-    `target_minutes` (or the codec) while enabled frees the arena and
-    re-plans it, discarding any recording in progress.
-  - The web UI's Settings page offers a "Vinyl (33 minutes)" / "CD (80
-    minutes)" choice (set via the persisted `repeat.target_minutes` setting;
-    see `core/autostream_config.py`'s `RepeatConfig`). Direct config-file
-    edits still accept any value in [10, 600].
-
-Behavior:
-
-- turning `enabled` **on** takes effect at the next capture session; a
-  session already in progress when this arrives is not retroactively recorded
-- turning `enabled` **off** stops any in-progress recording and frees the
-  buffer (a finished-but-unreplayed recording is freed too). The ack comes
-  at once; if a replay is playing, its memory is returned a few tens of
-  milliseconds later, once the replay has stopped reading it
-- changing `codec` or `target_minutes` while `enabled` stays `true` does not
-  affect a recording already in progress; both are read fresh at the next
-  session start. This is the raw socket-command contract: a single
-  `set_repeat_enabled` call with `enabled` unchanged never itself tears down
-  a session. The web UI's buffer-target dropdown gets an immediate effect on
-  top of this contract by issuing two calls -- `enabled:false` then
-  `enabled:true` with the new `target_minutes` -- so the `enabled:false` edge
-  frees any held buffer (including hard-aborting an active replay, per the
-  `enabled` **off** behavior above) and the `enabled:true` edge re-arms at
-  the new target. Direct config-file edits to `target_minutes` are not
-  live-applied at all; they take effect only at the next daemon start or
-  reconnect resync.
-
-Success response:
-
-```json
-{"type":"ack","command":"set_repeat_enabled","ok":true}
-```
-
-Typical errors:
-
-- `codec must be one of auto|mp2_160|mp2_192|mp2_224|mp2_256|mp2_320|mp2_384|pcm`
-
-- turning `enabled` **off** while replay is active hard-aborts it (no fade)
-  and frees the buffer, since the feature itself is going away
-
-### `set_repeat_armed`
-
-Session arm/disarm for the "repeat" feature's replay path. Not persisted;
-process-global (visible to all connected browsers) and reset by a daemon
-restart.
-
-Request:
-
-```json
-{"type":"set_repeat_armed","armed":true}
-```
-
-Behavior:
-
-- `armed:true` while a finished recording is sitting idle (no capture session
-  in progress) starts replay **immediately**
-- `armed:true` while a capture session is still recording takes effect at
-  that session's capture-stop: replay begins right away, in the same status
-  update that reports the session as stopped (no snapshot ever shows
-  `is_capturing:false` with `repeat.armed:true` and non-zero recorded bytes
-  but `repeat.replay.active:false`)
-- `armed:false` while replay is active starts a 1.5 s fade-out; once complete,
-  replay stops and the recording is retained (re-armable) rather than freed
-- `armed:false` at any other time is just a flag clear (nothing to interrupt)
-
-Success response (always `"ok":true` -- there is no rejectable input beyond
-the boolean itself). `state`, `armed` and `position_seconds` reflect the
-engine immediately after the call; an older Python client that only reads
-`ok` keeps working unchanged:
-
-```json
-{"type":"ack","command":"set_repeat_armed","ok":true,
- "state":"replaying","armed":true,"position_seconds":0.0}
-```
-
-### `repeat_stop`
-
-Stops an active replay. Idempotent -- acks `"ok":true` in every daemon
-state, including when nothing is playing.
-
-Request:
-
-```json
-{"type":"repeat_stop"}
-```
-
-Behavior:
-
-- Clears the session-arm flag unconditionally, in every state (a stop also
-  disarms)
-- While replay is active, starts the same 1.5 s fade-out `set_repeat_armed`'s
-  disarm does; once complete, replay stops and the recording is retained
-  (re-armable), not freed
-- While a fade-out is already running (a disarm, or a live-interrupt fade),
-  a stop request has nothing further to do -- the fade already ends in the
-  held state
-- In every other state (nothing playing, or a live source is recording),
-  a no-op beyond clearing the arm flag
-
-Response:
-
-```json
-{"type":"ack","command":"repeat_stop","ok":true,
- "state":"fading_out","armed":false,"position_seconds":12.4}
-```
-
-`state` is the lowercase daemon state (`idle`, `recording`, `hold`,
-`replaying`, `fading_out`, `pending`) after the call. `position_seconds` is
-the replay engine's current position; 0 when nothing is or was replaying.
-
-### `repeat_seek`
-
-Moves the replay position, or starts a replay from a given position in a
-retained (held) recording.
-
-Request:
-
-```json
-{"type":"repeat_seek","position_seconds":0}
-```
-
-`position_seconds` is optional; a missing field means `0`, which restarts
-the recording from its head.
-
-Behavior:
-
-- While a finished recording is sitting idle (held, nothing playing): arms
-  the session and starts replay at `min(max(position_seconds, 0),
-  duration)`, exactly as `set_repeat_armed` with `armed:true` would, plus
-  the requested start position
-- While replay is active: seeks the running session to the same clamped
-  position; applied by the replay thread at its next decode batch, so this
-  never blocks the caller
-- Seeking to exactly the recording's duration lands at end-of-buffer: the
-  next read is empty, so the normal loop-wrap runs (the 1.5 s inter-loop
-  gap, then a restart from the head) -- "seek to the end" behaves as
-  "restart after the gap"
-- Rejected (`"ok":false`, engine state unchanged) when: the position is not
-  finite or negative (`invalid_position`); the feature is disabled
-  (`repeat_unavailable`); a live source is currently recording
-  (`source_active`); a fade-out is in progress (`fading_out`); or there is
-  no recording to seek into, idle or an empty held buffer (`no_recording`)
-
-Success response:
-
-```json
-{"type":"ack","command":"repeat_seek","ok":true,
- "state":"replaying","armed":true,"position_seconds":0.0}
-```
-
-Rejection response (`state`/`armed`/`position_seconds` still reflect the
-engine, unchanged by the rejected call):
-
-```json
-{"type":"ack","command":"repeat_seek","ok":false,"error":"source_active",
- "state":"recording","armed":false,"position_seconds":0.0}
-```
-
-### `debug_fail_input` (test-only)
-
-**Test-only. Rejected unless the daemon was launched with `--test-hooks`
-(never true in production).** Arms a one-shot flag that makes the target
-input's capture thread take the exact same exit path as a genuine
-unrecoverable ALSA read error on its next loop iteration -- i.e. it self-stops
-(`is_started:true`, `is_running:false`), exactly the state the watchdog
-auto-restart loop in `AudioMonitor::run()` polls for. Everything downstream
-of that point (the watchdog's teardown-then-restart sequence, the repeat
-controller's `notify_input_stopped()` handling) runs completely unmodified;
-only the trigger is synthetic. This lets `tools/dev/repeat_test_driver.py`
-exercise the watchdog path deterministically -- unloading the ALSA loopback
-kernel module does not work because the daemon's own open PCM handle pins
-the module (`rmmod` fails with "module in use").
-
-Request:
-
-```json
-{"type":"debug_fail_input","input":1}
-```
-
-Success response:
-
-```json
-{"type":"ack","command":"debug_fail_input","input":1,"ok":true}
-```
-
-Typical errors:
-
-- `test hooks not enabled` (daemon was not launched with `--test-hooks`)
-- `input index must be 1 to 3`
 
 ### `stop_output_dump`
 
@@ -1167,9 +697,205 @@ Response fields:
 Notes:
 
 - if the daemon crashes mid-recording, the WAV header will have zero sizes but
-  the raw `s16le` audio data begins at byte offset 44 and can be recovered
+  the raw `s32le` audio data begins at byte offset 44 and can be recovered
 - the response always has `"ok":true`; there is no failure path for `stop_output_dump`
 
+### `set_repeat_enabled`
+
+Global enable + codec policy for the "repeat" feature (record the streamed
+audio into an in-RAM buffer, and loop it back once armed; see
+`set_repeat_armed` below). A live setter, not a debounced reload.
+
+Request:
+
+```json
+{"type":"set_repeat_enabled","enabled":true,"codec":"auto","target_minutes":33}
+```
+
+Request fields:
+
+- `enabled`
+  - `true` to record every capture session; `false` to disable
+- `codec`
+  - one of `auto` (chosen from free RAM when `enabled` goes on, see below),
+    `mp2_160`, `mp2_192`, `mp2_224`, `mp2_256`, `mp2_320`, `mp2_384`, or
+    `pcm` (the last seven are pinned)
+  - defaults to `auto` if omitted or empty
+- `target_minutes` (optional, integer, 10..600)
+  - the recording duration the arena is planned to hold; see below
+
+**Range.** Values outside 10 to 600 are clamped. If the field is omitted, the
+configured value is left unchanged: it is 33 minutes when the daemon first
+starts, and a later call that omits it does not reset it. The setup page offers
+"Vinyl (33 minutes)" and "CD (80 minutes)" (the persisted
+`repeat.target_minutes` setting, see `RepeatConfig` in
+`core/autostream_config.py`); a config-file edit accepts any value in [10, 600].
+
+**How the codec is chosen.** The plan is made once, when `enabled` goes on, from
+usable RAM (MemAvailable minus a 96MiB free-RAM floor):
+
+1. PCM s16, if PCM for `target_minutes` fits.
+2. Otherwise the highest MP2 stereo bitrate that fits, from 160, 192, 224, 256,
+   320 or 384 kbps.
+
+A pinned `codec` skips the choice.
+
+**When it does not fit.** The arena is capped at usable RAM, so the duration
+shrinks. The codec never goes below 160 kbps, and a pinned codec keeps its
+quality. `max_recording_seconds` reports what was achieved, and
+`requested_minutes` what was asked for. The arena is a fixed reservation, not a
+per-session limit: a longer recording keeps running and wraps, holding the most
+recent audio (`recording.truncated_head`). Changing `target_minutes` or `codec`
+while enabled frees the arena and plans it again, discarding any recording in
+progress.
+
+Behavior:
+
+- turning `enabled` **on** takes effect at the next capture session; a
+  session already in progress when this arrives is not retroactively recorded
+- turning `enabled` **off** stops any in-progress recording and frees the
+  buffer (a finished-but-unreplayed recording is freed too). A playing replay is
+  cut with no fade. The ack comes at once; a replay's memory is returned a few
+  tens of milliseconds later, once it has stopped reading it
+- changing `codec` or `target_minutes` while `enabled` stays `true` does not
+  affect a recording already in progress; both are read fresh at the next
+  session start. This is the raw socket-command contract: a single
+  `set_repeat_enabled` call with `enabled` unchanged never itself tears down
+  a session. The web UI's buffer-target dropdown gets an immediate effect on
+  top of this contract by issuing two calls, `enabled:false` then
+  `enabled:true` with the new `target_minutes`, so the `enabled:false` edge
+  frees any held buffer (including hard-aborting an active replay, per the
+  `enabled` **off** behavior above) and the `enabled:true` edge re-arms at
+  the new target. Direct config-file edits to `target_minutes` are not
+  live-applied at all; they take effect only at the next daemon start or
+  reconnect resync.
+
+Success response:
+
+```json
+{"type":"ack","command":"set_repeat_enabled","ok":true}
+```
+
+Typical errors:
+
+- `codec must be one of auto|mp2_160|mp2_192|mp2_224|mp2_256|mp2_320|mp2_384|pcm`
+
+### `set_repeat_armed`
+
+Session arm/disarm for the "repeat" feature's replay path. Not persisted;
+process-global (visible to all connected browsers) and reset by a daemon
+restart.
+
+Request:
+
+```json
+{"type":"set_repeat_armed","armed":true}
+```
+
+Behavior:
+
+- `armed:true` while a finished recording is sitting idle (no capture session
+  in progress) starts replay **immediately**
+- `armed:true` while a capture session is still recording takes effect at
+  that session's capture-stop: replay begins right away, in the same status
+  update that reports the session as stopped (no snapshot ever shows
+  `is_capturing:false` with `repeat.armed:true` and non-zero recorded bytes
+  but `repeat.replay.active:false`)
+- `armed:false` while replay is active starts a 1.5 s fade-out; once complete,
+  replay stops and the recording is retained (re-armable) rather than freed
+- `armed:false` at any other time is just a flag clear (nothing to interrupt)
+
+Success response (always `"ok":true`: there is no rejectable input beyond
+the boolean itself). `state`, `armed` and `position_seconds` reflect the
+engine immediately after the call:
+
+```json
+{"type":"ack","command":"set_repeat_armed","ok":true,
+ "state":"replaying","armed":true,"position_seconds":0.0}
+```
+
+### `repeat_stop`
+
+Stops an active replay. Idempotent: it acks `"ok":true` in every daemon
+state, including when nothing is playing.
+
+Request:
+
+```json
+{"type":"repeat_stop"}
+```
+
+Behavior:
+
+- Clears the session-arm flag unconditionally, in every state (a stop also
+  disarms)
+- While replay is active, starts the same 1.5 s fade-out `set_repeat_armed`'s
+  disarm does; once complete, replay stops and the recording is retained
+  (re-armable), not freed
+- While a fade-out is already running (a disarm, or a live-interrupt fade),
+  a stop request has nothing further to do: the fade already ends in the
+  held state
+- In every other state (nothing playing, or a live source is recording),
+  a no-op beyond clearing the arm flag
+
+Response:
+
+```json
+{"type":"ack","command":"repeat_stop","ok":true,
+ "state":"fading_out","armed":false,"position_seconds":12.4}
+```
+
+`state` is the lowercase daemon state (`idle`, `recording`, `hold`,
+`replaying`, `fading_out`, `pending`) after the call. `position_seconds` is
+the replay engine's current position; 0 when nothing is or was replaying.
+
+### `repeat_seek`
+
+Moves the replay position, or starts a replay from a given position in a
+retained (held) recording.
+
+Request:
+
+```json
+{"type":"repeat_seek","position_seconds":0}
+```
+
+`position_seconds` is optional; a missing field means `0`, which restarts
+the recording from its head.
+
+Behavior:
+
+- While a finished recording is sitting idle (held, nothing playing): arms
+  the session and starts replay at `min(max(position_seconds, 0),
+  duration)`, exactly as `set_repeat_armed` with `armed:true` would, plus
+  the requested start position
+- While replay is active: seeks the running session to the same clamped
+  position; applied by the replay thread at its next decode batch, so this
+  never blocks the caller
+- Seeking to exactly the recording's duration lands at end-of-buffer: the
+  next read is empty, so the normal loop-wrap runs (the 1.5 s inter-loop
+  gap, then a restart from the head), so "seek to the end" behaves as
+  "restart after the gap"
+- Rejected (`"ok":false`, engine state unchanged) when: the position is not
+  finite or negative (`invalid_position`); the feature is disabled
+  (`repeat_unavailable`); a live source is currently recording
+  (`source_active`); a fade-out is in progress (`fading_out`); or there is
+  no recording to seek into, idle or an empty held buffer (`no_recording`)
+
+Success response:
+
+```json
+{"type":"ack","command":"repeat_seek","ok":true,
+ "state":"replaying","armed":true,"position_seconds":0.0}
+```
+
+Rejection response (`state`/`armed`/`position_seconds` still reflect the
+engine, unchanged by the rejected call):
+
+```json
+{"type":"ack","command":"repeat_seek","ok":false,"error":"source_active",
+ "state":"recording","armed":false,"position_seconds":0.0}
+```
 
 ### `set_log_level`
 
@@ -1197,12 +923,14 @@ Success response:
 {"type":"ack","command":"set_log_level","ok":true,"level":"warning"}
 ```
 
-Normalized response levels are:
+The response reports the normalized level:
 
-- `warning`
-- `info`
-- `debug`
-- `spam`
+| Request value | Response `level` |
+|---|---|
+| `fatal`, `log`, `warn`, `warning` | `warning` |
+| `info` | `info` |
+| `debug` | `debug` |
+| `spam` | `spam` |
 
 Typical errors:
 
@@ -1226,9 +954,7 @@ Optional request fields:
   behind `output_clip_dbfs` and each input's `poll_peak_dbfs`. The
   coordinator's own status poll sends `true`; it is the one reader of those
   windowed peaks. Any other reader leaves them alone, so a plain `get_status`
-  changes nothing. The coordinator and the monitor must be upgraded together:
-  an older coordinator never resets the peaks, and the Setup level meter
-  would then hold its maximum
+  changes nothing.
 - `vu_history` (default `true`): `false` sends each input's `vu_history`
   with an empty `bins` array, for callers that want a field or two
 
@@ -1387,378 +1113,119 @@ Success response:
 
 Top-level fields:
 
-- `monitor_build`
-  - build string compiled into the running `autostream_monitor` binary
-  - intended to help detect a stale monitor binary after an update if the
-    rebuild or redeploy failed
-- `log_level`
-  - current runtime log level
-- `output_rate` / `output_bits` / `output_channels`
-  - the wire format of the PCM stream written to the FIFO. Selected once at
-    daemon startup (`--compatible`, see Command-Line Options in
-    [AUTOSTREAM-MONITOR.md](AUTOSTREAM-MONITOR.md)) and
-    reported here at runtime rather than assumed by the Python layer
-  - the same format for every source, since the output stage mixes them all
-    to one runtime descriptor (`g_output_format`, set once in `main()`
-    before any thread starts) before the single FIFO write
-  - default (native, `--compatible` absent): `48000` / `32` / `2`; samples
-    are a 32-bit left-justified container -- an s16 source occupies the top
-    16 bits
-  - with `--compatible`: `44100` / `16` / `2` -- the output stage actually
-    narrows the wire to match these numbers, not just reports them
-- `output_format`
-  - `"native"` or `"compatible"` -- a readable label for the same choice the
-    three numeric fields above encode
-- `src_quality`
-  - `"fast"`, `"medium"`, or `"best"` -- the sample-rate-converter tier the
-    main FIFO-output converter was created with (see `--src` under
-    Command-Line Options in [AUTOSTREAM-MONITOR.md](AUTOSTREAM-MONITOR.md)).
-    Fixed for the process's lifetime; a
-    changed tier only takes effect on the next monitor restart
-- `src_source`
-  - `"flag"` if `--src` selected the tier, `"auto"` if it came from the
-    CPU-part auto-detect fallback
-- `output_clip_dbfs`
-  - maximum post-EQ, post-gain overshoot above 0 dBFS since the last
-    `get_status` with `reset_peaks: true`
-  - `0.0` means no clipping
-- `output_gain_db`
-  - currently configured manual output gain
-  - range `[-10.0, +10.0]`; default `0.0`
-- `output_auto_trim_enabled`
-  - whether auto-trim is currently active
-- `output_auto_trim_db`
-  - current auto-trim cut in dB; always `<= 0.0`
-  - `0.0` means no trim has been applied this session
-  - reported even when auto-trim is disabled
-- `effective_output_gain_db`
-  - `output_gain_db + output_auto_trim_db`
-  - use this value as the `gain_db` argument to `set_output_gain` to make the
-    auto-derived attenuation permanent
-- `output_dump`
-  - snapshot of the engineering output dump state
-  - `active`: `true` while a `start_output_dump` recording is in progress
-  - `path`: path passed to the most recent `start_output_dump` call (empty if
-    never started)
-  - `frames_written`: stereo frames written to disk so far (or in the last
-    completed recording)
-  - `dropped_frames`: stereo frames dropped because the ring buffer was full
-- `fifo`
-  - `stalled_seconds`: seconds since the single FIFO writer, shared by every
-    source through the output stage, last moved a byte into the pipe while
-    it had audio to send -- no reader attached (`ENXIO`), reader not
-    draining at all (`EAGAIN` with nothing written), or a broken pipe
-    (`EPIPE`/`EBADF`). A reader that takes some bytes, even fewer than
-    offered, is not stalled. The same figure applies whichever source -- a
-    live input, the replay, or both mid-crossfade -- is currently active
-  - `0.0` whenever the last write moved bytes, and from about a second into any
-    idle period (no input capturing and no active replay): once the output
-    has written nothing for more than a second the stream has ended, and an
-    open failure streak is closed -- this is a
-    "is the downstream reader (e.g. OwnTone) actually keeping up" signal, not
-    a general daemon-health signal
-  - intended as an owntone-hang watchdog input for the Python side: a large,
-    growing value with an active capture/replay session means bytes are not
-    reaching the reader even though the monitor itself is alive and
-    responding to `get_status`
-  - the other fields are loss and health counters. Every count is since daemon
-    start, except `pipe_bytes`, `backlog_bytes` and the stall figures noted
-    below
-  - `no_reader_bytes`: bytes discarded because the pipe was not open and
-    could not be opened (no reader attached)
-  - `overflow_bytes`, `overflow_events`: bytes discarded, and how many times,
-    because the backlog of blocks the pipe would not take reached its cap
-  - `error_bytes`, `write_errors`: bytes discarded, and how many times, on a
-    hard write error (the pipe was closed and the backlog dropped with it)
-  - `stranded_bytes`: bytes still queued when a stream ended, and so dropped
-  - `opens`: successful opens of the pipe; reopens are `opens - 1`
-  - `stall_events`: no-progress streaks started (a write that moved no bytes
-    with no streak running); `stall_max_seconds` is the longest streak that
-    has ended
-  - `pipe_bytes`: size of the kernel pipe at the last open; `-1` while it is
-    not open
-  - `backlog_bytes`: bytes queued after the last write; `backlog_peak_bytes`
-    is the most queued at any point; `backlog_capacity_bytes` is the most the
-    backlog can hold (one second of output audio), allocated at start-up
-- `underruns`
-  - cumulative count, since daemon start, of output frames that had to be
-    padded with silence because a mixer source came up short at mix time, one
-    field per source: `live1`, `live2`, `live3`, `replay`
-  - a source underruns when its ring is empty when the output stage assembles
-    the next block, so the missing frames are filled with silence rather than
-    real audio; the value is frame counts, not events
-  - use it to tell playback-time starvation (a rising `replay` or `liveN`
-    here) apart from audio lost earlier at capture (the per-input
-    `capture_overruns`/`capture_ring_drops` below); a clean session leaves all
-    of them flat
-- `ring_drops`
-  - cumulative count, since daemon start, of frames a source could not hand
-    to the output stage because its ring was full, one field per source:
-    `live1`, `live2`, `live3`, `replay`; frame counts, not events
-- `repaid`, `forgiven`
-  - cumulative frame counts, since daemon start, one field per source, of
-    the pads of the source that clocked the output (the first active live
-    input) being settled: `repaid` is late audio skipped once its pad had
-    already stood in for it, so the stream stays at real time; `forgiven`
-    is padding whose audio never came (it stays in the stream). Only a
-    live source can have either
-- `output_thread`
-  - the output stage's own timing and loss counters, since daemon start.
-    The thread takes no lock a control thread holds, so the former
-    `lock_contended`, `lock_wait_mean_us`, `lock_wait_max_us` and
-    `lock_waits_over_1ms` are gone
-  - `sched_late_max_us`: the latest a timer-paced wake has been past its
-    deadline, in microseconds
-  - `live_wait_timeouts`: times a live-clocked wait gave up and the block went
-    out padded
-  - `live_late_takes`: live-clocked blocks taken whole, but only after the
-    wait's deadline (a late push or a late wake of the output thread);
-    `live_cushion_takes`: blocks taken from the cushion (at least a block
-    but less than a block plus the two-block cushion was waiting), with no
-    padding; `live_wake_late_max_us`: the latest a live-clocked wait looked
-    past its deadline, in microseconds
-  - `prefill_dropped_bytes`: bytes of a partial cold-start prefill discarded
-    when the output went idle before it filled
-- `realtime`
-  - whether the real-time setup took. `threads`: audio threads given
-    real-time (SCHED_FIFO) scheduling since the daemon started (each input
-    start counts its two threads again); `threads_failed`: threads refused
-    it (they run at normal priority); `memory_locked`: whether the daemon's
-    memory is locked against paging. The coordinator logs a warning once per
-    connection when `threads_failed` is above 0 or `memory_locked` is false,
-    and passes the block on in the monitor part's `output_health`
-- `repeat`
-  - snapshot of the "repeat" feature's state (record + replay + the
-    live-interrupt crossfade trigger)
-  - `enabled`: current `set_repeat_enabled` policy
-  - `armed`: current session-arm flag (`set_repeat_armed`); process-global,
-    not persisted, reset by a daemon restart
-  - `codec`: current codec policy (`auto`|`mp2_160`|`mp2_192`|`mp2_224`|
-    `mp2_256`|`mp2_320`|`mp2_384`|`pcm`)
-  - `target_minutes`: current target-duration goal (default 33; see
-    `set_repeat_enabled` above) -- what the arena plan aims to hold, not a
-    per-session cap
-  - `requested_minutes`: the same target, echoed as the requested half of
-    the requested-vs-delivered pair (`0` while `enabled` is `false`); the
-    delivered half is `max_recording_seconds`. The setup page states both
-    when the arena fell short ("80 minutes requested; 52 minutes at the
-    selected quality fit in memory")
-  - `max_recording_seconds`: the arena's capacity in seconds -- the fixed
-    reservation made at enable time (usable RAM at that moment: MemAvailable
-    minus a 96 MiB free-RAM floor, capped at the target's footprint)
-    divided by the resolved codec tier's byte rate.
-    Stable between polls: it changes only when the arena is re-planned
-    (enable, or a target/codec change), never with moment-to-moment free
-    RAM. `0` when `enabled` is `false`, or while the arena has not been
-    built yet (the boot-settle window and the incremental build itself),
-    or when the build was refused for memory
-  - `effective_codec`: the arena's codec -- fixed for the arena's lifetime,
-    used by every session recorded into it (e.g. `mp2_256`, `pcm`). Empty
-    string while no arena exists. The setup page renders capacity and codec
-    together ("Buffer: 84 mins (256Kbps MP2)").
-  - `recording.active`: `true` while a recording is in progress (`false`
-    while `replay.active` is `true` -- recording and replay are never both
-    active at once; recording while replaying is out of scope)
-  - `recording.seconds`: approximate recorded duration (`bytes / byte_rate`
-    for the resolved codec)
-  - `recording.bytes`: bytes currently held in the recording buffer
-  - `recording.truncated_head`: `true` once the recording has wrapped the
-    arena -- the session ran longer than the arena's capacity, the oldest
-    chunk was recycled in place, and what is held (and replayed) is the most
-    recent audio. The defined keeps-last-N behaviour of a fixed arena, not a
-    memory-pressure symptom
-  - `recording.origin_input`: input index (`1` to `3`) that produced the
-    recording; `0` if none
-  - `recording.dropped_frames`: frames dropped by the recorder's encode ring
-    since the current/most recent recording began (ring overrun, e.g. under
-    CPU starvation, or, for a block or two, while the recording's origin
-    input changes); the live FIFO path is never affected by this
-  - `recording.full`: `true` once a recording has filled an arena of a
-    single chunk, which cannot wrap: what it holds is kept and the rest of
-    the recording is not (logged once). `recording.full_dropped_bytes` counts
-    the encoded bytes not kept since then. Both reset at the next recording
-  - `recording.unavailable_reason`: `null` normally; `"arena_not_ready"`
-    when a capture session started with `enabled:true` before the arena
-    finished building (the boot-settle window or mid-build -- the session
-    is started automatically the moment the build completes if the input is
-    still capturing); `"insufficient_memory"` when the arena build itself
-    was refused because not even one 16 MiB chunk fit above the 96 MiB
-    free-RAM floor (retried on a bounded cadence);
-    `"encoder_init_failed"` on the (defensive, should not occur) case where
-    codec encoder construction itself fails
-  - session-start readiness is evaluated BEFORE any previously held recording
-    is discarded. If a live interrupt confirms and the new session is then
-    refused (arena not ready, or encoder construction failed), the controller
-    reverts to holding the old recording, which stays replayable, rather than
-    ending up with neither
-  - `replay.active`: `true` while the recording is looping back into the FIFO
-    (including the disarm fade-out window -- see `set_repeat_armed`)
-  - `replay.position_seconds` / `replay.duration_seconds`: playback position
-    within the current loop and the recording's total duration --
-    `position_seconds` is the replay's own decode position, which runs up to
-    0.5 s ahead of what is actually heard, since decoded audio sits briefly
-    in its ring before the output stage mixes and writes it
-  - `replay.loop_count`: number of times playback has looped back to the
-    start since replay began (`0` during the first pass)
-  - `replay.failures`: replay sessions in a row that failed (the decoder
-    would not start, a decode error, or the output source was lost). While
-    armed, a failure is retried after 1, 2 and 4 s; the next failure disarms
-    (`armed` goes `false`) and sets `replay.given_up`. A session that plays
-    any audio, a new recording, or arming again clears both
-  - `queue.edges_dropped`: capture-start, capture-stop and probation edges
-    the recorder's queue refused because it was full (the recorder worker
-    stalled for seconds); `0` in normal running
-  - `queue.edge_latency_max_us`: the longest wait, in microseconds, between
-    an input posting a capture edge and the recorder worker applying it,
-    since the daemon started
-  - while `replay.active` is `true`, the origin input's `track_change_seq` in
-    the `inputs[]` array below (and its `get_id_snapshot` response) are
-    served from the replay path's own tap, not the (now-silent) InputChannel
+| Field | Meaning |
+|---|---|
+| `monitor_build` | Build string compiled into the running `autostream_monitor` binary<br>Intended to help detect a stale monitor binary after an update if the rebuild or redeploy failed |
+| `log_level` | Current runtime log level |
+| `output_rate` / `output_bits` / `output_channels` | The wire format of the PCM stream written to the FIFO. Selected once at daemon startup (`--compatible`, see Command-Line Options in [The monitor](architecture/monitor.md#command-line-and-test-hooks)) and reported here at runtime rather than assumed by the coordinator<br>The same format for every source, since the output stage mixes them all to one runtime descriptor (`g_output_format`, set once in `main()` before any thread starts) before the single FIFO write<br>Default (native, `--compatible` absent): `48000` / `32` / `2`; samples are a 32-bit left-justified container; an s16 source occupies the top 16 bits<br>With `--compatible`: `44100` / `16` / `2`; the output stage actually narrows the wire to match these numbers, not just reports them |
+| `output_format` | `"native"` or `"compatible"`; a readable label for the same choice the three numeric fields above encode |
+| `src_quality` | `"fast"`, `"medium"`, or `"best"`; the sample-rate-converter tier the main FIFO-output converter was created with (see `--src` under Command-Line Options in [The monitor](architecture/monitor.md#command-line-and-test-hooks)). Fixed for the process's lifetime; a changed tier only takes effect on the next monitor restart |
+| `src_source` | `"flag"` if `--src` selected the tier, `"auto"` if it came from the CPU-part auto-detect fallback |
+| `output_clip_dbfs` | Maximum post-EQ, post-gain overshoot above 0 dBFS since the last `get_status` with `reset_peaks: true`<br>`0.0` means no clipping |
+| `output_gain_db` | Currently configured manual output gain<br>Range `[-10.0, +10.0]`; default `0.0` |
+| `output_auto_trim_enabled` | Whether auto-trim is currently active |
+| `output_auto_trim_db` | Current auto-trim cut in dB; always `<= 0.0`<br>`0.0` means no trim has been applied this session<br>Reported even when auto-trim is disabled |
+| `effective_output_gain_db` | `output_gain_db + output_auto_trim_db`<br>Use this value as the `gain_db` argument to `set_output_gain` to make the auto-derived attenuation permanent |
+| `output_dump` | Snapshot of the engineering output dump state<br>See the table below |
+| `fifo` | The state of the FIFO writer, with loss and health counters. Every count is since daemon start, except `pipe_bytes`, `backlog_bytes` and the stall figures noted below<br>See the table below |
+| `underruns` | Cumulative count, since daemon start, of output frames that had to be padded with silence because a mixer source came up short at mix time, one field per source: `live1`, `live2`, `live3`, `replay`<br>A source underruns when its ring is empty when the output stage assembles the next block, so the missing frames are filled with silence rather than real audio; the value is frame counts, not events<br>Use it to tell playback-time starvation (a rising `replay` or `liveN` here) apart from audio lost earlier at capture (the per-input `capture_overruns`/`capture_ring_drops` below); a clean session leaves all of them flat |
+| `ring_drops` | Cumulative count, since daemon start, of frames a source could not hand to the output stage because its ring was full, one field per source: `live1`, `live2`, `live3`, `replay`; frame counts, not events |
+| `repaid`, `forgiven` | Cumulative frame counts, since daemon start, one field per source, of the pads of the source that clocked the output (the first active live input) being settled: `repaid` is late audio skipped once its pad had already stood in for it, so the stream stays at real time; `forgiven` is padding whose audio never came (it stays in the stream). Only a live source can have either |
+| `output_thread` | The output stage's own timing and loss counters, since daemon start<br>See the table below |
+| `realtime` | Whether the real-time setup took. `threads`: audio threads given real-time (SCHED_FIFO) scheduling since the daemon started (each input start counts its two threads again); `threads_failed`: threads refused it (they run at normal priority); `memory_locked`: whether the daemon's memory is locked against paging. The coordinator logs a warning once per connection when `threads_failed` is above 0 or `memory_locked` is false, and passes the block on in the monitor part's `output_health` |
+| `repeat` | Snapshot of the "repeat" feature's state (record + replay + the live-interrupt crossfade trigger)<br>While `replay.active` is `true`, the origin input's `track_change_seq` in the `inputs[]` array below (and its `get_id_snapshot` response) are served from the replay path's own tap, not the (now-silent) InputChannel<br>See the table below |
 
-Per-input fields:
+#### `output_dump` fields
 
-- `index`
-  - input number
-- `level_dbfs`
-  - current raw input level
-- `poll_peak_dbfs`
-  - maximum raw peak seen since the last `get_status` with
-    `reset_peaks: true`
-- `silent`
-  - whether silence timeout conditions currently consider the input silent
-- `capturing`
-  - whether this input is presently allowed and active for capture-to-FIFO
-- `detected_hz`
-  - the input sample rate the resampler is currently using, corrected for
-    clock drift; `0` when the input is not started
-  - while `rate_mismatch_hz` is non-zero it is still close to `negotiated_hz`,
-    not to the rate the device delivers, because `dynamic_rate_matching` is off
-- `negotiated_hz`
-  - the rate ALSA accepted when the input was opened; constant for the life of
-    a start
-  - `0` when the input is not started
-- `rate_lock`
-  - one of `"acquiring"`, `"locked"`, `"mismatch"`
-  - `"locked"`: the last plausible measurement window agreed with the rate in
-    use and no mismatch is reported
-  - `"acquiring"`: no window has been measured yet since start, or the windows
-    disagree without a conclusion; always reported while the input is not
-    started
-  - `"mismatch"`: `dynamic_rate_matching` is off and three consecutive windows
-    agreed on a standard rate other than the negotiated one; it stays
-    `"mismatch"` until three consecutive windows agree with the negotiated
-    rate again
-  - always comes with a non-zero `rate_mismatch_hz`
-  - turning `dynamic_rate_matching` on withdraws a reported mismatch at once
-    (`"acquiring"` until the detector has gathered evidence); turning it off
-    after the detector had moved the rate in use shows `"acquiring"` until
-    three windows agree again
-  - `"locked"` under `--test-pin-src-ratio`
-- `relock_count`
-  - number of times the detector has moved the rate in use to a different
-    standard rate since the input started; `0` on restart and while not started
-  - not changed by a discarded window, by a mismatch, or by
-    `dynamic_rate_matching` being turned off; with the setting off from the
-    start it stays `0`
-- `rate_mismatch_hz`
-  - the standard rate the device is delivering while `dynamic_rate_matching` is
-    off, or `0`
-  - cleared when the device has delivered the negotiated rate for three
-    consecutive windows, when `dynamic_rate_matching` is turned on, and on
-    restart
-- `dynamic_rate_matching`
-  - the value `configure_input` last stored for this input; `false` when the
-    input is not started
-  - the detector may take up to one measurement window to act on a change
-  - the five rate fields above (`negotiated_hz`, `rate_lock`, `relock_count`,
-    `rate_mismatch_hz`, `dynamic_rate_matching`) are absent on older monitor
-    builds; Python defaults a missing field
-- `raw_peak_dbfs`
-  - session raw peak since input start
-- `effective_peak_dbfs`
-  - session peak after per-input gain/EQ, but before output EQ
-- `started`
-  - whether `start_input` has been called and the input has not yet been fully
-    stopped/cleaned up
-- `running`
-  - whether the worker threads are actively running
-- `lifecycle`
-  - the input's lifecycle state: `stopped`, `starting`, `running`, `failed`
-    (its capture thread gave up after an unrecoverable ALSA error) or
-    `stopping`; `starting` and `stopping` are seen only while a start or stop
-    is in progress
-  - a `failed` input that is `wanted` is restarted by the monitor every
-    5 s until it starts again or is stopped
-- `wanted`
-  - whether the control plane last asked for the input to run (`start_input`
-    without a later `stop_input`); a `stop_input` always wins over the
-    monitor's own restart
-- `delivery`
-  - `offline` when a running hardware input's device has delivered no audio
-    data for 10 s (some S/PDIF adapters follow the source's clock and send
-    nothing while the source is off); `flowing` otherwise
-  - not a fault: the device stays open and the first data clears it; the
-    Bluetooth input's loopback never reports offline
-- `track_change_seq`
-  - monotonic per-input counter incremented each time a possible track boundary
-    is detected; a qualifying short gap followed by resumed audio constitutes one
-    event
-  - resets to `0` when the input channel starts or restarts; Python baselines
-    the value on capture start so a reset is not mistaken for a new boundary
-  - may wrap naturally from `2^32 − 1` back to `0`; Python detects inequality
-    rather than monotonic increase, so a wrap during one uninterrupted session
-    still produces exactly one boundary event
-  - this is a heuristic signal, not a guaranteed track-boundary count; gapless
-    or noisy recordings may produce no events, while quiet passages may produce
-    false ones
-  - distinct from `silent` and `capturing`: those fields debounce silence for
-    the configured playback stop timeout (typically 30 s); `track_change_seq`
-    fires on much shorter gaps while playback remains active
-  - field is absent on older monitor builds; Python defaults a missing field to `0`
-- `capture_overruns`
-  - cumulative count, since daemon start, of capture periods lost to a
-    recovered ALSA overrun on this input: the capture thread was not scheduled
-    in time to read a period, so the device overran and those input samples are
-    gone. Unrecoverable, upstream of everything else
-- `capture_ring_drops`
-  - cumulative count, since daemon start, of capture periods this input dropped
-    because its process thread fell behind and the capture-to-process ring was
-    full; the period is discarded rather than allowed to force an ALSA overrun
-  - together these two are the capture-side loss counters: non-zero here means
-    audio was lost as it was recorded, which (unlike the output-side
-    `underruns`) no downstream buffer can recover
-  - fields are absent on older monitor builds; Python defaults a missing field to `0`
-- `read_gap_max_us`, `late_reads`, `push_gap_max_us`, `late_pushes`
-  - timing of this input's path, since daemon start: the longest gap
-    between successful capture reads, and between blocks delivered to the
-    output while capturing, in microseconds, and how many of each were
-    longer than 1.5 capture periods. A long read gap means the capture
-    thread was woken late; a long push gap with no long read gap means the
-    process thread was held off. The 30 s `[stats]` debug line carries the
-    same figures for its window
-  - an xrun or a session edge starts a new run, so its gap is not counted
-- `hiss_reduction`
-  - whether hiss reduction is switched on for this input (the last
-    `set_hiss_reduction`); `false` until one arrives
-- `hiss_strength`
-  - the Strength last set, `0` to `100`; `60` until one arrives
-- `hiss_corner_hz`
-  - the low-pass corner the filter chose at the end of the last processed
-    block, in Hz: about 1000 to 4000 when closed (set by Strength), rising to
-    the 20 kHz region when the music has treble of its own; `0` while hiss
-    reduction is off
-- `test_noise_dbfs`
-  - the level of the developer test noise on this input (`set_test_noise`), or
-    `null` while it is off
-- `vu_history`
-  - rolling stereo peak history for driving a delayed VU meter display
-  - `bin_ms`: bin duration in milliseconds (always `100`)
-  - `latest_seq`: sequence number of the most recent bin (resets on channel
-    restart; `0` if no bins have been produced yet)
-  - `bins`: array of up to 40 bins ordered oldest-first, each containing:
-    - `seq`: bin sequence number
-    - `l`: peak left-channel level in dBFS for that 100 ms window
-    - `r`: peak right-channel level in dBFS for that 100 ms window
+| Field | Meaning |
+|---|---|
+| `active` | `true` while a `start_output_dump` recording is in progress |
+| `path` | Path passed to the most recent `start_output_dump` call (empty if never started) |
+| `frames_written` | Stereo frames written to disk so far (or in the last completed recording) |
+| `dropped_frames` | Stereo frames dropped because the ring buffer was full |
+
+#### `fifo` fields
+
+| Field | Meaning |
+|---|---|
+| `stalled_seconds` | Seconds since the single FIFO writer, shared by every source through the output stage, last moved a byte into the pipe while it had audio to send: no reader attached (`ENXIO`), reader not draining at all (`EAGAIN` with nothing written), or a broken pipe (`EPIPE`/`EBADF`). A reader that takes some bytes, even fewer than offered, is not stalled. The same figure applies to every source, including both sides of a crossfade<br>`0.0` whenever the last write moved bytes, and from about a second into any idle period (no input capturing and no active replay): once the output has written nothing for more than a second the stream has ended, and an open failure streak is closed<br>It measures whether owntone-mini is reading the FIFO, not whether the monitor is healthy, and feeds the coordinator's hang watchdog: a large, growing value during a capture or replay session means bytes are not reaching the reader although the monitor still answers `get_status` |
+| `no_reader_bytes` | Bytes discarded because the pipe was not open and could not be opened (no reader attached) |
+| `overflow_bytes`, `overflow_events` | Bytes discarded, and how many times, because the backlog of blocks the pipe would not take reached its cap |
+| `error_bytes`, `write_errors` | Bytes discarded, and how many times, on a hard write error (the pipe was closed and the backlog dropped with it) |
+| `stranded_bytes` | Bytes still queued when a stream ended, and so dropped |
+| `opens` | Successful opens of the pipe; reopens are `opens - 1` |
+| `stall_events` | No-progress streaks started (a write that moved no bytes with no streak running); `stall_max_seconds` is the longest streak that has ended |
+| `pipe_bytes` | Size of the kernel pipe at the last open; `-1` while it is not open |
+| `backlog_bytes` | Bytes queued after the last write; `backlog_peak_bytes` is the most queued at any point; `backlog_capacity_bytes` is the most the backlog can hold (one second of output audio), allocated at start-up |
+
+#### `output_thread` fields
+
+| Field | Meaning |
+|---|---|
+| `sched_late_max_us` | The latest a timer-paced wake has been past its deadline, in microseconds |
+| `live_wait_timeouts` | Times a live-clocked wait gave up and the block went out padded |
+| `live_late_takes` | Live-clocked blocks taken whole, but only after the wait's deadline (a late push or a late wake of the output thread) |
+| `live_cushion_takes` | Blocks taken from the cushion (at least a block but less than a block plus the two-block cushion was waiting), with no padding |
+| `live_wake_late_max_us` | The latest a live-clocked wait looked past its deadline, in microseconds |
+| `prefill_dropped_bytes` | Bytes of a partial cold-start prefill discarded when the output went idle before it filled |
+
+#### `repeat` fields
+
+| Field | Meaning |
+|---|---|
+| `enabled` | Current `set_repeat_enabled` policy |
+| `armed` | Current session-arm flag (`set_repeat_armed`); process-global, not persisted, reset by a daemon restart |
+| `codec` | Current codec policy (`auto`, `mp2_160`, `mp2_192`, `mp2_224`, `mp2_256`, `mp2_320`, `mp2_384` or `pcm`) |
+| `target_minutes` | Current target-duration goal (default 33; see `set_repeat_enabled` above); what the arena plan aims to hold, not a per-session cap |
+| `requested_minutes` | The same target, echoed as the requested half of the requested-vs-delivered pair (`0` while `enabled` is `false`); the delivered half is `max_recording_seconds`. The setup page states both when the arena fell short ("80 minutes requested; 52 minutes at the selected quality fit in memory") |
+| `max_recording_seconds` | The arena's capacity in seconds: the fixed reservation made at enable time (usable RAM at that moment: MemAvailable minus a 96MiB free-RAM floor, capped at the target's footprint) divided by the resolved codec tier's byte rate. Stable between polls: it changes only when the arena is re-planned (enable, or a target/codec change), never with moment-to-moment free RAM. `0` when `enabled` is `false`, or while the arena has not been built yet (the boot-settle window and the incremental build itself), or when the build was refused for memory |
+| `effective_codec` | The arena's codec; fixed for the arena's lifetime, used by every session recorded into it (e.g. `mp2_256`, `pcm`). Empty string while no arena exists. The setup page renders capacity and codec together ("Buffer: 84 mins (256Kbps MP2)"). |
+| `recording.active` | `true` while a recording is in progress (`false` while `replay.active` is `true`; recording and replay are never both active at once) |
+| `recording.seconds` | Approximate recorded duration (`bytes / byte_rate` for the resolved codec) |
+| `recording.bytes` | Bytes currently held in the recording buffer |
+| `recording.truncated_head` | `true` once the recording has wrapped the arena; the session ran longer than the arena's capacity, the oldest chunk was recycled in place, and what is held (and replayed) is the most recent audio. The defined keeps-last-N behaviour of a fixed arena, not a memory-pressure symptom |
+| `recording.origin_input` | Input index (`1` to `3`) that produced the recording; `0` if none |
+| `recording.dropped_frames` | Frames dropped by the recorder's encode ring since the current/most recent recording began (ring overrun, e.g. under CPU starvation, or, for a block or two, while the recording's origin input changes); the live FIFO path is never affected by this |
+| `recording.full` | `true` once a recording has filled an arena of a single chunk, which cannot wrap: what it holds is kept and the rest of the recording is not (logged once). `recording.full_dropped_bytes` counts the encoded bytes not kept since then. Both reset at the next recording |
+| `recording.unavailable_reason` | `null` normally; `"arena_not_ready"` when a capture session started with `enabled:true` before the arena finished building (the boot-settle window or mid-build; the session is started automatically the moment the build completes if the input is still capturing); `"insufficient_memory"` when the arena build itself was refused because not even one 16MiB chunk fit above the 96MiB free-RAM floor (retried on a bounded cadence); `"encoder_init_failed"` if the codec encoder cannot be constructed<br>Session-start readiness is evaluated before any previously held recording is discarded. If a live interrupt confirms and the new session is then refused (arena not ready, or encoder construction failed), the controller reverts to holding the old recording, which stays replayable, rather than ending up with neither |
+| `replay.active` | `true` while the recording is looping back into the FIFO (including the disarm fade-out window; see `set_repeat_armed`) |
+| `replay.position_seconds` / `replay.duration_seconds` | Playback position within the current loop and the recording's total duration; `position_seconds` is the replay's own decode position, which runs up to 0.5 s ahead of what is actually heard, since decoded audio sits briefly in its ring before the output stage mixes and writes it |
+| `replay.loop_count` | Number of times playback has looped back to the start since replay began (`0` during the first pass) |
+| `replay.failures` | Replay sessions in a row that failed (the decoder would not start, a decode error, or the output source was lost). While armed, a failure is retried after 1, 2 and 4 s; the next failure disarms (`armed` goes `false`) and sets `replay.given_up`. A session that plays any audio, a new recording, or arming again clears both |
+| `queue.edges_dropped` | Capture-start, capture-stop and probation edges the recorder's queue refused because it was full (the recorder worker stalled for seconds); `0` in normal running |
+| `queue.edge_latency_max_us` | The longest wait, in microseconds, between an input posting a capture edge and the recorder worker applying it, since the daemon started |
+
+#### Per-input fields
+
+| Field | Meaning |
+|---|---|
+| `index` | Input number |
+| `level_dbfs` | Current raw input level |
+| `poll_peak_dbfs` | Maximum raw peak seen since the last `get_status` with `reset_peaks: true` |
+| `silent` | Whether silence timeout conditions currently consider the input silent |
+| `capturing` | Whether this input is presently allowed and active for capture-to-FIFO |
+| `detected_hz` | The input sample rate the resampler is currently using, corrected for clock drift; `0` when the input is not started<br>While `rate_mismatch_hz` is non-zero it is still close to `negotiated_hz`, not to the rate the device delivers, because `dynamic_rate_matching` is off |
+| `negotiated_hz` | The rate ALSA accepted when the input was opened; constant for the life of a start<br>`0` when the input is not started |
+| `rate_lock` | One of `"acquiring"`, `"locked"`, `"mismatch"`<br>`"locked"`: the last plausible measurement window agreed with the rate in use and no mismatch is reported<br>`"acquiring"`: no window has been measured yet since start, or the windows disagree without a conclusion; always reported while the input is not started<br>`"mismatch"`: `dynamic_rate_matching` is off and three consecutive windows agreed on a standard rate other than the negotiated one; it stays `"mismatch"` until three consecutive windows agree with the negotiated rate again<br>Always comes with a non-zero `rate_mismatch_hz`<br>Turning `dynamic_rate_matching` on withdraws a reported mismatch at once (`"acquiring"` until the detector has gathered evidence); turning it off after the detector had moved the rate in use shows `"acquiring"` until three windows agree again<br>`"locked"` under `--test-pin-src-ratio` |
+| `relock_count` | Number of times the detector has moved the rate in use to a different standard rate since the input started; `0` on restart and while not started<br>Not changed by a discarded window, by a mismatch, or by `dynamic_rate_matching` being turned off; with the setting off from the start it stays `0` |
+| `rate_mismatch_hz` | The standard rate the device is delivering while `dynamic_rate_matching` is off, or `0`<br>Cleared when the device has delivered the negotiated rate for three consecutive windows, when `dynamic_rate_matching` is turned on, and on restart |
+| `dynamic_rate_matching` | The value `configure_input` last stored for this input; `false` when the input is not started<br>The detector may take up to one measurement window to act on a change |
+| `raw_peak_dbfs` | Session raw peak since input start |
+| `effective_peak_dbfs` | Session peak after per-input gain/EQ, but before output EQ |
+| `started` | Whether `start_input` has been called and the input has not yet been fully stopped/cleaned up |
+| `running` | Whether the worker threads are actively running |
+| `lifecycle` | The input's lifecycle state: `stopped`, `starting`, `running`, `failed` (its capture thread gave up after an unrecoverable ALSA error) or `stopping`; `starting` and `stopping` are seen only while a start or stop is in progress<br>A `failed` input that is `wanted` is restarted by the monitor every 5 s until it starts again or is stopped |
+| `wanted` | Whether the control plane last asked for the input to run (`start_input` without a later `stop_input`); a `stop_input` always wins over the monitor's own restart |
+| `delivery` | `offline` when a running hardware input's device has delivered no audio data for 10 s (some S/PDIF adapters follow the source's clock and send nothing while the source is off); `flowing` otherwise<br>Not a fault: the device stays open and the first data clears it; the Bluetooth input's loopback never reports offline |
+| `track_change_seq` | Monotonic per-input counter incremented each time a possible track boundary is detected; a qualifying short gap followed by resumed audio constitutes one event<br>Resets to `0` when the input channel starts or restarts; the coordinator baselines the value on capture start so a reset is not mistaken for a new boundary<br>May wrap naturally from `2^32 − 1` back to `0`; the coordinator detects inequality rather than monotonic increase, so a wrap during one uninterrupted session still produces exactly one boundary event<br>This is a heuristic signal, not a guaranteed track-boundary count; gapless or noisy recordings may produce no events, while quiet passages may produce false ones<br>Distinct from `silent` and `capturing`: those fields debounce silence for the configured playback stop timeout (typically 30 s); `track_change_seq` fires on much shorter gaps while playback remains active |
+| `capture_overruns` | Cumulative count, since daemon start, of capture periods lost to a recovered ALSA overrun on this input: the capture thread was not scheduled in time to read a period, so the device overran and those input samples are gone. Unrecoverable, upstream of everything else |
+| `capture_ring_drops` | Cumulative count, since daemon start, of capture periods this input dropped because its process thread fell behind and the capture-to-process ring was full; the period is discarded rather than allowed to force an ALSA overrun<br>Together these two are the capture-side loss counters: non-zero here means audio was lost as it was recorded, which (unlike the output-side `underruns`) no downstream buffer can recover |
+| `read_gap_max_us`, `late_reads`, `push_gap_max_us`, `late_pushes` | Timing of this input's path, since daemon start: the longest gap between successful capture reads, and between blocks delivered to the output while capturing, in microseconds, and how many of each were longer than 1.5 capture periods. A long read gap means the capture thread was woken late; a long push gap with no long read gap means the process thread was held off. The 30 s `[stats]` debug line carries the same figures for its window<br>An xrun or a session edge starts a new run, so its gap is not counted |
+| `hiss_reduction` | Whether hiss reduction is switched on for this input (the last `set_hiss_reduction`); `false` until one arrives |
+| `hiss_strength` | The Strength last set, `0` to `100`; `60` until one arrives |
+| `hiss_corner_hz` | The low-pass corner the filter chose at the end of the last processed block, in Hz: about 1000 to 4000 when closed (set by Strength), rising to the 20kHz region when the music has treble of its own; `0` while hiss reduction is off |
+| `test_noise_dbfs` | The level of the developer test noise on this input (`set_test_noise`), or `null` while it is off |
+| `vu_history` | Rolling stereo peak history for driving a delayed VU meter display<br>`bin_ms`: bin duration in milliseconds (always `100`)<br>`latest_seq`: sequence number of the most recent bin (resets on channel restart; `0` if no bins have been produced yet)<br>`bins`: array of up to 40 bins ordered oldest-first, each containing `seq` (bin sequence number), `l` and `r` (peak left and right channel levels in dBFS for that 100 ms window) |
 
 ### `get_id_snapshot`
 
@@ -1783,7 +1250,7 @@ Behavior:
 - values higher than `20` are clamped to `20`
 - audio format is mono `s16le` at `16000 Hz`
 - the snapshot is taken from a rolling ID buffer populated via a dedicated
-  `libsamplerate` (SRC_LINEAR) conversion from 48000 Hz to 16000 Hz, before
+  `libsamplerate` (SRC_LINEAR) conversion from 48000Hz to 16000Hz, before
   gain and EQ
 
 Success response:
@@ -1806,3 +1273,261 @@ Typical errors:
 - `input index must be 1 to 3`
 - `no snapshot data available`
 
+## Test and developer commands
+
+### `set_test_noise` (developer only)
+
+Adds synthetic tape hiss to one input, so hiss reduction can be heard on music
+that has none of its own. It is not a setting: nothing is saved, the settings
+API and the state do not know of it, and it ends when the monitor restarts.
+`tools/dev/monitor_test_noise.py` sends it.
+
+Request:
+
+```json
+{"type":"set_test_noise","input":1,"level_dbfs":-50.0}
+{"type":"set_test_noise","input":1,"off":true}
+```
+
+Validation:
+
+- `input` must be `1` to `3`
+- unless `off` is `true`, `level_dbfs` is required and must be in `[-80.0, -30.0]`
+
+Behavior:
+
+- independent noise per channel, tilted up by 6 dB above about 4kHz like tape
+  hiss, with a broadband RMS of `level_dbfs`
+- mixed in after per-input gain and before hiss reduction, in the live path and
+  in a replay of that input (which follows a change within about a second)
+- on and off fade over 20 ms
+- identification and the repeat recording are fed before this stage and never
+  see it
+
+Success responses:
+
+```json
+{"type":"ack","command":"set_test_noise","input":1,"level_dbfs":-50.0,"ok":true}
+{"type":"ack","command":"set_test_noise","input":1,"off":true,"ok":true}
+```
+
+Typical errors:
+
+- `input index must be 1 to 3`
+- `level_dbfs must be in the range [-80.0, -30.0]`
+
+### `debug_fail_input` (test-only)
+
+**Test-only. Rejected unless the daemon was launched with `--test-hooks`
+(never true in production).** Arms a one-shot flag that makes the target
+input's capture thread take the exact same exit path as a genuine
+unrecoverable ALSA read error on its next loop iteration, i.e. it self-stops
+(`is_started:true`, `is_running:false`), exactly the state the watchdog
+auto-restart loop in `AudioMonitor::run()` polls for. Everything downstream
+of that point (the watchdog's teardown-then-restart sequence, the repeat
+controller's `notify_input_stopped()` handling) runs completely unmodified;
+only the trigger is synthetic. This lets `tools/dev/repeat_test_driver.py`
+exercise the watchdog path deterministically. Unloading the ALSA loopback
+kernel module does not work because the daemon's own open PCM handle pins
+the module (`rmmod` fails with "module in use").
+
+Request:
+
+```json
+{"type":"debug_fail_input","input":1}
+```
+
+Success response:
+
+```json
+{"type":"ack","command":"debug_fail_input","input":1,"ok":true}
+```
+
+Typical errors:
+
+- `test hooks not enabled` (daemon was not launched with `--test-hooks`)
+- `input index must be 1 to 3`
+
+## Input and recording behaviour
+
+### Minimum playback hold
+
+Once a live input's capture session starts, it owns playback for
+`minimum_playback_seconds` (default 30 s, 0 disables). This exists so a
+short `silence_seconds` timeout (tuned for e.g. an automatic turntable's
+music-to-music gaps) does not also trip on the session's own start-up
+transient: a turntable's start-button thump followed by 15-20 s of
+sub-threshold spin-up rumble before the groove is reached would otherwise end
+the session (and, with repeat armed, immediately replay a two-second
+recording of the thump) well before real music arrives.
+
+While a capture session is within its hold
+window, an elapsed-silence session-end is suppressed even though the
+debounced above-threshold state has already gone false: the session (and,
+if the repeat feature is recording, its recording) stays open through the
+quiet spell. The hold never overrides an explicit stop (`set_allow_capture`
+going false, `stop_input`, a config/device change): only the
+silence-timeout reason is held back.
+
+What the hold does **not** affect:
+
+- `is_silent` status and VU/level reporting always reflect the true
+  above-threshold state, unaffected by the hold.
+- Counters (wear/total hours) gate on the instantaneous `is_silent` flag, so
+  a held-but-silent session does not inflate accrued time.
+- Track-change detection (`track_change_silence_seconds`) runs its own,
+  independent, much shorter silence window on both the live and replay
+  paths and is never suppressed by the hold.
+- With `minimum_playback_seconds` set to `0`, a session ends as soon as
+  `silence_seconds` of silence has passed.
+
+### Interrupt probation
+
+A live edge arriving while a replay is playing does not interrupt it on its own.
+It arms a probation gate:
+
+- The sustain window comes from the interrupting input's `input_type`: 1.25 s for
+  `turntable`, 0.25 s for any other type or none. Either way it is bounded by a
+  5 s wall clock.
+- The capture-start edge that arms probation is the [activity gate](#activity-gate)
+  firing, so probation begins after the gate's `start_after_ms` and the two
+  sustain tests do not overlap.
+- It needs an unbroken run of signal, counted in the audio as the activity gate
+  counts it: a quiet stretch longer than 10 ms breaks the run, and a block that
+  follows a delivery stall adds only the signal it carries.
+- If the audio does not sustain within the window, probation expires silently:
+  replay never stops, nothing is freed and no status field changes. The only
+  trace is a WARN-level log line. It re-arms on the next capture-start edge.
+
+The gate exists so that a brief transient (a needle bump, a stray click) cannot
+tear down a replay. Once probation confirms, the crossfade begins: the replay
+ramps down and the interrupting input ramps up together over 1.5 s in the same
+output stream, heard from the moment it starts.
+
+If the replay is *already* fading out for another reason (a disarm, say), a live
+edge upgrades that fade and takes over directly, without probation.
+
+### Activity gate
+
+Every input, whatever its `input_type`, becomes active (its `silent` flag
+goes false and a capture session can start) only once it has carried
+`start_after_ms` (default 60 ms) of signal within one second. Signal is
+counted frame by frame on the DC-blocked level: a frame at or above the
+silence threshold on either channel, and the 10 ms after it, so the zero
+crossings of a tone count while a spike counts its own length plus 10 ms.
+The count does not depend on how the audio is split into blocks; the start
+is noticed at the end of the block in which the total is reached (blocks
+are about 21 ms long on a USB input, up to about 46 ms on Bluetooth). The
+signal need not be continuous, and a quiet stretch does not reset the
+total. Once active, any single block at the threshold refreshes the
+activity. The track-gap detector and the recorder's onset gate
+keep using the raw per-block flag. The running total is discarded when the
+threshold or `start_after_ms` changes and when the input stops.
+
+At debug log level the monitor says why an input became active, and when a
+window closed without a start (levels in dB against full scale; "for N ms"
+is the signal counted; mean power is the counted blocks' average power, so a
+full-scale sine reads -3 dB):
+
+```
+[input1] Became active: -32.0 dB peak, -41.3 dB mean power, above -30.0 dB for 64 ms in 3 blocks within 430 ms (start after 60 ms)
+[input1] No start: -53.6 dB peak, -56.8 dB mean power, above -60.0 dB for 22 ms in 2 blocks within 48 ms (start after 60 ms)
+[input1] Became active: -40.1 dB peak, -52.3 dB mean power, on its first block above -60.0 dB (capture rate unknown)
+```
+
+The last form appears only if the capture rate is unknown, when blocks have
+no length to count. "Became active" means the input counts as playing; the
+capture session itself is logged at INFO level when it starts.
+
+### Silence-timeout tail trim
+
+When a repeat-feature recording session ends because the input's own
+`silence_seconds` timeout elapsed (as opposed to a manual stop, a config
+change, or shutdown), the trailing silence captured while the timeout was
+counting down is silence by definition and is dropped from the RAM buffer at
+session close, before replay of that recording can begin. `recording.seconds`
+/ `recording.bytes` and replay `duration_seconds` in status responses
+reflect the trimmed length. The trim is exact to the byte.
+
+Two different cuts can produce this trim, depending on whether the tail
+offset gate (below) has a valid marker for the session:
+
+- **Marker-based cut (the normal case, once onset has confirmed).** The
+  buffer is cut back to the tail offset gate's last-sustained-run-end
+  position plus a 1.0 s pad. This is what excludes lead-out crackle and a
+  tonearm clunk from the recording; see
+  [Onset-gated recording](#onset-gated-recording-and-the-tail-offset-gate).
+- **Silence-timeout fallback cut (no valid marker).** Removes whatever
+  amount of trailing below-threshold audio was actually measured for that
+  session (not a fixed `silence_seconds`-sized cut), minus the same 1.0 s
+  pad. In practice this only applies when onset never confirmed, in which
+  case the buffer is empty anyway (nothing was ever committed) and the trim
+  is a no-op either way.
+
+Both cuts use the same 1.0 s pad so the trim never bites into the last
+audible moment, whichever cut applies.
+
+### Onset-gated recording and the tail offset gate
+
+A repeat session starts on the first loud transient, but the recorder keeps audio
+only once the music has really started, and drops the run-out at the end.
+
+- **Onset gate (head).** The recorder does not commit any audio to the
+  buffer until onset is confirmed: 2.5 s of continuous above-threshold
+  signal, measured against the same per-input silence threshold used
+  elsewhere. A mechanical start thump cannot sustain 2.5 s, so it is never
+  committed; spin-up rumble that sits below the threshold does not advance
+  the count either. A single below-threshold block anywhere in an otherwise-
+  sustained run resets the count to zero: the window must be unbroken. A
+  CD player (or any source with no start transient) confirms onset the same
+  way, roughly 2.5 s after its first note.
+- **Pre-roll ring.** While onset is unconfirmed, raw audio is held in a
+  rolling ~5 s ring instead of being discarded outright. Once onset confirms,
+  the ring's contents are spliced into the buffer (in original order) ahead
+  of ongoing live audio, so the confirmed onset's own lead-in is not lost.
+  Because the ring holds at least as long as the sustain window, a recording
+  whose first block is already above threshold (the CD-player case) still
+  has its first notes preserved once onset confirms a couple of seconds in.
+  A session that ends before onset ever confirms (a thump with no following
+  music) commits nothing at all: the buffer stays empty and there is nothing
+  to replay.
+- **Pre-roll during an interrupt.** The pre-roll ring is fed from the moment
+  a live edge is admitted as a candidate (probation arming while a replay
+  is playing, or a session start from idle) and keeps being fed straight
+  through probation and the crossfade that follows. A session that
+  interrupts a replay is heard late (the listener misses probation and the
+  crossfade), but its recording is not: once onset confirms, the ring's
+  contents, including that missed lead-in, are spliced in ahead of
+  live audio exactly as for any other session, so the recording begins at
+  the real start of the audio.
+- **Tail offset gate (tail).** The onset gate protects the head only; left
+  alone, the silence-timeout tail trim keeps everything up to and including
+  any lead-out transient (run-out crackle, a tonearm clunk) since each one
+  is itself above-threshold and resets the trim's own trailing-silence
+  count. The tail offset gate tracks, as audio is committed to the buffer,
+  the position at the end of the most recent sustained (>= 2.5 s
+  continuous above-threshold, the same window and reset rule as the onset
+  gate) run. At session close this position, plus the same 1.0 s pad used
+  by the tail trim, replaces the measured-trailing-silence cut (see
+  "Silence-timeout tail trim" above), so a run-out pop or clunk that cannot
+  itself sustain 2.5 s is excluded from the recording, whatever the input's
+  own moment-to-moment silence test made of it. The mark only exists once a
+  sustained run has actually been committed, which in practice means onset
+  has confirmed; a session that never reaches onset falls back to the
+  silence-timeout cut, which trims nothing from the (already empty) buffer
+  either way.
+- **Inter-loop gap.** A recording holds neither the start transient nor the
+  run-out, so consecutive replay loops would otherwise wrap directly from the
+  last note back into the first with no separation. Each loop wrap inserts a
+  fixed 1.5 s silence gap before resuming from the start. The gap is not
+  recorded content: `replay.position_seconds` holds steady at the
+  just-finished loop's `duration_seconds` for the length of the gap, then
+  resets to (approximately) zero once real audio resumes; `duration_seconds`
+  itself (computed once, from the recording's own size) is unaffected by the
+  gap either way.
+
+None of this affects the minimum playback hold, track-change detection, or
+the memory-guard/head-truncation machinery, which all continue to operate
+exactly as described above: a session held open by the minimum-playback
+hold with no onset ever reached simply commits nothing, the same as any
+other pre-onset session end.

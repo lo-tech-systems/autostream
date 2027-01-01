@@ -6,7 +6,7 @@ and knowing what to do if the dial's own web service stops responding.
 ## Firmware updates
 
 The dial's card in the appliance's **Dials** panel (see
-[Setup: Dials](../SETUP-DIALS.md)) shows its installed firmware version.
+[Setup > Dials](../SETUP-DIALS.md)) shows its installed firmware version.
 
 ### Manual update
 
@@ -28,7 +28,7 @@ You can also start an update from the dial itself:
 - On a dial with the 2.8 inch screen, open the settings button on the idle
   screen, then **Software update**. The card checks for a new release, and
   **Update to** and its version starts it after asking first. See
-  [Using the Screen](USING-THE-SCREEN.md#software-update).
+  [Using the Screen](SCREEN-2-8-INCH.md#software-update).
 - On an HD dial, open the pull-down: the **Software** row has **Check for
   update**, then **Update to** and the version, which asks first. See
   [HD dial](HD-DIAL.md#pull-down-settings-and-information).
@@ -37,12 +37,10 @@ These need someone at the dial rather than a PIN. However it is started, an
 update that is already running, or one started a moment ago, is not started
 again.
 
-A dial that is running an older protocol number (see
-[mDNS service types](DIAL_PROTOCOL.md#2-mdns-service-types)) is flagged
-**Needs update** on its card, and the Home page shows a **Dials** warning card
-("N need updating") that links to Setup, Dials. Such a dial cannot control the
-appliance until it is updated, so update it promptly; every appliance and every
-dial must be on 0.8.
+A dial on an older release is flagged **Needs update** on its card, and the Home page shows a
+**Dials** warning card ("N need updating") that links to **Setup > Dials**. Such a dial cannot
+control the appliance until it is updated. See
+[Keeping everything on the same release](../SYSTEM-MAINTENANCE.md#keeping-everything-on-the-same-release).
 
 ### What an update does
 
@@ -75,33 +73,7 @@ the dial powered and let it finish.
 
 ### Where an update keeps its files
 
-The dial's software runs as an unprivileged service account that owns
-`/var/lib/autostream/`. The update runs as the system, and it acts on what it
-finds after the restart, so it does not keep anything it will run or trust in
-that folder. Everything it needs for the switch-over is in
-`/var/lib/autostream-update/`, a folder owned by root with mode `0700`:
-
-| Item | What it is |
-|---|---|
-| `staging/` | The downloaded release the installer runs from. |
-| `update-prev/` | The copy of the services and configuration files the update replaces, used by a rollback. |
-| `update-swap.env` | The note for the next boot, saying which release and which Python environment to switch to. |
-| `update-in-progress` | A short record, written when the update starts, that says an update is under way. The boot step acts on the note, or retries an interrupted update, only while it is there. |
-
-The result of the update (the progress and the final message) stays in
-`/var/lib/autostream/update-result.env`, where the dial and the appliance read
-it. At the next boot the boot step checks what it reads: the Python environment
-must be a plain name beside the software, versions must look like versions, and
-a rollback puts back only the files the installer itself owns. If anything
-does not check out, the dial keeps the release it has and the card shows the
-update as not applied. The dial refuses to use `/var/lib/autostream-update/`
-unless it is a real folder, owned by root, with mode `0700`.
-
-A dial updated from an earlier release copies the downloaded release into the
-new folder at the start of that one update, so that a power cut part-way is
-still retried, and removes the old copies in `/var/lib/autostream` once the
-update has an outcome. After a rollback the folder holds nothing the earlier
-release could mistake for an update in progress.
+The downloaded release and everything needed to switch over are kept in `/var/lib/autostream-update/`, which only the system can write. If the dial cannot trust what it finds there, it keeps the release it has and shows the update as not applied. The detail is in [The updater](../architecture/updates.md#the-boot-time-swap).
 
 ### Seeing progress
 
@@ -110,7 +82,7 @@ release could mistake for an update in progress.
   Installing, Restarting). See
   [Using the Screen](USING-THE-SCREEN.md#software-update-cards). You can still
   turn the dial's volume control while this shows.
-- **On the dial's card in the appliance's Dials panel**, a progress bar and
+- **On the dial's card in the appliance's Dials card**, a progress bar and
   line of text follow the update, ending with "Updated to <version>" or a
   failure line.
 - **On the dial's own web page**, `http://<dial-hostname>.local/` shows an
@@ -164,7 +136,11 @@ What a rollback does not undo:
   previous dial software then runs on the upgraded system, as it does after
   any ordinary system upgrade.
 - Changes to the boot configuration for the display and sensor
-  connections, which are additive and safe for the older software.
+  connections, which are additive and safe for the older software. The one
+  exception is the backlight dimming line (`dtoverlay=pwm,pin=18,func=2`):
+  older dial software cannot open the screen while it is there, so a rollback
+  removes it before the restart, as does an update that fails part-way through.
+  The next update to a release that dims the backlight adds it again.
 - On an HD dial, the kiosk browser packages and their account, which an
   update only adds to.
 
@@ -172,7 +148,14 @@ After a rollback the dial's card shows a red line such as "Update to 0.7.0
 failed - restored 0.6.0". If an update fails without being rolled back, it
 says "Update to 0.7.0 failed - 0.6.0 kept" instead. An update that failed
 while nobody was watching, for example an automatic one, shows this line
-again when you next open the Dials panel, for a week afterwards.
+again when you next open the Dials card, for a week afterwards.
+
+### Going back to an older release by hand
+
+If you install an older release of the dial software yourself, from a checkout, first
+remove the line `dtoverlay=pwm,pin=18,func=2` from `/boot/firmware/config.txt` and restart.
+Releases before backlight dimming cannot open the screen while that line is there. An
+automatic rollback does this for you; a hand install does not.
 
 ### Automatic updates (opt-in)
 
@@ -189,7 +172,7 @@ To move a dial to another Wi-Fi network you can start Wi-Fi setup from the
 dial itself: on a dial with the 2.8 inch screen, open the settings button on
 the idle screen, then **Wi-Fi setup**; on an HD dial, use the pull-down. The
 dial shows the name of its setup network, and **Cancel** rejoins the old
-network. See [Using the Screen](USING-THE-SCREEN.md#wi-fi-setup).
+network. See [Using the Screen](SCREEN-2-8-INCH.md#wi-fi-setup).
 
 ### Update channels
 
@@ -238,25 +221,36 @@ The dial runs the same storage-care routines as the main appliance:
 
 ## What the installer changes on the system
 
-Besides its own software, the dial installer, on a fresh install and on every
-update, puts these operating-system settings in place. The last column says what
-the uninstaller does with each.
+The installer, on a fresh install and every update, changes some operating-system settings:
+it limits the swap file, keeps the system log in memory, limits core dumps, turns Wi-Fi power
+saving off, lowers swappiness, removes `modemmanager` and `udisks2`, and ignores the power
+key (so a power button no longer powers the dial off). The details are in
+[Operating system settings](../architecture/platform.md#operating-system-settings) and
+[What the dial installer changes](../TROUBLESHOOTING.md#what-the-dial-installer-changes).
 
-| Setting | Effect | Uninstall |
-|---|---|---|
-| `/etc/rpi/swap.conf.d/99-autostream-swap.conf` | Limits the swap file to 512 MiB. Raspberry Pi OS otherwise makes the file as large as the board's RAM, up to 2 GiB, on the SD card. Only written when the system has the `rpi-swap` package, which Raspberry Pi OS Trixie does. The limit applies when swap is set up at boot, so it takes effect after a reboot. With the default `rpi-swap` mechanism the file is the target that zram writes back to. The zram swap settings are left as they are. | Removed |
-| `/etc/systemd/journald.conf.d/99-autostream-storage.conf` | Keeps the system log in memory, with size and retention limits. | Removed |
-| `/etc/systemd/coredump.conf.d/99-autostream-coredump.conf` | Limits core dumps to 256 MB in total, so a dump cannot fill the SD card. It only has an effect if `systemd-coredump` is installed, which Raspberry Pi OS does not include and the installer does not add; until then nothing takes core dumps. | Removed |
-| `/etc/NetworkManager/conf.d/wifi-powersave.conf` and `/etc/NetworkManager/dispatcher.d/99-wlan-fix` | Turn Wi-Fi power saving off, as on the appliance, so the dial is quick to receive what the appliance sends it. The dispatcher script switches power saving off on each wireless interface as it comes up, and sets the transmit power of the built-in radio. Take effect after a reboot. | Removed |
-| `/etc/sysctl.d/90-autostream-swappiness.conf` | Sets `vm.swappiness=20`, so compressed memory (zram) absorbs spikes instead of holding the working set. | Left in place |
-| `rpi-zram-writeback.timer` | Masked. The timer writes compressed memory pages out to the SD card, which is wear for no benefit here. | Left masked |
-| `modemmanager` and `udisks2` packages | Removed if present. A dial has no modem and no removable-storage workflow. | Not reinstalled |
-| `/etc/systemd/logind.conf.d/90-autostream-ignore-power-key.conf` | Sets `HandlePowerKey=ignore`, so a spurious power-key event (USB devices can cause one as they enumerate) cannot shut an unattended dial down. A power button, if one is fitted, no longer powers the dial off. | Removed |
+Every dial install and update, SPI or HD, also adds a boot splash. A screen
+on the HDMI or DSI output shows "Starting..." while the dial boots, keeps it
+until the page paints, and shows "Shutting down..." at shutdown and reboot, so
+an SPI dial with a monitor attached shows it too. The dial's own small screen is
+not affected. To do this the installer adds Plymouth and rebuilds the boot
+files, so the first update on an existing dial takes a few minutes longer than
+usual. It also quietens the console during boot; the dial's logs are unchanged.
 
-The boot configuration is a separate matter: the installer does not set
-`gpu_mem` on a dial, so a display can be switched on later without reinstalling,
-and it does not install the hardware watchdog service or the appliance's audio
-and Bluetooth settings.
+An HD dial install (`--hd`) also:
+
+- installs the kiosk browser (`cog`, with the WebKit libraries it needs, and `libgles2`) and a
+  font package;
+- creates an account of its own for the browser, so the browser runs apart from the dial's
+  state files;
+- enables the graphics driver (`vc4-kms-v3d`) in the Pi's boot configuration. It leaves the
+  GPU memory split alone, because that driver takes its memory from the kernel's own pool;
+- selects the **HD touchscreen** screen type with no touch driver (the browser reads the
+  touchscreen itself);
+- installs and enables the kiosk service, `autostream_dial_kiosk`, and a small udev rule that
+  lets the dial control a panel's backlight;
+- loads the `i2c-dev` kernel module at boot and adds the dial's service account to the `i2c`
+  group, so the dial can talk to an HDMI panel's control channel. A system without an `i2c`
+  group skips this.
 
 ## Recovery pages
 
@@ -273,7 +267,7 @@ The recovery page offers four actions:
 | **Retry** | Refreshes the page to check whether the service has restarted. |
 | **Download Logs** | Downloads a ZIP of the dial, Wi-Fi setup, install and update logs to help diagnose the problem. The install and update logs are `dial-install.log` and `dial-update.log`. They are kept across updates and reboots in `/var/log/autostream/` and rotated daily. |
 | **Reboot** | Triggers a graceful reboot. The page switches to a *rebooting* holding page and waits until the dial's service returns. |
-| **Factory Reset** | After a confirmation step, erases the dial's Wi-Fi credentials and settings, gives the dial a new identity, then reboots. Reconnect to the `autostream-dial_XXXX` hotspot afterwards to reconfigure Wi-Fi, then authorise the dial again on each appliance (see below). |
+| **Factory Reset** | After a confirmation step, erases the dial's Wi-Fi credentials and settings, gives the dial a new ID, then reboots. Reconnect to the `autostream-dial_XXXX` hotspot afterwards to reconfigure Wi-Fi, then authorize the dial again on each appliance (see below). |
 
 ### During a firmware update
 
@@ -299,23 +293,27 @@ If **Reboot** and **Retry** don't bring the service back:
    (not its hardware configuration), and starts it fresh from the setup
    hotspot.
 
-### What a factory reset does to the dial's identity
+### What a factory reset does to the dial's ID
 
-A factory reset gives the dial a new identity. To every appliance it is then a
-new dial, so none of them will accept it until you authorise it again: open
+A factory reset gives the dial a new ID. To every appliance it is then a
+new dial, so none of them will accept it until you authorize it again: open
 each appliance's **Setup** page, find the dial under **Dials** (it appears
 with the **New** badge) and turn on **Allow dial to control this appliance**.
 
-The dial's old identity stays on each appliance's list as an authorised dial
+The dial's old ID stays on each appliance's list as an authorized dial
 that is shown as **Offline**. It does no harm, but you can tidy it away by
 turning off **Allow dial to control this appliance** on that card and
 confirming.
 
 Updating the dial, or running the installer over it again, does not change its
-identity. Uninstalling the dial software also keeps what a reset added, so
-installing again does not hand back the identity the dial had before the
-reset. A dial that has never been factory reset keeps the identity it has
+ID. Uninstalling the dial software also keeps what a reset added, so
+installing again does not hand back the ID the dial had before the
+reset. A dial that has never been factory reset keeps the ID it has
 always had, including across an uninstall and a fresh install.
+
+A factory reset also forgets the dial's chosen location. The time zone and Wi-Fi country
+it set stay as they are, and the dial's card shows the location as "(from time zone)"
+until you set it again.
 
 For dial-specific problems that aren't covered by the recovery page, such as
 the dial not appearing on the appliance's Setup page, volume commands not
@@ -333,6 +331,11 @@ boot files. It also hands the saved Wi-Fi networks back to NetworkManager
 has Wi-Fi rejoins its network after the next reboot. It is meant for a
 dedicated dial.
 
+The uninstaller also removes the backlight dimming line from `/boot/firmware/config.txt`,
+the location helper it installed beside the dial's privileged helper, and the files
+`/etc/autostream-location.json` and `/etc/autostream-wifi-country.json`. It leaves the
+system time zone and the Wi-Fi country option in `/boot/firmware/cmdline.txt` as they are.
+
 Run it with `sudo`. It checks before it removes anything: it refuses to run
 as a normal user, and it refuses on a device that is not a dial (an appliance,
 or a device with no dial software on it). It then asks you to confirm, which
@@ -347,7 +350,7 @@ sudo ./autostream_dial_uninstall.sh --yes
 
 - [Getting Started](GETTING-STARTED.md): authorizing, configuring, and using
   a dial day to day.
-- [Setup: Dials](../SETUP-DIALS.md): the appliance side of dial setup.
+- [Setup > Dials](../SETUP-DIALS.md): the appliance side of dial setup.
 - [Build Guide](BUILD-GUIDE.md): the hardware itself.
 - [HD dial](HD-DIAL.md): the kiosk service and troubleshooting for a dial with
   a full-size touchscreen.

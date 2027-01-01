@@ -11,18 +11,20 @@ and the appliance reboots into the same state it was in out of the box, broadcas
 Wi-Fi access point (named `autostream_XXXX`) so you can reconnect and reconfigure it from
 scratch.
 
-The list of dials you have authorised is erased too. After a reset no dial can control the
-appliance until you authorise it again on the **Dials** card (see [Dials](SETUP-DIALS.md)),
+The list of dials you have authorized is erased too. After a reset no dial can control the
+appliance until you authorize it again on the **Dials** card (see [Dials](SETUP-DIALS.md)),
 the same as for a new appliance.
+
+The appliance's chosen location is forgotten too. Its time zone and Wi-Fi country stay as
+they were, and the **Location** card shows the time zone's main city until you choose a
+place again.
 
 ## Running it
 
 Press the red **Factory Reset** button. A confirmation dialog explains that all settings,
-including Wi-Fi settings, will be erased and the appliance will reboot, and that you'll need
-to reconnect to the appliance's Wi-Fi network afterwards using the factory-configured PIN
-(the dialog shows the PIN directly if it can still be read from the boot partition).
+including Wi-Fi settings, will be erased and the appliance will reboot. Note your install
+PIN (the one you set when installing, which the screen calls the factory-configured PIN):
+you will need it for Setup afterwards. The dialog shows it if the appliance can still read it.
 
-Choose **Continue** to proceed, or **Cancel** to back out without changing anything.
-Confirming disables both buttons and sends the reset request; on success, the browser is
-taken to a "resetting" placeholder page while the appliance reboots. If the request fails,
-an inline error appears and the buttons re-enable so you can try again.
+Choose **Continue** to proceed, or **Cancel** to back out without changing anything. The
+appliance restarts. If it fails, the page says so and you can try again.

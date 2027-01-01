@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 350" role="img" aria-label="The Wi-Fi watcher's five modes: boot goes online when a path is usable, to the hotspot when unconfigured or offline within the boot window, and to reconnecting when still offline after 60 seconds; online goes to reconnecting when the path is lost; reconnecting returns online, or goes to the hotspot when the recovery ladder is spent, or to reboot pending after long outages; the hotspot returns online when the saved network is back or the user joins one; a reboot leads back to boot">
+<style>
+text{fill:#1f2933;font-family:system-ui,"Segoe UI",Arial,sans-serif;font-size:13px}
+.m{fill:#5b6672;font-size:11px}
+.h{font-weight:700}
+.zone{fill:#eef5fc;stroke:#2b80d1}
+.zone2{fill:#fff4e5;stroke:#b45309;stroke-dasharray:5 4}
+.zone3{fill:#edf8f1;stroke:#16803c}
+.zone4{fill:#f3f4f6;stroke:#8a94a0}
+.zt{fill:#2b80d1;font-weight:700}
+.zt2{fill:#b45309;font-weight:700}
+.zt3{fill:#16803c;font-weight:700}
+.zt4{fill:#5b6672;font-weight:700}
+.box{fill:#ffffff;stroke:#2b80d1}
+.box2{fill:#ffffff;stroke:#b45309;stroke-dasharray:4 3}
+.box3{fill:#ffffff;stroke:#16803c}
+.box4{fill:#ffffff;stroke:#8a94a0}
+.boxp{fill:#f3f4f6;stroke:#8a94a0;stroke-dasharray:3 3}
+.black{fill:#f3f4f6;stroke:#8a94a0;stroke-width:2}
+.ln{stroke:#2b80d1;stroke-width:2;fill:none}
+.ln2{stroke:#b45309;stroke-width:1.6;fill:none;stroke-dasharray:4 3}
+.ln3{stroke:#16803c;stroke-width:2;fill:none}
+.thick{stroke-width:3.5}
+.life{stroke:#8a94a0;stroke-width:1;fill:none;stroke-dasharray:3 4}
+.act{fill:#eef5fc;stroke:#2b80d1;stroke-width:1}
+.bound{stroke:#b45309;stroke-width:1.4;fill:none;stroke-dasharray:8 5}
+.lt{fill:#2b80d1;font-size:10px}
+.lt2{fill:#b45309;font-size:10px}
+.lt3{fill:#16803c;font-size:10px}
+.pl{fill:#5b6672;font-size:10px;font-style:italic}
+.ah{fill:#2b80d1}
+.ah2{fill:#b45309}
+.ah3{fill:#16803c}
+</style>
+<rect x="0" y="0" width="900" height="350" fill="#ffffff"/>
+
+<defs>
+<marker id="pf3-ah" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah" d="M0,0 L9,4.5 L0,9 z"/></marker>
+</defs>
+<rect class="box" x="30" y="150" width="130" height="56" rx="28"/>
+<text class="h" x="95" y="176" text-anchor="middle">Boot</text>
+<text class="m" x="95" y="192" text-anchor="middle">boot</text>
+<rect class="box" x="330" y="30" width="150" height="56" rx="28"/>
+<text class="h" x="405" y="56" text-anchor="middle">Online</text>
+<text class="m" x="405" y="72" text-anchor="middle">online</text>
+<rect class="box" x="330" y="270" width="170" height="56" rx="28"/>
+<text class="h" x="415" y="296" text-anchor="middle">Reconnecting</text>
+<text class="m" x="415" y="312" text-anchor="middle">offline_reconnecting</text>
+<rect class="box" x="690" y="150" width="150" height="56" rx="28"/>
+<text class="h" x="765" y="176" text-anchor="middle">Hotspot</text>
+<text class="m" x="765" y="192" text-anchor="middle">hotspot (purpose)</text>
+<rect class="box" x="30" y="270" width="170" height="56" rx="28"/>
+<text class="h" x="115" y="296" text-anchor="middle">Reboot pending</text>
+<text class="m" x="115" y="312" text-anchor="middle">reboot_pending</text>
+
+<path class="ln" d="M95 150 V58 H326" marker-end="url(#pf3-ah)"/>
+<text class="lt" x="120" y="50">usable path</text>
+<path class="ln" d="M160 178 H686" marker-end="url(#pf3-ah)"/>
+<text class="lt" x="170" y="170">unconfigured, or in boot window</text>
+<path class="ln" d="M160 198 H350 V266" marker-end="url(#pf3-ah)"/>
+<text class="lt" x="170" y="190">offline past 60 s</text>
+<path class="ln" d="M390 86 V266" marker-end="url(#pf3-ah)"/>
+<text class="lt" x="398" y="124">path lost</text>
+<path class="ln" d="M460 270 V90" marker-end="url(#pf3-ah)"/>
+<text class="lt" x="468" y="236">reconnect works</text>
+<path class="ln" d="M500 290 H765 V210" marker-end="url(#pf3-ah)"/>
+<text class="lt" x="530" y="282">recovery ladder spent</text>
+<path class="ln" d="M780 150 V48 H484" marker-end="url(#pf3-ah)"/>
+<text class="lt" x="500" y="40">saved network back, or user joins one</text>
+<path class="ln" d="M484 72 H740 V146" marker-end="url(#pf3-ah)"/>
+<text class="lt" x="500" y="66">Change Wi-Fi, or manual</text>
+<path class="ln" d="M330 298 H204" marker-end="url(#pf3-ah)"/>
+<text class="lt" x="214" y="290">long outage</text>
+<path class="ln" d="M100 270 V210" marker-end="url(#pf3-ah)"/>
+<text class="lt" x="108" y="244">guarded reboot</text>
+</svg>

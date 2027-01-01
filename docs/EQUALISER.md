@@ -1,12 +1,13 @@
 # Equaliser
 
-The Equaliser page controls the **shared output stage** - the tone and level applied to
-whatever is currently playing, after all sources have been mixed.
+The Equaliser page sets the tone and level of everything you hear, whichever input is playing.
 There is no PIN gate on this page, so it stays reachable for quick adjustments while music is
 playing.
 
+<img src="images/webui/equaliser-page.png" width="260" alt="Equaliser page with the response curve, six band sliders and the output gain">
+
 > Note: This page controls the overall output. Each input also has its own three-band
-> equaliser - see [Setup-Inputs](SETUP-INPUTS.md).
+> equaliser: see [Setup > Inputs](SETUP-INPUTS.md).
 
 ## Equaliser bands
 
@@ -14,14 +15,12 @@ Six fixed parametric bands shape the final tone:
 
 | Band  | Centre / corner frequency | Character |
 |-------|---------------------------|-----------|
-| 1     | 40 Hz                     | Low shelf - overall bass weight |
-| 2     | 100 Hz                    | Peak - upper bass / low-mid |
-| 3     | 300 Hz                    | Peak - low-mid body |
-| 4     | 1 kHz                     | Peak - midrange |
-| 5     | 4 kHz                     | Peak - presence |
-| 6     | 10 kHz                    | High shelf - overall treble/air |
-
-This is the output equaliser, which acts on the final mix. Each input also has its own gain and three-band equaliser, and its own [Dynamic Noise Reduction](SETUP-INPUTS.md#dynamic-noise-reduction) in a card of its own just below them. They are applied in the order gain, Dynamic Noise Reduction, equaliser, before the sources join.
+| 1     | 40Hz                     | Low shelf - overall bass weight |
+| 2     | 100Hz                    | Peak - upper bass / low-mid |
+| 3     | 300Hz                    | Peak - low-mid body |
+| 4     | 1kHz                     | Peak - midrange |
+| 5     | 4kHz                     | Peak - presence |
+| 6     | 10kHz                    | High shelf - overall treble/air |
 
 Each band is a slider running **-12 dB to +12 dB** in 1 dB steps, labelled with its frequency
 (40Hz, 100Hz, 300Hz, 1kHz, 4kHz, 10kHz) and its current value. Above the sliders, a live
@@ -34,7 +33,7 @@ gain or the auto-trim setting below.
 ## Output gain
 
 Below the Equaliser card, the **Output gain** slider sets the overall level of the final mix, on
-top of whatever the EQ bands are doing. It runs **-12 dB to +12 dB** in 0.5 dB steps and shows its
+top of whatever the EQ bands are doing. It runs **-10 dB to +10 dB** in 0.5 dB steps and shows its
 current value (for example "+2.5 dB" or "-4.0 dB").
 
 Applying bass boost and other equaliser effects can overload the digital signal headroom,
@@ -52,12 +51,13 @@ stop that overshoot happening again, then holds that cut for the rest of the ses
 
 - The cut only ever gets larger during a session; it never eases back up on its own. It is capped
   at 10 dB of cut.
-- While auto-trim is on, a status line under the toggle reads "Calculating…" until the monitor
-  has reported a value, then "Auto-trim: -N dB applied" (or "unavailable" if the monitor can't be
-  reached).
+- While auto-trim is on, a status line under the toggle reads "Calculating…" until it has a
+  reading, then "Auto-trim: -N dB applied" (or "unavailable" if it can't get one).
 - Turning auto-trim off releases whatever cut has accumulated: the level returns to your
   Output gain setting straight away, with a short fade rather than a jump.
 - Turning auto-trim back on starts fresh from 0 dB.
+
+<img src="images/webui/equaliser-auto-trim.png" width="360" alt="Automatically trim gain switched on, showing 6 dB of trim, above the Output gain slider">
 
 Auto-trim is a safety net for occasional loud peaks, not a substitute for setting a sensible
 baseline level yourself - see the recommended workflow below.
@@ -72,19 +72,19 @@ baseline level yourself - see the recommended workflow below.
 5. Set **Output gain** manually to roughly that same negative value.
 6. Turn auto-trim off and back on to reset the accumulated cut to 0 dB now that the manual
    gain covers the everyday case.
-7. Leave auto-trim enabled so occasional louder peaks are still caught. For a turntable, consider
-   turning it off instead once you've set the baseline gain - a stylus dust click or pop can spike
-   far louder than the music itself and trigger a cut you don't actually want.
+7. Then choose by source:
+    - **CD and line:** leave auto-trim on, so occasional louder peaks are still caught.
+    - **Turntable:** turn it off once the gain is set, because clicks and pops trigger it.
 
 Example: if auto-trim settles at about -6 dB, set Output gain to about -6 dB, then reset auto-trim
-(off, then on) and carry on with it enabled.
+(off, then on).
 
 ## Practical advice
 
 - Make small EQ moves first. Large boosts eat into headroom quickly and make clipping more likely.
 - If you've boosted several bands, expect to need some negative output gain to compensate.
 - If one input is consistently louder or has a different tonal balance than the other, fix that
-  at the input's own gain/EQ controls (see [Setup-Inputs](SETUP-INPUTS.md)) rather than
+  at the input's own gain/EQ controls (see [Setup > Inputs](SETUP-INPUTS.md)) rather than
   compensating here every time you switch sources.
 - Auto-trim reacts to peaks; it doesn't fix a persistently too-hot recording on its own - a
   negative output gain baseline does that.
@@ -99,6 +99,6 @@ appliance goes offline mid-edit.
 
 ## See also
 
-- [Setup-Inputs](SETUP-INPUTS.md) - per-input gain and 3-band tone control.
-- [Home Page](HOME-PAGE.md) - the appliance selector and day-to-day playback controls.
+- [Setup > Inputs](SETUP-INPUTS.md) - per-input gain and 3-band tone control.
+- [Home page](HOME-PAGE.md) - the appliance selector and day-to-day playback controls.
 - [Troubleshooting](TROUBLESHOOTING.md) - general recovery steps.

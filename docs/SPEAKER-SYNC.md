@@ -14,10 +14,7 @@ back into step.
 
 Nothing is changed until you review the proposed offsets and choose to apply them.
 
-This needs a backend that supports per-output playback offsets. If yours doesn't, the
-Setup page won't show the **Run Speaker Synchronisation** button, and the Speaker
-Synchronisation page explains that calibration is unavailable rather than offering
-controls that couldn't do anything.
+Speaker Synchronisation needs owntone-mini. With [full OwnTone](FULL-OWNTONE.md) the button isn't shown.
 
 ## When to use it
 
@@ -49,6 +46,8 @@ reference and at least one other to be measured against it.
    to your appliance over your own network (not to lo-tech.co.uk) and the Speaker
    Synchronisation page shows a review table.
 
+<img src="images/webui/speaker-sync-select.png" width="260" alt="Speaker selection with Lounge marked as the reference, calibration volume and Start button">
+
 Tap **Privacy** on the page for a fuller explanation of what the measurement page can
 and can't see.
 
@@ -58,6 +57,8 @@ The review table lists, for each speaker: the measured delta, the measurement sp
 its current offset, and the proposed new offset. A spread over 40 ms is flagged as a
 noisy measurement - if you see that, it's worth re-running rather than trusting the
 number as-is.
+
+<img src="images/webui/speaker-sync-review.png" width="360" alt="Review table of measured differences and proposed offsets, with Apply and Re-run">
 
 From here you can:
 
@@ -69,11 +70,11 @@ From here you can:
 Proposed offsets are clamped to a maximum of ±2000 ms either way.
 
 After applying, you can jump straight to **Open Output Settings** to fine-tune any
-offset by hand, or **Run Alignment Again** to repeat the whole process. See
-[Setup-OwnTone](SETUP-OWNTONE.md) for how the per-output offset controls work if you want
+offset by hand, or **Run Alignment Again** (runs Speaker Synchronisation again) to repeat the whole process. See
+[Owntone Setup](SETUP-OWNTONE.md) for how the per-output offset controls work if you want
 to nudge a value afterwards rather than re-running the whole measurement.
 
 ## See also
 
-- [Setup-OwnTone](SETUP-OWNTONE.md) - the per-output offset controls that Speaker
+- [Owntone Setup](SETUP-OWNTONE.md) - the per-output offset controls that Speaker
   Synchronisation reads from and writes to, and how to adjust them by hand.

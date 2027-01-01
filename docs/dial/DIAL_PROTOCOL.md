@@ -1,7 +1,8 @@
-# autostream dial - Protocol Specification
+# autostream dial protocol
 
 This document describes how autostream dial devices relate to autostream appliances.
-It covers appliances and dials of the same release; earlier ones are not supported.
+Every appliance and dial must be on the
+[same release](../SYSTEM-MAINTENANCE.md#keeping-everything-on-the-same-release).
 
 ## 1. The dial as a protocol client
 
@@ -9,36 +10,42 @@ A dial is a client of the appliance's client protocol, on the same footing as th
 browser. For each appliance it sees, it opens one connection to that appliance's
 `/api/v1/state` and `/api/v1/events`, keeps the state it receives, and sends its commands
 as intents on `/api/v1/intents/<name>`. The client protocol, its parts, its change events,
-its errors and its access rules are defined by the appliance's protocol documentation, not here.
+its errors and its access rules are defined by the
+[client protocol](../CLIENT-PROTOCOL.md), not here.
 
-- **Identity.** A dial identifies itself as `dial:<uuid>`, with the `playback` role. The
+- **Identity.** A dial identifies itself as `dial:<id>` (`<id>` is its 20-character lowercase
+  hex identity, the `id` of [section 2](#2-mdns-service-types)), with the `playback` role. The
   appliance decides whether that identity may control it (the Setup page's authorise and
-  revoke), and reports the result to the dial as the `access` part of its state.
+  revoke), and reports the result to the dial in the `access` event on its stream.
 - **Protocol number.** The dial advertises the protocol number it speaks as `proto`; an
   appliance advertises its own the same way. A dial whose number is lower than the
-  appliance's is flagged for updating on the Setup page and in the appliance warnings.
-  Neither side reads any other protocol key.
+  appliance's, or that advertises none, is flagged for updating on the Setup page and in
+  the appliance warnings. The appliance also refuses requests that carry any
+  [different number](../CLIENT-PROTOCOL.md#the-protocol-number). Neither side reads any
+  other protocol key.
 - **No other appliance routes.** A dial sends nothing to an appliance except through the
-  client protocol, and an appliance sends nothing to a dial; the dial learns of every change
-  from its open event stream. The Setup page's dial card talks to the dial's own HTTP API
-  (section 4) through the management proxy (section 3).
+  client protocol, and learns of every change from its open event stream. The appliance calls
+  the dial only through the [management proxy](#3-main-appliance-dial-management-proxy), on
+  behalf of a person in Setup, whose dial card uses the
+  [dial's own HTTP API](#4-dial-http-api-port-7842).
 
 The dial's own loopback-only services (the poll of its local Wi-Fi watcher at
 `127.0.0.1:9080/network_status`, the offline-recovery CGI `POST 127.0.0.1/offline/reboot`
 used by the Restart action, and the HD page's API on its loopback address) are dial-local
-and are described in `HD-DIAL.md` and `ARCHITECTURE.md`. The only HD setting that appears
-here is `hd_dev_access` (section 4).
+and are described in [Dial screens](../architecture/dial-screens.md) and
+[The dial](../architecture/dial.md). The only HD setting that appears
+here is `hd_dev_access` ([section 4](#4-dial-http-api-port-7842)).
 
 ---
 
 ## 2. mDNS service types
 
-### `_autostream._tcp` - autostream appliance
+### `_autostream._tcp`: autostream appliance
 
 Announced by an appliance continuously, port 80. Its TXT fields are `id`, `version`,
 `control` and `proto`. A dial finds appliances by browsing this one type.
 
-### `_autostream-dial._tcp` - dial device, always-on
+### `_autostream-dial._tcp`: dial device, always on
 
 Announced continuously by a dial device, port **7842** (dial HTTP server).
 
@@ -48,7 +55,7 @@ Announced continuously by a dial device, port **7842** (dial HTTP server).
 | `name` | string | Human-readable display name |
 | `version` | e.g. `1.0.0` | Installed dial firmware version |
 | `pin_recovery` | `1` | PIN recovery window active (10-minute window only) |
-| `dial_sdmon` | `v1` | The dial exposes `GET`/`POST /sdcard-health` (section 4) and can run the guarded SD card health probe |
+| `dial_sdmon` | `v1` | The dial exposes `GET`/`POST /sdcard-health` ([section 4](#4-dial-http-api-port-7842)) and can run the guarded SD card health probe |
 | `proto` | integer | The client protocol number the dial speaks |
 
 **Name constraints:** dial names are restricted to printable ASCII (0x20-0x7e) excluding `;`
@@ -60,63 +67,39 @@ rejected by `autostream_admin update-dial-service`.
 ## 3. Main-appliance dial management proxy
 
 The main autostream appliance exposes dial management routes under `/api/dial/`
-(`authorize`, `revoke`, `configure`, `update/*`, `screen/*`, `sdcard-health*`,
+(`authorize`, `revoke`, `configure`, `update/*`, `screen/*`, `location*`, `sdcard-health*`,
 `pin_recovery/*` and `recovery/*`) that are proxied to the individual dial's HTTP API
 (port 7842). They serve the browser's Setup page; the dial itself does not call them.
+A dial's own settings (name, screen, PIN, updates, location, PIN recovery) live on the
+dial's HTTP API, and the owner reaches them through these routes, behind the appliance
+login. The request goes to the address the dial announced by mDNS.
 
-### Transport status vs semantic status
+Forwarding is narrow. Each route forwards only the fields it needs, with a short timeout
+(4 s; 20 s to start an update and 25 s to change the location), refuses redirects and caps
+the size of the answer (64KiB, or 2MiB for the screen image). Authorising or revoking a
+dial is not forwarded: it goes through the `dials.authorize` and `dials.revoke` intents,
+written by the appliance's state module.
+`POST /api/dial/screen/level` is sent several times a second while a slider moves;
+the appliance logs its access lines at debug level.
 
-Direct dial responses retain their native HTTP semantics (see section 4 below). However,
-the main appliance NGINX configuration intercepts statuses `404`, `502`, `503`, and `504`
-and redirects them to an offline page. When the proxy produces one of those semantic
-outcomes, it **tunnels** the error through browser HTTP `200` using the canonical error
-shape described in `docs/API-ERROR-CONTRACT.md`.
+### Errors
 
-Clients consuming proxy responses must therefore inspect `ok`, `error`, and
-`error_status` - not only the transport HTTP status - to determine the outcome:
-
-```json
-{
-  "ok": false,
-  "error": "dial_unreachable",
-  "error_status": 502,
-  "retryable": true
-}
-```
-
-### Error identifiers
-
-| `error` identifier | Meaning |
-|---|---|
-| `dial_offline` | Host could not find the dial UUID in the mDNS registry |
-| `dial_unreachable` | Network connection to the dial failed |
-| `dial_bad_response` | Dial returned an oversized, non-JSON, non-object, or redirect body |
-| `not_found` | Dial was reachable but the target resource does not exist |
-| `dial_unavailable` | Dial returned `503` Service Unavailable |
-| `dial_timeout` | Dial returned `504` Gateway Timeout |
-
-`dial_offline` is a **host discovery failure**. `not_found` is a **target-resource
-absence** - the dial was reached, but the requested resource is not active (for example,
-`GET /recovery_status` returns `{"active": false}` with HTTP `404` when no PIN recovery
-window is open).
-
-### Non-intercepted target statuses
-
-Target statuses not intercepted by NGINX (`400`, `403`, `429`, `500`) pass through to
-the browser as native HTTP responses. These represent validation errors, authorization
-failures, rate limiting, and persistence failures that the browser can handle directly
-using the transport status.
+The proxy returns the dial's own HTTP status, except that nginx on the appliance intercepts
+`404`, `502`, `503` and `504`, so those arrive as HTTP `200` with `ok: false`, `error` and
+`error_status`; a client must read the body, not only the status. The shape and the proxy's
+error identifiers are in the
+[API error contract](../API-ERROR-CONTRACT.md#7-dial-proxy-error-identifiers).
 
 ### Recovery arm/disarm endpoints
 
 `POST /api/dial/recovery/arm` and `POST /api/dial/recovery/disarm` proxy to the dial's
-`POST /recovery/arm` and `POST /recovery/disarm` respectively (see section 4). These are
+`POST /recovery/arm` and `POST /recovery/disarm` respectively (see [section 4](#4-dial-http-api-port-7842)). These are
 browser dial-management routes: the main appliance
-requires its own authenticated session before proxying the request - the same
+requires its own authenticated session before proxying the request: the same
 `require_authenticated_if_pin_enabled` gate applied to `/api/dial/configure` and the other
 dial-management routes. The dial itself does not check a PIN on either endpoint; session
 authentication on the appliance side is what stands in for it. See **`POST /recovery/arm`**
-under section 4 for why.
+under [section 4](#4-dial-http-api-port-7842) for why.
 
 ### Firmware update endpoint
 
@@ -124,7 +107,13 @@ under section 4 for why.
 dial's PIN as `current_pin` when the dial has one, and the proxy forwards that field and
 nothing else; the dial's `403 wrong_pin`, `429` and `409` refusals pass through natively.
 
----
+### Location endpoint
+
+`POST /api/dial/location` proxies to the dial's `POST /location` and waits up to 25 s
+(the dial's helper run is bounded at 20 s). The proxy forwards `place`, `force_wifi`
+and `current_pin` only. `POST /api/dial/location-ack` is not proxied: the appliance
+keeps, per authorised dial, the pair of locations a person chose to leave different,
+so the Dials page does not ask again until either changes.
 
 ---
 
@@ -141,7 +130,7 @@ so it cannot be enabled while no PIN is set: that request is `400 pin_required`.
 `new_pin` with an empty string, which clears the PIN, also switches it off.
 
 `new_pin` is exactly 4 digits (`"1234"`), or an empty string to clear the PIN. Anything
-else is `400 invalid_new_pin`. A longer PIN stored by an older release still works as
+else is `400 invalid_new_pin`. A stored PIN longer than 4 digits still works as
 `current_pin` until it is changed; the dial's own keypad cannot type one, so it asks for the
 PIN to be changed in the web UI.
 
@@ -171,12 +160,6 @@ than 30 minutes, and never when the uptime cannot be read. A forgotten PIN can t
 replaced by restarting the dial and using the factory PIN within that time. An accepted
 factory PIN is logged with the uptime, never the PIN.
 
-`mute_all_playing`, a field never documented in this file, is retired: it is silently ignored
-if a caller still posts it (unknown fields are ignored, same as any other), and it is never
-present in `GET /configure`. A dial that previously had it persisted as `true` migrates that
-choice once, at startup, onto `screen.mute_scope: "all"` (see `GET`/`POST /screen/settings`
-below) — no client action is required.
-
 ### `GET /configure`
 
 Returns current dial settings.
@@ -189,8 +172,8 @@ Returns current dial settings.
 | Field | Type | Notes |
 |---|---|---|
 | `update_channel` | string | `"stable"` or `"dev"`. `stable` considers only full GitHub releases; `dev` considers the most recent release including pre-releases. PIN-gated when set via `POST /configure` (same protection as `name`, `step_percent`, `auto_update`). |
-| `can_confirm_presence` | bool | Runtime truth, not config: `true` only if this dial actually constructed at least one input capable of confirming presence for PIN recovery - a working rotary encoder, a working button, or a running touch stack. `false` covers every other case, including a configured touch panel whose driver failed to construct at startup. Set once at startup after input construction finishes; a dial polled before that finishes reports `false`. |
-| `hd_dev_access` | bool | Whether the HD page is also served on a LAN development listener. Off by default. PIN-gated when set via `POST /configure`, and refused while no PIN is set. An old dial does not send the field; read its absence as `false`. |
+| `can_confirm_presence` | bool | Runtime truth, not config: `true` only if this dial actually constructed at least one input capable of confirming presence for PIN recovery: a working rotary encoder, a working button, or a running touch stack. `false` covers every other case, including a configured touch panel whose driver failed to construct at startup. Set once at startup after input construction finishes; a dial polled before that finishes reports `false`. |
+| `hd_dev_access` | bool | Whether the HD page is also served on a LAN development listener. Off by default. PIN-gated when set via `POST /configure`, and refused while no PIN is set. |
 
 ### `GET /recovery_status`
 
@@ -208,20 +191,20 @@ While a window is active, `200` is returned with the full state:
 
 | Field | Type | Notes |
 |---|---|---|
-| `volume_confirmed` | bool | Historical field name - it means "presence confirmed", not specifically a volume change. Set `true` by any deliberate physical input on the dial: a touch anywhere on the panel, a physical button press, or the rotary encoder turned in either direction (previously only a clockwise turn, or a nudge sent over the local control socket, counted - that left touch-only, button-only, and screen-only dials unable to ever confirm presence). Once set, stays `true` for the rest of the window. |
+| `volume_confirmed` | bool | Historical field name: it means presence confirmed. Set `true` by any deliberate physical input on the dial: a touch anywhere on the panel, a physical button press, or the rotary encoder turned in either direction. Once set, stays `true` for the rest of the window. |
 | `recovery_remaining_ms` | int | Milliseconds left in the 10-minute recovery window, clamped at 0. `0` whenever no window is active. Lets a client show a countdown and detect expiry without polling `active` alone. |
 | `can_confirm_presence` | bool | Same runtime-truth field documented under `GET /configure` above. |
 
 ### `POST /recovery/arm`
 
 Writes a PIN-recovery request marker to persistent storage. Writing the marker does not by
-itself open a recovery window - it only records that recovery has been requested. See
+itself open a recovery window: it only records that recovery has been requested. See
 **Recovery arming** below for how a request is turned into an active window.
 
 **No PIN required.** The PIN is what the caller has lost, so requiring it to reach the
 endpoint that recovers it would be circular. Authority instead comes from the caller being
 authenticated to the main appliance: the appliance only proxies this request (via `POST
-/api/dial/recovery/arm`, see section 3) after checking its own session, and completing
+/api/dial/recovery/arm`, see [section 3](#3-main-appliance-dial-management-proxy)) after checking its own session, and completing
 recovery still requires physical presence at the dial afterwards (see **Recovery arming**).
 
 **Request body:** none required; any body is ignored.
@@ -233,7 +216,7 @@ recovery still requires physical presence at the dial afterwards (see **Recovery
 
 Always `200 {"ok": true}`, including when the marker could not be written (for example,
 read-only storage). That failure is logged on the dial, not surfaced to the caller as an
-error - arming is best-effort and idempotently re-triable.
+error: arming is best-effort and idempotently re-triable.
 
 ### `POST /recovery/disarm`
 
@@ -243,7 +226,7 @@ a request that has not yet been consumed. Called by the main appliance's proxy a
 /recovery/arm`. **No PIN required**, for the same reason as `POST /recovery/arm`.
 
 If a recovery window is already active (the request was already consumed at a prior
-startup), disarming does not close that window - the window runs its own independent
+startup), disarming does not close that window: the window runs its own independent
 10-minute course once opened; see **Recovery arming** below.
 
 **Request body:** none required; any body is ignored.
@@ -262,19 +245,19 @@ A PIN-recovery request written by `POST /recovery/arm` does not open a recovery 
 itself. The window opens only the next time the dial process starts, and only when **both**
 of the following are true at that startup:
 
-1. **An explicit request is pending** - the request marker written by `POST /recovery/arm`
+1. **An explicit request is pending**: the request marker written by `POST /recovery/arm`
    is present and has not since been disarmed.
 2. **The device was genuinely power-cycled**, not merely restarted. The dial writes a
    marker file when it starts and deletes it as part of a clean shutdown; the marker
    surviving to the next startup means the previous stop did not go through the clean-
-   shutdown path - most likely a power loss, or the process being killed outright. An
+   shutdown path, most likely a power loss, or the process being killed outright. An
    ordinary `systemctl restart`, a `reboot` command, or the self-restart the dial fires
    after a firmware update or a `touch_type` change (see `POST /screen/settings`) all go
    through clean shutdown, so **none of these arm recovery** even with a request pending.
 
 Neither condition alone is enough: a survived marker with no pending request is just an
 ordinary power cycle nobody asked for, and a pending request with a clean-shutdown marker
-means a restart happened before the device was ever power-cycled - the request must stay
+means a restart happened before the device was ever power-cycled, so the request must stay
 armed for a real power cycle later, not fire on that restart. The request marker is
 consumed (deleted) only in the startup where both conditions were checked together; an
 unrelated clean restart between arming and power-cycling leaves the request intact for the
@@ -283,17 +266,17 @@ power cycle that eventually follows.
 **Request expiry.** A pending request older than 30 minutes (measured from when `POST
 /recovery/arm` wrote the marker) is not honoured. This hardware has no RTC, so the age
 comparison only runs once the system clock reports itself synchronised; if synchronisation
-never completes, the request is honoured anyway and the skipped age check is logged - a
+never completes, the request is honoured anyway and the skipped age check is logged: a
 dial with broken time sync and a lost PIN would otherwise be permanently unrecoverable.
 
 This 30-minute request-expiry window is separate from, and precedes, the 10-minute
-**recovery window** described under `RecoveryWindow`/`GET /recovery_status` above: the
+**recovery window** described under `GET /recovery_status` above: the
 30-minute window bounds the time between requesting recovery and actually power-cycling the
 device; the 10-minute window starts only once the device has restarted with recovery armed,
 and bounds the time available to confirm presence and set a new PIN.
 
 A request found on a dial with no PIN configured is still consumed (deleted) at startup,
-but never arms anything - there is nothing to recover.
+but never arms anything: there is nothing to recover.
 
 ### `POST /update`
 
@@ -347,7 +330,7 @@ and come from the dial's update result record:
 | Field | Type | Notes |
 |---|---|---|
 | `percent` | int | Progress, 0 to 100. Moves forward as the update passes through its phases |
-| `message` | string | A human-readable status line, for example `Downloading 0.7.0...` or `Update to 0.7.0 failed - restored 0.6.0` |
+| `message` | string | A human-readable status line, for example `Downloading 0.7.0...` or `Update to 0.7.0 failed: restored 0.6.0` |
 | `phase` | string | Where the update is up to; see the phase names below. Empty when no update has run |
 | `tag` | string | The release being installed (or that was installed) |
 | `previous_tag` | string | The release that was installed before the update started |
@@ -355,6 +338,8 @@ and come from the dial's update result record:
 | `max_attempts` | int | The most attempts an update gets, currently 4 (the first run and three retries) |
 | `rolled_back` | bool | `true` only when a new version was installed, failed its check after the restart, and the previous version was put back |
 | `last_run_at` | string | When the most recent update run started or last changed state, as an ISO 8601 UTC timestamp; empty when no update has run |
+| `backlight` | string | Optional. How the small dial's backlight is driven (the same value as `runtime.backlight` in `GET /screen/settings`); the update's health check reads it. Absent when the display reports none |
+| `backlight_reason` | string | Optional. Why, as `runtime.backlight_reason`. An update whose new software reports `unavailable` with `open_failed`, `export_failed` or `export_timeout` fails its health check and is rolled back |
 
 Fields a record does not hold take neutral values (empty string, `0`, `false`), so an
 update that has never run still gives a well-formed reply.
@@ -442,7 +427,7 @@ its output could not be read.
 Returns the dial-owned effective screen settings, the catalogue of display profiles this
 dial firmware supports, and current runtime status. Screen settings are owned and
 persisted by the dial; the main appliance never stores a copy and always reads current
-values from this endpoint.
+values from this endpoint. It never returns secrets or provider artwork URLs.
 
 ```json
 {
@@ -465,6 +450,12 @@ values from this endpoint.
     "list_scroll_rows": 1,
     "list_background_dim": 50,
     "list_card_transparency": 69,
+    "when_idle": "sleep",
+    "sleep_hours": false,
+    "sleep_start": "22:00",
+    "sleep_end": "06:00",
+    "brightness_evening": 30,
+    "brightness_night": 0,
     "surface": "spi"
   },
   "supported": [
@@ -503,54 +494,112 @@ values from this endpoint.
     "last_error": "",
     "last_error_at": null,
     "display_sleeping": false,
-    "display_idle_seconds": 0
+    "display_idle_seconds": 0,
+    "backlight": "none",
+    "backlight_reason": "",
+    "screen": "awake",
+    "period": "day",
+    "active_level": "day"
   },
   "scope": {
     "volume": "all",
     "mute": "all"
+  },
+  "location": {
+    "zone": "Europe/London",
+    "user_set": true,
+    "name": "Reading",
+    "region": "England",
+    "country": "GB",
+    "label": "Reading, England, GB",
+    "wifi_country": null
   }
 }
 ```
 
+#### Screen settings
+
+These are the fields of the `screen` object. "Default" is the value on a dial that has never
+had the field set. "If omitted" says what a `POST /screen/settings` that leaves the field out
+does: **keeps** the stored value, or **resets** it to the default.
+
+| Field | Type and allowed values | Default | If omitted | Applies | Gate |
+|---|---|---|---|---|---|
+| `fitted` | boolean | `false` | required | live | none |
+| `rotate` | boolean; `true` turns the display 180 degrees | `false` | resets | live | none |
+| `screen_type` | a profile key from `supported` | the dial's default profile | resets | live | `supported` |
+| `bgr` | boolean, swaps the colour order | `false` | resets | live | `supported` |
+| `touch_type` | a key from `supported_touch` | `"none"` (touch off) | resets | after a restart | `supported_touch` |
+| `always_show_controls` | boolean; keeps the now-playing and volume overlay visible, not only on a touch | `false` | resets | live | none |
+| `screen_layout` | a key from the type's `layouts`, or `null` | the type's `default_layout` | resets | live | key present |
+| `spi_speed` | a key from the type's `spi_speeds`, or `null` | `"standard"` | resets | live | key present |
+| `volume_scope` | `"current"` (the bound appliance) or `"all"` (every playing appliance), for a volume twist | `"current"` | resets | live | both scope keys present |
+| `mute_scope` | the same, for a mute push | `"current"` | resets | live | both scope keys present |
+| `poll_interval_s` | whole number `2` to `6` | `6` | keeps | stored and reported; the dial does not use it, because it follows event streams | none |
+| `sleep_after_s` | `0` (never), `60`, `300` or `900` idle seconds before the screen goes idle | `300` | keeps | live, on every surface | none |
+| `brightness` | `5` to `100`, the Day level (perceived percentage) | `80` | keeps | live, on every surface | none |
+| `when_idle` | `"sleep"` (dark) or `"clock"` (24-hour clock; dark until network time has synced) | `"sleep"` | keeps | live | `when_idle` present |
+| `sleep_hours` | boolean | `false` | keeps | live | `when_idle` present |
+| `sleep_start`, `sleep_end` | local 24-hour `"HH:MM"`, may wrap midnight; equal times mean no sleep hours | `"22:00"`, `"06:00"` | keeps | live | `when_idle` present |
+| `brightness_evening` | `5` to `100`, used from sunset to sunrise, and while awake in sleep hours | `30` | keeps | live | `when_idle` present |
+| `brightness_night` | `0` to `100`, the clock's level in sleep hours; `0` turns the screen off then | `0` | keeps | live | `when_idle` present |
+| `panel_power_off` | boolean, see below | `false` | keeps | live, also while asleep | none |
+| `list_scroll_rows` | `1` to `4` rows per up or down tap, on a screen with round buttons (the 2.8 inch panel); other screens move a page | `1` | keeps | from the next tap | none |
+| `list_background_dim` | `0` to `90` percent darkening of the artwork behind a list, a speaker's page and the bass and treble page (round-button screens) | `50` | keeps | live | none |
+| `list_card_transparency` | `0` (solid) to `100` percent of that artwork showing through a list's card | `69` | keeps | live | none |
+| `surface` | `"spi"` (a panel the dial drives) or `"kiosk"` (an HD screen showing a page the dial serves, profile `hd_kiosk`) | from the profile | report only | | none |
+
+- `screen_layout` and `spi_speed`: on a `screen_type` that offers choices, the reply holds the
+  one in force, never `null`. A type that offers none (the HD kiosk draws its own page and has
+  no SPI clock) reports `null` and accepts only `null`.
+- `panel_power_off`: whether an HD screen's HDMI panel is also powered down over its control
+  channel while asleep. With `false` a sleeping panel is dimmed to its minimum and left
+  powered. It is off by default because some panels are left with image retention after being
+  powered down. Only a dial whose `screen.surface` is `"kiosk"` acts on it, and an appliance
+  sends it only to such a dial.
+- `surface`: a `screen` object posted back with `surface` in it is accepted and the value is
+  ignored. A kiosk dial has no frame, so `GET /screen/image` answers `404` and
+  `runtime.backend` is `noop`.
+- Sleep hours are the Night period.
+
+#### Other reply fields
+
 | Field | Type | Notes |
 |---|---|---|
-| `screen.fitted` | bool | Persisted screen-fitted setting |
-| `screen.rotate` | bool | Persisted screen-rotation setting; `true` rotates the display 180 degrees. Optional, defaults to `false` |
-| `screen.screen_type` | string | Persisted display profile key. Optional, defaults to the dial's default profile |
-| `screen.bgr` | bool | Persisted colour-order swap setting. Optional, defaults to `false` |
-| `screen.touch_type` | string | Persisted touch controller key. Optional, defaults to `"none"` (touch disabled). An unrecognised value is rejected outright - see **Validation** under `POST /screen/settings` below |
-| `screen.always_show_controls` | bool | Persisted "always show controls" setting - keeps the now-playing/volume overlay visible rather than only on a touch. Optional, defaults to `false`. No separate capability gate: like `rotate`/`bgr`, it is always accepted and always reported |
-| `screen.screen_layout` | string\|null | The layout the screen is drawn in. On a `screen_type` that offers layouts this is the layout in force, never `null`: the one configured, or that type's `default_layout` when none has been. It is one of the keys in that type's `layouts` entry in `supported`. A `screen_type` that offers none (the HD kiosk draws its own page) reports `null` and accepts only `null`. Optional on a POST, defaulting to `null` (the type's default). **Its presence in this response is the capability gate for the field** - see **Layout capability gate** below |
-| `screen.spi_speed` | string\|null | The SPI clock speed the display runs at. On a `screen_type` that offers speeds this is the speed in force, never `null`: the one configured, or `"standard"` when none has been. It is one of the keys in that type's `spi_speeds` entry in `supported`. A `screen_type` that offers none (the HD kiosk has no SPI clock) reports `null` and accepts only `null`. Optional on a POST, defaulting to `null` (standard). **Its presence in this response is the capability gate for the field** - see **Display speed capability gate** below |
-| `screen.volume_scope` | string | Which appliances a volume twist addresses while `screen.fitted` is true: `"current"` (the bound appliance) or `"all"` (every playing appliance). Optional, defaults to `"current"`. See **Scope capability gate** and **Broadcast scope** below |
-| `screen.mute_scope` | string | The same choice for a mute push. Optional, defaults to `"current"` |
-| `screen.poll_interval_s` | integer | How often the dial polls the appliances for their state, in whole seconds, from `2` to `6` inclusive. A lower value reacts sooner to a new track or a start/stop, at the cost of more traffic. Optional: omitted keeps the current value (`6` by default). Applies live. No capability gate |
-| `screen.sleep_after_s` | integer | Idle seconds before an HD screen sleeps: one of `0` (never), `60`, `300` or `900`. Optional: omitted keeps the current value (`300` by default). Applies live. Only a dial whose `screen.surface` is `"kiosk"` acts on it; every dial stores and reports it. No capability gate |
-| `screen.brightness` | integer | Backlight percentage of an HD screen while awake, from `5` to `100` inclusive. Optional: omitted keeps the current value (`80` by default). Applies live. Only a dial whose `screen.surface` is `"kiosk"` acts on it; every dial stores and reports it. No capability gate |
-| `screen.panel_power_off` | boolean | Whether an HD screen's HDMI panel is also powered down over its control channel while asleep. Optional: omitted keeps the current value (`false` by default); it must be a JSON boolean. Applies live, including while the screen is asleep. With `false` a sleeping panel is dimmed to its minimum and left powered, and power-off is never sent; with `true` it is powered off when the screen sleeps and on again when it wakes, on a panel that has the power control. It is off by default because some panels are left with image retention after being powered down. Only a dial whose `screen.surface` is `"kiosk"` acts on it, and an appliance sends it only to such a dial; every dial stores and reports it. No capability gate |
-| `screen.list_scroll_rows` | integer | How many rows one up or down tap scrolls a list on a screen with round buttons (the 2.8 inch panel), from `1` to `4`. Optional: omitted keeps the current value (`1` by default). Applies from the next tap. Other screens move a whole page. No capability gate |
-| `screen.list_background_dim` | integer | How far the artwork behind a list, a speaker's page and the bass and treble page is darkened on a screen with round buttons, as a percentage from `0` to `90`. Optional: omitted keeps the current value (`50` by default). Applies live. No capability gate |
-| `screen.list_card_transparency` | integer | How much of that artwork shows through a list's card on a screen with round buttons, as a percentage from `0` (a solid card) to `100`. Optional: omitted keeps the current value (`69` by default). Applies live. No capability gate |
-| `screen.surface` | string | Where this dial's screen lives, derived from the selected profile: `"spi"` for a panel the dial drives itself, `"kiosk"` for an HD screen that shows a page the dial serves (profile `hd_kiosk`). Report only: a `screen` object sent with it, such as one fetched and posted back with a field changed, is accepted and the value is ignored. A kiosk dial has no frame, so `GET /screen/image` answers `404` and `runtime.backend` is `noop`. An old dial does not send the field; read its absence as `"spi"` |
-| `scope.volume`, `scope.mute` | string | The EFFECTIVE values: the stored `screen.volume_scope`/`screen.mute_scope` while `screen.fitted` is true, otherwise always `"all"` - a dial with no screen (or one too small to select an appliance) cannot choose which appliance to address. Informational only; a client never sends either back |
-| `supported` | array | Catalogue of display profiles this dial firmware supports, as `[{"key", "text", "layouts", "default_layout"}, ...]` - see **Supported profiles** below |
-| `supported_touch` | array | Catalogue of touch controllers this dial firmware supports, as `[{"key", "text"}, ...]`. **This is a separate capability from `supported`** - see **Touch capability gate** below |
+| `location` | object | The dial's location, read from its time zone and its chosen place.  Readable without a PIN: it names the town (no coordinates) |
+| `location.zone` | string | The time zone in force, for example `"Europe/London"` |
+| `location.user_set` | bool | `true` when a place was chosen; `false` when the values come from the time zone alone |
+| `location.name`, `location.region`, `location.country` | string | The chosen place (`country` a two-letter code); without a chosen place, `name` is the zone's main city and `region` and `country` are `""` |
+| `location.label` | string | For display: `"Reading, England, GB"`, or `"London (from time zone)"` without a chosen place |
+| `location.wifi_country` | object\|null | The dial's last read of its Wi-Fi watcher's `regulatory` block, or `null`. It is the watcher's own text, passed through unchanged (it can include the last request's id and reason); a client shows any of it as text only, never as markup |
+| `scope.volume`, `scope.mute` | string | The EFFECTIVE values: the stored `screen.volume_scope`/`screen.mute_scope` while `screen.fitted` is true, otherwise always `"all"`: a dial with no screen (or one too small to select an appliance) cannot choose which appliance to address. Informational only; a client never sends either back |
+| `supported` | array | Catalogue of display profiles this dial firmware supports, as `[{"key", "text", "layouts", "default_layout"}, ...]`; see **Supported profiles** below |
+| `supported_touch` | array | Catalogue of touch controllers this dial firmware supports, as `[{"key", "text"}, ...]`. **This is a separate capability from `supported`**; see **Capability gates** below |
 | `runtime.fitted` | bool | Effective fitted flag currently applied by the display manager |
 | `runtime.rotate` | bool | Effective rotation flag currently applied by the display manager |
-| `runtime.screen_type` | string | The **active** display profile key - see **Configured vs. active** below |
-| `runtime.bgr` | bool | The **active** colour-order swap setting - see **Configured vs. active** below |
+| `runtime.screen_type` | string | The **active** display profile key; see **Configured vs. active** below |
+| `runtime.bgr` | bool | The **active** colour-order swap setting; see **Configured vs. active** below |
 | `runtime.always_show_controls` | bool | The **active** "always show controls" setting; applies live, so this always matches `screen.always_show_controls` |
-| `runtime.touch_type` | string | What the touch stack **actually did at startup**, set once after touch construction finishes. One of: the constructed controller key (e.g. `"xpt2046"`) when touch was built and started; `"none"` when touch was deliberately not built (disabled by config, or no screen fitted); `"failed"` when construction was attempted and raised. Polled before startup construction finishes, it reads `""` - the same early-poll caveat as `can_confirm_presence` under `GET /configure`. This is distinct from `screen.touch_type` (the persisted configuration), which changes the instant a `POST /screen/settings` saves it even though the running process has not restarted to pick it up yet |
+| `runtime.touch_type` | string | What the touch stack **actually did at startup**, set once after touch construction finishes. One of: the constructed controller key (e.g. `"xpt2046"`) when touch was built and started; `"none"` when touch was deliberately not built (disabled by config, or no screen fitted); `"failed"` when construction was attempted and raised. Polled before startup construction finishes, it reads `""`, the same early-poll caveat as `can_confirm_presence` under `GET /configure`. This is distinct from `screen.touch_type` (the persisted configuration), which changes the instant a `POST /screen/settings` saves it even though the running process has not restarted to pick it up yet |
 | `runtime.active` | bool | `true` when a non-no-op display path is open |
 | `runtime.backend` | string | Name of the currently active driver (e.g. `noop`, `adafruit_st7735s`) |
 | `runtime.backend_loaded` | bool | `true` once backend imports and hardware open succeeded |
-| `runtime.showing` | string | One of `logo`, `artwork`, or `noop` |
+| `runtime.showing` | string | One of `logo`, `artwork`, `noop`, `clock` (the idle clock is up), `sleeping` (dark) or `waking` (between idle and the next frame) |
 | `runtime.last_error` | string | Last non-fatal display/fetch/render error identifier, or `""` |
 | `runtime.last_error_at` | number\|null | Unix timestamp for `last_error`, or `null` |
-| `runtime.display_sleeping` | bool | `true` once the display has been idle for `display_idle_seconds` and the backend has blanked/slept it |
-| `runtime.display_idle_seconds` | int | Seconds since idling began, capped at the 5-minute sleep threshold; resets to `0` while showing content |
+| `runtime.display_sleeping` | bool | `true` while the panel is idle: showing the clock or dark |
+| `runtime.display_idle_seconds` | int | Seconds since idling began, capped at `screen.sleep_after_s` (uncapped when it is 0); resets to `0` while showing content |
+| `runtime.screen` | string | What the panel is doing: `awake`, `clock` (the idle clock) or `off` (dark) |
+| `runtime.period` | string | `night` (inside sleep hours), `evening` (the sun is below the horizon at the dial's place) or `day` |
+| `runtime.active_level` | string | The brightness level the panel uses now: `day`, `evening` or `night`; when off, the level waking would use |
+| `runtime.backlight` | string | How the backlight is driven: `pwm` (dimmable), `onoff`, `unavailable` (nothing claimed; see `backlight_reason`), or `none` while no panel is open |
+| `runtime.backlight_reason` | string | Why, for `onoff` (`board`: no PWM on this board's backlight pin; `no_overlay`: PWM-capable, takes effect after the next restart; `other_pin`: a PWM overlay is active on another pin; `no_verdict`) and `unavailable` (lit at full with no control: `no_gpio_group`, `not_in_group`, `setup_failed`; nothing claimed: `no_verdict`, `bad_verdict`, `verdict_unreadable`; dark: `export_failed`, `export_timeout`, `open_failed`); `""` otherwise |
 
-Never returns secrets or provider artwork URLs.
+**Brightness schedule.** Every surface runs its screen at one of three levels chosen by
+the time of day: Night (sleep hours), Evening (sunset to sunrise, worked out on the dial
+from its location) and Day (the rest). An awake screen uses Evening during sleep hours.
+Levels are perceived brightness; the dial maps them to its backlight. A dial with no
+location coordinates has no Evening period.
 
 **Supported profiles.** `supported` is the catalogue of display profiles this dial
 firmware knows how to drive. `key` is the opaque value a client sends back in
@@ -562,7 +611,7 @@ in force until another is chosen, and is `null` when `layouts` is empty (the HD 
 `spi_speeds` is the menu of display clock speeds the profile offers, in menu order, as
 `[{"key", "text"}, ...]`, with `"standard"` first; it is empty where there is no SPI clock to
 set (the HD kiosk). Only the ILI9341 offers more than `"standard"`.
-**`key` and `text` are opaque to clients** - clients must not parse either string for
+**`key` and `text` are opaque to clients**: clients must not parse either string for
 meaning (e.g. extracting dimensions from the label), and must render only what the dial
 itself published in `supported`. Sorting the list by `text` for presentation is fine;
 inferring structure from `key`/`text` themselves is not.
@@ -570,48 +619,24 @@ inferring structure from `key`/`text` themselves is not.
 **Configured vs. active.** `screen.screen_type`/`screen.bgr` are the persisted
 configuration; `runtime.screen_type`/`runtime.bgr` are what the display manager currently
 has open. These normally match. They can diverge when a live profile swap fails to open
-the new panel - see **Apply-then-persist** under `POST /screen/settings` below - in which
+the new panel; see **Apply-then-persist** under `POST /screen/settings` below, in which
 case `runtime` keeps reporting the last-known-working (degraded or previous) state while
 `screen` reflects what is actually persisted on disk. Clients can compare
 `screen.screen_type` with `runtime.screen_type` to detect this drift. `runtime.backend`
 names the driver currently active for `runtime.screen_type` (e.g. `adafruit_st7735s`,
 `noop` if no panel is open).
 
-**Capability gate.** `screen_type` and `bgr` are a single joint capability, advertised by
-the presence of a non-empty `supported` array in this response. See **Capability gate**
-under `POST /screen/settings` below: clients check it before ever sending
-`screen.screen_type` or `screen.bgr`.
+**Capability gates.** The "Gate" column above names what a dial must advertise in this reply
+before a client may send a field. Each gate is checked on its own; a client must not infer one
+from another.
 
-**Touch capability gate.** `supported_touch` is a **separate capability from `supported`**.
-A dial can advertise display profiles in `supported` while knowing nothing at all about
-touch. A client must not send
-`screen.touch_type` to a dial that did not advertise a non-empty `supported_touch` array,
-and must not infer touch support from the presence (or non-emptiness) of `supported` - the
-two capabilities are independent and must be checked independently.
-
-**Layout capability gate.** `screen_layout` is a **separate capability from `supported`
-and `supported_touch`**, gated the identical way: a client must not send
-`screen.screen_layout` to a dial whose `screen` object did not carry the key (even with
-value `null`: that means the current `screen_type` offers none), and must not infer this
-capability from `supported`/`supported_touch`. The choices for a profile are its `layouts`
-entry in `supported`, so a client changing `screen_type` refills its Layout control from
-the new profile's entry and sends `screen_layout: null`, letting the dial pick the new
-type's default; a layout the new type does not offer is rejected.
-
-**Display speed capability gate.** `spi_speed` is a **separate capability from `supported`,
-`supported_touch` and `screen_layout`**, gated the identical way: a client must not send
-`screen.spi_speed` to a dial whose `screen` object did not carry the key (even with value
-`null`: that means the current `screen_type` offers none). The choices for a profile are its
-`spi_speeds` entry in `supported`, so a client changing `screen_type` refills its Display
-Speed control from the new profile's entry and sends `spi_speed: null`, letting the dial use
-the new type's standard speed.
-
-**Scope capability gate.** `volume_scope`/`mute_scope` are **one joint capability**,
-advertised by the presence of BOTH `screen.volume_scope` and `screen.mute_scope` in this
-response. A client must not send either field to a dial that did not advertise both, and
-must not infer this capability from `supported`, `supported_touch`, `screen_layout`, or any
-other field - it is checked independently, the same pattern every other screen capability in
-this document follows. An old dial's `GET` response simply omits both fields.
+| Gate | Fields | Rule |
+|---|---|---|
+| `supported` is a non-empty array | `screen_type`, `bgr` | One joint capability |
+| `supported_touch` is a non-empty array | `touch_type` | Separate from `supported` |
+| Key present in `screen`, even as `null` | `screen_layout`, `spi_speed` (each its own) | `null` means the current type offers none. When changing `screen_type`, refill the choices from the new type's entry in `supported` and send `null` |
+| Both `volume_scope` and `mute_scope` present in `screen` | those two | One joint capability |
+| `when_idle` present in `screen` | the schedule fields and `POST /screen/level` | |
 
 **Broadcast scope.** A dial with no screen fitted (or one too small to display an appliance
 selector) cannot choose which appliance a twist or a push addresses, so it addresses every
@@ -638,12 +663,12 @@ Returns the frame currently on the panel, as a person standing at the dial would
 {"ok": false, "error": "no_frame"}
 ```
 
-No PIN or token required — a read of what is already visible in the room, the same
+No PIN or token required: a read of what is already visible in the room, the same
 convention as `GET /screen/settings` and the other read-only endpoints above.
 
 ### `POST /screen/settings`
 
-Accepts the **complete** normalized screen settings object - this endpoint does not apply
+Accepts the **complete** normalized screen settings object. This endpoint does not apply
 partial patches. PIN behavior follows existing `POST /configure` semantics: if a dial PIN
 is set, the request must include the current PIN in `current_pin`.
 
@@ -660,7 +685,7 @@ is set, the request must include the current PIN in `current_pin`.
 }
 ```
 
-Successful response - request changed `touch_type` from `"none"` to `"xpt2046"`, and a
+Successful response, where the request changed `touch_type` from `"none"` to `"xpt2046"`, and a
 restart was actually fired for it:
 
 ```json
@@ -684,6 +709,12 @@ restart was actually fired for it:
     "list_scroll_rows": 1,
     "list_background_dim": 50,
     "list_card_transparency": 69,
+    "when_idle": "sleep",
+    "sleep_hours": false,
+    "sleep_start": "22:00",
+    "sleep_end": "06:00",
+    "brightness_evening": 30,
+    "brightness_night": 0,
     "surface": "spi"
   },
   "scope": {
@@ -704,27 +735,32 @@ restart was actually fired for it:
     "last_error": "",
     "last_error_at": null,
     "display_sleeping": false,
-    "display_idle_seconds": 0
+    "display_idle_seconds": 0,
+    "backlight": "none",
+    "backlight_reason": "",
+    "screen": "awake",
+    "period": "day",
+    "active_level": "day"
   },
   "restart_required": true,
   "restarting": true
 }
 ```
 
-(`scope` follows the same shape as on `GET /screen/settings` above - it is included here as
+(`scope` follows the same shape as on `GET /screen/settings` above; it is included here as
 it always is on every `POST /screen/settings` response, success or `screen_apply_failed`.
-`supported`/`supported_touch` are not - a client re-fetches `GET /screen/settings` for
+`supported`/`supported_touch` are not: a client re-fetches `GET /screen/settings` for
 those.)
 
-(`runtime.touch_type` in this example still reads `"none"` - the previously-running
-state - because the touch controller change does not apply live; see **`restart_required`**
+(`runtime.touch_type` in this example still reads `"none"`, the previously-running
+state, because the touch controller change does not apply live; see **`restart_required`**
 below. The `restarting: true` field means the dial has already begun restarting its own
 service by the time this response arrives; poll `GET /screen/settings` afterwards to see
 `runtime.touch_type` reflect `"xpt2046"`.)
 
 `restart_required` reports whether **this specific POST** requires a dial service restart
 before it is fully applied. `fitted`, `rotate`, `screen_type`, `bgr`, `screen_layout`, and `spi_speed`
-all apply live - the dial starts, stops, or swaps the current display provider internally,
+all apply live: the dial starts, stops, or swaps the current display provider internally,
 or redraws in the new layout, and re-maps the touch stack to match, with no restart needed
 for any of them. A layout change returns the screen to the main page and shows the logo
 until the next poll, closing any secondary screen (a PIN keypad closes as cancelled). A
@@ -735,9 +771,8 @@ is the one exception: the touch stack (driver, filter,
 state machine) is built once at dial process startup from the persisted controller choice,
 so a `touch_type` change is saved immediately but has no live effect until the dial process
 restarts. `restart_required` is `true` exactly when the request changed `touch_type` from
-its previously-persisted value, and `false` otherwise. Its meaning is unchanged by the
-self-restart behaviour described next - it still reports what this POST requires, not
-whether a restart has been triggered.
+its previously-persisted value, and `false` otherwise. It reports what this POST requires,
+not whether a restart has been triggered.
 
 **Self-restart on `touch_type` change.** The dial does not wait for an operator to restart
 it: whenever `restart_required` is `true`, it fires its own service restart immediately
@@ -748,118 +783,53 @@ volume path are unavailable for that window.
 To let a client show this without polling blind, a second field, `restarting`, is present
 **only when a restart is actually being fired for this request**:
 
-- `restarting: true` - present when `restart_required` is `true` and the restart was
+- `restarting: true`: present when `restart_required` is `true` and the restart was
   triggered.
 - `restarting` is **absent** (not sent as `false`) whenever no restart fires for this
-  request - either because `touch_type` did not change (`restart_required: false`), or
+  request: either because `touch_type` did not change (`restart_required: false`), or
   because it did change but a self-restart already fired within the last 60 seconds and
   this one was refused. The dial allows at most one self-triggered restart per 60 seconds
   and logs a refusal at `WARNING`; the floor exists because `POST /screen/settings` is
   unauthenticated whenever no PIN is configured, and an unauthenticated, unthrottled restart
   trigger would otherwise be a denial-of-service vector. A refused restart still returns
-  `restart_required: true` and `ok: true` - the setting is saved either way - but without
+  `restart_required: true` and `ok: true` (the setting is saved either way) but without
   `restarting`, so a client should not assume the dial is about to become unreachable.
 
 `restarting` never appears when `restart_required` is `false` or absent (the
 `screen_apply_failed` path below never sets it).
 
-**Capability gate.** `screen_type` and `bgr` form **one joint capability**,
-advertised by `GET /screen/settings` returning a non-empty `supported` array (see above).
-
-- A client **must not** send `screen.screen_type` or `screen.bgr` to a dial that did not
-  advertise a non-empty `supported` array.
-- A request may omit both `screen_type` and `bgr` (they are optional and default), so a
-  client that only sends `fitted`/`rotate` is accepted.
-
-`touch_type` follows the identical rule as its **own, separate** capability - see **Touch
-capability gate** above: gate on `supported_touch`, not on `supported`.
-
-`screen_layout` follows the identical rule as its **own, separate** capability - see
-**Layout capability gate** above: gate on the key's presence in `screen`, not on
-`supported` or `supported_touch`. `spi_speed` follows it too - see **Display speed
-capability gate** above.
+A client must respect the **capability gates** under `GET /screen/settings` above. A request
+may leave out any field marked "resets" or "keeps".
 
 Both response shapes below also carry `scope` for the configuration they echo: the success
-path reflects the newly-saved `screen`, and the `screen_apply_failed` path reflects the
+path reflects the newly saved `screen`, and the `screen_apply_failed` path reflects the
 still-persisted `screen` it echoes instead.
 
-**Validation:**
+**Validation.** Each field must match the type and values in the
+[screen settings table](#screen-settings); nothing is coerced, so `0`, `1`, `"true"` and
+`"false"` are not booleans, and a boolean, float or string is not a whole number. What the
+table does not say:
 
-- `fitted` must be a strict JSON boolean - `0`, `1`, `"true"`, and `"false"` are rejected.
-- `rotate` is optional and defaults to `false` when omitted; when present it must also be a
-  strict JSON boolean.
-- `bgr` is optional and defaults to `false` when omitted; when present it must also be a
-  strict JSON boolean.
-- `screen_type` is optional and defaults to the dial's default profile when omitted; when
-  present it must be a string naming a profile key present in `supported`. An unknown
-  value is rejected outright - it is never silently coerced to the default.
-- `touch_type` is optional and defaults to `"none"` when omitted; when present it must be a
-  string naming a controller key present in `supported_touch`. An unknown value is rejected
-  outright, the same as `screen_type`.
-- `always_show_controls` is optional and defaults to `false` when omitted; when present it
-  must also be a strict JSON boolean. Unlike `touch_type`/`screen_type`/`screen_layout`, this
-  field has no capability gate - it is always accepted, the same as `rotate`/`bgr` - so an
-  old appliance's whole-object POST (which never sends it) never 400s.
-- `screen_layout` is optional and defaults to `null` when omitted (meaning "the posted
-  `screen_type`'s default layout"); when present it must be a string naming a key in the
-  `layouts` entry of the posted `screen_type` in `supported`, or JSON `null`. A layout that
-  type does not offer is rejected the same as an unrecognised one, so a request that
-  changes `screen_type` and carries the previous type's layout is refused: send `null`
-  with a type change. A `screen_type` that offers no layouts (the HD kiosk) accepts only
-  `null`. The HD page's settings route, which posts the whole screen object back with one
-  field changed, stays valid because the object reports the layout in force (or `null` on
-  the kiosk). A request carrying `screen_size_inches` or `layout_size` is rejected as an
-  unknown field.
-- `spi_speed` is optional and defaults to `null` when omitted (meaning `"standard"`); when
-  present it must be a string naming a key in the `spi_speeds` entry of the posted
-  `screen_type` in `supported`, or JSON `null`. A speed that type does not offer is rejected,
-  so a request that changes `screen_type` and carries the previous type's speed is refused:
-  send `null` with a type change. `"standard"` is accepted on every type that offers any
-  speed. A `screen_type` that offers none (the HD kiosk) accepts only `null`; the HD page's
-  settings route stays valid for the same reason as `screen_layout`.
-- `volume_scope` is optional and defaults to `"current"` when omitted; when present it must
-  be the string `"current"` or `"all"`. Anything else is rejected outright.
-- `mute_scope` follows the identical rule as `volume_scope` immediately above, independently.
-- `poll_interval_s` is optional; when omitted, the dial keeps its current interval (`6`
-  on a dial that has never been set). When present it must be a JSON integer (not a
-  boolean, float or string) from `2` to `6` inclusive. Anything else is rejected
-  outright. It has no capability gate, and an appliance screen save (which never sends
-  it) leaves a configured interval unchanged.
-- `sleep_after_s` is optional; when omitted, the dial keeps its current value (`300` on a
-  dial that has never been set). When present it must be a JSON integer equal to `0`,
-  `60`, `300` or `900`. Anything else is rejected outright. It has no capability gate,
-  and an appliance screen save (which never sends it) leaves a configured value
-  unchanged.
-- `brightness` is optional; when omitted, the dial keeps its current value (`80` on a dial
-  that has never been set). When present it must be a JSON integer (not a boolean, float
-  or string) from `5` to `100` inclusive. Anything else is rejected outright. It has no
-  capability gate, and an appliance screen save leaves a configured value unchanged.
-- `panel_power_off` is optional; when omitted, the dial keeps its current value (`false` on a
-  dial that has never been set). When present it must be a JSON boolean (not `0`/`1` or a
-  string). Anything else is rejected outright. It has no capability gate, and a save that
-  leaves it out leaves a configured value unchanged.
-- `list_scroll_rows`, `list_background_dim` and `list_card_transparency` are optional;
-  when omitted, the dial keeps its current values (`1`, `50` and `69` on a dial that has
-  never been set). When present each must be a JSON integer: `list_scroll_rows` from `1` to
-  `4`, `list_background_dim` from `0` to `90` and `list_card_transparency` from `0` to
-  `100`. Anything else is rejected outright. They have no capability gate, and a save that
-  leaves them out leaves configured values unchanged. No appliance sends them yet.
-- `surface` is report only and is not accepted: it is an unknown field in a posted
-  `screen` object.
-- A missing or non-object `screen`, a missing `fitted` field, or any unknown field inside
-  `screen` (including a `screen_type`/`bgr`/`touch_type` sent to firmware that doesn't
-  support them - see the capability gates above) returns HTTP `400`:
+- An unknown `screen_type` or `touch_type` is rejected, never replaced by the default.
+- `screen_layout` and `spi_speed` must belong to the posted `screen_type`, or be `null`
+  (the type's default layout, or `"standard"` speed). A request that changes `screen_type`
+  and carries the previous type's layout or speed is refused. `"standard"` is accepted on
+  every type that offers any speed. The HD page's settings route, which posts the whole
+  screen object back with one field changed, stays valid because the object reports what is in
+  force.
+- A missing or non-object `screen`, a missing `fitted`, or any unknown field inside `screen`
+  (including a gated field sent to firmware that lacks it) returns HTTP `400`:
 
 ```json
 {"ok": false, "error": "invalid_screen_settings"}
 ```
 
-- A wrong or missing `current_pin` when a PIN is set follows existing `POST /configure`
-  PIN failure behavior (HTTP `403`/`429`).
+- A wrong or missing `current_pin` when a PIN is set follows the `POST /configure` PIN
+  failure behaviour (HTTP `403`/`429`).
 - Persistence failures return HTTP `500`.
-- A saved config whose runtime application fails for a reason unrelated to a screen_type
-  change may still return `ok: true` with `runtime.last_error` populated, provided the
-  display manager degraded to no-op.
+- A saved config whose runtime application fails for a reason unrelated to a `screen_type`
+  change may still return `ok: true` with `runtime.last_error` populated, if the display
+  manager degraded to no-op.
 
 **Apply-then-persist (screen_type).** Unlike the rest of `POST /configure`/`POST
 /screen/settings`, a `screen_type` change is applied to the live display **before** being
@@ -867,13 +837,9 @@ written to disk, and is persisted only if the apply succeeded:
 
 - `fitted`, `rotate`, and `bgr` can never fail to apply on their own, so a request that
   changes only these (with `screen_type` unchanged) is always persisted regardless of
-  runtime outcome - this part of the ordering is unchanged from before.
-- `[ ]` A request that bundles a `screen_type` change with other field changes (`fitted`,
-  `rotate`, `bgr`, `touch_type`, etc.) in the same POST and hits the failure path below
-  appears, from the handler, to discard the whole posted `screen` object - not just
-  `screen_type` - since the on-disk config is a single write. This has not been confirmed
-  against a real bundled-request test; treat mixed screen_type + other-field POSTs as
-  all-or-nothing until this is verified.
+  runtime outcome.
+- A request that bundles a `screen_type` change with other changes is all-or-nothing: if the
+  new panel fails to open, nothing in the posted `screen` object is saved.
 - If a `screen_type` change is requested while `fitted` is true and the new panel driver
   fails to open, the response is:
 
@@ -887,6 +853,8 @@ written to disk, and is persisted only if the apply succeeded:
     "volume_scope": "current", "mute_scope": "current",
     "poll_interval_s": 6, "sleep_after_s": 300, "brightness": 80, "panel_power_off": false,
     "list_scroll_rows": 1, "list_background_dim": 50, "list_card_transparency": 69,
+    "when_idle": "sleep", "sleep_hours": false, "sleep_start": "22:00", "sleep_end": "06:00",
+    "brightness_evening": 30, "brightness_night": 0,
     "surface": "spi"
   },
   "scope": { "volume": "all", "mute": "all" },
@@ -900,11 +868,90 @@ written to disk, and is persisted only if the apply succeeded:
   a broken panel every time.
 - `restart_required` is omitted from the `screen_apply_failed` response body (it is only
   present on the `ok: true` path). `screen_type` changes themselves are always applied
-  live, without a process restart, whether they succeed or fail - apply-then-persist
+  live, without a process restart, whether they succeed or fail: apply-then-persist
   gating is specific to `screen_type` and does not apply to `touch_type` (a `touch_type`
   change can never fail to "apply" in this sense, since it does nothing live at all; it is
-  always persisted, and its effect is deferred to the next restart - see `restart_required`
+  always persisted, and its effect is deferred to the next restart; see `restart_required`
   above).
+
+### `POST /screen/level`
+
+Sets one brightness level while a slider moves, so the screen follows the slider
+when that level is in use. PIN behaviour follows `POST /screen/settings`.
+
+```json
+{"level": "evening", "percent": 35, "final": false, "current_pin": "1234"}
+```
+
+```json
+{"ok": true, "level": "evening", "percent": 35, "in_use": true}
+```
+
+- `level` is `"day"`, `"evening"` or `"night"` (the fields `brightness`,
+  `brightness_evening` and `brightness_night`); `percent` must satisfy that field's
+  rule; `final` is an optional JSON boolean, default `false`. Any other key, or a
+  value outside these rules, returns HTTP `400` with `{"ok": false, "error":
+  "invalid_level"}`.
+- The value applies at once (no fade) when that level is in use; `in_use` says
+  whether it is. A value sent with `final: false` is held by the running dial only;
+  the dial writes its settings file when `final` is `true` (a client sends the final
+  value when the drag ends) or at the next save of any dial setting (any save writes
+  the whole settings block). A restart before either drops it.
+- After a failed final send (HTTP `500`, `save_failed`) the running dial may still
+  hold the value; read `GET /screen/settings` to see what it holds.
+- Supported when `screen.when_idle` is present in `GET /screen/settings`.
+
+### `POST /location`
+
+Sets the dial's location: its time zone, its coordinates and place name, and the
+Wi-Fi country that goes with them. PIN behaviour follows `POST /screen/settings`.
+
+```json
+{"place": {"name": "Paris", "region": "Île-de-France", "country": "FR",
+           "lat": 48.8566, "lon": 2.3522, "zone": "Europe/Paris"},
+ "force_wifi": false, "current_pin": "1234"}
+```
+
+```json
+{"ok": true,
+ "location": {"zone": "Europe/Paris", "user_set": true, "name": "Paris",
+              "region": "Île-de-France", "country": "FR",
+              "label": "Paris, Île-de-France, FR", "wifi_country": null},
+ "wifi": {"result": "committed", "country": "FR", "previous": "GB",
+          "takes_effect": "next_restart", "reason": ""}}
+```
+
+`place` has exactly the six fields shown (a `label` is accepted and ignored).
+`force_wifi` is an optional JSON boolean, default `false`; `true` repeats a change
+whose Wi-Fi country the watcher refused for a channel in use. `location` is the
+same object as the `location` of `GET /screen/settings`.
+
+| Status | Body |
+|---|---|
+| 200 | `{"ok": true, "location": ..., "wifi": ...}` |
+| 400 | `invalid_request` (an unknown key), `invalid_force_wifi`, `invalid_place` (with `reason`: `invalid_zone`, `invalid_country`, `invalid_coordinates` or `invalid_name`), `invalid_json`, `body_must_be_object` |
+| 403 | `wrong_pin` |
+| 409 | `busy` (another change is running) |
+| 429 | `too_many_attempts` with `Retry-After` (PIN back-off), or `rate_limited` with `retry_after_s` (one change per 10 s) |
+| 500 | `location_failed`, with `reason` from the helper (`zone_not_set`, `record_not_written`, `failed`) or `""`. With `record_not_written` the time zone did change |
+| 503 | `unavailable` (a dial built without a location service) |
+
+The dial validates the place, then runs its admin helper's `set-location` verb, which
+validates it again, sets the time zone, writes the location record and asks the Wi-Fi
+watcher to stage the matching country for the next restart. The dial's processes pick
+up the new zone at once. A refused or failed Wi-Fi request does not fail the call: the
+zone and coordinates applied, and `wifi.result` says what happened (`committed`,
+`unchanged`, `cancelled`, `refused_channel`, `busy`, `no_watcher`, `timeout` or
+`failed`).
+
+Like `POST /screen/settings`, this route needs the PIN only when one is set. On a dial
+without a PIN any host on the network can change the dial's time zone and stage a
+Wi-Fi country through it. Values are validated by the dial and by the helper, the
+Wi-Fi watcher's channel check and boot-time guard apply, and the dial accepts one
+change every 10 seconds (`429 rate_limited` with `retry_after_s`), except one repeat
+with `force_wifi` of a place whose Wi-Fi country was just refused. Set a PIN to close
+it. The management API serves one request at a time, so other requests wait while the
+helper runs (normally a few seconds).
 
 ### `GET /sdcard-health`
 
@@ -951,15 +998,13 @@ Request body:
 
 Responses:
 
-- `200 {"ok": true, "probe": {...}}` - the change was accepted and started (or,
+- `200 {"ok": true, "probe": {...}}`: the change was accepted and started (or,
   for a disable, applied).
 - `400 {"ok": false, "error": "invalid_json" | "body_must_be_object" | "invalid_enabled" | "invalid_method"}`
 - `403 {"ok": false, "error": "wrong_pin"}` / `429` rate limit, as on `POST /screen/settings`.
-- `200 {"ok": false, "error": "tool_missing"}` - the SD card health tool is not
+- `200 {"ok": false, "error": "tool_missing"}`: the SD card health tool is not
   installed on the dial (enable only).
-- `200 {"ok": false, "error": "probe_running"}` - a probe is already in flight.
-
----
+- `200 {"ok": false, "error": "probe_running"}`: a probe is already in flight.
 
 ---
 
@@ -968,4 +1013,5 @@ Responses:
 The client protocol's number is raised on a change that removes or renames a field, a part
 or an intent argument that clients rely on. Adding optional fields or new intents does not
 need a new number. Update this document before merging a change to the dial's own HTTP API
-(section 4) or to the management proxy (section 3).
+([section 4](#4-dial-http-api-port-7842)) or to the
+management proxy ([section 3](#3-main-appliance-dial-management-proxy)).

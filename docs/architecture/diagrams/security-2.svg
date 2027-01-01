@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 420" role="img" aria-label="Four kinds of caller and the role each gets: a browser with a login gets admin; a browser without one gets playback; a dial gets playback if authorised and none if not; another appliance gets playback if control is on and none if it is off; the intent table then compares the role with each intent's role">
+<style>
+text{fill:#1f2933;font-family:system-ui,"Segoe UI",Arial,sans-serif;font-size:13px}
+.m{fill:#5b6672;font-size:11px}
+.h{font-weight:700}
+.zone{fill:#eef5fc;stroke:#2b80d1}
+.zone2{fill:#fff4e5;stroke:#b45309;stroke-dasharray:5 4}
+.zone3{fill:#edf8f1;stroke:#16803c}
+.zone4{fill:#f3f4f6;stroke:#8a94a0}
+.zt{fill:#2b80d1;font-weight:700}
+.zt2{fill:#b45309;font-weight:700}
+.zt3{fill:#16803c;font-weight:700}
+.zt4{fill:#5b6672;font-weight:700}
+.box{fill:#ffffff;stroke:#2b80d1}
+.box2{fill:#ffffff;stroke:#b45309;stroke-dasharray:4 3}
+.box3{fill:#ffffff;stroke:#16803c}
+.box4{fill:#ffffff;stroke:#8a94a0}
+.boxp{fill:#f3f4f6;stroke:#8a94a0;stroke-dasharray:3 3}
+.black{fill:#f3f4f6;stroke:#8a94a0;stroke-width:2}
+.ln{stroke:#2b80d1;stroke-width:2;fill:none}
+.ln2{stroke:#b45309;stroke-width:1.6;fill:none;stroke-dasharray:4 3}
+.ln3{stroke:#16803c;stroke-width:2;fill:none}
+.thick{stroke-width:3.5}
+.life{stroke:#8a94a0;stroke-width:1;fill:none;stroke-dasharray:3 4}
+.act{fill:#eef5fc;stroke:#2b80d1;stroke-width:1}
+.bound{stroke:#b45309;stroke-width:1.4;fill:none;stroke-dasharray:8 5}
+.lt{fill:#2b80d1;font-size:10px}
+.lt2{fill:#b45309;font-size:10px}
+.lt3{fill:#16803c;font-size:10px}
+.pl{fill:#5b6672;font-size:10px;font-style:italic}
+.ah{fill:#2b80d1}
+.ah2{fill:#b45309}
+.ah3{fill:#16803c}
+</style>
+<rect x="0" y="0" width="900" height="420" fill="#ffffff"/>
+
+<defs>
+<marker id="sec2-ah" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah" d="M0,0 L9,4.5 L0,9 z"/></marker>
+</defs>
+<rect class="box4" x="460" y="20" width="420" height="50" rx="8"/>
+<text class="h" x="670" y="42" text-anchor="middle">none</text>
+<text class="m" x="670" y="60" text-anchor="middle">refused with a reason: dial_not_authorized, control_disabled</text>
+
+<rect class="box2" x="20" y="110" width="200" height="60" rx="8"/>
+<text class="h" x="120" y="136" text-anchor="middle">Browser, logged in</text>
+<text class="m" x="120" y="154" text-anchor="middle">session cookie, CSRF token</text>
+<rect class="box2" x="240" y="110" width="200" height="60" rx="8"/>
+<text class="h" x="340" y="136" text-anchor="middle">Browser, no login</text>
+<text class="m" x="340" y="154" text-anchor="middle">CSRF token for writes</text>
+<rect class="box2" x="460" y="110" width="200" height="60" rx="8"/>
+<text class="h" x="560" y="136" text-anchor="middle">Dial</text>
+<text class="m" x="560" y="154" text-anchor="middle">client dial:&lt;id&gt;</text>
+<rect class="box2" x="680" y="110" width="200" height="60" rx="8"/>
+<text class="h" x="780" y="136" text-anchor="middle">Another appliance</text>
+<text class="m" x="780" y="154" text-anchor="middle">client peer:&lt;id&gt;</text>
+
+<rect class="box" x="40" y="240" width="180" height="50" rx="8"/>
+<text class="h" x="130" y="270" text-anchor="middle">admin</text>
+<rect class="box" x="300" y="240" width="560" height="50" rx="8"/>
+<text class="h" x="580" y="262" text-anchor="middle">playback</text>
+<text class="m" x="580" y="280" text-anchor="middle">play, speakers, volume, mute, EQ, replay</text>
+
+<rect class="box" x="250" y="340" width="400" height="70" rx="8"/>
+<text class="h" x="450" y="364" text-anchor="middle">Intent table</text>
+<text class="m" x="450" y="382" text-anchor="middle">only exposed rows; the caller's role at least the row's</text>
+<text class="m" x="450" y="398" text-anchor="middle">arguments checked and clamped</text>
+
+<path class="ln" d="M120 170 V236" marker-end="url(#sec2-ah)"/>
+<path class="ln" d="M340 170 V236" marker-end="url(#sec2-ah)"/>
+<path class="ln" d="M560 170 V236" marker-end="url(#sec2-ah)"/>
+<text class="lt" x="554" y="210" text-anchor="end">authorised</text>
+<path class="ln" d="M560 110 V74" marker-end="url(#sec2-ah)"/>
+<text class="lt" x="554" y="95" text-anchor="end">if not</text>
+<path class="ln" d="M780 170 V236" marker-end="url(#sec2-ah)"/>
+<text class="lt" x="774" y="210" text-anchor="end">control on</text>
+<path class="ln" d="M780 110 V74" marker-end="url(#sec2-ah)"/>
+<text class="lt" x="774" y="95" text-anchor="end">control off</text>
+<path class="ln" d="M130 290 V375 H246" marker-end="url(#sec2-ah)"/>
+<path class="ln" d="M580 290 V336" marker-end="url(#sec2-ah)"/>
+</svg>

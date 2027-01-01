@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 300" role="img" aria-label="Where things live on an appliance: code under /opt/autostream and root helpers under /usr/local/libexec, owned by root; settings in /etc/autostream and state in /var/lib/autostream, owned by the service account; the engine's own state in /var/lib/owntone-mini; the update staging area in /var/lib/autostream-update, root only; runtime sockets, the FIFOs and flag files under /run; logs in /var/log/autostream">
+<style>
+text{fill:#1f2933;font-family:system-ui,"Segoe UI",Arial,sans-serif;font-size:13px}
+.m{fill:#5b6672;font-size:11px}
+.h{font-weight:700}
+.zone{fill:#eef5fc;stroke:#2b80d1}
+.zone2{fill:#fff4e5;stroke:#b45309;stroke-dasharray:5 4}
+.zone3{fill:#edf8f1;stroke:#16803c}
+.zone4{fill:#f3f4f6;stroke:#8a94a0}
+.zt{fill:#2b80d1;font-weight:700}
+.zt2{fill:#b45309;font-weight:700}
+.zt3{fill:#16803c;font-weight:700}
+.zt4{fill:#5b6672;font-weight:700}
+.box{fill:#ffffff;stroke:#2b80d1}
+.box2{fill:#ffffff;stroke:#b45309;stroke-dasharray:4 3}
+.box3{fill:#ffffff;stroke:#16803c}
+.box4{fill:#ffffff;stroke:#8a94a0}
+.boxp{fill:#f3f4f6;stroke:#8a94a0;stroke-dasharray:3 3}
+.black{fill:#f3f4f6;stroke:#8a94a0;stroke-width:2}
+.ln{stroke:#2b80d1;stroke-width:2;fill:none}
+.ln2{stroke:#b45309;stroke-width:1.6;fill:none;stroke-dasharray:4 3}
+.ln3{stroke:#16803c;stroke-width:2;fill:none}
+.thick{stroke-width:3.5}
+.life{stroke:#8a94a0;stroke-width:1;fill:none;stroke-dasharray:3 4}
+.act{fill:#eef5fc;stroke:#2b80d1;stroke-width:1}
+.bound{stroke:#b45309;stroke-width:1.4;fill:none;stroke-dasharray:8 5}
+.lt{fill:#2b80d1;font-size:10px}
+.lt2{fill:#b45309;font-size:10px}
+.lt3{fill:#16803c;font-size:10px}
+.pl{fill:#5b6672;font-size:10px;font-style:italic}
+.ah{fill:#2b80d1}
+.ah2{fill:#b45309}
+.ah3{fill:#16803c}
+</style>
+<rect x="0" y="0" width="960" height="300" fill="#ffffff"/>
+
+<rect class="zone" x="10" y="10" width="180" height="280" rx="10"/>
+<text class="zt" x="22" y="32">Code, root-owned</text>
+<text class="m" x="22" y="58">/opt/autostream/</text>
+<text class="m" x="30" y="76">core and WebUI</text>
+<text class="m" x="30" y="92">venv/, monitor/, vibra/</text>
+<text class="m" x="30" y="108">nginx/, images/</text>
+<text class="m" x="30" y="124">platform/ (Bluetooth)</text>
+<text class="m" x="22" y="156">/usr/local/libexec/</text>
+<text class="m" x="30" y="172">autostream/: updater,</text>
+<text class="m" x="30" y="188">admin helper, retry,</text>
+<text class="m" x="30" y="204">storage guard, SD health</text>
+
+<rect class="zone" x="200" y="10" width="180" height="214" rx="10"/>
+<text class="zt" x="212" y="32">Settings and state</text>
+<text class="m" x="212" y="56">/etc/autostream/</text>
+<text class="m" x="220" y="72">autostream.json</text>
+<text class="m" x="220" y="88">monitor_args.env</text>
+<text class="m" x="212" y="108">/etc/autostream-</text>
+<text class="m" x="220" y="124">network.json (root)</text>
+<text class="m" x="212" y="146">/var/lib/autostream/</text>
+<text class="m" x="220" y="162">service account owns it</text>
+<text class="m" x="220" y="178">dials.json (0600)</text>
+<text class="m" x="220" y="194">install-state.env</text>
+<text class="m" x="220" y="210">update-result.env</text>
+<rect class="zone4" x="200" y="232" width="180" height="58" rx="10"/>
+<text class="zt4" x="212" y="252">Engine</text>
+<text class="m" x="212" y="270">/var/lib/owntone-mini/</text>
+<text class="m" x="220" y="284">owned by the engine</text>
+
+<rect class="zone3" x="390" y="10" width="180" height="280" rx="10"/>
+<text class="zt3" x="402" y="32">Update, root only</text>
+<text class="m" x="402" y="58">/var/lib/autostream-update/</text>
+<text class="m" x="410" y="76">root:root, 0700</text>
+<text class="m" x="410" y="92">staging/: the release</text>
+<text class="m" x="410" y="108">update-in-progress</text>
+<text class="m" x="410" y="124">stopped-services list</text>
+<text class="m" x="410" y="140">on a dial: the backup</text>
+<text class="m" x="410" y="156">and the swap hand-off</text>
+
+<rect class="zone4" x="580" y="10" width="180" height="280" rx="10"/>
+<text class="zt4" x="592" y="32">Runtime</text>
+<text class="m" x="592" y="58">/run/autostream-pipes/</text>
+<text class="m" x="600" y="76">autostream.fifo, .metadata</text>
+<text class="m" x="592" y="100">/run/owntone-mini/</text>
+<text class="m" x="600" y="116">events.sock</text>
+<text class="m" x="600" y="132">(path the engine reports)</text>
+<text class="m" x="592" y="156">/run/autostream-monitor/</text>
+<text class="m" x="592" y="172">/run/vibra-mini/</text>
+<text class="m" x="592" y="188">/run/autostream-bluetooth/</text>
+<text class="m" x="592" y="212">/run/autostream-flags/</text>
+<text class="m" x="600" y="228">apmode, updating (root)</text>
+<text class="m" x="592" y="252">/run/autostream/ (root)</text>
+<text class="m" x="600" y="268">dnsmasq, recovery-pin/</text>
+
+<rect class="zone4" x="770" y="10" width="180" height="280" rx="10"/>
+<text class="zt4" x="782" y="32">Logs</text>
+<text class="m" x="782" y="58">/var/log/autostream/</text>
+<text class="m" x="790" y="76">rotated daily, 14 kept</text>
+<text class="m" x="782" y="108">journal: in memory</text>
+<text class="m" x="790" y="126">128MB, 14 days</text>
+<text class="m" x="782" y="158">/boot/firmware/</text>
+<text class="m" x="790" y="176">pin.txt, config.txt,</text>
+<text class="m" x="790" y="192">cmdline.txt</text>
+</svg>

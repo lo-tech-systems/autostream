@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 440" role="img" aria-label="The engine contract: the monitor writes the FIFO that the engine reads; autostream writes now-playing details into the metadata pipe beside it, which either engine reads; autostream sends commands down over the JSON API; owntone-mini pushes reports on its event socket, while full OwnTone, a black box, only notifies that its outputs changed over a websocket and autostream then reads the list">
+<style>
+text{fill:#1f2933;font-family:system-ui,"Segoe UI",Arial,sans-serif;font-size:13px}
+.m{fill:#5b6672;font-size:11px}
+.h{font-weight:700}
+.zone{fill:#eef5fc;stroke:#2b80d1}
+.zone2{fill:#fff4e5;stroke:#b45309;stroke-dasharray:5 4}
+.zone3{fill:#edf8f1;stroke:#16803c}
+.zone4{fill:#f3f4f6;stroke:#8a94a0}
+.zt{fill:#2b80d1;font-weight:700}
+.zt2{fill:#b45309;font-weight:700}
+.zt3{fill:#16803c;font-weight:700}
+.zt4{fill:#5b6672;font-weight:700}
+.box{fill:#ffffff;stroke:#2b80d1}
+.box2{fill:#ffffff;stroke:#b45309;stroke-dasharray:4 3}
+.box3{fill:#ffffff;stroke:#16803c}
+.box4{fill:#ffffff;stroke:#8a94a0}
+.boxp{fill:#f3f4f6;stroke:#8a94a0;stroke-dasharray:3 3}
+.black{fill:#f3f4f6;stroke:#8a94a0;stroke-width:2}
+.ln{stroke:#2b80d1;stroke-width:2;fill:none}
+.ln2{stroke:#b45309;stroke-width:1.6;fill:none;stroke-dasharray:4 3}
+.ln3{stroke:#16803c;stroke-width:2;fill:none}
+.thick{stroke-width:3.5}
+.life{stroke:#8a94a0;stroke-width:1;fill:none;stroke-dasharray:3 4}
+.act{fill:#eef5fc;stroke:#2b80d1;stroke-width:1}
+.bound{stroke:#b45309;stroke-width:1.4;fill:none;stroke-dasharray:8 5}
+.lt{fill:#2b80d1;font-size:10px}
+.lt2{fill:#b45309;font-size:10px}
+.lt3{fill:#16803c;font-size:10px}
+.pl{fill:#5b6672;font-size:10px;font-style:italic}
+.ah{fill:#2b80d1}
+.ah2{fill:#b45309}
+.ah3{fill:#16803c}
+</style>
+<rect x="0" y="0" width="960" height="440" fill="#ffffff"/>
+
+<defs>
+<marker id="en1-ah" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah" d="M0,0 L9,4.5 L0,9 z"/></marker>
+<marker id="en1-ah2" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah2" d="M0,0 L9,4.5 L0,9 z"/></marker>
+<marker id="en1-ah3" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah3" d="M0,0 L9,4.5 L0,9 z"/></marker>
+</defs>
+<rect class="box3" x="20" y="40" width="180" height="70" rx="8"/>
+<text class="h" x="110" y="66" text-anchor="middle">Monitor</text>
+<text class="m" x="110" y="86" text-anchor="middle">writes the FIFO</text>
+<rect class="box" x="380" y="20" width="240" height="80" rx="8"/>
+<text class="h" x="500" y="46" text-anchor="middle">autostream</text>
+<text class="m" x="500" y="66" text-anchor="middle">output authority, one adapter</text>
+<text class="m" x="500" y="82" text-anchor="middle">core/autostream_players.py</text>
+
+<rect class="zone4" x="240" y="170" width="700" height="200" rx="10"/>
+<text class="zt4" x="252" y="190">Engine slot: one engine per appliance</text>
+<rect class="box" x="270" y="200" width="300" height="150" rx="8"/>
+<text class="h" x="420" y="230" text-anchor="middle">owntone-mini</text>
+<text class="m" x="420" y="252" text-anchor="middle">built for autostream</text>
+<text class="m" x="420" y="270" text-anchor="middle">reads the FIFO path it is given</text>
+<text class="m" x="420" y="288" text-anchor="middle">pushes output state and health</text>
+<text class="m" x="420" y="306" text-anchor="middle">decides nothing</text>
+<rect class="black" x="610" y="200" width="300" height="150" rx="8"/>
+<text class="h" x="760" y="230" text-anchor="middle">Full OwnTone</text>
+<text class="m" x="760" y="252" text-anchor="middle">black box: interface only</text>
+<text class="m" x="760" y="270" text-anchor="middle">reads the pipe from its library</text>
+<text class="m" x="760" y="288" text-anchor="middle">says only that outputs changed</text>
+<text class="m" x="760" y="306" text-anchor="middle">its settings stay its owner's</text>
+
+<path class="ln" d="M440 100 V196" marker-end="url(#en1-ah)"/>
+<text class="lt" x="432" y="150" text-anchor="end">JSON API</text>
+<path class="ln" d="M480 200 V104" marker-end="url(#en1-ah)"/>
+<text class="lt" x="488" y="150">event socket</text>
+<path class="ln" d="M600 100 V140 H720 V196" marker-end="url(#en1-ah)"/>
+<text class="lt" x="612" y="132">JSON API</text>
+<path class="ln2" d="M800 200 V60 H624" marker-end="url(#en1-ah2)"/>
+<text class="lt2" x="636" y="52">websocket notify, then a read</text>
+<path class="ln3 thick" d="M110 110 V285 H266" marker-end="url(#en1-ah3)"/>
+<text class="lt3" x="122" y="260">FIFO, 48kHz</text>
+<text class="lt3" x="122" y="276">32-bit</text>
+<path class="ln3" d="M90 110 V420 H760 V354" marker-end="url(#en1-ah3)"/>
+<path class="ln" d="M380 80 H230 V250 H266" marker-end="url(#en1-ah)"/>
+<path class="ln" d="M230 250 V390 H720 V354" marker-end="url(#en1-ah)"/>
+<text class="lt" x="238" y="150">metadata pipe</text>
+<text class="lt" x="300" y="384">the same metadata pipe</text>
+<text class="lt3" x="300" y="414">the same FIFO, at 44.1kHz 16-bit</text>
+</svg>

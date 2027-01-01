@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 470" role="img" aria-label="Sequence of events back: the Kitchen speaker stops answering; owntone-mini's session tries to put it right for up to seven seconds, then the row reads failed and the event channel sends an output_state line; autostream's backend events hand it to the output authority, which arms a re-select, publishes the outputs part and the event stream sends a change event to the clients; after the first gap the authority selects the speaker again">
+<style>
+text{fill:#1f2933;font-family:system-ui,"Segoe UI",Arial,sans-serif;font-size:13px}
+.m{fill:#5b6672;font-size:11px}
+.h{font-weight:700}
+.zone{fill:#eef5fc;stroke:#2b80d1}
+.zone2{fill:#fff4e5;stroke:#b45309;stroke-dasharray:5 4}
+.zone3{fill:#edf8f1;stroke:#16803c}
+.zone4{fill:#f3f4f6;stroke:#8a94a0}
+.zt{fill:#2b80d1;font-weight:700}
+.zt2{fill:#b45309;font-weight:700}
+.zt3{fill:#16803c;font-weight:700}
+.zt4{fill:#5b6672;font-weight:700}
+.box{fill:#ffffff;stroke:#2b80d1}
+.box2{fill:#ffffff;stroke:#b45309;stroke-dasharray:4 3}
+.box3{fill:#ffffff;stroke:#16803c}
+.box4{fill:#ffffff;stroke:#8a94a0}
+.boxp{fill:#f3f4f6;stroke:#8a94a0;stroke-dasharray:3 3}
+.black{fill:#f3f4f6;stroke:#8a94a0;stroke-width:2}
+.ln{stroke:#2b80d1;stroke-width:2;fill:none}
+.ln2{stroke:#b45309;stroke-width:1.6;fill:none;stroke-dasharray:4 3}
+.ln3{stroke:#16803c;stroke-width:2;fill:none}
+.thick{stroke-width:3.5}
+.life{stroke:#8a94a0;stroke-width:1;fill:none;stroke-dasharray:3 4}
+.act{fill:#eef5fc;stroke:#2b80d1;stroke-width:1}
+.bound{stroke:#b45309;stroke-width:1.4;fill:none;stroke-dasharray:8 5}
+.lt{fill:#2b80d1;font-size:10px}
+.lt2{fill:#b45309;font-size:10px}
+.lt3{fill:#16803c;font-size:10px}
+.pl{fill:#5b6672;font-size:10px;font-style:italic}
+.ah{fill:#2b80d1}
+.ah2{fill:#b45309}
+.ah3{fill:#16803c}
+</style>
+<rect x="0" y="0" width="980" height="470" fill="#ffffff"/>
+
+<defs>
+<marker id="fl4-ah" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah" d="M0,0 L9,4.5 L0,9 z"/></marker>
+<marker id="fl4-ah2" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah2" d="M0,0 L9,4.5 L0,9 z"/></marker>
+</defs>
+<rect class="box2" x="10" y="10" width="120" height="50" rx="6"/>
+<text class="h" x="70" y="32" text-anchor="middle">Speaker</text>
+<text class="m" x="70" y="48" text-anchor="middle">Kitchen</text>
+<rect class="box" x="150" y="10" width="120" height="50" rx="6"/>
+<text class="h" x="210" y="32" text-anchor="middle">Session</text>
+<text class="m" x="210" y="48" text-anchor="middle">owntone-mini</text>
+<rect class="box" x="290" y="10" width="120" height="50" rx="6"/>
+<text class="h" x="350" y="32" text-anchor="middle">Event channel</text>
+<text class="m" x="350" y="48" text-anchor="middle">owntone-mini</text>
+<rect class="box" x="430" y="10" width="120" height="50" rx="6"/>
+<text class="h" x="490" y="32" text-anchor="middle">Backend events</text>
+<text class="m" x="490" y="48" text-anchor="middle">autostream</text>
+<rect class="box" x="570" y="10" width="120" height="50" rx="6"/>
+<text class="h" x="630" y="32" text-anchor="middle">Authority</text>
+<text class="m" x="630" y="48" text-anchor="middle">its worker</text>
+<rect class="box" x="710" y="10" width="120" height="50" rx="6"/>
+<text class="h" x="770" y="32" text-anchor="middle">Event stream</text>
+<text class="m" x="770" y="48" text-anchor="middle">GET events</text>
+<rect class="box2" x="850" y="10" width="120" height="50" rx="6"/>
+<text class="h" x="910" y="32" text-anchor="middle">Clients</text>
+<text class="m" x="910" y="48" text-anchor="middle">dial, browser</text>
+<path class="life" d="M70 60 V455"/>
+<path class="life" d="M210 60 V455"/>
+<path class="life" d="M350 60 V455"/>
+<path class="life" d="M490 60 V455"/>
+<path class="life" d="M630 60 V455"/>
+<path class="life" d="M770 60 V455"/>
+<path class="life" d="M910 60 V455"/>
+
+<path class="ln2" d="M70 95 H206" marker-end="url(#fl4-ah2)"/>
+<text class="lt2" x="80" y="87">1 stops answering</text>
+<path class="ln" d="M210 125 H236 V143 H214" marker-end="url(#fl4-ah)"/>
+<text class="lt" x="242" y="138">2 fixes, 7 s</text>
+<path class="ln" d="M210 175 H346" marker-end="url(#fl4-ah)"/>
+<text class="lt" x="220" y="167">3 row: failed, lost</text>
+<path class="ln" d="M350 215 H486" marker-end="url(#fl4-ah)"/>
+<text class="lt" x="360" y="207">4 output_state</text>
+<path class="ln" d="M490 255 H626" marker-end="url(#fl4-ah)"/>
+<text class="lt" x="500" y="247">5 device event</text>
+<path class="ln" d="M630 285 H656 V303 H634" marker-end="url(#fl4-ah)"/>
+<text class="lt" x="662" y="298">6 arm re-select</text>
+<path class="ln" d="M630 335 H766" marker-end="url(#fl4-ah)"/>
+<text class="lt" x="640" y="327">7 publish outputs</text>
+<path class="ln" d="M770 375 H906" marker-end="url(#fl4-ah)"/>
+<text class="lt" x="780" y="367">8 change event</text>
+<path class="ln" d="M630 425 H214" marker-end="url(#fl4-ah)"/>
+<text class="lt" x="620" y="417" text-anchor="end">9 select, after 2 s</text>
+</svg>

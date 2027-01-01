@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 250" role="img" aria-label="The SPI frame path: a core snapshot wakes the repaint loop, which picks the screen and builds pure view states; the compositor draws one frame for the layout's tier; the frame is compared with the last one to find changed windows; the backend writes those windows over SPI0 to the panel">
+<style>
+text{fill:#1f2933;font-family:system-ui,"Segoe UI",Arial,sans-serif;font-size:13px}
+.m{fill:#5b6672;font-size:11px}
+.h{font-weight:700}
+.zone{fill:#eef5fc;stroke:#2b80d1}
+.zone2{fill:#fff4e5;stroke:#b45309;stroke-dasharray:5 4}
+.zone3{fill:#edf8f1;stroke:#16803c}
+.zone4{fill:#f3f4f6;stroke:#8a94a0}
+.zt{fill:#2b80d1;font-weight:700}
+.zt2{fill:#b45309;font-weight:700}
+.zt3{fill:#16803c;font-weight:700}
+.zt4{fill:#5b6672;font-weight:700}
+.box{fill:#ffffff;stroke:#2b80d1}
+.box2{fill:#ffffff;stroke:#b45309;stroke-dasharray:4 3}
+.box3{fill:#ffffff;stroke:#16803c}
+.box4{fill:#ffffff;stroke:#8a94a0}
+.boxp{fill:#f3f4f6;stroke:#8a94a0;stroke-dasharray:3 3}
+.black{fill:#f3f4f6;stroke:#8a94a0;stroke-width:2}
+.ln{stroke:#2b80d1;stroke-width:2;fill:none}
+.ln2{stroke:#b45309;stroke-width:1.6;fill:none;stroke-dasharray:4 3}
+.ln3{stroke:#16803c;stroke-width:2;fill:none}
+.thick{stroke-width:3.5}
+.life{stroke:#8a94a0;stroke-width:1;fill:none;stroke-dasharray:3 4}
+.act{fill:#eef5fc;stroke:#2b80d1;stroke-width:1}
+.bound{stroke:#b45309;stroke-width:1.4;fill:none;stroke-dasharray:8 5}
+.lt{fill:#2b80d1;font-size:10px}
+.lt2{fill:#b45309;font-size:10px}
+.lt3{fill:#16803c;font-size:10px}
+.pl{fill:#5b6672;font-size:10px;font-style:italic}
+.ah{fill:#2b80d1}
+.ah2{fill:#b45309}
+.ah3{fill:#16803c}
+</style>
+<rect x="0" y="0" width="960" height="250" fill="#ffffff"/>
+
+<defs>
+<marker id="sf2-ah" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah" d="M0,0 L9,4.5 L0,9 z"/></marker>
+</defs>
+<rect class="box" x="20" y="20" width="200" height="70" rx="8"/>
+<text class="h" x="120" y="46" text-anchor="middle">Core snapshot</text>
+<text class="m" x="120" y="64" text-anchor="middle">a lock-free read</text>
+<text class="m" x="120" y="78" text-anchor="middle">wakes the repaint thread</text>
+<rect class="box" x="260" y="20" width="200" height="70" rx="8"/>
+<text class="h" x="360" y="46" text-anchor="middle">Repaint loop</text>
+<text class="m" x="360" y="64" text-anchor="middle">dial_display_loop.py</text>
+<text class="m" x="360" y="78" text-anchor="middle">folds the newest snapshot</text>
+<rect class="box" x="500" y="20" width="200" height="70" rx="8"/>
+<text class="h" x="600" y="46" text-anchor="middle">Screen choice</text>
+<text class="m" x="600" y="64" text-anchor="middle">screen policy table</text>
+<text class="m" x="600" y="78" text-anchor="middle">one ScreenRequest at a time</text>
+<rect class="box" x="740" y="20" width="200" height="70" rx="8"/>
+<text class="h" x="840" y="46" text-anchor="middle">View states</text>
+<text class="m" x="840" y="64" text-anchor="middle">dial_display_views.py</text>
+<text class="m" x="840" y="78" text-anchor="middle">pure, no Pillow</text>
+<rect class="box" x="740" y="160" width="200" height="70" rx="8"/>
+<text class="h" x="840" y="186" text-anchor="middle">Compositor</text>
+<text class="m" x="840" y="204" text-anchor="middle">one _compose_frame()</text>
+<text class="m" x="840" y="218" text-anchor="middle">tier: compact or round frames</text>
+<rect class="box" x="500" y="160" width="200" height="70" rx="8"/>
+<text class="h" x="600" y="186" text-anchor="middle">Changed windows</text>
+<text class="m" x="600" y="204" text-anchor="middle">diff against the last frame</text>
+<text class="m" x="600" y="218" text-anchor="middle">fewest costly writes</text>
+<rect class="box" x="260" y="160" width="200" height="70" rx="8"/>
+<text class="h" x="360" y="186" text-anchor="middle">SPI backend</text>
+<text class="m" x="360" y="204" text-anchor="middle">pixels only, over SPI0</text>
+<text class="m" x="360" y="218" text-anchor="middle">whole frame as a fallback</text>
+<rect class="box4" x="20" y="160" width="200" height="70" rx="8"/>
+<text class="h" x="120" y="186" text-anchor="middle">Panel</text>
+<text class="m" x="120" y="204" text-anchor="middle">ST7735S, ST7789, ILI9341</text>
+<text class="m" x="120" y="218" text-anchor="middle">touch on SPI1 or I2C</text>
+<path class="ln" d="M220 55 H256" marker-end="url(#sf2-ah)"/>
+<path class="ln" d="M460 55 H496" marker-end="url(#sf2-ah)"/>
+<path class="ln" d="M700 55 H736" marker-end="url(#sf2-ah)"/>
+<path class="ln" d="M840 90 V156" marker-end="url(#sf2-ah)"/>
+<text class="lt" x="848" y="128">a Frame</text>
+<path class="ln" d="M740 195 H704" marker-end="url(#sf2-ah)"/>
+<path class="ln" d="M500 195 H464" marker-end="url(#sf2-ah)"/>
+<path class="ln" d="M260 195 H224" marker-end="url(#sf2-ah)"/>
+</svg>

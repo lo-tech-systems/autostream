@@ -8,9 +8,12 @@ speakers for their rooms.
 
 ## hd-dial
 
-The HD dial's page at 1024x600.
+The HD dial's page at 1024x600, each in a drawn bezel.
 
+- `idle-1024x600.png`: nothing playing, with the appliances and speakers.
 - `now-playing-jazz-1024x600.png`: now playing, with the speaker list.
+- `speakers-in-use-1024x600.png`: the speaker list scrolled, with one speaker in use by another appliance.
+- `replaying-1024x600.png`: replaying, with the back-to-start and stop buttons.
 - `appliances-1024x600.png`: the appliance list, with a turntable playing and a CD player idle.
 - `equaliser-six-band-1024x600.png`: the six-band equaliser page.
 - `pulldown-1024x600.png`: the pull-down panel open, with screen settings and the dial's details.
@@ -101,7 +104,7 @@ Playwright and the WebKit engine installed:
 
     python tools/showcase/capture.py --docs
 
-This rewrites every picture here: the five HD pages and all the SPI screens.
+This rewrites every picture here: the eight HD pages and all the SPI screens.
 To capture into another folder instead, give it as the argument; that run
 also writes the 800x480 HD pages. See `tools/showcase/README.md` for the
 options.

@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 280" role="img" aria-label="A browser asks the Turntable appliance's relay route for the CD Player; the Turntable's peer client follows the CD Player's state and events and sends intents to it as a peer; the two appliances find each other by mDNS">
+<style>
+text{fill:#1f2933;font-family:system-ui,"Segoe UI",Arial,sans-serif;font-size:13px}
+.m{fill:#5b6672;font-size:11px}
+.h{font-weight:700}
+.zone{fill:#eef5fc;stroke:#2b80d1}
+.zone2{fill:#fff4e5;stroke:#b45309;stroke-dasharray:5 4}
+.zone3{fill:#edf8f1;stroke:#16803c}
+.zone4{fill:#f3f4f6;stroke:#8a94a0}
+.zt{fill:#2b80d1;font-weight:700}
+.zt2{fill:#b45309;font-weight:700}
+.zt3{fill:#16803c;font-weight:700}
+.zt4{fill:#5b6672;font-weight:700}
+.box{fill:#ffffff;stroke:#2b80d1}
+.box2{fill:#ffffff;stroke:#b45309;stroke-dasharray:4 3}
+.box3{fill:#ffffff;stroke:#16803c}
+.box4{fill:#ffffff;stroke:#8a94a0}
+.boxp{fill:#f3f4f6;stroke:#8a94a0;stroke-dasharray:3 3}
+.black{fill:#f3f4f6;stroke:#8a94a0;stroke-width:2}
+.ln{stroke:#2b80d1;stroke-width:2;fill:none}
+.ln2{stroke:#b45309;stroke-width:1.6;fill:none;stroke-dasharray:4 3}
+.ln3{stroke:#16803c;stroke-width:2;fill:none}
+.thick{stroke-width:3.5}
+.life{stroke:#8a94a0;stroke-width:1;fill:none;stroke-dasharray:3 4}
+.act{fill:#eef5fc;stroke:#2b80d1;stroke-width:1}
+.bound{stroke:#b45309;stroke-width:1.4;fill:none;stroke-dasharray:8 5}
+.lt{fill:#2b80d1;font-size:10px}
+.lt2{fill:#b45309;font-size:10px}
+.lt3{fill:#16803c;font-size:10px}
+.pl{fill:#5b6672;font-size:10px;font-style:italic}
+.ah{fill:#2b80d1}
+.ah2{fill:#b45309}
+.ah3{fill:#16803c}
+</style>
+<rect x="0" y="0" width="960" height="280" fill="#ffffff"/>
+
+<defs>
+<marker id="pr3-ah" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah" d="M0,0 L9,4.5 L0,9 z"/></marker>
+<marker id="pr3-ah2" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah2" d="M0,0 L9,4.5 L0,9 z"/></marker>
+</defs>
+<rect class="box2" x="20" y="60" width="160" height="70" rx="8"/>
+<text class="h" x="100" y="86" text-anchor="middle">Browser</text>
+<text class="m" x="100" y="104" text-anchor="middle">a Turntable page</text>
+
+<rect class="zone" x="230" y="20" width="400" height="240" rx="10"/>
+<text class="zt" x="242" y="40">Turntable appliance</text>
+<rect class="box" x="250" y="60" width="150" height="70" rx="8"/>
+<text class="h" x="325" y="86" text-anchor="middle">Relay route</text>
+<text class="m" x="325" y="104" text-anchor="middle">/api/v1/peers/&lt;id&gt;</text>
+<rect class="box" x="440" y="60" width="170" height="70" rx="8"/>
+<text class="h" x="525" y="86" text-anchor="middle">Peer client</text>
+<text class="m" x="525" y="104" text-anchor="middle">follows as peer:&lt;id&gt;</text>
+<rect class="box" x="440" y="170" width="170" height="60" rx="8"/>
+<text class="h" x="525" y="196" text-anchor="middle">mDNS browser</text>
+<text class="m" x="525" y="214" text-anchor="middle">_autostream._tcp</text>
+
+<rect class="zone4" x="700" y="20" width="250" height="240" rx="10"/>
+<text class="zt4" x="712" y="40">CD Player appliance</text>
+<rect class="box" x="720" y="60" width="210" height="70" rx="8"/>
+<text class="h" x="825" y="86" text-anchor="middle">Client protocol</text>
+<text class="m" x="825" y="104" text-anchor="middle">peer gets playback role</text>
+<rect class="box" x="720" y="170" width="210" height="60" rx="8"/>
+<text class="h" x="825" y="196" text-anchor="middle">mDNS record</text>
+<text class="m" x="825" y="214" text-anchor="middle">presence only</text>
+
+<path class="ln" d="M180 95 H246" marker-end="url(#pr3-ah)"/>
+<text class="lt" x="192" y="87">HTTP</text>
+<path class="ln" d="M400 95 H436" marker-end="url(#pr3-ah)"/>
+<path class="ln" d="M610 80 H716" marker-end="url(#pr3-ah)"/>
+<text class="lt" x="622" y="72">intents</text>
+<path class="ln" d="M720 112 H614" marker-end="url(#pr3-ah)"/>
+<text class="lt" x="626" y="104">state, events</text>
+<path class="ln2" d="M720 200 H614" marker-end="url(#pr3-ah2)"/>
+<text class="lt2" x="640" y="192">mDNS</text>
+</svg>

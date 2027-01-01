@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 350" role="img" aria-label="A typical home by room: the Lounge has the Turntable appliance, a small dial and a stereo pair; the Kitchen has an HD dial and a speaker; the Dining Room has an Apple TV with HomePods; the Study has the CD Player appliance. Both dials reach both appliances with the client protocol; the Turntable streams to the Lounge pair and the Kitchen speaker, the CD Player to the HomePods and the Kitchen speaker; the two appliances are joined by the peer relay; everything is on the one home Wi-Fi">
+<style>
+text{fill:#1f2933;font-family:system-ui,"Segoe UI",Arial,sans-serif;font-size:13px}
+.m{fill:#5b6672;font-size:11px}
+.h{font-weight:700}
+.zone{fill:#eef5fc;stroke:#2b80d1}
+.zone2{fill:#fff4e5;stroke:#b45309;stroke-dasharray:5 4}
+.zone3{fill:#edf8f1;stroke:#16803c}
+.zone4{fill:#f3f4f6;stroke:#8a94a0}
+.zt{fill:#2b80d1;font-weight:700}
+.zt2{fill:#b45309;font-weight:700}
+.zt3{fill:#16803c;font-weight:700}
+.zt4{fill:#5b6672;font-weight:700}
+.box{fill:#ffffff;stroke:#2b80d1}
+.box2{fill:#ffffff;stroke:#b45309;stroke-dasharray:4 3}
+.box3{fill:#ffffff;stroke:#16803c}
+.box4{fill:#ffffff;stroke:#8a94a0}
+.boxp{fill:#f3f4f6;stroke:#8a94a0;stroke-dasharray:3 3}
+.black{fill:#f3f4f6;stroke:#8a94a0;stroke-width:2}
+.ln{stroke:#2b80d1;stroke-width:2;fill:none}
+.ln2{stroke:#b45309;stroke-width:1.6;fill:none;stroke-dasharray:4 3}
+.ln3{stroke:#16803c;stroke-width:2;fill:none}
+.thick{stroke-width:3.5}
+.life{stroke:#8a94a0;stroke-width:1;fill:none;stroke-dasharray:3 4}
+.act{fill:#eef5fc;stroke:#2b80d1;stroke-width:1}
+.bound{stroke:#b45309;stroke-width:1.4;fill:none;stroke-dasharray:8 5}
+.lt{fill:#2b80d1;font-size:10px}
+.lt2{fill:#b45309;font-size:10px}
+.lt3{fill:#16803c;font-size:10px}
+.pl{fill:#5b6672;font-size:10px;font-style:italic}
+.ah{fill:#2b80d1}
+.ah2{fill:#b45309}
+.ah3{fill:#16803c}
+</style>
+<rect x="0" y="0" width="960" height="350" fill="#ffffff"/>
+
+<defs>
+<marker id="dp1-ah" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah" d="M0,0 L9,4.5 L0,9 z"/></marker>
+<marker id="dp1-ahs" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto-start-reverse"><path class="ah" d="M0,0 L9,4.5 L0,9 z"/></marker>
+<marker id="dp1-ah3" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah3" d="M0,0 L9,4.5 L0,9 z"/></marker>
+</defs>
+<rect class="zone4" x="10" y="40" width="300" height="180" rx="10"/>
+<text class="zt4" x="22" y="58">Lounge</text>
+<rect class="box" x="40" y="70" width="110" height="60" rx="8"/>
+<text class="h" x="95" y="93" text-anchor="middle">Turntable</text>
+<text class="m" x="95" y="111" text-anchor="middle">Pi Zero 2 W</text>
+<rect class="box" x="190" y="70" width="105" height="60" rx="8"/>
+<text class="h" x="242" y="93" text-anchor="middle">Dial</text>
+<text class="m" x="242" y="111" text-anchor="middle">SPI screen</text>
+<rect class="box2" x="40" y="155" width="160" height="55" rx="8"/>
+<text class="h" x="120" y="178" text-anchor="middle">Lounge pair</text>
+<text class="m" x="120" y="196" text-anchor="middle">a stereo pair</text>
+
+<rect class="zone4" x="330" y="40" width="200" height="180" rx="10"/>
+<text class="zt4" x="342" y="58">Kitchen</text>
+<rect class="box" x="345" y="70" width="170" height="60" rx="8"/>
+<text class="h" x="430" y="93" text-anchor="middle">HD dial</text>
+<text class="m" x="430" y="111" text-anchor="middle">Pi 3 Model A+</text>
+<rect class="box2" x="345" y="155" width="170" height="55" rx="8"/>
+<text class="h" x="430" y="178" text-anchor="middle">Kitchen speaker</text>
+<text class="m" x="430" y="196" text-anchor="middle">AirPlay 2</text>
+
+<rect class="zone4" x="550" y="40" width="200" height="180" rx="10"/>
+<text class="zt4" x="562" y="58">Dining Room</text>
+<rect class="box2" x="565" y="70" width="170" height="60" rx="8"/>
+<text class="h" x="650" y="93" text-anchor="middle">Apple TV</text>
+<text class="m" x="650" y="111" text-anchor="middle">leads the HomePods</text>
+<rect class="box2" x="565" y="155" width="170" height="55" rx="8"/>
+<text class="h" x="650" y="178" text-anchor="middle">HomePods</text>
+<text class="m" x="650" y="196" text-anchor="middle">carry the audio</text>
+
+<rect class="zone4" x="770" y="40" width="180" height="180" rx="10"/>
+<text class="zt4" x="782" y="58">Study</text>
+<rect class="box" x="785" y="70" width="150" height="60" rx="8"/>
+<text class="h" x="860" y="93" text-anchor="middle">CD Player</text>
+<text class="m" x="860" y="111" text-anchor="middle">Pi 3 Model A+</text>
+
+<rect class="zone2" x="10" y="305" width="940" height="35" rx="10"/>
+<text class="zt2" x="480" y="327" text-anchor="middle">Home Wi-Fi: one network, mDNS for discovery</text>
+
+<!-- client protocol -->
+<path class="ln" d="M190 90 H154" marker-end="url(#dp1-ah)"/>
+<path class="ln" d="M345 115 H320 V143 H170 V105 H154" marker-end="url(#dp1-ah)"/>
+<path class="ln" d="M270 70 V20 H900 V66" marker-end="url(#dp1-ah)"/>
+<path class="ln" d="M480 70 V30 H870 V66" marker-end="url(#dp1-ah)"/>
+<text class="lt" x="560" y="14">client protocol</text>
+<!-- AirPlay -->
+<path class="ln3" d="M95 130 V151" marker-end="url(#dp1-ah3)"/>
+<path class="ln3" d="M40 115 H28 V260 H410 V214" marker-end="url(#dp1-ah3)"/>
+<text class="lt3" x="250" y="254">AirPlay</text>
+<path class="ln3" d="M880 130 V240 H450 V214" marker-end="url(#dp1-ah3)"/>
+<text class="lt3" x="600" y="234">AirPlay</text>
+<path class="ln3" d="M800 130 V182 H739" marker-end="url(#dp1-ah3)"/>
+<!-- peer relay -->
+<path class="ln" d="M36 85 H18 V290 H944 V100 H939" marker-start="url(#dp1-ahs)" marker-end="url(#dp1-ah)"/>
+<text class="lt" x="480" y="284">peer relay</text>
+</svg>

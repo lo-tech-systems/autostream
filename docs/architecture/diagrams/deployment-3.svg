@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 200" role="img" aria-label="A bar for 512MB of memory, split into the kernel, firmware and operating system, autostream, then five narrow numbered segments: owntone-mini, the Wi-Fi watcher, the Bluetooth service, the monitor, and nginx and others; then the repeat buffer, and the 96MiB kept free">
+<style>
+text{fill:#1f2933;font-family:system-ui,"Segoe UI",Arial,sans-serif;font-size:13px}
+.m{fill:#5b6672;font-size:11px}
+.h{font-weight:700}
+.zone{fill:#eef5fc;stroke:#2b80d1}
+.zone2{fill:#fff4e5;stroke:#b45309;stroke-dasharray:5 4}
+.zone3{fill:#edf8f1;stroke:#16803c}
+.zone4{fill:#f3f4f6;stroke:#8a94a0}
+.zt{fill:#2b80d1;font-weight:700}
+.zt2{fill:#b45309;font-weight:700}
+.zt3{fill:#16803c;font-weight:700}
+.zt4{fill:#5b6672;font-weight:700}
+.box{fill:#ffffff;stroke:#2b80d1}
+.box2{fill:#ffffff;stroke:#b45309;stroke-dasharray:4 3}
+.box3{fill:#ffffff;stroke:#16803c}
+.box4{fill:#ffffff;stroke:#8a94a0}
+.boxp{fill:#f3f4f6;stroke:#8a94a0;stroke-dasharray:3 3}
+.black{fill:#f3f4f6;stroke:#8a94a0;stroke-width:2}
+.ln{stroke:#2b80d1;stroke-width:2;fill:none}
+.ln2{stroke:#b45309;stroke-width:1.6;fill:none;stroke-dasharray:4 3}
+.ln3{stroke:#16803c;stroke-width:2;fill:none}
+.thick{stroke-width:3.5}
+.life{stroke:#8a94a0;stroke-width:1;fill:none;stroke-dasharray:3 4}
+.act{fill:#eef5fc;stroke:#2b80d1;stroke-width:1}
+.bound{stroke:#b45309;stroke-width:1.4;fill:none;stroke-dasharray:8 5}
+.lt{fill:#2b80d1;font-size:10px}
+.lt2{fill:#b45309;font-size:10px}
+.lt3{fill:#16803c;font-size:10px}
+.pl{fill:#5b6672;font-size:10px;font-style:italic}
+.ah{fill:#2b80d1}
+.ah2{fill:#b45309}
+.ah3{fill:#16803c}
+</style>
+<rect x="0" y="0" width="960" height="200" fill="#ffffff"/>
+
+<rect class="box4" x="20" y="30" width="280" height="50" rx="4"/>
+<text class="m" x="160" y="59" text-anchor="middle">kernel, firmware, OS</text>
+<rect class="box" x="300" y="30" width="90" height="50"/>
+<text class="m" x="345" y="59" text-anchor="middle">autostream</text>
+<rect class="box" x="390" y="30" width="81" height="50"/>
+<text class="m" x="430" y="59" text-anchor="middle">1</text>
+<rect class="box" x="471" y="30" width="54" height="50"/>
+<text class="m" x="498" y="59" text-anchor="middle">2</text>
+<rect class="box2" x="525" y="30" width="36" height="50"/>
+<text class="m" x="543" y="59" text-anchor="middle">3</text>
+<rect class="box3" x="561" y="30" width="27" height="50"/>
+<text class="m" x="574" y="59" text-anchor="middle">4</text>
+<rect class="box4" x="588" y="30" width="36" height="50"/>
+<text class="m" x="606" y="59" text-anchor="middle">5</text>
+<rect class="box3" x="624" y="30" width="144" height="50"/>
+<text class="m" x="696" y="59" text-anchor="middle">repeat buffer</text>
+<rect class="zone4" x="768" y="30" width="172" height="50" rx="4"/>
+<text class="m" x="854" y="59" text-anchor="middle">96MiB kept free</text>
+
+<text class="m" x="20" y="102">0</text>
+<text class="m" x="940" y="102" text-anchor="end">512MB</text>
+<text class="m" x="480" y="135" text-anchor="middle">1 owntone-mini &#160;&#160; 2 Wi-Fi watcher &#160;&#160; 3 Bluetooth &#160;&#160; 4 monitor &#160;&#160; 5 nginx, others</text>
+<text class="m" x="480" y="170" text-anchor="middle">widths are typical readings, to scale; the kernel's share is what is left</text>
+</svg>

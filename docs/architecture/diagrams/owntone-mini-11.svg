@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 150" role="img" aria-label="Health reporting: the senders' stall machine and checks call the core_health functions by endpoint; they change the health record on the receiver; the health posting module's timer posts changed records to the event channel, which sends output_health events to autostream; after a client's hello the event channel asks the posting module for a snapshot">
+<style>
+text{fill:#1f2933;font-family:system-ui,"Segoe UI",Arial,sans-serif;font-size:13px}
+.m{fill:#5b6672;font-size:11px}
+.h{font-weight:700}
+.zone{fill:#eef5fc;stroke:#2b80d1}
+.zone2{fill:#fff4e5;stroke:#b45309;stroke-dasharray:5 4}
+.zone3{fill:#edf8f1;stroke:#16803c}
+.zone4{fill:#f3f4f6;stroke:#8a94a0}
+.zt{fill:#2b80d1;font-weight:700}
+.zt2{fill:#b45309;font-weight:700}
+.zt3{fill:#16803c;font-weight:700}
+.zt4{fill:#5b6672;font-weight:700}
+.box{fill:#ffffff;stroke:#2b80d1}
+.box2{fill:#ffffff;stroke:#b45309;stroke-dasharray:4 3}
+.box3{fill:#ffffff;stroke:#16803c}
+.box4{fill:#ffffff;stroke:#8a94a0}
+.boxp{fill:#f3f4f6;stroke:#8a94a0;stroke-dasharray:3 3}
+.black{fill:#f3f4f6;stroke:#8a94a0;stroke-width:2}
+.ln{stroke:#2b80d1;stroke-width:2;fill:none}
+.ln2{stroke:#b45309;stroke-width:1.6;fill:none;stroke-dasharray:4 3}
+.ln3{stroke:#16803c;stroke-width:2;fill:none}
+.thick{stroke-width:3.5}
+.life{stroke:#8a94a0;stroke-width:1;fill:none;stroke-dasharray:3 4}
+.act{fill:#eef5fc;stroke:#2b80d1;stroke-width:1}
+.bound{stroke:#b45309;stroke-width:1.4;fill:none;stroke-dasharray:8 5}
+.lt{fill:#2b80d1;font-size:10px}
+.lt2{fill:#b45309;font-size:10px}
+.lt3{fill:#16803c;font-size:10px}
+.pl{fill:#5b6672;font-size:10px;font-style:italic}
+.ah{fill:#2b80d1}
+.ah2{fill:#b45309}
+.ah3{fill:#16803c}
+</style>
+<rect x="0" y="0" width="960" height="150" fill="#ffffff"/>
+
+<defs>
+<marker id="om11-ah" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah" d="M0,0 L9,4.5 L0,9 z"/></marker>
+</defs>
+<rect class="box" x="10" y="60" width="140" height="80" rx="8"/>
+<text class="h" x="80" y="86" text-anchor="middle">Senders</text>
+<text class="m" x="80" y="106" text-anchor="middle">stall machine,</text>
+<text class="m" x="80" y="122" text-anchor="middle">250 ms check, TCP</text>
+<rect class="box" x="170" y="60" width="140" height="80" rx="8"/>
+<text class="h" x="240" y="86" text-anchor="middle">core_health_*</text>
+<text class="m" x="240" y="106" text-anchor="middle">outputs_def.h</text>
+<text class="m" x="240" y="122" text-anchor="middle">by endpoint</text>
+<rect class="box" x="330" y="60" width="140" height="80" rx="8"/>
+<text class="h" x="400" y="86" text-anchor="middle">Health record</text>
+<text class="m" x="400" y="106" text-anchor="middle">on the receiver</text>
+<text class="m" x="400" y="122" text-anchor="middle">output_health.c</text>
+<rect class="box" x="490" y="60" width="140" height="80" rx="8"/>
+<text class="h" x="560" y="86" text-anchor="middle">Posting</text>
+<text class="m" x="560" y="106" text-anchor="middle">speakers_health.c</text>
+<text class="m" x="560" y="122" text-anchor="middle">1 s tick if dirty</text>
+<rect class="box" x="650" y="60" width="140" height="80" rx="8"/>
+<text class="h" x="720" y="86" text-anchor="middle">Event channel</text>
+<text class="m" x="720" y="106" text-anchor="middle">output_health</text>
+<text class="m" x="720" y="122" text-anchor="middle">evchan.c</text>
+<rect class="box" x="810" y="60" width="140" height="80" rx="8"/>
+<text class="h" x="880" y="86" text-anchor="middle">autostream</text>
+<text class="m" x="880" y="106" text-anchor="middle">keeps counters</text>
+<text class="m" x="880" y="122" text-anchor="middle">per speaker</text>
+<path class="ln" d="M150 100 H166" marker-end="url(#om11-ah)"/>
+<path class="ln" d="M310 100 H326" marker-end="url(#om11-ah)"/>
+<path class="ln" d="M470 100 H486" marker-end="url(#om11-ah)"/>
+<path class="ln" d="M630 100 H646" marker-end="url(#om11-ah)"/>
+<path class="ln" d="M790 100 H806" marker-end="url(#om11-ah)"/>
+<path class="ln" d="M720 60 V30 H560 V56" marker-end="url(#om11-ah)"/>
+<text class="lt" x="590" y="22">hello: snapshot</text>
+</svg>

@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 430" role="img" aria-label="Six code layers from L4 entry points at the top through the web layer L3, services L2, intents L1b and state L1a to the leaf helpers L0, with imports pointing downwards only">
+<style>
+text{fill:#1f2933;font-family:system-ui,"Segoe UI",Arial,sans-serif;font-size:13px}
+.m{fill:#5b6672;font-size:11px}
+.h{font-weight:700}
+.zone{fill:#eef5fc;stroke:#2b80d1}
+.zone2{fill:#fff4e5;stroke:#b45309;stroke-dasharray:5 4}
+.zone3{fill:#edf8f1;stroke:#16803c}
+.zone4{fill:#f3f4f6;stroke:#8a94a0}
+.zt{fill:#2b80d1;font-weight:700}
+.zt2{fill:#b45309;font-weight:700}
+.zt3{fill:#16803c;font-weight:700}
+.zt4{fill:#5b6672;font-weight:700}
+.box{fill:#ffffff;stroke:#2b80d1}
+.box2{fill:#ffffff;stroke:#b45309;stroke-dasharray:4 3}
+.box3{fill:#ffffff;stroke:#16803c}
+.box4{fill:#ffffff;stroke:#8a94a0}
+.boxp{fill:#f3f4f6;stroke:#8a94a0;stroke-dasharray:3 3}
+.black{fill:#f3f4f6;stroke:#8a94a0;stroke-width:2}
+.ln{stroke:#2b80d1;stroke-width:2;fill:none}
+.ln2{stroke:#b45309;stroke-width:1.6;fill:none;stroke-dasharray:4 3}
+.ln3{stroke:#16803c;stroke-width:2;fill:none}
+.thick{stroke-width:3.5}
+.life{stroke:#8a94a0;stroke-width:1;fill:none;stroke-dasharray:3 4}
+.act{fill:#eef5fc;stroke:#2b80d1;stroke-width:1}
+.bound{stroke:#b45309;stroke-width:1.4;fill:none;stroke-dasharray:8 5}
+.lt{fill:#2b80d1;font-size:10px}
+.lt2{fill:#b45309;font-size:10px}
+.lt3{fill:#16803c;font-size:10px}
+.pl{fill:#5b6672;font-size:10px;font-style:italic}
+.ah{fill:#2b80d1}
+.ah2{fill:#b45309}
+.ah3{fill:#16803c}
+</style>
+<rect x="0" y="0" width="960" height="430" fill="#ffffff"/>
+
+<defs>
+<marker id="as1-ah" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah" d="M0,0 L9,4.5 L0,9 z"/></marker>
+</defs>
+<rect class="zone" x="10" y="10" width="850" height="50" rx="8"/>
+<text class="zt" x="22" y="40">L4 entry points</text>
+<rect class="box" x="190" y="20" width="125" height="30" rx="6"/>
+<text x="252" y="40" text-anchor="middle">autostream_core</text>
+<rect class="box" x="325" y="20" width="130" height="30" rx="6"/>
+<text x="390" y="40" text-anchor="middle">autostream_webui</text>
+
+<rect class="zone" x="10" y="80" width="850" height="50" rx="8"/>
+<text class="zt" x="22" y="110">L3 web</text>
+<rect class="box" x="190" y="90" width="120" height="30" rx="6"/>
+<text x="250" y="110" text-anchor="middle">webui/protocol</text>
+<rect class="box" x="320" y="90" width="115" height="30" rx="6"/>
+<text x="377" y="110" text-anchor="middle">webui/browser</text>
+<rect class="box" x="445" y="90" width="95" height="30" rx="6"/>
+<text x="492" y="110" text-anchor="middle">webui/peer</text>
+<rect class="box" x="550" y="90" width="95" height="30" rx="6"/>
+<text x="597" y="110" text-anchor="middle">webui/dial</text>
+
+<rect class="zone" x="10" y="150" width="850" height="50" rx="8"/>
+<text class="zt" x="22" y="180">L2 services</text>
+<rect class="box" x="190" y="160" width="70" height="30" rx="6"/>
+<text x="225" y="180" text-anchor="middle">session</text>
+<rect class="box" x="270" y="160" width="110" height="30" rx="6"/>
+<text x="325" y="180" text-anchor="middle">output_policy</text>
+<rect class="box" x="390" y="160" width="120" height="30" rx="6"/>
+<text x="450" y="180" text-anchor="middle">output_intents</text>
+<rect class="box" x="520" y="160" width="110" height="30" rx="6"/>
+<text x="575" y="180" text-anchor="middle">audio_monitor</text>
+<rect class="box" x="640" y="160" width="90" height="30" rx="6"/>
+<text x="685" y="180" text-anchor="middle">selfheal</text>
+<rect class="box" x="740" y="160" width="100" height="30" rx="6"/>
+<text x="790" y="180" text-anchor="middle">live_config</text>
+
+<rect class="zone" x="10" y="220" width="850" height="50" rx="8"/>
+<text class="zt" x="22" y="250">L1b intents</text>
+<rect class="box" x="190" y="230" width="150" height="30" rx="6"/>
+<text x="265" y="250" text-anchor="middle">autostream_intents</text>
+<text class="m" x="355" y="249">the intent table and its validators</text>
+
+<rect class="zone" x="10" y="290" width="850" height="50" rx="8"/>
+<text class="zt" x="22" y="320">L1a state</text>
+<rect class="box" x="190" y="300" width="140" height="30" rx="6"/>
+<text x="260" y="320" text-anchor="middle">autostream_state</text>
+<text class="m" x="345" y="319">store, parts, output authority, re-select schedule</text>
+
+<rect class="zone" x="10" y="360" width="850" height="50" rx="8"/>
+<text class="zt" x="22" y="390">L0 leaf helpers</text>
+<rect class="box" x="190" y="370" width="60" height="30" rx="6"/>
+<text x="220" y="390" text-anchor="middle">config</text>
+<rect class="box" x="260" y="370" width="70" height="30" rx="6"/>
+<text x="295" y="390" text-anchor="middle">players</text>
+<rect class="box" x="340" y="370" width="105" height="30" rx="6"/>
+<text x="392" y="390" text-anchor="middle">owntone_mini</text>
+<rect class="box" x="455" y="370" width="120" height="30" rx="6"/>
+<text x="515" y="390" text-anchor="middle">backend_events</text>
+<rect class="box" x="585" y="370" width="120" height="30" rx="6"/>
+<text x="645" y="390" text-anchor="middle">monitor_client</text>
+<rect class="box" x="715" y="370" width="75" height="30" rx="6"/>
+<text x="752" y="390" text-anchor="middle">track_id</text>
+<rect class="box" x="800" y="370" width="50" height="30" rx="6"/>
+<text x="825" y="390" text-anchor="middle">auth</text>
+
+<path class="ln" d="M920 60 V76" marker-end="url(#as1-ah)"/>
+<path class="ln" d="M920 130 V146" marker-end="url(#as1-ah)"/>
+<path class="ln" d="M920 200 V216" marker-end="url(#as1-ah)"/>
+<path class="ln" d="M920 270 V286" marker-end="url(#as1-ah)"/>
+<path class="ln" d="M920 340 V356" marker-end="url(#as1-ah)"/>
+<text class="lt" x="912" y="72" text-anchor="end">imports</text>
+</svg>

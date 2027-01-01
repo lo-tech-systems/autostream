@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940 480" role="img" aria-label="Two lanes compared: the appliance stages the release, installs it in place over the live tree, restarts and reboots, retries an interrupted run at boot and has no rollback; the dial stages the release, builds the new tree beside the live one, reboots, swaps the new tree in at boot before its services start, then verifies it and rolls back on failure">
+<style>
+text{fill:#1f2933;font-family:system-ui,"Segoe UI",Arial,sans-serif;font-size:13px}
+.m{fill:#5b6672;font-size:11px}
+.h{font-weight:700}
+.zone{fill:#eef5fc;stroke:#2b80d1}
+.zone2{fill:#fff4e5;stroke:#b45309;stroke-dasharray:5 4}
+.zone3{fill:#edf8f1;stroke:#16803c}
+.zone4{fill:#f3f4f6;stroke:#8a94a0}
+.zt{fill:#2b80d1;font-weight:700}
+.zt2{fill:#b45309;font-weight:700}
+.zt3{fill:#16803c;font-weight:700}
+.zt4{fill:#5b6672;font-weight:700}
+.box{fill:#ffffff;stroke:#2b80d1}
+.box2{fill:#ffffff;stroke:#b45309;stroke-dasharray:4 3}
+.box3{fill:#ffffff;stroke:#16803c}
+.box4{fill:#ffffff;stroke:#8a94a0}
+.boxp{fill:#f3f4f6;stroke:#8a94a0;stroke-dasharray:3 3}
+.black{fill:#f3f4f6;stroke:#8a94a0;stroke-width:2}
+.ln{stroke:#2b80d1;stroke-width:2;fill:none}
+.ln2{stroke:#b45309;stroke-width:1.6;fill:none;stroke-dasharray:4 3}
+.ln3{stroke:#16803c;stroke-width:2;fill:none}
+.thick{stroke-width:3.5}
+.life{stroke:#8a94a0;stroke-width:1;fill:none;stroke-dasharray:3 4}
+.act{fill:#eef5fc;stroke:#2b80d1;stroke-width:1}
+.bound{stroke:#b45309;stroke-width:1.4;fill:none;stroke-dasharray:8 5}
+.lt{fill:#2b80d1;font-size:10px}
+.lt2{fill:#b45309;font-size:10px}
+.lt3{fill:#16803c;font-size:10px}
+.pl{fill:#5b6672;font-size:10px;font-style:italic}
+.ah{fill:#2b80d1}
+.ah2{fill:#b45309}
+.ah3{fill:#16803c}
+</style>
+<rect x="0" y="0" width="940" height="480" fill="#ffffff"/>
+
+<defs>
+<marker id="uf3-ah" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah" d="M0,0 L9,4.5 L0,9 z"/></marker>
+</defs>
+<rect class="zone" x="10" y="10" width="450" height="460" rx="10"/>
+<text class="zt" x="22" y="32">Appliance</text>
+<rect class="box" x="40" y="50" width="390" height="56" rx="8"/>
+<text class="h" x="235" y="74" text-anchor="middle">Stage the release</text>
+<text class="m" x="235" y="92" text-anchor="middle">updater: /var/lib/autostream-update/staging/</text>
+<rect class="box" x="40" y="130" width="390" height="56" rx="8"/>
+<text class="h" x="235" y="154" text-anchor="middle">Install in place</text>
+<text class="m" x="235" y="172" text-anchor="middle">installer --update writes over /opt/autostream</text>
+<rect class="box" x="40" y="210" width="390" height="56" rx="8"/>
+<text class="h" x="235" y="234" text-anchor="middle">Restart, then reboot</text>
+<text class="m" x="235" y="252" text-anchor="middle">services restarted; reboot three seconds after success</text>
+<text class="zt4" x="40" y="310">When it goes wrong</text>
+<rect class="box4" x="40" y="320" width="390" height="56" rx="8"/>
+<text class="h" x="235" y="344" text-anchor="middle">Interrupted by a reset</text>
+<text class="m" x="235" y="362" text-anchor="middle">boot retry runs it again: three retries, then failed</text>
+<rect class="box4" x="40" y="390" width="390" height="56" rx="8"/>
+<text class="h" x="235" y="414" text-anchor="middle">A step fails</text>
+<text class="m" x="235" y="432" text-anchor="middle">failure recorded, old services restarted, no rollback</text>
+<path class="ln" d="M235 106 V126" marker-end="url(#uf3-ah)"/>
+<path class="ln" d="M235 186 V206" marker-end="url(#uf3-ah)"/>
+
+<rect class="zone" x="480" y="10" width="450" height="460" rx="10"/>
+<text class="zt" x="492" y="32">Dial</text>
+<rect class="box" x="510" y="50" width="390" height="56" rx="8"/>
+<text class="h" x="705" y="74" text-anchor="middle">Stage the release</text>
+<text class="m" x="705" y="92" text-anchor="middle">dial updater: the same root-only area</text>
+<rect class="box" x="510" y="130" width="390" height="56" rx="8"/>
+<text class="h" x="705" y="154" text-anchor="middle">Build the new tree beside the live one</text>
+<text class="m" x="705" y="172" text-anchor="middle">/opt/autostream/.next, venv.&lt;tag&gt;, backup of owned files</text>
+<rect class="box" x="510" y="210" width="390" height="56" rx="8"/>
+<text class="h" x="705" y="234" text-anchor="middle">Reboot</text>
+<text class="m" x="705" y="252" text-anchor="middle">the running dial keeps its code until then</text>
+<rect class="box" x="510" y="290" width="390" height="56" rx="8"/>
+<text class="h" x="705" y="314" text-anchor="middle">Swap at boot</text>
+<text class="m" x="705" y="332" text-anchor="middle">before the dial, its watcher, updater and nginx start</text>
+<rect class="box" x="510" y="370" width="390" height="70" rx="8"/>
+<text class="h" x="705" y="394" text-anchor="middle">Verify, or roll back</text>
+<text class="m" x="705" y="412" text-anchor="middle">pass: service up with the new version, clean up</text>
+<text class="m" x="705" y="428" text-anchor="middle">fail: restore the tree, venv and files, reboot</text>
+<path class="ln" d="M705 106 V126" marker-end="url(#uf3-ah)"/>
+<path class="ln" d="M705 186 V206" marker-end="url(#uf3-ah)"/>
+<path class="ln" d="M705 266 V286" marker-end="url(#uf3-ah)"/>
+<path class="ln" d="M705 346 V366" marker-end="url(#uf3-ah)"/>
+</svg>

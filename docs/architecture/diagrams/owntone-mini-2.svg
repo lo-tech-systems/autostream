@@ -1,0 +1,154 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 750" role="img" aria-label="The module map: clients (JSON API, DACP, event channel, UPnP follow) include only the speakers header; the speakers layer holds the speakers module and the health posting; below it the receivers layer holds the receivers module and the runtime and command queue; the seam header outputs_def.h joins the core to the protocol layer (AirPlay 2, AirPlay 1, the session base and the machines' appliers), which uses the transport and vendored code (RTSP, RTP, PTP, pairing); beside the column, the playback core with the pipe input calls the speakers and writes the stream module, which sends audio to the protocol layer; pure rules sit at the side and any layer may include them">
+<style>
+text{fill:#1f2933;font-family:system-ui,"Segoe UI",Arial,sans-serif;font-size:13px}
+.m{fill:#5b6672;font-size:11px}
+.h{font-weight:700}
+.zone{fill:#eef5fc;stroke:#2b80d1}
+.zone2{fill:#fff4e5;stroke:#b45309;stroke-dasharray:5 4}
+.zone3{fill:#edf8f1;stroke:#16803c}
+.zone4{fill:#f3f4f6;stroke:#8a94a0}
+.zt{fill:#2b80d1;font-weight:700}
+.zt2{fill:#b45309;font-weight:700}
+.zt3{fill:#16803c;font-weight:700}
+.zt4{fill:#5b6672;font-weight:700}
+.box{fill:#ffffff;stroke:#2b80d1}
+.box2{fill:#ffffff;stroke:#b45309;stroke-dasharray:4 3}
+.box3{fill:#ffffff;stroke:#16803c}
+.box4{fill:#ffffff;stroke:#8a94a0}
+.boxp{fill:#f3f4f6;stroke:#8a94a0;stroke-dasharray:3 3}
+.black{fill:#f3f4f6;stroke:#8a94a0;stroke-width:2}
+.ln{stroke:#2b80d1;stroke-width:2;fill:none}
+.ln2{stroke:#b45309;stroke-width:1.6;fill:none;stroke-dasharray:4 3}
+.ln3{stroke:#16803c;stroke-width:2;fill:none}
+.thick{stroke-width:3.5}
+.life{stroke:#8a94a0;stroke-width:1;fill:none;stroke-dasharray:3 4}
+.act{fill:#eef5fc;stroke:#2b80d1;stroke-width:1}
+.bound{stroke:#b45309;stroke-width:1.4;fill:none;stroke-dasharray:8 5}
+.lt{fill:#2b80d1;font-size:10px}
+.lt2{fill:#b45309;font-size:10px}
+.lt3{fill:#16803c;font-size:10px}
+.pl{fill:#5b6672;font-size:10px;font-style:italic}
+.ah{fill:#2b80d1}
+.ah2{fill:#b45309}
+.ah3{fill:#16803c}
+</style>
+<rect x="0" y="0" width="960" height="750" fill="#ffffff"/>
+
+<defs>
+<marker id="om2-ah" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah" d="M0,0 L9,4.5 L0,9 z"/></marker>
+<marker id="om2-ah3" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah3" d="M0,0 L9,4.5 L0,9 z"/></marker>
+</defs>
+<rect class="zone4" x="10" y="10" width="600" height="110" rx="10"/>
+<text class="zt4" x="22" y="28">Clients</text>
+<rect class="box" x="26" y="36" width="132" height="64" rx="8"/>
+<text class="h" x="92" y="62" text-anchor="middle">JSON API</text>
+<text class="m" x="92" y="82" text-anchor="middle">httpd_jsonapi.c</text>
+<rect class="box" x="172" y="36" width="132" height="64" rx="8"/>
+<text class="h" x="238" y="62" text-anchor="middle">DACP</text>
+<text class="m" x="238" y="82" text-anchor="middle">httpd_dacp.c</text>
+<rect class="box" x="318" y="36" width="132" height="64" rx="8"/>
+<text class="h" x="384" y="62" text-anchor="middle">Event channel</text>
+<text class="m" x="384" y="82" text-anchor="middle">evchan.c</text>
+<rect class="box" x="464" y="36" width="132" height="64" rx="8"/>
+<text class="h" x="530" y="62" text-anchor="middle">UPnP follow</text>
+<text class="m" x="530" y="82" text-anchor="middle">upnp_follow.c</text>
+
+<rect class="zone4" x="10" y="140" width="600" height="110" rx="10"/>
+<text class="zt4" x="22" y="158">Core: speakers</text>
+<rect class="box" x="26" y="166" width="278" height="64" rx="8"/>
+<text class="h" x="165" y="192" text-anchor="middle">Speakers</text>
+<text class="m" x="165" y="212" text-anchor="middle">core/speakers.c: rows, chain, intent</text>
+<rect class="box" x="318" y="166" width="278" height="64" rx="8"/>
+<text class="h" x="457" y="192" text-anchor="middle">Health posting</text>
+<text class="m" x="457" y="212" text-anchor="middle">core/speakers_health.c</text>
+
+<rect class="zone4" x="10" y="270" width="600" height="110" rx="10"/>
+<text class="zt4" x="22" y="288">Core: receivers</text>
+<rect class="box" x="26" y="296" width="278" height="64" rx="8"/>
+<text class="h" x="165" y="322" text-anchor="middle">Receivers</text>
+<text class="m" x="165" y="342" text-anchor="middle">core/receivers.c: boxes, endpoints</text>
+<rect class="box" x="318" y="296" width="278" height="64" rx="8"/>
+<text class="h" x="457" y="322" text-anchor="middle">Runtime and queue</text>
+<text class="m" x="457" y="342" text-anchor="middle">core_runtime.c, core_exec.c</text>
+
+<rect class="box" x="26" y="405" width="570" height="60" rx="8"/>
+<text class="h" x="311" y="431" text-anchor="middle">Seam: outputs_def.h</text>
+<text class="m" x="311" y="451" text-anchor="middle">ops table, receiver facts, setters, outputs_cb, health calls</text>
+
+<rect class="zone4" x="10" y="490" width="600" height="110" rx="10"/>
+<text class="zt4" x="22" y="508">Protocol layer</text>
+<rect class="box" x="26" y="516" width="132" height="64" rx="8"/>
+<text class="h" x="92" y="542" text-anchor="middle">AirPlay 2</text>
+<text class="m" x="92" y="562" text-anchor="middle">airplay*.c</text>
+<rect class="box" x="172" y="516" width="132" height="64" rx="8"/>
+<text class="h" x="238" y="542" text-anchor="middle">AirPlay 1</text>
+<text class="m" x="238" y="562" text-anchor="middle">raop*.c</text>
+<rect class="box" x="318" y="516" width="132" height="64" rx="8"/>
+<text class="h" x="384" y="542" text-anchor="middle">Session base</text>
+<text class="m" x="384" y="562" text-anchor="middle">rtsp_session.c</text>
+<rect class="box" x="464" y="516" width="132" height="64" rx="8"/>
+<text class="h" x="530" y="542" text-anchor="middle">Appliers</text>
+<text class="m" x="530" y="562" text-anchor="middle">airplay_sync.c</text>
+
+<rect class="zone4" x="10" y="620" width="600" height="110" rx="10"/>
+<text class="zt4" x="22" y="638">Transport</text>
+<rect class="box4" x="26" y="646" width="132" height="64" rx="8"/>
+<text class="h" x="92" y="672" text-anchor="middle">RTSP</text>
+<text class="m" x="92" y="692" text-anchor="middle">evrtsp/</text>
+<rect class="box4" x="172" y="646" width="132" height="64" rx="8"/>
+<text class="h" x="238" y="672" text-anchor="middle">RTP</text>
+<text class="m" x="238" y="692" text-anchor="middle">rtp_common.c</text>
+<rect class="box4" x="318" y="646" width="132" height="64" rx="8"/>
+<text class="h" x="384" y="672" text-anchor="middle">PTP</text>
+<text class="m" x="384" y="692" text-anchor="middle">ptpd.c, libairptp/</text>
+<rect class="box4" x="464" y="646" width="132" height="64" rx="8"/>
+<text class="h" x="530" y="672" text-anchor="middle">Pairing</text>
+<text class="m" x="530" y="692" text-anchor="middle">pair_ap/</text>
+
+<rect class="zone4" x="690" y="140" width="260" height="240" rx="10"/>
+<text class="zt4" x="702" y="158">Playback</text>
+<rect class="box3" x="706" y="170" width="228" height="64" rx="8"/>
+<text class="h" x="820" y="196" text-anchor="middle">Playback core</text>
+<text class="m" x="820" y="216" text-anchor="middle">player.c, the 10 ms tick</text>
+<rect class="box3" x="706" y="290" width="170" height="64" rx="8"/>
+<text class="h" x="791" y="316" text-anchor="middle">Pipe input</text>
+<text class="m" x="791" y="336" text-anchor="middle">input.c, inputs/pipe.c</text>
+<rect class="box3" x="706" y="400" width="228" height="70" rx="8"/>
+<text class="h" x="820" y="426" text-anchor="middle">Stream</text>
+<text class="m" x="820" y="444" text-anchor="middle">core/stream.c</text>
+<text class="m" x="820" y="460" text-anchor="middle">clock, line, fan-out</text>
+
+<rect class="zone4" x="690" y="570" width="260" height="170" rx="10"/>
+<text class="zt4" x="702" y="590">Pure rules</text>
+<text class="m" x="702" y="610">no clock, no I/O, table-tested;</text>
+<text class="m" x="702" y="626">any layer may include them</text>
+<text class="m" x="702" y="646">speaker_grouping.h, speaker_chain.c</text>
+<text class="m" x="702" y="662">endpoint_choice.h, endpoint_presence.h</text>
+<text class="m" x="702" y="678">stream_clock.h, stream_line.h</text>
+<text class="m" x="702" y="694">output_phase.c, output_recovery.c</text>
+<text class="m" x="702" y="710">output_health.c, pair_key.h</text>
+<text class="m" x="702" y="726">airplay_anchor, hold, stall, gate</text>
+
+<path class="ln" d="M150 100 V162" marker-end="url(#om2-ah)"/>
+<path class="ln" d="M238 100 V162" marker-end="url(#om2-ah)"/>
+<text class="lt" x="158" y="128">speakers.h</text>
+<path class="ln" d="M400 166 V104" marker-end="url(#om2-ah)"/>
+<text class="lt" x="408" y="134">events</text>
+<path class="ln" d="M150 230 V292" marker-end="url(#om2-ah)"/>
+<text class="lt" x="158" y="258">receivers.h</text>
+<path class="ln" d="M150 360 V401" marker-end="url(#om2-ah)"/>
+<text class="lt" x="158" y="388">ops table</text>
+<path class="ln" d="M150 465 V512" marker-end="url(#om2-ah)"/>
+<text class="lt" x="158" y="492">start, stop, flush</text>
+<path class="ln" d="M450 516 V469" marker-end="url(#om2-ah)"/>
+<text class="lt" x="458" y="496">outputs_cb, deferred</text>
+<path class="ln" d="M150 580 V642" marker-end="url(#om2-ah)"/>
+<text class="lt" x="158" y="610">uses</text>
+<path class="ln" d="M706 202 H600" marker-end="url(#om2-ah)"/>
+<text class="lt" x="624" y="194">calls</text>
+<path class="ln3" d="M791 290 V238" marker-end="url(#om2-ah3)"/>
+<path class="ln3" d="M905 234 V396" marker-end="url(#om2-ah3)"/>
+<text class="lt3" x="913" y="320">write</text>
+<path class="ln3" d="M780 470 V548 H600" marker-end="url(#om2-ah3)"/>
+<text class="lt3" x="624" y="540">audio</text>
+</svg>

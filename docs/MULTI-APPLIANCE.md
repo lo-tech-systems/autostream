@@ -11,11 +11,7 @@ automatically (no setup needed beyond each appliance having power and network). 
 another appliance is discovered, it becomes available in the appliance selector pill on
 your Home page (see below).
 
-Selecting another appliance doesn't move your phone or browser to that appliance's
-address. Your browser stays talking to the appliance it's bound to (the one whose address
-you loaded), and that appliance relays your requests to the remote one and relays the
-remote one's state back. This is why the address bar never changes, even while you're
-looking at and controlling a different appliance.
+The address bar doesn't change while you control another appliance.
 
 ## Turning it on
 
@@ -36,10 +32,12 @@ pill becomes a dropdown.
 The pill in the top-right of the Home page shows the current appliance's hostname. Tap
 it to open a dropdown listing:
 
-- Your own (bound) appliance, shown first in bold.
+- Your own appliance (the one whose address you opened), shown first in bold.
 - Every other discovered autostream appliance, listed by hostname below a divider. An
   appliance on a different release from this one is marked **needs an update**, and one
   that has not been set up yet is marked **not set up**.
+
+<img src="images/webui/multi-appliance-selector.png" width="230" alt="Appliance list with this appliance first, then the others, one needing an update">
 
 If no other appliances are visible, the dropdown shows "No other appliances". The list
 refreshes on its own, and again as soon as you open it, so a newly discovered or newly
@@ -51,16 +49,15 @@ where you tapped the pill from) in remote-control mode.
 ## Jumping to an appliance from an output card
 
 If another appliance is already using one of your outputs (see the "In Use by" card
-described in [Home Page](HOME-PAGE.md)), and **Allow control of other appliances** is
+described in [Home page](HOME-PAGE.md)), and **Allow control of other appliances** is
 on, tapping anywhere on that output's card - other than its toggle or volume slider -
 takes you straight to the appliance that's using it, the same as picking it from the
-selector dropdown. This is a shortcut to the appliance you'd likely want to check on
-without hunting for its hostname in the list first.
+selector dropdown.
 
 ## Getting back to your own appliance
 
 While you're viewing a remote appliance, the autostream logo at the top of the page
-always links back to your own (bound) appliance's Home page. You can also pick your own
+always links back to your own appliance's Home page. You can also pick your own
 appliance's name from the selector dropdown.
 
 ## What you can control remotely
@@ -83,18 +80,18 @@ You cannot change its Setup, Service, or other configuration remotely.
 
 - Both appliances must be on the same local network - discovery does not cross routers
   or separate networks.
-- Each appliance needs its own unique hostname. Two appliances that end up reporting the
-  same identity under different hostnames are treated as a conflict and the affected
-  appliance is left out of the selector rather than risking cross-talk.
+- Each appliance needs its own unique hostname. If one is missing from the selector, see
+  [Appliances not appearing in the selector](TROUBLESHOOTING.md#appliances-not-appearing-in-the-selector).
 
 ## Opting out
 
-**Allow control of this from other appliances** (also in [Setup > Personalisation](SETUP-PERSONALISATION.md))
-controls whether this appliance announces itself to others at all. Turn it off and this
-appliance stops appearing in other appliances' selector dropdowns and output-card
-shortcuts - it becomes invisible to multi-appliance control network-wide, even though
-its own **Allow control of other appliances** switch (if on) still lets it browse and
-control others.
+There are two switches in [Setup > Personalisation](SETUP-PERSONALISATION.md):
+
+- **Allow control of other appliances**: this one controls others.
+- **Allow control of this from other appliances**: others can control this one.
+
+Turn the second off and this appliance disappears from other appliances' selectors and
+output-card shortcuts. It can still control others if the first is on.
 
 ## Recovery when a remote appliance goes offline
 
@@ -108,8 +105,8 @@ reconnect to it.
 
 ## See also
 
-- [Home Page](HOME-PAGE.md) - the appliance selector pill and the "In Use by" output
+- [Home page](HOME-PAGE.md) - the appliance selector pill and the "In Use by" output
   card that this feature builds on.
-- [Setup-Personalisation](SETUP-PERSONALISATION.md) - where these switches live (Display
+- [Setup > Personalisation](SETUP-PERSONALISATION.md) - where these switches live (Display
   hostname in the Display card, the other two in the Appliance control card), and the rest
   of the Personalisation settings.

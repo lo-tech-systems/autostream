@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 470" role="img" aria-label="Sequence of a shared speaker: the CD Player's event stream shows its session active with the Kitchen speaker on; the Turntable's peers worker works out the occupancy and gives it to the output authority, which publishes the Kitchen speaker as in use and the browser hears of it; the browser's request to switch the Kitchen speaker on is refused with the owner; when the CD Player's session ends the usage is cleared and published">
+<style>
+text{fill:#1f2933;font-family:system-ui,"Segoe UI",Arial,sans-serif;font-size:13px}
+.m{fill:#5b6672;font-size:11px}
+.h{font-weight:700}
+.zone{fill:#eef5fc;stroke:#2b80d1}
+.zone2{fill:#fff4e5;stroke:#b45309;stroke-dasharray:5 4}
+.zone3{fill:#edf8f1;stroke:#16803c}
+.zone4{fill:#f3f4f6;stroke:#8a94a0}
+.zt{fill:#2b80d1;font-weight:700}
+.zt2{fill:#b45309;font-weight:700}
+.zt3{fill:#16803c;font-weight:700}
+.zt4{fill:#5b6672;font-weight:700}
+.box{fill:#ffffff;stroke:#2b80d1}
+.box2{fill:#ffffff;stroke:#b45309;stroke-dasharray:4 3}
+.box3{fill:#ffffff;stroke:#16803c}
+.box4{fill:#ffffff;stroke:#8a94a0}
+.boxp{fill:#f3f4f6;stroke:#8a94a0;stroke-dasharray:3 3}
+.black{fill:#f3f4f6;stroke:#8a94a0;stroke-width:2}
+.ln{stroke:#2b80d1;stroke-width:2;fill:none}
+.ln2{stroke:#b45309;stroke-width:1.6;fill:none;stroke-dasharray:4 3}
+.ln3{stroke:#16803c;stroke-width:2;fill:none}
+.thick{stroke-width:3.5}
+.life{stroke:#8a94a0;stroke-width:1;fill:none;stroke-dasharray:3 4}
+.act{fill:#eef5fc;stroke:#2b80d1;stroke-width:1}
+.bound{stroke:#b45309;stroke-width:1.4;fill:none;stroke-dasharray:8 5}
+.lt{fill:#2b80d1;font-size:10px}
+.lt2{fill:#b45309;font-size:10px}
+.lt3{fill:#16803c;font-size:10px}
+.pl{fill:#5b6672;font-size:10px;font-style:italic}
+.ah{fill:#2b80d1}
+.ah2{fill:#b45309}
+.ah3{fill:#16803c}
+</style>
+<rect x="0" y="0" width="960" height="470" fill="#ffffff"/>
+
+<defs>
+<marker id="fl6-ah" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah" d="M0,0 L9,4.5 L0,9 z"/></marker>
+</defs>
+<rect class="box2" x="15" y="10" width="150" height="50" rx="6"/>
+<text class="h" x="90" y="32" text-anchor="middle">CD Player</text>
+<text class="m" x="90" y="48" text-anchor="middle">its event stream</text>
+<rect class="box" x="205" y="10" width="150" height="50" rx="6"/>
+<text class="h" x="280" y="32" text-anchor="middle">Peers worker</text>
+<text class="m" x="280" y="48" text-anchor="middle">Turntable</text>
+<rect class="box" x="395" y="10" width="150" height="50" rx="6"/>
+<text class="h" x="470" y="32" text-anchor="middle">Outputs</text>
+<text class="m" x="470" y="48" text-anchor="middle">authority, intents</text>
+<rect class="box" x="585" y="10" width="150" height="50" rx="6"/>
+<text class="h" x="660" y="32" text-anchor="middle">Event stream</text>
+<text class="m" x="660" y="48" text-anchor="middle">Turntable</text>
+<rect class="box2" x="775" y="10" width="150" height="50" rx="6"/>
+<text class="h" x="850" y="32" text-anchor="middle">Browser</text>
+<text class="m" x="850" y="48" text-anchor="middle">Turntable WebUI</text>
+<path class="life" d="M90 60 V455"/>
+<path class="life" d="M280 60 V455"/>
+<path class="life" d="M470 60 V455"/>
+<path class="life" d="M660 60 V455"/>
+<path class="life" d="M850 60 V455"/>
+
+<path class="ln" d="M90 100 H276" marker-end="url(#fl6-ah)"/>
+<text class="lt" x="98" y="92">1 session on, Kitchen on</text>
+<path class="ln" d="M280 135 H306 V153 H284" marker-end="url(#fl6-ah)"/>
+<text class="lt" x="312" y="148">2 occupancy</text>
+<path class="ln" d="M280 190 H466" marker-end="url(#fl6-ah)"/>
+<text class="lt" x="290" y="182">3 set_remote_usage</text>
+<path class="ln" d="M470 230 H656" marker-end="url(#fl6-ah)"/>
+<text class="lt" x="480" y="222">4 publish, in use</text>
+<path class="ln" d="M660 270 H846" marker-end="url(#fl6-ah)"/>
+<text class="lt" x="670" y="262">5 change event</text>
+<path class="ln" d="M850 310 H474" marker-end="url(#fl6-ah)"/>
+<text class="lt" x="840" y="302" text-anchor="end">6 POST outputs.set</text>
+<path class="ln" d="M470 350 H846" marker-end="url(#fl6-ah)"/>
+<text class="lt" x="836" y="342" text-anchor="end">7 output_in_use, owner</text>
+<path class="ln" d="M90 390 H276" marker-end="url(#fl6-ah)"/>
+<text class="lt" x="98" y="382">8 session ended</text>
+<path class="ln" d="M280 430 H466" marker-end="url(#fl6-ah)"/>
+<text class="lt" x="290" y="422">9 usage cleared</text>
+</svg>

@@ -2,8 +2,8 @@
 
 Autostream's track-identification code is provider-abstracted, but it is not a
 dynamically loaded plugin system. Vibra/Shazam (`vibra_shazam`) is currently the
-only supported provider, and the Setup page only enables or disables track
-identification.
+only supported provider. The Setup page enables track identification and sets
+its timing, but offers no choice of provider.
 
 Adding another provider requires coordinated source, configuration, dependency,
 test, and documentation changes. A provider picker can then be added to the
@@ -11,19 +11,8 @@ Setup page if users should be able to switch between the supported providers.
 
 ## Architecture
 
-The provider-neutral path consists of:
-
-- `core/track_id/provider.py`, which defines the `TrackIdentifier` protocol;
-- `core/track_id/models.py`, which defines normalized results and public state;
-- `core/track_id/service.py`, which handles caching, logging, and provider
-  invocation;
-- `core/track_id/registry.py`, which constructs one of the built-in providers;
-- `core/autostream_core.py`, which selects the configured provider, schedules
-  recognition, and passes provider settings into the service.
-
-Provider-specific response objects and errors must not leak into the Home API
-or Web UI. Providers return `TrackIdentificationResult`; the rest of Autostream
-consumes normalized snapshots.
+How identification is scheduled, the provider interface and the modules that
+make it up are described in [Track identification](architecture/track-id.md#the-provider-interface).
 
 The configuration shape already reserves a provider identifier and nested
 provider settings:
@@ -40,8 +29,7 @@ provider settings:
 }
 ```
 
-This schema makes provider selection possible, but selection is not currently
-exposed in the Setup page.
+This schema makes provider selection possible.
 
 ## Adding A Provider
 
@@ -72,8 +60,8 @@ exposed in the Setup page.
 
 ## Provider Selection In The Setup Page
 
-The current Setup page only submits the enabled flag and preserves the existing
-provider value. To let users switch providers:
+The current Setup page submits the enabled flag and the timing settings, and
+preserves the existing provider value. To let users switch providers:
 
 - render a selector from an explicit list of supported providers;
 - validate submitted identifiers rather than accepting arbitrary form values;
@@ -87,7 +75,7 @@ provider value. To let users switch providers:
 Do not expose a provider in the selector until its runtime dependencies and
 installer support are available on the target appliance.
 
-## Current Coupling To Review
+## Limits a new provider must handle
 
 `core/track_id/service.py` currently caps snapshots at 20 seconds because that
 is the Vibra protocol limit. A provider needing a different limit should not

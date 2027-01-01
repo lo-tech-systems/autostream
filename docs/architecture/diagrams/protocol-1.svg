@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 340" role="img" aria-label="Four clients, a browser, a small dial, an HD dial and another appliance, use the same three routes of the client protocol: state, events and intents; the state and event routes read the state module and the intent route submits to the intent table, which changes the state">
+<style>
+text{fill:#1f2933;font-family:system-ui,"Segoe UI",Arial,sans-serif;font-size:13px}
+.m{fill:#5b6672;font-size:11px}
+.h{font-weight:700}
+.zone{fill:#eef5fc;stroke:#2b80d1}
+.zone2{fill:#fff4e5;stroke:#b45309;stroke-dasharray:5 4}
+.zone3{fill:#edf8f1;stroke:#16803c}
+.zone4{fill:#f3f4f6;stroke:#8a94a0}
+.zt{fill:#2b80d1;font-weight:700}
+.zt2{fill:#b45309;font-weight:700}
+.zt3{fill:#16803c;font-weight:700}
+.zt4{fill:#5b6672;font-weight:700}
+.box{fill:#ffffff;stroke:#2b80d1}
+.box2{fill:#ffffff;stroke:#b45309;stroke-dasharray:4 3}
+.box3{fill:#ffffff;stroke:#16803c}
+.box4{fill:#ffffff;stroke:#8a94a0}
+.boxp{fill:#f3f4f6;stroke:#8a94a0;stroke-dasharray:3 3}
+.black{fill:#f3f4f6;stroke:#8a94a0;stroke-width:2}
+.ln{stroke:#2b80d1;stroke-width:2;fill:none}
+.ln2{stroke:#b45309;stroke-width:1.6;fill:none;stroke-dasharray:4 3}
+.ln3{stroke:#16803c;stroke-width:2;fill:none}
+.thick{stroke-width:3.5}
+.life{stroke:#8a94a0;stroke-width:1;fill:none;stroke-dasharray:3 4}
+.act{fill:#eef5fc;stroke:#2b80d1;stroke-width:1}
+.bound{stroke:#b45309;stroke-width:1.4;fill:none;stroke-dasharray:8 5}
+.lt{fill:#2b80d1;font-size:10px}
+.lt2{fill:#b45309;font-size:10px}
+.lt3{fill:#16803c;font-size:10px}
+.pl{fill:#5b6672;font-size:10px;font-style:italic}
+.ah{fill:#2b80d1}
+.ah2{fill:#b45309}
+.ah3{fill:#16803c}
+</style>
+<rect x="0" y="0" width="960" height="340" fill="#ffffff"/>
+
+<defs>
+<marker id="pr1-ah" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah" d="M0,0 L9,4.5 L0,9 z"/></marker>
+</defs>
+<rect class="box2" x="20" y="20" width="180" height="60" rx="8"/>
+<text class="h" x="110" y="46" text-anchor="middle">Browser</text>
+<text class="m" x="110" y="64" text-anchor="middle">WebUI pages, session</text>
+<rect class="box2" x="20" y="100" width="180" height="60" rx="8"/>
+<text class="h" x="110" y="126" text-anchor="middle">SPI dial</text>
+<text class="m" x="110" y="144" text-anchor="middle">client dial:&lt;id&gt;</text>
+<rect class="box2" x="20" y="180" width="180" height="60" rx="8"/>
+<text class="h" x="110" y="206" text-anchor="middle">HD dial</text>
+<text class="m" x="110" y="224" text-anchor="middle">client dial:&lt;id&gt;</text>
+<rect class="box2" x="20" y="260" width="180" height="60" rx="8"/>
+<text class="h" x="110" y="286" text-anchor="middle">CD Player</text>
+<text class="m" x="110" y="304" text-anchor="middle">client peer:&lt;id&gt;</text>
+
+<rect class="zone" x="300" y="20" width="300" height="300" rx="10"/>
+<text class="zt" x="312" y="40">Client protocol, /api/v1</text>
+<rect class="box" x="320" y="55" width="260" height="65" rx="8"/>
+<text class="h" x="450" y="80" text-anchor="middle">GET /api/v1/state</text>
+<text class="m" x="450" y="100" text-anchor="middle">every part, or the parts named</text>
+<rect class="box" x="320" y="145" width="260" height="65" rx="8"/>
+<text class="h" x="450" y="170" text-anchor="middle">GET /api/v1/events</text>
+<text class="m" x="450" y="190" text-anchor="middle">the parts that moved, pushed</text>
+<rect class="box" x="320" y="235" width="260" height="65" rx="8"/>
+<text class="h" x="450" y="260" text-anchor="middle">POST /api/v1/intents/&lt;name&gt;</text>
+<text class="m" x="450" y="280" text-anchor="middle">ask for a change</text>
+
+<rect class="box" x="700" y="55" width="240" height="155" rx="8"/>
+<text class="h" x="820" y="120" text-anchor="middle">State module</text>
+<text class="m" x="820" y="140" text-anchor="middle">store and output authority</text>
+<rect class="box" x="700" y="235" width="240" height="65" rx="8"/>
+<text class="h" x="820" y="260" text-anchor="middle">Intent table</text>
+<text class="m" x="820" y="280" text-anchor="middle">submit(), roles, validators</text>
+
+<path class="ln" d="M200 50 H250"/>
+<path class="ln" d="M250 50 V290"/>
+<path class="ln" d="M250 88 H316" marker-end="url(#pr1-ah)"/>
+<path class="ln" d="M250 178 H316" marker-end="url(#pr1-ah)"/>
+<path class="ln" d="M250 268 H316" marker-end="url(#pr1-ah)"/>
+<text class="lt" x="206" y="42">HTTP, nginx</text>
+<path class="ln" d="M200 130 H250"/>
+<path class="ln" d="M200 210 H250"/>
+<path class="ln" d="M200 290 H250"/>
+<path class="ln" d="M580 88 H696" marker-end="url(#pr1-ah)"/>
+<text class="lt" x="595" y="80">snapshot</text>
+<path class="ln" d="M580 178 H696" marker-end="url(#pr1-ah)"/>
+<text class="lt" x="595" y="170">hub subscribes</text>
+<path class="ln" d="M580 268 H696" marker-end="url(#pr1-ah)"/>
+<text class="lt" x="595" y="260">submit</text>
+<path class="ln" d="M820 235 V214" marker-end="url(#pr1-ah)"/>
+<text class="lt" x="828" y="228">changes</text>
+</svg>

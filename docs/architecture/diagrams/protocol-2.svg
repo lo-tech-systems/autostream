@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 470" role="img" aria-label="Sequence of one event stream: the client opens the stream with its last position, gets the retry hint and a catch-up or resync event, then change events as the store notifies, heartbeats when quiet, the end of the stream after about five minutes, and a reconnect with the last event id that returns only the parts that moved">
+<style>
+text{fill:#1f2933;font-family:system-ui,"Segoe UI",Arial,sans-serif;font-size:13px}
+.m{fill:#5b6672;font-size:11px}
+.h{font-weight:700}
+.zone{fill:#eef5fc;stroke:#2b80d1}
+.zone2{fill:#fff4e5;stroke:#b45309;stroke-dasharray:5 4}
+.zone3{fill:#edf8f1;stroke:#16803c}
+.zone4{fill:#f3f4f6;stroke:#8a94a0}
+.zt{fill:#2b80d1;font-weight:700}
+.zt2{fill:#b45309;font-weight:700}
+.zt3{fill:#16803c;font-weight:700}
+.zt4{fill:#5b6672;font-weight:700}
+.box{fill:#ffffff;stroke:#2b80d1}
+.box2{fill:#ffffff;stroke:#b45309;stroke-dasharray:4 3}
+.box3{fill:#ffffff;stroke:#16803c}
+.box4{fill:#ffffff;stroke:#8a94a0}
+.boxp{fill:#f3f4f6;stroke:#8a94a0;stroke-dasharray:3 3}
+.black{fill:#f3f4f6;stroke:#8a94a0;stroke-width:2}
+.ln{stroke:#2b80d1;stroke-width:2;fill:none}
+.ln2{stroke:#b45309;stroke-width:1.6;fill:none;stroke-dasharray:4 3}
+.ln3{stroke:#16803c;stroke-width:2;fill:none}
+.thick{stroke-width:3.5}
+.life{stroke:#8a94a0;stroke-width:1;fill:none;stroke-dasharray:3 4}
+.act{fill:#eef5fc;stroke:#2b80d1;stroke-width:1}
+.bound{stroke:#b45309;stroke-width:1.4;fill:none;stroke-dasharray:8 5}
+.lt{fill:#2b80d1;font-size:10px}
+.lt2{fill:#b45309;font-size:10px}
+.lt3{fill:#16803c;font-size:10px}
+.pl{fill:#5b6672;font-size:10px;font-style:italic}
+.ah{fill:#2b80d1}
+.ah2{fill:#b45309}
+.ah3{fill:#16803c}
+</style>
+<rect x="0" y="0" width="960" height="470" fill="#ffffff"/>
+
+<defs>
+<marker id="pr2-ah" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah" d="M0,0 L9,4.5 L0,9 z"/></marker>
+</defs>
+<rect class="box2" x="60" y="10" width="120" height="40" rx="6"/>
+<text class="h" x="120" y="35" text-anchor="middle">Client</text>
+<rect class="box" x="400" y="10" width="160" height="40" rx="6"/>
+<text class="h" x="480" y="35" text-anchor="middle">Stream thread</text>
+<rect class="box" x="740" y="10" width="160" height="40" rx="6"/>
+<text class="h" x="820" y="35" text-anchor="middle">Hub and store</text>
+<path class="life" d="M120 50 V450"/>
+<path class="life" d="M480 50 V450"/>
+<path class="life" d="M820 50 V450"/>
+
+<path class="ln" d="M120 90 H476" marker-end="url(#pr2-ah)"/>
+<text class="lt" x="130" y="82">1 GET /api/v1/events?since=boot-version</text>
+<path class="ln" d="M480 130 H124" marker-end="url(#pr2-ah)"/>
+<text class="lt" x="140" y="122">2 retry: 2000, then access (named client)</text>
+<path class="ln" d="M480 170 H124" marker-end="url(#pr2-ah)"/>
+<text class="lt" x="140" y="162">3 change: catch-up, or resync with no data</text>
+<path class="ln" d="M820 210 H484" marker-end="url(#pr2-ah)"/>
+<text class="lt" x="500" y="202">4 a part moved: wake</text>
+<path class="ln" d="M480 250 H124" marker-end="url(#pr2-ah)"/>
+<text class="lt" x="140" y="242">5 change: parts that moved within 0.3 s</text>
+<path class="ln" d="M480 290 H124" marker-end="url(#pr2-ah)"/>
+<text class="lt" x="140" y="282">6 comment line after 10 s of quiet</text>
+<path class="ln" d="M480 330 H124" marker-end="url(#pr2-ah)"/>
+<text class="lt" x="140" y="322">7 stream ends after about 5 minutes</text>
+<path class="ln" d="M120 370 H476" marker-end="url(#pr2-ah)"/>
+<text class="lt" x="130" y="362">8 reconnect with Last-Event-ID</text>
+<path class="ln" d="M480 410 H124" marker-end="url(#pr2-ah)"/>
+<text class="lt" x="140" y="402">9 change: only the parts above that version</text>
+</svg>

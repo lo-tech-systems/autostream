@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 530" role="img" aria-label="The HD dial's stack: inside the dial service, DialCore feeds the HD server on loopback port 7843; the HD server passes the page's wake and sleep requests to the HD panel, whose screen machine drives the backlight writer; in the kiosk unit, cog with WPE WebKit renders the page, which reads state and events from the HD server and sends actions; cog draws through DRM/KMS to the HDMI or DSI panel; the backlight writer sets brightness by sysfs or DDC/CI">
+<style>
+text{fill:#1f2933;font-family:system-ui,"Segoe UI",Arial,sans-serif;font-size:13px}
+.m{fill:#5b6672;font-size:11px}
+.h{font-weight:700}
+.zone{fill:#eef5fc;stroke:#2b80d1}
+.zone2{fill:#fff4e5;stroke:#b45309;stroke-dasharray:5 4}
+.zone3{fill:#edf8f1;stroke:#16803c}
+.zone4{fill:#f3f4f6;stroke:#8a94a0}
+.zt{fill:#2b80d1;font-weight:700}
+.zt2{fill:#b45309;font-weight:700}
+.zt3{fill:#16803c;font-weight:700}
+.zt4{fill:#5b6672;font-weight:700}
+.box{fill:#ffffff;stroke:#2b80d1}
+.box2{fill:#ffffff;stroke:#b45309;stroke-dasharray:4 3}
+.box3{fill:#ffffff;stroke:#16803c}
+.box4{fill:#ffffff;stroke:#8a94a0}
+.boxp{fill:#f3f4f6;stroke:#8a94a0;stroke-dasharray:3 3}
+.black{fill:#f3f4f6;stroke:#8a94a0;stroke-width:2}
+.ln{stroke:#2b80d1;stroke-width:2;fill:none}
+.ln2{stroke:#b45309;stroke-width:1.6;fill:none;stroke-dasharray:4 3}
+.ln3{stroke:#16803c;stroke-width:2;fill:none}
+.thick{stroke-width:3.5}
+.life{stroke:#8a94a0;stroke-width:1;fill:none;stroke-dasharray:3 4}
+.act{fill:#eef5fc;stroke:#2b80d1;stroke-width:1}
+.bound{stroke:#b45309;stroke-width:1.4;fill:none;stroke-dasharray:8 5}
+.lt{fill:#2b80d1;font-size:10px}
+.lt2{fill:#b45309;font-size:10px}
+.lt3{fill:#16803c;font-size:10px}
+.pl{fill:#5b6672;font-size:10px;font-style:italic}
+.ah{fill:#2b80d1}
+.ah2{fill:#b45309}
+.ah3{fill:#16803c}
+</style>
+<rect x="0" y="0" width="900" height="530" fill="#ffffff"/>
+
+<defs>
+<marker id="sf11-ah" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah" d="M0,0 L9,4.5 L0,9 z"/></marker>
+</defs>
+<rect class="zone" x="20" y="10" width="740" height="160" rx="10"/>
+<text class="zt" x="32" y="30">autostream_dial, one process</text>
+<rect class="box" x="40" y="40" width="300" height="50" rx="8"/>
+<text class="h" x="190" y="62" text-anchor="middle">DialCore</text>
+<text class="m" x="190" y="80" text-anchor="middle">snapshots and actions</text>
+<rect class="box" x="40" y="110" width="300" height="50" rx="8"/>
+<text class="h" x="190" y="132" text-anchor="middle">HdServer, 127.0.0.1:7843</text>
+<text class="m" x="190" y="150" text-anchor="middle">Host and Origin checks; state, events, actions</text>
+<rect class="box" x="420" y="40" width="320" height="50" rx="8"/>
+<text class="h" x="580" y="62" text-anchor="middle">HdPanel</text>
+<text class="m" x="580" y="80" text-anchor="middle">screen machine: awake, clock, asleep</text>
+<rect class="box" x="420" y="110" width="320" height="50" rx="8"/>
+<text class="h" x="580" y="132" text-anchor="middle">Backlight writer</text>
+<text class="m" x="580" y="150" text-anchor="middle">sysfs backlight, else DDC/CI, else none</text>
+
+<rect class="zone4" x="20" y="200" width="740" height="160" rx="10"/>
+<text class="zt4" x="360" y="222">Kiosk unit, tty1</text>
+<rect class="box" x="40" y="230" width="300" height="50" rx="8"/>
+<text class="h" x="190" y="252" text-anchor="middle">Page</text>
+<text class="m" x="190" y="270" text-anchor="middle">index.html, hd.js and its modules</text>
+<rect class="box" x="40" y="300" width="300" height="50" rx="8"/>
+<text class="h" x="190" y="322" text-anchor="middle">cog with WPE WebKit</text>
+<text class="m" x="190" y="340" text-anchor="middle">--platform=drm, GLES renderer</text>
+
+<rect class="box4" x="40" y="390" width="300" height="50" rx="8"/>
+<text class="h" x="190" y="412" text-anchor="middle">DRM/KMS</text>
+<text class="m" x="190" y="430" text-anchor="middle">no desktop, no compositor</text>
+<rect class="box4" x="40" y="460" width="300" height="50" rx="8"/>
+<text class="h" x="190" y="482" text-anchor="middle">Panel</text>
+<text class="m" x="190" y="500" text-anchor="middle">HDMI or DSI, touch</text>
+
+<path class="ln" d="M150 110 V94" marker-end="url(#sf11-ah)"/>
+<text class="lt" x="88" y="104">actions</text>
+<path class="ln" d="M230 90 V106" marker-end="url(#sf11-ah)"/>
+<text class="lt" x="238" y="104">snapshots</text>
+<path class="ln" d="M150 230 V164" marker-end="url(#sf11-ah)"/>
+<text class="lt" x="76" y="196">requests</text>
+<path class="ln" d="M230 160 V226" marker-end="url(#sf11-ah)"/>
+<text class="lt" x="238" y="196">event stream</text>
+<path class="ln" d="M190 300 V284" marker-end="url(#sf11-ah)"/>
+<path class="ln" d="M190 350 V386" marker-end="url(#sf11-ah)"/>
+<text class="lt" x="198" y="372">frames</text>
+<path class="ln" d="M190 440 V456" marker-end="url(#sf11-ah)"/>
+<path class="ln" d="M580 90 V106" marker-end="url(#sf11-ah)"/>
+<path class="ln" d="M340 135 H400 V65 H416" marker-end="url(#sf11-ah)"/>
+<text class="lt" x="404" y="102">wake, sleep</text>
+<path class="ln" d="M580 160 V485 H344" marker-end="url(#sf11-ah)"/>
+<text class="lt" x="588" y="420">i2c-dev or sysfs</text>
+</svg>

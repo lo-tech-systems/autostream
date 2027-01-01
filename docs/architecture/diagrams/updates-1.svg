@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" role="img" aria-label="Update sequence: the browser asks autostream to apply; autostream saves any unsaved settings, answers accepted at once and runs the updater by sudo on a background thread; the updater, running as root, looks up the latest release on GitHub, downloads it, stages it in the root-only area and starts the installer in a transient unit, and its exit status is only logged; the installer creates the updating flag so nginx shows the updating page, the browser polls the status through a CGI and the admin helper, and the installer reboots the appliance through the admin helper">
+<style>
+text{fill:#1f2933;font-family:system-ui,"Segoe UI",Arial,sans-serif;font-size:13px}
+.m{fill:#5b6672;font-size:11px}
+.h{font-weight:700}
+.zone{fill:#eef5fc;stroke:#2b80d1}
+.zone2{fill:#fff4e5;stroke:#b45309;stroke-dasharray:5 4}
+.zone3{fill:#edf8f1;stroke:#16803c}
+.zone4{fill:#f3f4f6;stroke:#8a94a0}
+.zt{fill:#2b80d1;font-weight:700}
+.zt2{fill:#b45309;font-weight:700}
+.zt3{fill:#16803c;font-weight:700}
+.zt4{fill:#5b6672;font-weight:700}
+.box{fill:#ffffff;stroke:#2b80d1}
+.box2{fill:#ffffff;stroke:#b45309;stroke-dasharray:4 3}
+.box3{fill:#ffffff;stroke:#16803c}
+.box4{fill:#ffffff;stroke:#8a94a0}
+.boxp{fill:#f3f4f6;stroke:#8a94a0;stroke-dasharray:3 3}
+.black{fill:#f3f4f6;stroke:#8a94a0;stroke-width:2}
+.ln{stroke:#2b80d1;stroke-width:2;fill:none}
+.ln2{stroke:#b45309;stroke-width:1.6;fill:none;stroke-dasharray:4 3}
+.ln3{stroke:#16803c;stroke-width:2;fill:none}
+.thick{stroke-width:3.5}
+.life{stroke:#8a94a0;stroke-width:1;fill:none;stroke-dasharray:3 4}
+.act{fill:#eef5fc;stroke:#2b80d1;stroke-width:1}
+.bound{stroke:#b45309;stroke-width:1.4;fill:none;stroke-dasharray:8 5}
+.lt{fill:#2b80d1;font-size:10px}
+.lt2{fill:#b45309;font-size:10px}
+.lt3{fill:#16803c;font-size:10px}
+.pl{fill:#5b6672;font-size:10px;font-style:italic}
+.ah{fill:#2b80d1}
+.ah2{fill:#b45309}
+.ah3{fill:#16803c}
+</style>
+<rect x="0" y="0" width="960" height="520" fill="#ffffff"/>
+
+<defs>
+<marker id="uf1-ah" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah" d="M0,0 L9,4.5 L0,9 z"/></marker>
+<marker id="uf1-ah2" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah2" d="M0,0 L9,4.5 L0,9 z"/></marker>
+</defs>
+<rect class="zone3" x="400" y="4" width="140" height="72" rx="8"/>
+<text class="zt3" x="408" y="20">root</text>
+<rect class="zone3" x="680" y="4" width="276" height="72" rx="8"/>
+<text class="zt3" x="688" y="20">root</text>
+<rect class="box2" x="10" y="30" width="120" height="40" rx="6"/>
+<text class="h" x="70" y="55" text-anchor="middle">Browser</text>
+<rect class="box" x="140" y="30" width="120" height="40" rx="6"/>
+<text class="h" x="200" y="55" text-anchor="middle">nginx</text>
+<rect class="box" x="270" y="30" width="120" height="40" rx="6"/>
+<text class="h" x="330" y="55" text-anchor="middle">autostream</text>
+<rect class="box" x="405" y="30" width="130" height="40" rx="6"/>
+<text class="h" x="470" y="55" text-anchor="middle">Updater</text>
+<rect class="box2" x="550" y="30" width="120" height="40" rx="6"/>
+<text class="h" x="610" y="55" text-anchor="middle">GitHub</text>
+<rect class="box" x="685" y="30" width="130" height="40" rx="6"/>
+<text class="h" x="750" y="55" text-anchor="middle">Installer unit</text>
+<rect class="box" x="825" y="30" width="125" height="40" rx="6"/>
+<text class="h" x="887" y="55" text-anchor="middle">Admin helper</text>
+<path class="life" d="M70 70 V510"/>
+<path class="life" d="M200 70 V510"/>
+<path class="life" d="M330 70 V510"/>
+<path class="life" d="M470 70 V510"/>
+<path class="life" d="M610 70 V510"/>
+<path class="life" d="M750 70 V510"/>
+<path class="life" d="M887 70 V510"/>
+<rect class="act" x="745" y="315" width="10" height="170"/>
+
+<path class="ln" d="M70 110 H326" marker-end="url(#uf1-ah)"/>
+<text class="lt" x="80" y="102">1 POST apply</text>
+<path class="ln" d="M330 140 H74" marker-end="url(#uf1-ah)"/>
+<text class="lt" x="80" y="132">2 accepted</text>
+<path class="ln" d="M330 170 H466" marker-end="url(#uf1-ah)"/>
+<text class="lt" x="340" y="162">3 sudo apply</text>
+<path class="ln2" d="M470 200 H606" marker-end="url(#uf1-ah2)"/>
+<text class="lt2" x="480" y="192">4 latest release</text>
+<path class="ln2" d="M610 230 H474" marker-end="url(#uf1-ah2)"/>
+<text class="lt2" x="486" y="222">5 release tarball</text>
+<path class="ln" d="M470 252 H500 V270 H474" marker-end="url(#uf1-ah)"/>
+<text class="lt" x="480" y="288">6 stage, root only</text>
+<path class="ln" d="M470 315 H741" marker-end="url(#uf1-ah)"/>
+<text class="lt" x="620" y="307">7 systemd-run</text>
+<path class="ln" d="M470 345 H334" marker-end="url(#uf1-ah)"/>
+<text class="lt" x="344" y="337">8 exit, logged</text>
+<path class="ln" d="M745 375 H204" marker-end="url(#uf1-ah)"/>
+<text class="lt" x="212" y="367">9 creates flag file</text>
+<path class="ln" d="M70 405 H196" marker-end="url(#uf1-ah)"/>
+<text class="lt" x="80" y="397">10 status poll</text>
+<path class="ln" d="M200 435 H883" marker-end="url(#uf1-ah)"/>
+<text class="lt" x="764" y="427">11 sudo status</text>
+<path class="ln" d="M755 465 H883" marker-end="url(#uf1-ah)"/>
+<text class="lt" x="764" y="457">12 reboot</text>
+</svg>

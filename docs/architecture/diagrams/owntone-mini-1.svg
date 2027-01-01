@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 400" role="img" aria-label="owntone-mini on the appliance: the monitor writes the FIFO that owntone-mini reads, autostream writes now-playing details into the metadata pipe beside it, sends commands over the JSON API and reads the event channel; owntone-mini sends audio by AirPlay to the speakers on the home network, which send DACP and events back; full OwnTone is the engine installed instead when it is chosen">
+<style>
+text{fill:#1f2933;font-family:system-ui,"Segoe UI",Arial,sans-serif;font-size:13px}
+.m{fill:#5b6672;font-size:11px}
+.h{font-weight:700}
+.zone{fill:#eef5fc;stroke:#2b80d1}
+.zone2{fill:#fff4e5;stroke:#b45309;stroke-dasharray:5 4}
+.zone3{fill:#edf8f1;stroke:#16803c}
+.zone4{fill:#f3f4f6;stroke:#8a94a0}
+.zt{fill:#2b80d1;font-weight:700}
+.zt2{fill:#b45309;font-weight:700}
+.zt3{fill:#16803c;font-weight:700}
+.zt4{fill:#5b6672;font-weight:700}
+.box{fill:#ffffff;stroke:#2b80d1}
+.box2{fill:#ffffff;stroke:#b45309;stroke-dasharray:4 3}
+.box3{fill:#ffffff;stroke:#16803c}
+.box4{fill:#ffffff;stroke:#8a94a0}
+.boxp{fill:#f3f4f6;stroke:#8a94a0;stroke-dasharray:3 3}
+.black{fill:#f3f4f6;stroke:#8a94a0;stroke-width:2}
+.ln{stroke:#2b80d1;stroke-width:2;fill:none}
+.ln2{stroke:#b45309;stroke-width:1.6;fill:none;stroke-dasharray:4 3}
+.ln3{stroke:#16803c;stroke-width:2;fill:none}
+.thick{stroke-width:3.5}
+.life{stroke:#8a94a0;stroke-width:1;fill:none;stroke-dasharray:3 4}
+.act{fill:#eef5fc;stroke:#2b80d1;stroke-width:1}
+.bound{stroke:#b45309;stroke-width:1.4;fill:none;stroke-dasharray:8 5}
+.lt{fill:#2b80d1;font-size:10px}
+.lt2{fill:#b45309;font-size:10px}
+.lt3{fill:#16803c;font-size:10px}
+.pl{fill:#5b6672;font-size:10px;font-style:italic}
+.ah{fill:#2b80d1}
+.ah2{fill:#b45309}
+.ah3{fill:#16803c}
+</style>
+<rect x="0" y="0" width="960" height="400" fill="#ffffff"/>
+
+<defs>
+<marker id="om1-ah" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah" d="M0,0 L9,4.5 L0,9 z"/></marker>
+<marker id="om1-ah2" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah2" d="M0,0 L9,4.5 L0,9 z"/></marker>
+<marker id="om1-ah3" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah3" d="M0,0 L9,4.5 L0,9 z"/></marker>
+</defs>
+<rect class="zone" x="10" y="10" width="670" height="380" rx="10"/>
+<text class="zt" x="22" y="30">Appliance</text>
+<rect class="zone2" x="700" y="10" width="250" height="380" rx="10"/>
+<text class="zt2" x="712" y="30">Home network</text>
+
+<rect class="box" x="380" y="40" width="240" height="80" rx="8"/>
+<text class="h" x="500" y="66" text-anchor="middle">autostream</text>
+<text class="m" x="500" y="86" text-anchor="middle">decides outputs, volume, recovery</text>
+<text class="m" x="500" y="102" text-anchor="middle">core/autostream_owntone_mini.py</text>
+
+<rect class="box3" x="40" y="200" width="180" height="70" rx="8"/>
+<text class="h" x="130" y="226" text-anchor="middle">Monitor</text>
+<text class="m" x="130" y="246" text-anchor="middle">writes the FIFO</text>
+
+<rect class="box" x="380" y="190" width="240" height="90" rx="8"/>
+<text class="h" x="500" y="216" text-anchor="middle">owntone-mini</text>
+<text class="m" x="500" y="236" text-anchor="middle">executes, reports, fails fast</text>
+<text class="m" x="500" y="252" text-anchor="middle">one process, unit owntone</text>
+<text class="m" x="500" y="268" text-anchor="middle">src/core/, src/outputs/</text>
+
+<rect class="black" x="380" y="310" width="240" height="60" rx="8"/>
+<text class="h" x="500" y="336" text-anchor="middle">Full OwnTone</text>
+<text class="m" x="500" y="356" text-anchor="middle">installed instead, when chosen</text>
+
+<rect class="box2" x="720" y="60" width="210" height="70" rx="8"/>
+<text class="h" x="825" y="88" text-anchor="middle">Lounge</text>
+<text class="m" x="825" y="108" text-anchor="middle">stereo pair, AirPlay 2</text>
+<rect class="box2" x="720" y="200" width="210" height="70" rx="8"/>
+<text class="h" x="825" y="228" text-anchor="middle">Office</text>
+<text class="m" x="825" y="248" text-anchor="middle">Apple TV with HomePods</text>
+<rect class="box2" x="720" y="300" width="210" height="70" rx="8"/>
+<text class="h" x="825" y="328" text-anchor="middle">Kitchen, Bedroom</text>
+<text class="m" x="825" y="348" text-anchor="middle">single speakers</text>
+
+<path class="ln" d="M380 60 H130 V196" marker-end="url(#om1-ah)"/>
+<text class="lt" x="150" y="52">monitor socket</text>
+<path class="ln" d="M380 100 H320 V210 H376" marker-end="url(#om1-ah)"/>
+<text class="lt" x="312" y="160" text-anchor="end">metadata pipe</text>
+<path class="ln3 thick" d="M220 255 H376" marker-end="url(#om1-ah3)"/>
+<text class="lt3" x="234" y="247">FIFO, 48kHz</text>
+<path class="ln" d="M460 120 V186" marker-end="url(#om1-ah)"/>
+<text class="lt" x="452" y="158" text-anchor="end">JSON API</text>
+<path class="ln" d="M540 190 V124" marker-end="url(#om1-ah)"/>
+<text class="lt" x="548" y="158">event channel</text>
+<path class="ln3 thick" d="M620 235 H690 V95 H716" marker-end="url(#om1-ah3)"/>
+<path class="ln3 thick" d="M690 235 H716" marker-end="url(#om1-ah3)"/>
+<path class="ln3 thick" d="M690 235 V335 H716" marker-end="url(#om1-ah3)"/>
+<text class="lt3" x="630" y="227">AirPlay</text>
+<path class="ln2" d="M720 262 H624" marker-end="url(#om1-ah2)"/>
+<text class="lt2" x="636" y="256">DACP</text>
+</svg>

@@ -4,14 +4,19 @@ This page holds the AirPlay settings that don't fit on the main Setup page:
 buffered audio, per-speaker AirPlay modes (including Apple TV surround), and
 per-speaker output offsets.
 
+<img src="images/webui/owntone-setup-page.png" width="260" alt="Owntone Setup page with the AirPlay Settings card and a speaker's row">
+
+
 ## Reaching the page
 
-Open **Setup**, expand the **Playback** card, and tap **More Owntone
-Settings**.
+<img src="images/webui/owntone-entry.png" width="360" alt="Foot of Setup > Playback, with the More Owntone Settings button">
 
-If your backend supports [output offsets](#output-offsets), the same card
+Open **Setup > Playback** and tap **More Owntone Settings** (the page is titled
+**Owntone Setup**).
+
+With [output offsets](#output-offsets) available, the same card
 also shows a **Run Speaker Synchronisation** button, which opens the
-automatic alignment tool described in [SPEAKER-SYNC.md](SPEAKER-SYNC.md).
+automatic alignment tool described in [Speaker Synchronisation](SPEAKER-SYNC.md).
 
 ## AirPlay Settings
 
@@ -25,17 +30,16 @@ At the top of the page is an **AirPlay Settings** card:
 - **Start Buffer (ms)** - a drop-down controlling how much audio is queued
   before playback starts.
 - **AirPlay User Agent** - a free-text field overriding the User-Agent
-  string AirPlay advertises. Changing it restarts OwnTone; clearing it
-  restores the backend's own default. Every update resets it to the release
+  string AirPlay advertises. Changing it restarts owntone-mini; clearing it
+  restores the built-in default. Every update resets it to the release
   default (`AirPlay/950.7.1`). See
   [HomePod refuses to play (403)](TROUBLESHOOTING.md#homepod-refuses-to-play-403)
   if a HomePod on OS 27 won't connect.
 
-Some of these controls only appear when your speaker supports them, and this
-page's live controls - mode, offset, and the settings above - only take
-full effect with the bundled owntone-mini engine; see
-[FULL-OWNTONE.md](FULL-OWNTONE.md) for what still works with full/stock
-OwnTone.
+<img src="images/webui/owntone-airplay-settings.png" width="357" alt="AirPlay Settings card with buffered audio, uncompressed audio, start buffer and user agent">
+
+Some of these controls only appear when your speaker supports them. With full OwnTone
+some of these controls do nothing; see [Running autostream with full OwnTone](FULL-OWNTONE.md).
 
 ## Speaker rows
 
@@ -46,13 +50,14 @@ Below AirPlay Settings, every known speaker gets its own row:
   offset.
 - **Mode** - a drop-down (see [AirPlay modes](#airplay-modes) below).
 - **Offset** - the current offset with step buttons either side (see [Output offsets](#output-offsets) below), shown
-  only when the backend supports it.
+  only with owntone-mini.
 - **Play on the Apple TV as well as its HomePods** - a toggle that appears
   only on the row of an Apple TV that has HomePods behind it. On (the
   default), the Apple TV plays too. Off, the HomePods play as a stereo pair
   and the Apple TV shows nothing. Changing it while they are playing restarts
-  them. It needs owntone-mini 1.6 or above, which this release
-  installs; with an older engine the page says so instead.
+  them.
+
+<img src="images/webui/owntone-speaker-row.png" width="357" alt="Lounge speaker settings: Show in autostream, Mode and Offset">
 
 If a speaker isn't currently discovered, its row still appears (from saved
 state) but shows: "Speaker not currently discovered. Saved mode will be

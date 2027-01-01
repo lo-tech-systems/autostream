@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 250" role="img" aria-label="The turntable feeds the monitor; the monitor sends audio through the FIFO to owntone-mini and levels to autostream, which configures it; autostream sends commands to owntone-mini and reads its reports; owntone-mini sends audio to the speakers; phones and dials send intents to autostream and receive events">
+<style>
+text{fill:#1f2933;font-family:system-ui,"Segoe UI",Arial,sans-serif;font-size:13px}
+.m{fill:#5b6672;font-size:11px}
+.h{font-weight:700}
+.zone{fill:#eef5fc;stroke:#2b80d1}
+.zone2{fill:#fff4e5;stroke:#b45309;stroke-dasharray:5 4}
+.zone3{fill:#edf8f1;stroke:#16803c}
+.zone4{fill:#f3f4f6;stroke:#8a94a0}
+.zt{fill:#2b80d1;font-weight:700}
+.zt2{fill:#b45309;font-weight:700}
+.zt3{fill:#16803c;font-weight:700}
+.zt4{fill:#5b6672;font-weight:700}
+.box{fill:#ffffff;stroke:#2b80d1}
+.box2{fill:#ffffff;stroke:#b45309;stroke-dasharray:4 3}
+.box3{fill:#ffffff;stroke:#16803c}
+.box4{fill:#ffffff;stroke:#8a94a0}
+.boxp{fill:#f3f4f6;stroke:#8a94a0;stroke-dasharray:3 3}
+.black{fill:#f3f4f6;stroke:#8a94a0;stroke-width:2}
+.ln{stroke:#2b80d1;stroke-width:2;fill:none}
+.ln2{stroke:#b45309;stroke-width:1.6;fill:none;stroke-dasharray:4 3}
+.ln3{stroke:#16803c;stroke-width:2;fill:none}
+.thick{stroke-width:3.5}
+.life{stroke:#8a94a0;stroke-width:1;fill:none;stroke-dasharray:3 4}
+.act{fill:#eef5fc;stroke:#2b80d1;stroke-width:1}
+.bound{stroke:#b45309;stroke-width:1.4;fill:none;stroke-dasharray:8 5}
+.lt{fill:#2b80d1;font-size:10px}
+.lt2{fill:#b45309;font-size:10px}
+.lt3{fill:#16803c;font-size:10px}
+.pl{fill:#5b6672;font-size:10px;font-style:italic}
+.ah{fill:#2b80d1}
+.ah2{fill:#b45309}
+.ah3{fill:#16803c}
+</style>
+<rect x="0" y="0" width="960" height="250" fill="#ffffff"/>
+
+<defs>
+<marker id="ix0-ah" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah" d="M0,0 L9,4.5 L0,9 z"/></marker>
+<marker id="ix0-ah3" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path class="ah3" d="M0,0 L9,4.5 L0,9 z"/></marker>
+</defs>
+<rect class="box2" x="10" y="50" width="140" height="70" rx="8"/>
+<text class="h" x="80" y="76" text-anchor="middle">Turntable</text>
+<text class="m" x="80" y="94" text-anchor="middle">record player and</text>
+<text class="m" x="80" y="108" text-anchor="middle">USB audio interface</text>
+<rect class="box3" x="210" y="50" width="140" height="70" rx="8"/>
+<text class="h" x="280" y="76" text-anchor="middle">Monitor</text>
+<text class="m" x="280" y="94" text-anchor="middle">captures and</text>
+<text class="m" x="280" y="108" text-anchor="middle">processes audio</text>
+<rect class="box" x="410" y="50" width="140" height="70" rx="8"/>
+<text class="h" x="480" y="76" text-anchor="middle">autostream</text>
+<text class="m" x="480" y="94" text-anchor="middle">decides what plays</text>
+<text class="m" x="480" y="108" text-anchor="middle">and how loud</text>
+<rect class="box" x="610" y="50" width="140" height="70" rx="8"/>
+<text class="h" x="680" y="76" text-anchor="middle">owntone-mini</text>
+<text class="m" x="680" y="94" text-anchor="middle">sends audio to</text>
+<text class="m" x="680" y="108" text-anchor="middle">the speakers</text>
+<rect class="box2" x="810" y="50" width="140" height="70" rx="8"/>
+<text class="h" x="880" y="76" text-anchor="middle">Speakers</text>
+<text class="m" x="880" y="94" text-anchor="middle">Lounge, Kitchen</text>
+<text class="m" x="880" y="108" text-anchor="middle">AirPlay</text>
+<rect class="box2" x="380" y="180" width="200" height="60" rx="8"/>
+<text class="h" x="480" y="206" text-anchor="middle">Phones and dials</text>
+<text class="m" x="480" y="224" text-anchor="middle">browser, or a dial's knob</text>
+
+<path class="ln3 thick" d="M150 85 H206" marker-end="url(#ix0-ah3)"/>
+<text class="lt3" x="155" y="77">USB</text>
+<path class="ln" d="M406 76 H354" marker-end="url(#ix0-ah)"/>
+<text class="lt" x="356" y="68">settings</text>
+<path class="ln" d="M350 98 H406" marker-end="url(#ix0-ah)"/>
+<text class="lt" x="360" y="112">levels</text>
+<path class="ln" d="M550 76 H606" marker-end="url(#ix0-ah)"/>
+<text class="lt" x="553" y="68">commands</text>
+<path class="ln" d="M610 98 H554" marker-end="url(#ix0-ah)"/>
+<text class="lt" x="560" y="112">reports</text>
+<path class="ln3 thick" d="M750 85 H806" marker-end="url(#ix0-ah3)"/>
+<text class="lt3" x="754" y="77">AirPlay</text>
+<path class="ln3 thick" d="M280 50 V26 H680 V46" marker-end="url(#ix0-ah3)"/>
+<text class="lt3" x="480" y="20" text-anchor="middle">audio through the FIFO</text>
+<path class="ln" d="M465 180 V124" marker-end="url(#ix0-ah)"/>
+<text class="lt" x="457" y="156" text-anchor="end">intents</text>
+<path class="ln" d="M495 120 V176" marker-end="url(#ix0-ah)"/>
+<text class="lt" x="503" y="156">events</text>
+</svg>
